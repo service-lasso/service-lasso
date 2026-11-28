@@ -139,7 +139,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"])
   return {
     metadataRevision: "operator-v2-metadata-1",
     modelEpoch: "operator-v2-epoch-1",
-    supportedJourneys: ["overview", "detail", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs"],
+    supportedJourneys: ["overview", "detail", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs", "config", "setup", "declared_actions", "updates"],
     mutationSemantics: "unavailable",
     limits: { ...V2_LIMITS },
     capabilities: [
@@ -464,6 +464,7 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
     service_restart: "service_restart",
     update_check: "update_check",
     update_download: "update_download",
+    setup_step_run: "setup_step_run",
   };
   return actions[actionId] ?? null;
 }
@@ -479,6 +480,7 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "service-restart": true,
     "update-check": true,
     "update-download": true,
+    "setup-step-run": true,
   } ? actionId.replaceAll("-", "_") : null;
 }
 

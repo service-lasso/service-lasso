@@ -233,7 +233,7 @@ test('v2 discovery advertises only implemented read journeys', () => {
   assert.equal(viewer.capabilities.find((entry) => entry.id === 'read_overview').availability.available, true);
   assert.equal(viewer.capabilities.find((entry) => entry.id === 'read_graph').availability.available, true);
   assert.equal(viewer.capabilities.find((entry) => entry.id === 'read_logs').availability.available, false);
-  assert.deepEqual(viewer.supportedJourneys, ['overview', 'detail', 'graph', 'variables', 'endpoints', 'health_history', 'inbox', 'queue', 'audit', 'logs']);
+  assert.deepEqual(viewer.supportedJourneys, ['overview', 'detail', 'graph', 'variables', 'endpoints', 'health_history', 'inbox', 'queue', 'audit', 'logs', 'config', 'setup', 'declared_actions', 'updates']);
   const full = buildOperatorV2Discovery(['*']);
   assert.deepEqual(full.capabilities.find((entry) => entry.id === 'service_meta_read').availability.available, true);
 });
