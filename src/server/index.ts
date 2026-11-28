@@ -1,5 +1,5 @@
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
 import { startLocalTuiSessionServer, verifyLocalTuiSession } from "../runtime/auth/local-tui-session.js";
 import { validateServiceId } from "../runtime/discovery/validateManifest.js";
@@ -2159,6 +2159,7 @@ async function authorizeDurableLifecycleOperationRequest(
   response: ServerResponse,
   auth: RuntimeAuthPolicyStatus,
   config: ApiRouteConfig,
+  throwPolicyErrors = false,
 ): Promise<McpHttpAuthorization | null> {
   try {
     const mode = assertMcpTransportEnabled(config.mcpHttpIdentity);
@@ -2169,6 +2170,7 @@ async function authorizeDurableLifecycleOperationRequest(
     return authorization;
   } catch (error) {
     if (error instanceof McpHttpPolicyError) {
+      if (throwPolicyErrors) throw error;
       writeMcpPolicyError(response, error);
       return null;
     }
@@ -2181,6 +2183,7 @@ async function authorizeOperatorV2LifecycleRequest(
   response: ServerResponse,
   auth: RuntimeAuthPolicyStatus,
   config: ApiRouteConfig,
+  throwPolicyErrors = false,
 ): Promise<McpHttpAuthorization | null> {
   if (!resolveMcpOAuthConfiguration(config.mcpHttpIdentity).enabled && auth.request.local && auth.actor.authenticated && (auth.actor.kind === "local-root" || auth.actor.kind === "local-token")
       && (!request.headers.authorization || hasPrivateOperatorBearer(request, auth, config))) {
@@ -2194,7 +2197,7 @@ async function authorizeOperatorV2LifecycleRequest(
       },
     } as unknown as McpHttpAuthorization;
   }
-  return authorizeDurableLifecycleOperationRequest(request, response, auth, config);
+  return authorizeDurableLifecycleOperationRequest(request, response, auth, config, throwPolicyErrors);
 }
 
 function operatorSessionBinding(config: ApiRouteConfig) {
@@ -4983,24 +4986,31 @@ async function routeRequestWithoutMutationCoordination(
         switch (pathParts[5]) {
           case "config-form": form = buildOperatorV2ConfigForm(service, revision, generation); break;
           case "setup-form": {
-            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
-            if (!authorization) return;
+            let authorization: McpHttpAuthorization | null = null;
+            try { authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true); }
+            catch (error) { if (!(error instanceof McpHttpPolicyError)) throw error; }
             const grants: Record<string, OperatorV2Availability> = {};
             const facade = createMcpGuardedActionFacade(runtimeModel, config);
             for (const stepId of listSetupStepIds(service)) {
               try {
+                if (!authorization) {
+                  grants[stepId] = { supported: true, available: false, reasonCode: "permission_denied" };
+                  continue;
+                }
                 await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action: "setup_step_run" });
                 const plan = await facade.preflight("setup_step_run", { serviceId, stepId });
                 grants[stepId] = { supported: true, available: plan.executable, reasonCode: plan.executable ? null : plan.skippedReason === "setup_step_already_succeeded" ? "no_mutation_required" : "dependency_blocked" };
-              } catch {
-                grants[stepId] = { supported: true, available: false, reasonCode: "permission_denied" };
+              } catch (error) {
+                const permissionDenied = error instanceof McpGuardedActionError &&
+                  ["insufficient_profile", "insufficient_scope", "mcp_read_only_mode"].includes(error.code);
+                grants[stepId] = { supported: true, available: false, reasonCode: permissionDenied ? "permission_denied" : "source_unavailable" };
               }
             }
             form = buildOperatorV2SetupForm(service, revision, getLifecycleState(serviceId), grants);
             break;
           }
           case "action-form": form = buildOperatorV2ActionForm(service, revision); break;
-          case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readServiceUpdateState(service)); break;
+          case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readOperatorV2UpdateState(service)); break;
           default: form = buildOperatorV2RemovalForm(service, revision, generation);
         }
         writeJson(response, 200, operatorV2Envelope(form, requestId));
@@ -5071,6 +5081,10 @@ async function routeRequestWithoutMutationCoordination(
         if (typeof body?.actionId !== "string") throw new ApiError("invalid_request", 400, "actionId is required.");
         const guardedAction = operatorV2ActionToGuarded(body.actionId);
         if (!guardedAction) throw new ApiError("invalid_request", 400, "Unsupported actionId.");
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        if (body.definitionRevision !== revision || body.expectedRevision !== revision) {
+          throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
+        }
         let parameters: McpGuardedActionParameters = { serviceId };
         if (guardedAction === "setup_step_run") {
           const input = body.input as Record<string, unknown> | null;
@@ -5078,7 +5092,7 @@ async function routeRequestWithoutMutationCoordination(
               Object.keys(input).sort().join(",") !== "force,includeManual,stepId,values" ||
               typeof input.stepId !== "string" || typeof input.force !== "boolean" || typeof input.includeManual !== "boolean" ||
               !input.values || typeof input.values !== "object" || Array.isArray(input.values) || Object.keys(input.values).length ||
-              input.force) throw new ApiError("invalid_request", 400, "Unsupported setup input.");
+              input.force || input.includeManual) throw new ApiError("invalid_request", 400, "Unsupported setup input.");
           parameters = { serviceId, stepId: input.stepId };
         }
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
@@ -5091,10 +5105,6 @@ async function routeRequestWithoutMutationCoordination(
             action: guardedAction as McpGuardedActionName,
             parameters: { ...parameters, execute: false },
           });
-          const revision = await buildServiceMutationDefinitionRevision(service);
-          if (body.definitionRevision !== revision || body.expectedRevision !== revision) {
-            throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
-          }
           const expiresAt = preview.confirmation.expiresAt ?? new Date(Date.now() + 60_000).toISOString();
           writeJson(response, 200, operatorV2Envelope(buildOperatorV2Preview({
             serviceId,
@@ -8683,7 +8693,8 @@ function operatorV2ErrorStatus(error: unknown): number {
   const code = toApiErrorBody(error).error;
   switch (code) {
   case "service_not_found": return 404;
-  case "source_unavailable": return 503;
+  case "source_unavailable":
+  case "source_corrupt": return 503;
   case "snapshot_expired": return 410;
   case "revision_conflict": return 409;
   case "confirmation_required":
@@ -8699,6 +8710,7 @@ function operatorV2ErrorStatus(error: unknown): number {
   case "trusted_ingress_identity_mismatch":
   case "force_sso_required":
   case "authentication_required": return 401;
+  case "limit_exceeded":
   case "invalid_request":
   case "invalid_body":
   case "invalid_json": return 400;
@@ -8714,6 +8726,8 @@ function operatorV2ErrorBody(error: unknown): { contractVersion: string; request
     switch (code) {
     case "service_not_found": return { code: "not_found", retryability: "never" };
     case "source_unavailable": return { code: "source_unavailable", retryability: "read_retry" };
+    case "source_corrupt": return { code: "source_corrupt", retryability: "read_retry" };
+    case "limit_exceeded": return { code: "limit_exceeded", retryability: "never" };
     case "snapshot_expired": return { code: "snapshot_expired", retryability: "read_retry" };
     case "revision_conflict": return { code: "revision_conflict", retryability: "new_preview" };
     case "confirmation_required": return { code: "confirmation_required", retryability: "new_preview" };

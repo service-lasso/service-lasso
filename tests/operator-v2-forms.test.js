@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { getServiceStatePaths } from '../dist/runtime/state/paths.js';
 import { readGuardedConfirmationParameters } from '../dist/runtime/operator/mcp-guarded-actions.js';
 import { startApiServer } from '../dist/server/index.js';
 import { makeTempServicesRoot, writeManifest } from './test-helpers.js';
@@ -43,6 +44,14 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
       observed[suffix] = result.body.data;
       assert.equal((await f.request(route, undefined, remote)).status, 401, suffix);
       assert.equal((await f.request(route + '?unknown=1')).status, 400, suffix);
+      const viewer = { ...remote, 'x-service-lasso-zitadel-user-id': 'viewer', 'x-service-lasso-zitadel-roles': 'viewer' };
+      const observer = await f.request(route, undefined, viewer);
+      assert.equal(observer.status, 200, suffix);
+      assert.equal(observer.body.contractVersion, 'service-lasso-operator.v2');
+      if (suffix === 'setup-form') {
+        assert.equal(observer.body.data.steps[0].availability.reasonCode, 'permission_denied');
+        assert.equal(observer.body.data.steps[0].expectedRevision, null);
+      }
     }
     const config = observed['config-form'];
     assert.equal(config.fields.find(row => row.selector === 'enabled').value, true);
@@ -102,10 +111,13 @@ test('setup uses server-held step input through confirmed execution and durable 
     assert.equal(await readFile(path.join(f.serviceRoot, 'setup-marker.txt'), 'utf8'), 'done');
     assert.equal((await f.request(route + '/setup-form')).body.data.steps[0].status, 'succeeded');
     assert.equal((await f.request(route + '/preview', { ...previewRequest, input: { ...input, values: { secret: 'private' } } })).status, 400);
+    assert.equal((await f.request(route + '/preview', { ...previewRequest, input: { ...input, includeManual: true } })).status, 400);
+    const confirmationsBefore = await readFile(path.join(f.workspaceRoot, '.service-lasso/mcp/guarded-actions.json'), 'utf8');
     const changed = JSON.parse(await readFile(path.join(f.serviceRoot, 'service.json'), 'utf8'));
     changed.name = 'Changed';
     await writeFile(path.join(f.serviceRoot, 'service.json'), JSON.stringify(changed));
     assert.equal((await f.request(route + '/preview', previewRequest)).status, 409);
+    assert.equal(await readFile(path.join(f.workspaceRoot, '.service-lasso/mcp/guarded-actions.json'), 'utf8'), confirmationsBefore);
   } finally { await f.close(); }
 });
 
@@ -119,5 +131,19 @@ test('setup uses server-held step input through confirmed execution and durable 
       assert.equal(form.body.data.availability.available, true);
       assert.deepEqual(form.body.data[collection], []);
     }
+  } finally { await f.close(); }
+});
+
+test('typed update form refuses corrupt persisted state without converting it to not_checked', async () => {
+  const f = await fixture();
+  try {
+    const statePath = getServiceStatePaths(f.serviceRoot).updates;
+    await mkdir(path.dirname(statePath), { recursive: true });
+    await writeFile(statePath, 'corrupt-private-source');
+    const response = await f.request('/api/operator/v2/services/operator-e2e/update-form');
+    assert.equal(response.status, 503);
+    assert.equal(response.body.error.code, 'source_corrupt');
+    assert.doesNotMatch(JSON.stringify(response.body), /corrupt-private-source/);
+    assert.equal(await readFile(statePath, 'utf8'), 'corrupt-private-source');
   } finally { await f.close(); }
 });

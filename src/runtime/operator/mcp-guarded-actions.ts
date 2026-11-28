@@ -1352,7 +1352,8 @@ export async function readGuardedConfirmationParameters(input: {
     const state = await readState(input.workspaceRoot, statePath);
     const record = state.confirmations.find(entry => entry.id === input.confirmationId);
     if (!record || record.action !== input.action || record.actorId !== input.authorization.actor.actorId ||
-        record.clientId !== input.authorization.actor.clientId || Date.parse(record.expiresAt) <= Date.now() ||
+        record.clientId !== input.authorization.actor.clientId || record.status === "expired" ||
+        !Number.isFinite(Date.parse(record.expiresAt)) || Date.parse(record.expiresAt) <= Date.now() ||
         record.phraseHash !== fingerprint(input.confirmationPhrase) || !record.parameters ||
         record.parameterFingerprint !== fingerprint(record.parameters)) {
       throw new McpGuardedActionError("confirmation_not_found", "The original guarded input binding is unavailable.");
