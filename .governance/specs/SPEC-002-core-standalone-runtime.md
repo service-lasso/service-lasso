@@ -1806,3 +1806,18 @@ mark availability only for an active service with an allocated port. The
 projection retains existing v2 shapes and permissions with no endpoint URLs,
 credentials or host paths. Cover active services and prepared providers in the
 real disposable full default stack.
+
+### AC-4CG.2025 Operator form reads
+
+The selected operator/v2 Config, Setup, Declared Actions, Updates and Removal
+routes return their closed typed forms for an existing service. Read disclosure
+requires authenticated workspace read permission. Config projects only the
+selected safe scalar registry, with private values omitted. Setup and Actions
+project actual declared identities and bounded descriptions. Updates projects
+actual policy and stored check state. Removal reports the six selected retention
+categories without granting destructive authority. A family without an adopted
+execution owner reports unavailable and never issues a revision grant. Existing
+guarded setup and update families may be admitted through their canonical source
+owner only with exact parameter, actor, revision and confirmation binding.
+Verify populated, empty, denied, invalid selection and non-secret response cases
+through the actual HTTP routes and existing installed TUI decoder.

@@ -1793,3 +1793,8 @@ Core #2001 / SPEC-2001 adds Linux same-OS-owner generation-bound local TUI sessi
 #1991 Development: SPEC-002 AC-4CG.1991 binds generation-owned Admin upstream to the matching current endpoint allocation and projects both API environment names at launch/restart. Remove fixed17883 manifest overrides; preserve unrelated callers and secure onboarding. Owned pinned Admin read-only identity/setup proof precedes integrated browser mutations.
 
 Development #2020 / AC-4CG.2020 projects live bounded service details for the existing operator view.
+
+Core #2025 / AC-4CG.2025 completes typed operator form reads for the five TUI
+journeys and composes their read disclosure and mutation availability with the
+existing canonical guarded owners. Actual private-stack TUI proof follows the
+source tests and reviewed merge.

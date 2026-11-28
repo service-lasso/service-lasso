@@ -2066,3 +2066,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #1991 in_progress: SPEC-002 AC-4CG.1991 managed Admin owning-Core binding, stale-env override and pinned read-only upstream proof.
 
 - #2020 in_progress. SPEC-002 AC-4CG.2020 live service details.
+
+- #2025 in_progress — SPEC-002 AC-4CG.2025, five typed operator form reads and canonical guarded-family admission with real route tests.
