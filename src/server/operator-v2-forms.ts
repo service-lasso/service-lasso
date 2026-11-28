@@ -69,7 +69,7 @@ export function buildOperatorV2ActionForm(service: DiscoveredService, definition
     actionId, description: description(action.description ?? action.label ?? actionId), definitionRevision,
     payloadPolicy: { inline: false, references: false, allowMixed: false, required: false },
     inputFields: null, payloadReferences: [], requiredProfile: "operator", requiredScopes: [],
-    declaredPermission: action.permissions?.[0] ?? "service:action", availability: unsupported(), expectedRevision: null,
+    declaredPermission: action.permissions?.[0] ?? "service:read", availability: unsupported(), expectedRevision: null,
   }));
   return { serviceId: service.manifest.id, definitionRevision, actions, availability: readable() };
 }

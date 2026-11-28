@@ -63,6 +63,7 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
     assert.equal(observed['setup-form'].steps[0].expectedRevision, null);
     assert.equal(observed['action-form'].actions[0].actionId, 'inspect-marker');
     assert.equal(observed['action-form'].actions[0].availability.reasonCode, 'unsupported_capability');
+    assert.equal(observed['action-form'].actions[0].declaredPermission, 'service:read');
     assert.equal(observed['update-form'].mode, 'disabled');
     assert.equal(observed['update-form'].checkStatus, 'not_checked');
     assert.equal(observed['removal-form'].availability.available, false);
