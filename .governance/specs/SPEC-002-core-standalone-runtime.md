@@ -1821,3 +1821,7 @@ guarded setup and update families may be admitted through their canonical source
 owner only with exact parameter, actor, revision and confirmation binding.
 Verify populated, empty, denied, invalid selection and non-secret response cases
 through the actual HTTP routes and existing installed TUI decoder.
+
+AC-4CG.2025 action disclosure uses the existing Detail permission label
+`service:read` when a declaration has no explicit permission. This read label
+never grants the unavailable declared-action execution capability.
