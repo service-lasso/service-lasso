@@ -57,6 +57,7 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
     assert.equal(config.fields.find(row => row.selector === 'enabled').value, true);
     assert.equal(config.fields.find(row => row.selector === 'files.enabled').value, true);
     assert.ok(config.fields.every(row => row.readonly));
+    assert.equal(config.modelEpoch, (await f.request('/api/operator/v2/services/operator-e2e')).body.data.summary.modelEpoch);
     assert.equal(observed['setup-form'].steps[0].stepId, 'write-marker');
     assert.equal(observed['setup-form'].steps[0].availability.available, false);
     assert.equal(observed['setup-form'].steps[0].expectedRevision, null);

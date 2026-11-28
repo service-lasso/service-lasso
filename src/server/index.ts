@@ -4984,14 +4984,16 @@ async function routeRequestWithoutMutationCoordination(
         const generation = config.runtimeGenerationId ?? "generation-1";
         let form;
         switch (pathParts[5]) {
-          case "config-form": form = buildOperatorV2ConfigForm(service, revision, generation); break;
+          case "config-form": form = buildOperatorV2ConfigForm(service, revision, config.runtimeGenerationId ?? "operator-v2-epoch-1"); break;
           case "setup-form": {
+            const stepIds = listSetupStepIds(service);
+            if (stepIds.length > 128) throw new ApiError("limit_exceeded", 400, "The setup form exceeds the operator limit.");
             let authorization: McpHttpAuthorization | null = null;
             try { authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true); }
             catch (error) { if (!(error instanceof McpHttpPolicyError)) throw error; }
             const grants: Record<string, OperatorV2Availability> = {};
             const facade = createMcpGuardedActionFacade(runtimeModel, config);
-            for (const stepId of listSetupStepIds(service)) {
+            for (const stepId of stepIds) {
               try {
                 if (!authorization) {
                   grants[stepId] = { supported: true, available: false, reasonCode: "permission_denied" };
