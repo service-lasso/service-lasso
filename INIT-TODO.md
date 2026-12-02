@@ -20,7 +20,7 @@ PR1638 #1626 scoped npm argv correction (85ca successor), SPEC-008 R3/R5/R6: act
 
 ## Current GA applicability (2026-10-04, #1613)
 
-- [ ] PR #1614 documentation acceptance repair (SPEC-007 AC-7F): validate explicit current platform authority and preserved requirements; retain historical three-platform contracts; repair the external canonical-source site link; freeze/push for different entire review and NEW ROOT admission. No local execution, dependency upgrades, qualification producer/aggregate changes or gate weakening in this unit.
+- [ ] PR #1614 documentation acceptance repair (SPEC-007 AC-7F): validate explicit current platform authority and preserved requirements; retain historical three-platform contracts; repair the external canonical-source site link; freeze/push for different entire review and NEW ROOT admission. No local execution, dependency upgrades, qualification producer/aggregate changes or gate weakening in this unit. [2026-12-02: PR #1614 merged to develop 2026-10-04 (docs(1613): scope current GA to Windows and Linux); box left unchecked pending owner confirmation of the remaining acceptance criteria.]
 
 The owner's current GA delivery scope is Windows and Linux under [current GA platform scope](.governance/project/CURRENT_GA_PLATFORM_SCOPE.md). Older three-platform/macOS obligations below retain their historical/default meaning; macOS is Deferred / Not applicable for this GA, never PASS. All Windows/Linux product, native, operator, template, immutable-publication and same-byte evidence remains required. Existing executable three-platform gates are unchanged and require coherent separately reviewed propagation before two-platform readiness can be claimed. No current exact qualified candidate or deployment is established by this scope decision.
 
@@ -426,7 +426,7 @@ The next original-error contract records bounded ordered initiating/inner/aggreg
 
 Whole producer/consumer design, prospective UNRUN protected cases and concrete unresolved installed equivalence cells are tracked in `.governance/project/NATIVE_SEARCH_CUSTODY_1681.md`; no native implementation or execution is authorized by this documentation amendment.
 
-- [ ] #1702 / AC-4AJ.13: reconcile first3 articles with published lesson-host Mac path; isolated docs branch; final source, docs build, review and publication evidence pending.
+- [ ] #1702 / AC-4AJ.13: reconcile first3 articles with published lesson-host Mac path; isolated docs branch; final source, docs build, review and publication evidence pending. [2026-12-02: PR #1703 merged to develop 2026-10-05 (published lesson route for Intel macOS 11); box left unchecked pending owner confirmation of final docs build, review and publication evidence.]
 
 
 ## PR #1624 original source reconciliation
@@ -1418,8 +1418,21 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
 
-- #1977 in_progress: SPEC-002 AC-4CG.1977 source-checkout operator commands and newcomer proof; no release admission changes.
+- #1977 merged (PR #1978, 2026-11-27): SPEC-002 AC-4CG.1977 source-checkout operator commands and newcomer proof; no release admission changes.
 
-- #1979 in_progress: SPEC-002 AC-4CG.1979 clone-to-managed-stack startup and isolated actual baseline proof.
+- #1979 merged (PR #1980, 2026-11-27): SPEC-002 AC-4CG.1979 clone-to-managed-stack startup and isolated actual baseline proof.
 
-- #1991 in_progress: SPEC-002 AC-4CG.1991 source stack Admin upstream remediation; owned default/alternate projection and pinned read-only routing proof.
+- #1991 merged (PR #2003, 2026-11-28): SPEC-002 AC-4CG.1991 source stack Admin upstream remediation; owned default/alternate projection and pinned read-only routing proof.
+
+## Tracking reconciliation, 2026-12-02 (issue #1562)
+
+Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked box above was ticked, because each remaining box carries review, ROOT-admission or native-evidence criteria that a merge alone does not discharge.
+
+- Operator/v2 delivered under epic #1562: PR #1945 read-only contract, #1946 discovery/service reads, #1947 durable readback, #1948 availability + preview/execute, #1949 cancellation, #1950 v1 lifecycle routes retired, #1951-#1960 reconciliation context/revisions/error envelopes/metadata/auth, #1962 mutable lifecycle acceptance, #1963 advertise only implemented journeys, #1965 non-stopping v2 product E2E, #1967/#1970 graph and read journey pages, #1971 insufficient profile mapped to 403 on preview, #1972 retained E2E lane logs.
+- Core-owned candidate entry for the TUI: PR #1931, #1934-#1943.
+- TUI/CLI as managed services (#1992, partially delivered): PR #1995 architecture-specific artifacts, #1996 release providers, #2000 `@cli`/`@tui` definitions, #2005 inventory verification, #2006/#2014 published TUI pin, #2010 published CLI, #2017 on-demand pinned updates, #2018 full default stack update proof, #2024 TUI Service Details and Logs pin; #1978/#1980/#2003 source checkout, managed stack from clone, Admin endpoint binding.
+- Stack Monitor telemetry (#1973): commits 8121743 and bbec342 (2026-11-27); acceptance partially confirmed, issue left open.
+- Typed operator forms and bounded service logs/details: PR #2021, #2022, #2026, #2027.
+- Not fixed: #1974 (v2 availability still maps `insufficient_profile` to `dependency_blocked`; `src/server/operator-v2.ts` normalizes only `permission_denied`, `forbidden` and `insufficient_scope`).
+- #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
+- Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.
