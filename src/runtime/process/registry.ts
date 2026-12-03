@@ -612,9 +612,14 @@ function replaceEntry(registry: ProcessOwnershipRegistry, entry: ProcessOwnershi
         .slice(0, excess)
         .map((candidate) => ownerKey(candidate.ownerType, candidate.ownerId)),
     );
-    // If there are not enough conclusively retired owners, leave the excess in
-    // place so the bounded persistence validator rejects the mutation.
     retained = retained.filter((candidate) => !retiredKeys.has(ownerKey(candidate.ownerType, candidate.ownerId)));
+    // If there are not enough conclusively retired owners, refuse the mutation
+    // by entry count here. Leaving it to the persistence validator made the
+    // refusal depend on path lengths (long darwin temp roots hit the byte bound
+    // first and reported a size error instead of the capacity error).
+    if (retained.length >= MAX_LIFECYCLE_ARRAY_LENGTH) {
+      throw new Error("Lifecycle state document exceeds the bounded entry count.");
+    }
   }
   return {
     schemaVersion: PROCESS_OWNERSHIP_SCHEMA_V2,
