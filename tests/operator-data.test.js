@@ -1,10 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { startApiServer } from "../dist/server/index.js";
 import { getLifecycleState, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { readStoredState } from "../dist/runtime/state/readState.js";
+import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
 import { clearPersistedFixtureState, makeTempServicesRoot, writeExecutableFixtureService, writeManifest } from "./test-helpers.js";
 
 const servicesRoot = path.resolve("services");
@@ -85,7 +87,15 @@ test("service detail exposes read-only catalog provenance", async () => {
   }
 });
 
-test("GET /api/services/:id/logs returns operator log payload", async () => {
+// The logs route is exercised through the real repo echo-service install. Its
+// manifest publishes no artifact for some hosts (e.g. darwin-x64), where install
+// is refused with a typed 409 (#2036), so the test cannot run there.
+const echoPlatforms = JSON.parse(readFileSync(path.join(servicesRoot, "echo-service", "service.json"), "utf8")).artifact?.platforms ?? {};
+const echoArtifactUnavailable = selectArtifactPlatform(echoPlatforms) === null
+  ? `echo-service publishes no ${process.platform}-${process.arch} artifact; install is refused on this host (#2036, #2038)`
+  : false;
+
+test("GET /api/services/:id/logs returns operator log payload", { skip: echoArtifactUnavailable }, async () => {
   resetLifecycleState();
   await clearPersistedFixtureState(servicesRoot);
   const apiServer = await startApiServer({ port: 0, servicesRoot });
