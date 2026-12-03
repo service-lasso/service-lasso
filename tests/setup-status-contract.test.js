@@ -9,6 +9,7 @@ import {
   toPublicRuntimeSetupStatus,
 } from "../dist/runtime/setup/first-run.js";
 import { writePrivateJson } from "../dist/runtime/security/private-json.js";
+import { secretsBrokerUnixSocketPath } from "../dist/runtime/broker/runtime.js";
 
 test("public first-run setup projection omits internal vault and credential evidence", () => {
   const status = {
@@ -53,7 +54,7 @@ test("an initialized vault with a missing OS wrapper remains outside first-run m
   const workspaceId = `slw_${createHash("sha256").update(path.resolve(workspaceRoot).toLowerCase()).digest("hex").slice(0, 24)}`;
   const transport = process.platform === "win32"
     ? { kind: "windows-named-pipe", socketPath: `\\\\.\\pipe\\service-lasso-secretsbroker-${workspaceId}` }
-    : { kind: "unix-socket", socketPath: path.join(os.tmpdir(), `service-lasso-secretsbroker-${workspaceId}.sock`) };
+    : { kind: "unix-socket", socketPath: secretsBrokerUnixSocketPath(workspaceId) };
   const transportBinding = process.platform === "win32"
     ? { kind: "windows-sid", subject: "S-1-5-21-test-fixture" }
     : { kind: "unix-uid", subject: String(process.getuid()) };

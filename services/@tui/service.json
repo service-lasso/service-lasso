@@ -1,0 +1,44 @@
+{
+  "id": "@tui",
+  "name": "Service Lasso TUI",
+  "description": "Keyboard-first Service Lasso terminal client, installed prebuilt and launched on demand.",
+  "role": "provider",
+  "enabled": true,
+  "autostart": false,
+  "version": "2026.11.29-1173a15",
+  "meta": {
+    "repository": {
+      "type": "git",
+      "url": "https://github.com/service-lasso/service-lasso-tui.git"
+    },
+    "tags": [
+      "service-lasso",
+      "terminal",
+      "provider"
+    ]
+  },
+  "artifact": {
+    "kind": "archive",
+    "source": {
+      "type": "github-release",
+      "repo": "service-lasso/service-lasso-tui",
+      "tag": "candidate-2026.11.29-1173a15"
+    },
+    "platforms": {
+      "win32-x64": {
+        "assetName": "service-lasso-tui-2026.11.29-1173a15-win32-amd64.zip",
+        "archiveType": "zip",
+        "command": "./service-lasso-tui.exe",
+        "args": [],
+        "sha256": "a3d42cad6bb75afe960a57a572d1b734fe3915db58f3b433e02d865ff22d16b7"
+      },
+      "linux-x64": {
+        "assetName": "service-lasso-tui-2026.11.29-1173a15-linux-amd64.tar.gz",
+        "archiveType": "tar.gz",
+        "command": "./service-lasso-tui",
+        "args": [],
+        "sha256": "2382615f66a86125fda820702caa86cbb2f7e384a450ceee9413e720ca5d6d8f"
+      }
+    }
+  }
+}

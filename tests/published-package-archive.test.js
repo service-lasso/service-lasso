@@ -13,16 +13,16 @@ import {
 
 test("published qualification selects an explicit platform archive extractor", () => {
   for (const platform of ["linux", "darwin"]) {
-    const posix = extractionCommand(platform, "core.tar.gz", "destination");
-    assert.deepEqual(posix, {
+    const plan = extractionCommand(platform, "core.archive", "destination");
+    assert.deepEqual(plan, {
       command: "tar",
-      args: ["-xf", "core.tar.gz", "-C", "destination"],
+      args: ["-xf", "core.archive", "-C", "destination"],
     });
   }
-  assert.throws(
-    () => extractionCommand("win32", "core.zip", "destination"),
-    /Unsupported qualification platform/u,
-  );
+  assert.deepEqual(extractionCommand("win32", "core.zip", "destination"), {
+    command: `${process.env.SystemRoot ?? "C:\\Windows"}\\System32\\tar.exe`,
+    args: ["-xf", "core.zip", "-C", "destination"],
+  });
   assert.throws(
     () => extractionCommand("aix", "core.tar.gz", "destination"),
     /Unsupported qualification platform/u,

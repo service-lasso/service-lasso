@@ -18,8 +18,11 @@
     "build": "tsc -p tsconfig.json && node scripts/copy-runtime-assets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "node scripts/run-tests-isolated.mjs",
+    "test:v2": "npm run build && node --test --test-concurrency=1 tests/operator-v2-contract.test.js tests/operator-v2-routes.test.js",
+    "test:v2:coverage": "npm run build && node --experimental-test-coverage --test --test-concurrency=1 tests/operator-v2-contract.test.js tests/operator-v2-routes.test.js",
+    "e2e:v2": "node scripts/run-v2-e2e.mjs",
     "dev": "npm run build && node --enable-source-maps dist/index.js",
-    "start": "npm run build && node --enable-source-maps dist/index.js",
+    "start": "npm run build && node scripts/source-stack.mjs start",
     "release:artifact": "npm run build && node scripts/release-artifact.mjs",
     "release:verify": "npm run build && node scripts/release-verify.mjs",
     "package:stage": "npm run build && node scripts/publish-package.mjs",
@@ -30,6 +33,7 @@
     "verify:mcp:packaged": "npm run build && node scripts/verify-mcp-packaged.mjs",
     "verify:baseline-start": "npm run build && node scripts/baseline-start-smoke.mjs",
     "verify:real-app-e2e": "npm run build && node scripts/verify-real-app-e2e.mjs",
+    "verify:pinned-release-update-e2e": "npm run build && node scripts/verify-pinned-release-update-e2e.mjs",
     "verify:newcomer-proof": "npm run build && node scripts/newcomer-proof.mjs",
     "verify:newcomer-pair": "npm run build && node scripts/newcomer-pair.mjs",
     "verify:auth-e2e": "npm run build && node scripts/verify-auth-e2e.mjs",
@@ -71,13 +75,19 @@
     "bootstrap:local-sso": "node scripts/local-sso-bootstrap.mjs",
     "test:local-sso": "npm run build && node --test --test-concurrency=1 tests/local-sso-bootstrap.test.js",
     "test:local-sso-loop": "npm run build && node --test --test-concurrency=1 tests/local-sso-loop-smoke.test.js",
-    "verify:release-governance": "node scripts/validate-release-governance.mjs && node --test tests/release-governance.test.js"
+    "verify:release-governance": "node scripts/validate-release-governance.mjs && node --test tests/release-governance.test.js",
+    "cli": "node dist/cli.js cli",
+    "tui": "node dist/cli.js tui",
+    "serve": "npm run build && node --enable-source-maps dist/cli.js serve",
+    "stop": "node scripts/source-stack.mjs stop",
+    "restart": "npm run build && node scripts/source-stack.mjs restart",
+    "status": "node scripts/source-stack.mjs status"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
     "fflate": "0.8.3",
     "jose": "6.2.12",
-    "tar": "7.5.22",
+    "tar": "8.1.0",
     "unicode-case-folding": "1.1.2",
     "zod": "4.6.7"
   },
@@ -106,7 +116,8 @@
     },
     "ip-address": "10.7.4",
     "serialize-javascript": "7.1.4",
-    "hono": "4.13.13",
+    "hono": "4.13.19",
+    "@hono/node-server": "2.1.9",
     "qs": "6.17.0",
     "brace-expansion": "1.1.21",
     "sockjs": {
@@ -115,6 +126,7 @@
     "body-parser@^1.20.5": "1.20.9",
     "body-parser@^2.3.0": "2.4.0",
     "fast-uri": "3.1.9",
+    "websocket-driver": "0.8.3",
     "undici": "8.12.3"
   }
 }

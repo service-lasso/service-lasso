@@ -20,7 +20,7 @@ PR1638 #1626 scoped npm argv correction (85ca successor), SPEC-008 R3/R5/R6: act
 
 ## Current GA applicability (2026-10-04, #1613)
 
-- [ ] PR #1614 documentation acceptance repair (SPEC-007 AC-7F): validate explicit current platform authority and preserved requirements; retain historical three-platform contracts; repair the external canonical-source site link; freeze/push for different entire review and NEW ROOT admission. No local execution, dependency upgrades, qualification producer/aggregate changes or gate weakening in this unit.
+- [ ] PR #1614 documentation acceptance repair (SPEC-007 AC-7F): validate explicit current platform authority and preserved requirements; retain historical three-platform contracts; repair the external canonical-source site link; freeze/push for different entire review and NEW ROOT admission. No local execution, dependency upgrades, qualification producer/aggregate changes or gate weakening in this unit. [2026-12-02: PR #1614 merged to develop 2026-10-04 (docs(1613): scope current GA to Windows and Linux); box left unchecked pending owner confirmation of the remaining acceptance criteria.]
 
 The owner's current GA delivery scope is Windows and Linux under [current GA platform scope](.governance/project/CURRENT_GA_PLATFORM_SCOPE.md). Older three-platform/macOS obligations below retain their historical/default meaning; macOS is Deferred / Not applicable for this GA, never PASS. All Windows/Linux product, native, operator, template, immutable-publication and same-byte evidence remains required. Existing executable three-platform gates are unchanged and require coherent separately reviewed propagation before two-platform readiness can be claimed. No current exact qualified candidate or deployment is established by this scope decision.
 
@@ -28,16 +28,17 @@ This file tracks bootstrap/adoption/remediation work required before product imp
 
 ## Commit Policy
 
-- Current bootstrap update run policy: `allowed`
+- Current #1988 bootstrap update policy: `required`; signed commits and immediate pushes through a reviewed PR into develop.
 
-## Dirty Start Resolution
+## Current Start State
 
-- Starting repo state was dirty because bootstrap feedback artifacts were already present but uncommitted.
-- Resolution used for this update run: normalize those artifacts into the current bootstrap-update output rather than discard or ignore them.
+- #1988 starts clean at current develop `e97686dd8247cc26c548c910b114ac76bea2fedc` in an exclusive detached checkout, then `docs/1988-vibegov-update`; no inherited changes or untracked files. Earlier dirty-start descriptions remain historical only.
+- Current run: `.governance/project/bootstrap/history/2026-11-27T08-53-53Z/`. Repository reporting repair and instance handover expectations map to SPEC-001 AC-2–AC-7. Full bootstrap remains blocked on separate provider #1588; no board/settings mutation is authorized.
 
 ## Open Items
-- `#1587` VibeGov bootstrap update is in review. Current reporting now lives in `.governance/project/bootstrap/` and its current linked repair history bundle (original `history/2026-10-02T07-53-15Z/` remains partial history). Do not extend the legacy `BOOTSTRAP_*.md` or `bootstrap-runs/` layout for new runs.
+- `#1587` VibeGov bootstrap update is closed; PR #1589 merged on 2026-10-02. #1988 refreshes current reporting. Current reporting now lives in `.governance/project/bootstrap/` and its current linked repair history bundle (original `history/2026-10-02T07-53-15Z/` remains partial history). Do not extend the legacy `BOOTSTRAP_*.md` or `bootstrap-runs/` layout for new runs.
 - GitHub Project `service-lasso Delivery` (#1) was read-only audited. API readback shows its default `View 1` table has `Title`, `Status`, `Labels`, `Repository`, `Project Priority`, `Priority`, `Order`, so it does not meet the required visible columns/order. Issue `#1588` tracks provider-side remediation; the user did not authorize provider-setting mutation in this run.
+- Existing Priority SINGLE_SELECT has zero options; #1588 must configure Urgent, High, Medium, Low under separate provider authority. Order is verified NUMBER; repository linkage is verified. Develop ruleset requires PR/linear history but zero approvals and no required-status-check rule; #1588 owns checklist reconciliation.
 - Project Priority currently includes an additional `P5` option alongside required `P0`–`P4`. Preserve existing board options and assignments. A project administrator must decide whether to retire or retain it, then document the decision; do not destructively replace field options during a bootstrap update.
 - `ISS-1463-implementation`: retain remote-develop implementation traceability, local direct proof, independent whole review, and separate owner-catalog/TAR T1-T5 blockers.
 
@@ -425,7 +426,7 @@ The next original-error contract records bounded ordered initiating/inner/aggreg
 
 Whole producer/consumer design, prospective UNRUN protected cases and concrete unresolved installed equivalence cells are tracked in `.governance/project/NATIVE_SEARCH_CUSTODY_1681.md`; no native implementation or execution is authorized by this documentation amendment.
 
-- [ ] #1702 / AC-4AJ.13: reconcile first3 articles with published lesson-host Mac path; isolated docs branch; final source, docs build, review and publication evidence pending.
+- [ ] #1702 / AC-4AJ.13: reconcile first3 articles with published lesson-host Mac path; isolated docs branch; final source, docs build, review and publication evidence pending. [2026-12-02: PR #1703 merged to develop 2026-10-05 (published lesson route for Intel macOS 11); box left unchecked pending owner confirmation of final docs build, review and publication evidence.]
 
 
 ## PR #1624 original source reconciliation
@@ -1401,3 +1402,37 @@ Full direct+actualforest tests cover constructor import in root/return/for/arrow
 #1562 complete B intent selected for connected source implementation: fresh DIFFERENT wholeab1 review INTENT_GO report1000D06A5BFBBC9238CBDC3A96204248762BE4E99CDDF7FB4730F535AB4776C8/coverage97D951386EFA846D769C95ED4237B3301E8DE721932F4CB9D23F1110697C39A4 covers all six proposal/map paths. Parent selects actual public SDK ownedTransport plus runner/verifier/native entry/build/Windows borrowed-original job/Linux distinct controller-pidfd/fixed fd3 barrier/finite actor-cost/T0–T7 body under CORE1562_OWNED_STDIO_FAMILY_INTENT.md. Helpers must be connected, no fake factory/unused closure/activation bypass; actual source/kernel/resource qualification remains failclosed and prior774 sourceGO does not qualify new body. Complete coherent bundle requires immediate commit/push freeze and fresh DIFFERENT ENTIRE cumulative source review. No local target execution until pending owner infrastructure decision and applicable actual-input admission; no new kill/deadline/host/permission/publication authority.
 
 #1562 development infrastructure trust choice SELECTED by actual release-owner answer (2026-10-16): Use trusted development infrastructure (Recommended), referring to BUILD-TEST-BOOTSTRAP-TRUST-CHOICE-20261016.md SHA02BE1D1E1B1DAB295B4814EE164FE7F82529B6FA1EB581E0FB49DD92BD8F80B7. Existing local Windows shell/installed tools and GitHub-hosted runners may perform exact reviewed development install/build/test/package and external acceptance orchestration without first building product-style ROOT for those infrastructure tools. Ordinary exit/stdout/stderr/source/tool records are development observations, NOT complete native-handle/loaded-input custody or product ROOT. Product principal/provider/native/source/capacity/borrower checks, actual Windows/Linux operator/consumer acceptance, exact-byte Core integration and protected qualified Development publication remain mandatory; no flags, permissions, deadlines, tests, GA or deployment are waived. Parent owns reviewed774 first pure3 verification; current connected B WIP is not reviewed774 and remains unexecuted until its applicable source review/actual input qualification. This resolves the initial infrastructure execution cycle only, not unfinished native constructors or qualification.
+
+
+## Core #1921 shared ordinary operator E2E fixture
+
+Active SPEC-1921-OPERATOR-E2E-FIXTURE / E2E-FIXTURE-1..4 owns scripts/operator-e2e-fixture*.mjs and tests/operator-e2e-fixture.test.js. Exact selected Core source build or separately labeled hash-bound unqualified artifact, private actual token, loopback direct-server smoke and awaited teardown. Reuses shipped lifecycle peer initialization pattern. CLI/TUI ordinary E2E remain separate from #1681/native/package/release qualification; no API fabrication.
+
+
+## Core #1923 ordinary source API lifecycle E2E
+
+Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-source-e2e-lifecycle.test.js only plus issue mappings. Actual Linux file/process five-action effects, genuine ephemeral JWKS OAuth denial/replay and RUNNING control identity preservation; safe private direct API initialization/teardown. Native/template/v2/package/release claims excluded.
+
+
+## Core #1925 ordinary Windows fixture portability
+
+Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
+
+- #1977 merged (PR #1978, 2026-11-27): SPEC-002 AC-4CG.1977 source-checkout operator commands and newcomer proof; no release admission changes.
+
+- #1979 merged (PR #1980, 2026-11-27): SPEC-002 AC-4CG.1979 clone-to-managed-stack startup and isolated actual baseline proof.
+
+- #1991 merged (PR #2003, 2026-11-28): SPEC-002 AC-4CG.1991 source stack Admin upstream remediation; owned default/alternate projection and pinned read-only routing proof.
+
+## Tracking reconciliation, 2026-12-02 (issue #1562)
+
+Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked box above was ticked, because each remaining box carries review, ROOT-admission or native-evidence criteria that a merge alone does not discharge.
+
+- Operator/v2 delivered under epic #1562: PR #1945 read-only contract, #1946 discovery/service reads, #1947 durable readback, #1948 availability + preview/execute, #1949 cancellation, #1950 v1 lifecycle routes retired, #1951-#1960 reconciliation context/revisions/error envelopes/metadata/auth, #1962 mutable lifecycle acceptance, #1963 advertise only implemented journeys, #1965 non-stopping v2 product E2E, #1967/#1970 graph and read journey pages, #1971 insufficient profile mapped to 403 on preview, #1972 retained E2E lane logs.
+- Core-owned candidate entry for the TUI: PR #1931, #1934-#1943.
+- TUI/CLI as managed services (#1992, partially delivered): PR #1995 architecture-specific artifacts, #1996 release providers, #2000 `@cli`/`@tui` definitions, #2005 inventory verification, #2006/#2014 published TUI pin, #2010 published CLI, #2017 on-demand pinned updates, #2018 full default stack update proof, #2024 TUI Service Details and Logs pin; #1978/#1980/#2003 source checkout, managed stack from clone, Admin endpoint binding.
+- Stack Monitor telemetry (#1973): commits 8121743 and bbec342 (2026-11-27); acceptance partially confirmed, issue left open.
+- Typed operator forms and bounded service logs/details: PR #2021, #2022, #2026, #2027.
+- Not fixed: #1974 (v2 availability still maps `insufficient_profile` to `dependency_blocked`; `src/server/operator-v2.ts` normalizes only `permission_denied`, `forbidden` and `insufficient_scope`).
+- #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
+- Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.

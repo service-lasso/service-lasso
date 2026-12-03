@@ -1,3 +1,5 @@
+import { selectArtifactPlatform } from "./artifact-platform.js";
+import { artifactCommandArchitectureMismatch } from "./executable-architecture.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { access, chmod, link, lstat, mkdir, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
@@ -68,6 +70,16 @@ export class ReleaseAcquisitionError extends Error {
     super("github_release_metadata_rate_limited: GitHub release metadata is temporarily rate limited; wait for the public API limit to reset and retry.");
     this.name = "ReleaseAcquisitionError";
     this.code = "github_release_metadata_rate_limited";
+  }
+}
+
+export class ArtifactPlatformUnsupportedError extends Error {
+  readonly code = "artifact_platform_unsupported";
+  readonly statusCode = 409;
+
+  constructor(readonly hostTarget: string) {
+    super(`Service artifact for "${hostTarget}" is not configured and no "default" artifact entry exists.`);
+    this.name = "ArtifactPlatformUnsupportedError";
   }
 }
 
@@ -188,18 +200,14 @@ function getCurrentPlatformArtifact(artifact: ServiceArchiveArtifact): {
   platformKey: string;
   definition: ServiceArtifactPlatform;
 } {
-  const platformKey = Object.prototype.hasOwnProperty.call(artifact.platforms, process.platform)
-    ? process.platform
-    : "default";
-  const definition = artifact.platforms[platformKey];
-
-  if (!definition) {
-    throw new Error(
-      `Service artifact for "${process.platform}" is not configured and no "default" artifact entry exists.`,
-    );
+  const selected = selectArtifactPlatform(artifact.platforms);
+  if (!selected) {
+    // A host the manifest does not publish for is a client-visible refusal, not
+    // an internal failure: the API maps code/statusCode to 409 instead of 500.
+    throw new ArtifactPlatformUnsupportedError(`${process.platform}-${process.arch}`);
   }
 
-  return { platformKey, definition };
+  return selected;
 }
 
 async function resolveGitHubReleaseDownload(
@@ -606,6 +614,12 @@ export async function acquireInstallArtifact(
   }
 
   await ensurePosixArtifactCommandExecutable(selectedExtractedPath, definition.command);
+  const architectureMismatch = await artifactCommandArchitectureMismatch(selectedExtractedPath, definition.command);
+  if (architectureMismatch) {
+    throw new Error(
+      `Service artifact "${resolved.assetName}" for ${service.manifest.id} cannot run on this host: ${architectureMismatch}.`,
+    );
+  }
 
   const acquired: AcquiredArtifactState = {
     sourceType: artifact.source.type,

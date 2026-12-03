@@ -5,6 +5,8 @@ import path from "node:path";
 import os from "node:os";
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
+import { readFileSync } from "node:fs";
+import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
 import { DEFAULT_BASELINE_SERVICE_IDS } from "../dist/runtime/cli/bootstrap.js";
 import {
   assertDemoPortsAvailable,
@@ -151,6 +153,8 @@ const canonicalFixtureServices = [
   },
   { id: "@node", repo: "service-lasso/lasso-node", tag: "2026.4.27-good", assetName: "node-win32.zip", role: "provider", ports: {} },
   { id: "@python", repo: "service-lasso/lasso-python", tag: "2026.4.27-good", assetName: "python-win32.zip", role: "provider", ports: {} },
+  { id: "@tui", repo: "service-lasso/service-lasso-tui", tag: "candidate-2026.11.28-deadbee", assetName: "tui-win32.zip", role: "provider", ports: {} },
+  { id: "@cli", repo: "service-lasso/service-lasso-cli", tag: "cli-v0.1.0-dev.deadbee-candidate-deadbee", assetName: "cli-win32.zip", role: "provider", ports: {} },
   {
     id: "@secretsbroker",
     repo: "service-lasso/lasso-secretsbroker",
@@ -1833,7 +1837,16 @@ test("demo recycle reclaims a fresh legacy lock when its recorded owner is dead"
   }
 });
 
-test("demo smoke script validates the bounded demo instance end to end", async () => {
+// The smoke installs and starts the published echo-service release. Hosts that
+// release does not publish for (for example darwin-x64) cannot run it at all.
+const echoSmokeSkip = (() => {
+  const manifest = JSON.parse(readFileSync(path.resolve("services", "echo-service", "service.json"), "utf8"));
+  return selectArtifactPlatform(manifest.artifact?.platforms)
+    ? false
+    : `echo-service publishes no artifact for ${process.platform}-${process.arch}`;
+})();
+
+test("demo smoke script validates the bounded demo instance end to end", { skip: echoSmokeSkip }, async () => {
   const demoScript = path.resolve("scripts", "demo-smoke.mjs");
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "service-lasso-demo-smoke-"));
   const servicesRoot = path.join(tempDir, "services");

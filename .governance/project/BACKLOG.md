@@ -1,5 +1,28 @@
 # Backlog
 
+- #2023 in_progress: SPEC-1994 AC-1994-14. Import the exact published TUI Details and Logs Windows/Linux manifest; verify immutable assets and actual-checkout private-stack terminal proof.
+
+- #2019 in_progress: SPEC-1994 AC-1994-13. Real bounded operator/v2 runtime logs.
+
+- #2016 in_progress: SPEC-1994 AC-1994-12. Shared real full-stack update E2E harness for the TUI and Service Admin.
+
+- #2011 in_progress: SPEC-002 AC-4CG.2011. Observe real automatic same-generation daemon startup after protected onboarding instead of unconditional duplicate starts; retain optional sample and existing faults/cleanup.
+
+- #2007 in_progress: SPEC-002 AC-4CG.2007. Resume the invocation-selected managed baseline after successful protected first-run provisioning, retaining service failure evidence and explicit startup opt-outs.
+
+
+## Source-checkout operator tools (#1977)
+
+- #1977 in_progress: SPEC-002 AC-4CG.1977. Root setup/CLI/TUI commands, secure newcomer README and clean Core-connected source proofs; release distribution remains separate.
+- #1983 done: SPEC-002 AC-4CG.1983. Core #1987 landed startup diagnostics and passed focused postmerge verification.
+- #1984 done: SPEC-002 AC-4Z and AC-4CG.1984. Core #1986 landed default HTTP observation. Combined cadence and onboarded acceptance remain tracked by #1985.
+- #1985 in_progress: Stack Runtime Amendment AC-SR-6/7 and SPEC-002 AC-4CG.1977. Checkout connection, Stack runtime intent, exact reviewed TUI source pin and combined real-source acceptance.
+- #1994 in_progress: SPEC-1994 AC-1994-1 through AC-1994-4. Launch installed release-backed operator clients. #1992 owns exact released-manifest pins and cutover.
+- #1999: SPEC-1994 AC-1994-5. Add discoverable @cli and @tui definitions ahead of the exact release adoption tracked by #1992.
+
+
+
+
 - #1837, in_review: SPEC-002 AC-4CE.1. Document custom env delivery versus OS
   confidentiality, Linux hidepid cross-UID and same-UID limits, Windows process
   access and operator verification. Canonical public home: Security and access.
@@ -89,13 +112,16 @@ This backlog tracks active product delivery for the `service-lasso` core runtime
 - `SPEC-007-secrets-capability-ledger.md`
 
 ## Issue Register
+
+Bootstrap reporting refresh #1988 maps to SPEC-001 AC-2–AC-7 and history run `2026-11-27T08-53-53Z`. The live issue/PR is the source of delivery status, final merge and postmerge disposition. Repository-only repair preserves separate provider #1588 and full-bootstrap blockers.
+
 | ID | Status | Title | Spec References | Notes |
 | --- | --- | --- | --- | --- |
 | `ISS-1730` | `in_progress` | Recreate Core-owned ephemeral app secret files on Linux tmpfs | `SPEC-011`, `ESM-1..6` | Fresh Broker resolution before launch; pass Core paths through app env. Native Ubuntu verification and deployment guidance; no app-owned cleanup or #1724 changes. |
 | `ISS-1675` | `in_review` | Diagnose native Mac guarded lifecycle hashing and record Mac readiness activities | `SPEC-006 AC-6E`; `SPEC-007 AC-7F/7G/7H` | The unchanged uninstrumented thirteen-file native rerun passed: 106 passed, one Windows-only skip, zero failures, exit 0. Earlier diagnostic interruptions are retained; no product patch is justified. [Mac readiness](../../docs/development/macos-readiness.md) separates source/packaged/browser/published proof and the supported macOS 14+ browser prerequisite. Current Windows/Linux GA applicability is unchanged. |
 | `ISS-1654` | `in_review` | Repair published hard-crash protocol governance ADR reference | `SPEC-002`, `AC-4AJ`, `AC-4BJ.9c.fixture-isolation-v1` | PR #1655 retains the literal canonical repository path beside the external develop ADR source link. The external-link repair is independently carried by current develop; this integration preserves that source and records #1654 provenance. Original docs job 111318902389 remains failed; natural original-head docs/MCP builds do not qualify the changed integration head. Different entire source review and NEW ROOT precede manual execution; publication and native acceptance remain separate. |
 | `ISS-1612` | `done` | Restore explicit documentation publication from develop | `SPEC-002`, `AC-4AJ.5`, `AC-4AJ.6` | Repair #1615 merged as `7d6f1ce6c244543c65b0efac2218c6f8dc456bc0`. Owner-authorized manual Docs Site run `37140638976` built/uploaded/deployed successfully. Live source receipt matches that SHA/run; home, contributor publishing instructions, explainer, CSS and both JS assets read back successfully. Local tooling patches retain upstream provenance and 14 direct regressions; production/full-tooling audits report zero vulnerabilities. Existing runtime-qualification failures remain separate and retained in #1612. |
-| `ISS-1587` | `in_review` | Update VibeGov bootstrap to the current governance contract | `SPEC-001`, `AC-2`, `AC-3`, `AC-4`, `AC-5`, `AC-6`, `AC-7` | Update mode reconciles the full indexed GOV-01–GOV-14 contract, retains the Service Lasso release-authority overlay, migrates new reporting to the structured current/history layout, and captures a read-only GitHub Project audit. The provider board and protection settings are not mutated; exact remediation is retained in the run blockers. |
+| `ISS-1587` | `done` | Update VibeGov bootstrap to the current governance contract | `SPEC-001`, `AC-2`, `AC-3`, `AC-4`, `AC-5`, `AC-6`, `AC-7` | Update mode reconciles the full indexed GOV-01–GOV-14 contract, retains the Service Lasso release-authority overlay, migrates new reporting to the structured current/history layout, and captures a read-only GitHub Project audit. The provider board and protection settings are not mutated; exact remediation is retained in the run blockers. |
 | `ISS-1588` | `blocked` | Reconcile GitHub Project and develop protection bootstrap gaps | `SPEC-001`, `AC-3`, `AC-4` | Provider-side successor to #1587. It owns the non-conforming default table view, unconfigured Priority options, nonblocking local-extension decision for Project Priority `P5`, and the live `develop` protection/checklist discrepancy. Preserve items and assignments; no board or provider mutation occurred during #1587. |
 | `ISS-1504` | `done` | Attribute the macOS post-acceptance released-Admin browser exit | `SPEC-002`, `AC-4BY.2` | As reviewed on 2026-10-05, issue #1504 is closed and PR #1509 merged on 2026-10-02 as `5dbcc33a54c587ab49f02327a9112ba1a27a1db6`. The source landing retains Core #1567 native-fixture qualification and the historical evidence report `docs/development/core-1509-admin-pin-current-qualification.md`. Historical Windows job `110027845985` was invalidated because its newcomer diagnostic missed the expected `post_release_hook` observation before cleanup; current isolated direct proof passes that scenario, but it does not rewrite the prior failure. Historical macOS job `110027847187` reached `acceptance_complete` then the released browser child exited `1`; its HTML/network/render tuple and timeout cause remain unproven. For a new candidate, fresh applicable exact-head hosted lifecycle and released-Admin browser evidence remain required; the source landing does not attribute the historical exit. No timeout, retry, concurrency, permission, release-byte, deployment, promotion, or GA change is authorised. |
 | `ISS-1465` | `in_progress` | Expose durable lifecycle operations and availability to operator HTTP clients | `SPEC-002`, `AC-4BH`, `AC-4BI`; `SPEC-006`, `AC-6E`, `AC-6F` | HTTP clients use the existing guarded action and durable-operation engines for confirmed install/config/start/stop/restart. Before a durable duplicate lookup, the route admits authorization, confirmation and every immutable guarded preflight binding, then atomically persists only a stable SHA-256 claim context. Matching admitted requests share one opaque operation; altered confirmation or governed context with the same key returns closed `idempotency_conflict` without lifecycle effects or raw private context. The route returns actor-scoped opaque records, bounded safe readback and explicit cancellation results; reload remains advertised unavailable until it has the same durable shared-facade contract. The public adapter has no reviewed update-check/download creation contract, so `#1538` owns the user-workflow HTTP admission, cancellation, Audit, recovery and redaction requirements for those cancellable shared actions. Exact-head CI and packaged client reconciliation remain required. |
@@ -2020,3 +2046,25 @@ Full direct+actualforest tests cover constructor import in root/return/for/arrow
 #1562 complete B intent selected for connected source implementation: fresh DIFFERENT wholeab1 review INTENT_GO report1000D06A5BFBBC9238CBDC3A96204248762BE4E99CDDF7FB4730F535AB4776C8/coverage97D951386EFA846D769C95ED4237B3301E8DE721932F4CB9D23F1110697C39A4 covers all six proposal/map paths. Parent selects actual public SDK ownedTransport plus runner/verifier/native entry/build/Windows borrowed-original job/Linux distinct controller-pidfd/fixed fd3 barrier/finite actor-cost/T0–T7 body under CORE1562_OWNED_STDIO_FAMILY_INTENT.md. Helpers must be connected, no fake factory/unused closure/activation bypass; actual source/kernel/resource qualification remains failclosed and prior774 sourceGO does not qualify new body. Complete coherent bundle requires immediate commit/push freeze and fresh DIFFERENT ENTIRE cumulative source review. No local target execution until pending owner infrastructure decision and applicable actual-input admission; no new kill/deadline/host/permission/publication authority.
 
 #1562 development infrastructure trust choice SELECTED by actual release-owner answer (2026-10-16): Use trusted development infrastructure (Recommended), referring to BUILD-TEST-BOOTSTRAP-TRUST-CHOICE-20261016.md SHA02BE1D1E1B1DAB295B4814EE164FE7F82529B6FA1EB581E0FB49DD92BD8F80B7. Existing local Windows shell/installed tools and GitHub-hosted runners may perform exact reviewed development install/build/test/package and external acceptance orchestration without first building product-style ROOT for those infrastructure tools. Ordinary exit/stdout/stderr/source/tool records are development observations, NOT complete native-handle/loaded-input custody or product ROOT. Product principal/provider/native/source/capacity/borrower checks, actual Windows/Linux operator/consumer acceptance, exact-byte Core integration and protected qualified Development publication remain mandatory; no flags, permissions, deadlines, tests, GA or deployment are waived. Parent owns reviewed774 first pure3 verification; current connected B WIP is not reviewed774 and remains unexecuted until its applicable source review/actual input qualification. This resolves the initial infrastructure execution cycle only, not unfinished native constructors or qualification.
+
+
+## Core #1921 shared ordinary operator E2E fixture
+
+Active SPEC-1921-OPERATOR-E2E-FIXTURE / E2E-FIXTURE-1..4 owns scripts/operator-e2e-fixture*.mjs and tests/operator-e2e-fixture.test.js. Exact selected Core source build or separately labeled hash-bound unqualified artifact, private actual token, loopback direct-server smoke and awaited teardown. Reuses shipped lifecycle peer initialization pattern. CLI/TUI ordinary E2E remain separate from #1681/native/package/release qualification; no API fabrication.
+
+
+## Core #1923 ordinary source API lifecycle E2E
+
+Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-source-e2e-lifecycle.test.js only plus issue mappings. Actual Linux file/process five-action effects, genuine ephemeral JWKS OAuth denial/replay and RUNNING control identity preservation; safe private direct API initialization/teardown. Native/template/v2/package/release claims excluded.
+
+
+## Core #1925 ordinary Windows fixture portability
+
+Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
+
+- #2001: Linux token-free installed TUI launch, SPEC-2001 AC-2001-1..4; Development in progress. CLI/platform extensions remain follow-up.
+- #1991 in_progress: SPEC-002 AC-4CG.1991 managed Admin owning-Core binding, stale-env override and pinned read-only upstream proof.
+
+- #2020 in_progress. SPEC-002 AC-4CG.2020 live service details.
+
+- #2025 in_progress — SPEC-002 AC-4CG.2025, five typed operator form reads and canonical guarded-family admission with real route tests.

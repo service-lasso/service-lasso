@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, writeFile, readFile, rm, rename, symlink, lstat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { tmpdir as osTmpdir } from "node:os";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
@@ -20,6 +21,10 @@ import { captureFixtureErrors } from "./fixture-private-error-capture.js";
 import { createDisposableTestFixture } from "./disposable-test-fixture.js";
 import { getProcessRegistryPath, readProcessOwnershipCustodyForTest, readProcessOwnershipRegistry } from "../dist/runtime/process/registry.js";
 import { settleHardCrashDirectChild, stopHardCrashDirectChild } from "./hard-crash-child-exit.js";
+// Fixture custody rejects symlinked ancestors by design. On darwin os.tmpdir()
+// lives under /var -> /private/var, so allocate fixtures under the physical path.
+const physicalTmpdir = process.platform === "darwin" ? realpathSync(osTmpdir()) : osTmpdir();
+const tmpdir = () => physicalTmpdir;
 
 const root = { pid: 1, createdAt: "root", executablePath: "PRIVATE-PATH", commandHash: "a".repeat(64) };
 const child = { ...root, pid: 2, createdAt: "child" };
