@@ -76,7 +76,8 @@ test("ServiceRegistry and DependencyGraph model dependencies and dependents", as
   const graph = new DependencyGraph(registry);
 
   assert.equal(registry.count(), 17);
-  assert.equal(registry.countEnabled(), 14);
+  assert.equal(registry.countEnabled(), 15);
+  assert.deepEqual(registry.list().filter((entry) => entry.manifest.enabled === false).map((entry) => entry.manifest.id).sort(), ["@archive", "@python"]);
   assert.equal(registry.getById("@cli")?.manifest.role, "provider");
   assert.equal(registry.getById("@tui")?.manifest.role, "provider");
   assert.ok(registry.getById("@archive"));
@@ -208,7 +209,7 @@ test("GET /api/runtime returns runtime summary state", async () => {
 
     assert.equal(response.status, 200);
     assert.equal(body.runtime.totalServices, 17);
-    assert.equal(body.runtime.enabledServices, 14);
+    assert.equal(body.runtime.enabledServices, 15);
     assert.equal(body.runtime.dependencyEdges, 5);
     assert.equal(body.runtime.servicesRoot, servicesRoot);
   } finally {
