@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { mkdtemp, mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, rm, writeFile, realpath } from "node:fs/promises";
 import { bootstrapSecretsBrokerVault } from "../dist/runtime/broker/runtime.js";
 
 async function removeDirectoryWithRetry(targetPath, attempts = 5) {
@@ -35,8 +35,15 @@ export async function clearPersistedFixtureState(servicesRoot) {
   );
 }
 
+// macOS os.tmpdir() lives under /var, a symlink to /private/var. Child processes report their
+// physical cwd, so fixtures on darwin use the canonical path to compare like with like.
+export async function makeCanonicalTempDir(prefix) {
+  const created = await mkdtemp(path.join(os.tmpdir(), prefix));
+  return process.platform === "darwin" ? await realpath(created) : created;
+}
+
 export async function makeTempServicesRoot(prefix = "service-lasso-fixture-") {
-  const tempRoot = await mkdtemp(path.join(os.tmpdir(), prefix));
+  const tempRoot = await makeCanonicalTempDir(prefix);
   const servicesRoot = path.join(tempRoot, "services");
   const workspaceRoot = path.join(tempRoot, "workspace");
   await mkdir(servicesRoot, { recursive: true });

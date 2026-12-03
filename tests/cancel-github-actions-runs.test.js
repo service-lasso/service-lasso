@@ -5,6 +5,9 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
+import { powerShellOnPathSkip } from './helpers/powershell-test-gate.mjs';
+
+const powerShellSkip = powerShellOnPathSkip(process.platform === 'win32' ? 'powershell.exe' : 'pwsh');
 
 const repositoryRoot = fileURLToPath(new URL('..', import.meta.url));
 const scriptPath = join(repositoryRoot, 'scripts', 'cancel-github-actions-runs.ps1');
@@ -48,7 +51,7 @@ function mockEnvironment(directory, callLog) {
   return { ...env, PATH: `${directory}${delimiter}${inheritedPath}`, GH_CALL_LOG: callLog };
 }
 
-test('bulk cancellation script stays read-only until execute mode is explicitly confirmed', async () => {
+test('bulk cancellation script stays read-only until execute mode is explicitly confirmed', { skip: powerShellSkip }, async () => {
   const { callLog, directory } = await createGhMock();
   const env = mockEnvironment(directory, callLog);
 
@@ -69,7 +72,7 @@ test('bulk cancellation script stays read-only until execute mode is explicitly 
   }
 });
 
-test('bulk cancellation script sends a force-cancel request only after exact confirmation', async () => {
+test('bulk cancellation script sends a force-cancel request only after exact confirmation', { skip: powerShellSkip }, async () => {
   const { callLog, directory } = await createGhMock();
   const env = mockEnvironment(directory, callLog);
 
