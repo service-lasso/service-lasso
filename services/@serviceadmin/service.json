@@ -12,9 +12,7 @@
   },
   "env": {
     "SERVICE_HOST": "127.0.0.1",
-    "SERVICE_PORT": "${UI_PORT}",
-    "SERVICE_LASSO_API_BASE_URL": "http://127.0.0.1:17883",
-    "SERVICE_LASSO_RUNTIME_API_BASE_URL": "http://127.0.0.1:17883"
+    "SERVICE_PORT": "${UI_PORT}"
   },
   "urls": [
     {
@@ -73,6 +71,22 @@
     {
       "id": "process-ready",
       "type": "process"
+    },
+    {
+      "id": "admin-http-ready",
+      "type": "http",
+      "url": "http://127.0.0.1:${UI_PORT}/",
+      "expected_status": 200,
+      "retries": 80,
+      "interval": 250
     }
-  ]
+  ],
+  "monitoring": {
+    "enabled": true
+  },
+  "restartPolicy": {
+    "enabled": true,
+    "onCrash": false,
+    "onUnhealthy": false
+  }
 }

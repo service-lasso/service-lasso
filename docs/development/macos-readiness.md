@@ -27,6 +27,28 @@ Do not impose an ad hoc three-minute ceiling on the whole scenario or remove exe
 
 Core #1504 is currently closed and its diagnostic pin PR [#1509](https://github.com/service-lasso/service-lasso/pull/1509) merged on 2 October 2026 as `5dbcc33a54c587ab49f02327a9112ba1a27a1db6`. The [historical qualification record](core-1509-admin-pin-current-qualification.md) preserves the prior post-acceptance Cypress exit. Source landing and closed issue status do not establish that exit's cause or transfer acceptance to new bytes.
 
+## Service artifact architecture on Intel Macs
+
+Reviewed on 3 December 2026 under [Core #2031](https://github.com/service-lasso/service-lasso/issues/2031). On an Intel macOS 11.7.11 host the bundled `echo-service` failed to start with `spawn Unknown system error -86` (`EBADARCH`). Its manifest pinned `lasso-echoservice` `2026.5.3-6d3dc19` under the bare `darwin` platform key, and that archive's `./echo-service` is a thin Mach-O arm64 executable. Because `selectArtifactPlatform` falls back from `darwin-x64` to `darwin`, Core downloaded and spawned an Apple Silicon binary on an Intel host.
+
+Inspected upstream assets at that date:
+
+| Service | Pinned darwin asset | Architecture | Intel macOS 11 |
+| --- | --- | --- | --- |
+| `echo-service` | `lasso-echoservice` `2026.5.3-6d3dc19` | arm64 only | Not runnable |
+| `echo-service` (newer) | `lasso-echoservice` `2026.10.28-75d046b` | universal, minimum macOS 12 | Not runnable (`dyld: Symbol not found: _SecTrustCopyCertificateChain`) |
+| `openobserve` | `2026.8.13-f908994` | arm64 only | Not runnable |
+| `@archive`, `caddy`, `localcert`, `secretsbroker`, `traefik`, `echo-tui`, `nginx`, `php`, `@node`, `java` | pinned darwin assets | x86_64 or universal | Architecture-compatible |
+
+Core now handles this explicitly:
+
+- `echo-service` and `openobserve` declare their arm64 builds as `darwin-arm64`, so a `darwin-x64` host gets no artifact and the service is reported as unsupported for that platform instead of downloading the wrong binary.
+- After extraction, Core reads the Mach-O/ELF/PE header of a contained `./` artifact command and refuses an executable the host cannot run (Rosetta x64 on Apple Silicon and x64 on Windows arm64 stay allowed).
+- An already-installed artifact whose command has the wrong architecture blocks `service_start` in operator v2 lifecycle availability, and preview returns HTTP 422 `dependency_blocked` with the reason, rather than issuing a plan that fails at spawn.
+- A spawn that still fails with `EBADARCH` (`-86`) or `ENOEXEC` reports that the executable was built for a different CPU or format.
+
+Running `echo-service` or `openobserve` on Intel macOS needs an upstream build for `darwin-x64` that supports the host's macOS version. Until one exists, those services are not available there; this is an upstream follow-up, not a Core workaround. Do not force a platform override or run the arm64 binary under a different key.
+
 ## Browser host prerequisite
 
 The candidate locks Playwright 1.63.0. [Playwright's current system requirements](https://playwright.dev/docs/intro) require macOS 14 (Sonoma) or newer. The tested macOS 11.7.11 host is therefore a legacy source-test host, not a supported current browser qualification host. A browser install dry run is availability metadata, not browser execution or a supported-platform pass.

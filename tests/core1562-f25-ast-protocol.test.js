@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { f25PowerShellParserSkip } from './helpers/core1562-f25-parser-gate.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
@@ -151,7 +152,7 @@ test('F25 invalid UTF8 retains original failure privately behind a closed diagno
   assert.equal(isF25AstRejection(failure), false);
 });
 
-test('F25 actual child rejects malformed input as infrastructure rather than source evidence', async () => {
+test('F25 actual child rejects malformed input as infrastructure rather than source evidence', { skip: f25PowerShellParserSkip }, async () => {
   const source = Buffer.from('$x = 1');
   const sha = createHash('sha256').update(source).digest('hex');
   const input = { schema: 'core1562.f25.ast-input.v1',
@@ -319,7 +320,7 @@ test('F25 negative transport SURROGATE owns frame bytes and rejects repeated inp
 });
 
 for (const fixture of F25_INFRASTRUCTURE_CASES)
-  test(`F25 actual fixed bootstrap infrastructure ${fixture.name} preserves failed outcome and private original boundary`, async () => {
+  test(`F25 actual fixed bootstrap infrastructure ${fixture.name} preserves failed outcome and private original boundary`, { skip: f25PowerShellParserSkip }, async () => {
     const source = await readFile(new URL('../scripts/verify-windows-managed-launcher-bootstrap.ps1', import.meta.url));
     const sha = createHash('sha256').update(source).digest('hex');
     const framed = Buffer.from(`${JSON.stringify({ schema: 'core1562.f25.ast-input.v1',

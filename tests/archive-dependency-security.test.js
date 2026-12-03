@@ -69,9 +69,12 @@ test("production archive dependencies are pinned to fixed releases", async () =>
   const lockfile = JSON.parse(await readFile(path.join(repoRoot, "package-lock.json"), "utf8"));
 
   assert.equal(manifest.dependencies.fflate, "0.8.3");
-  assert.equal(manifest.dependencies.tar, "7.5.22");
+  assert.equal(manifest.dependencies.tar, "8.1.0");
   assert.equal(lockfile.packages["node_modules/fflate"].version, "0.8.3");
-  assert.equal(lockfile.packages["node_modules/tar"].version, "7.5.22");
+  assert.equal(lockfile.packages["node_modules/tar"].version, "8.1.0");
+  // #2051: cross-spawn below 7.1.0 is affected by GHSA-ghv9-86vm-4v8m.
+  const [major, minor] = lockfile.packages["node_modules/cross-spawn"].version.split(".").map(Number);
+  assert.ok(major > 7 || (major === 7 && minor >= 1), "cross-spawn must be 7.1.0 or later");
 });
 
 test("zip extraction preserves valid content without allowing traversal outside the destination", async () => {

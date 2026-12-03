@@ -304,7 +304,12 @@ test("owned unavailable endpoint disposes a held loopback socket within its boun
   socket.destroy();
 });
 
-test("ConPTY helper reports cleanup over a primary failure and proves cleanup on success", async () => {
+// The probe is a Python script; Windows installs it as `python`, Linux/macOS usually only provide `python3`.
+const conptyProbePython = ["python3", "python"].find((candidate) => spawnSync(candidate, ["-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)"], { encoding: "utf8" }).status === 0);
+
+test("ConPTY helper reports cleanup over a primary failure and proves cleanup on success", {
+  skip: conptyProbePython ? false : "no Python 3.8+ interpreter (python3 or python) on PATH for the ConPTY probe",
+}, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "conpty-python-"));
   const packageRoot = path.join(root, "winpty");
   await writeFile(path.join(root, "__placeholder__"), "");
@@ -322,7 +327,7 @@ test("ConPTY helper reports cleanup over a primary failure and proves cleanup on
     "    @staticmethod",
     "    def spawn(*args, **kwargs): return Process()",
   ].join("\n"));
-  const invoke = (waitResult, cleanupFailure) => spawnSync("python", ["-c", [
+  const invoke = (waitResult, cleanupFailure) => spawnSync(conptyProbePython, ["-c", [
     "import importlib.util, os, sys",
     `spec = importlib.util.spec_from_file_location('probe', r'${path.join(repoRoot, "scripts", "verify-operator-tui-conpty.py").replaceAll("\\", "\\\\")}')`,
     "probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)",

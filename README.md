@@ -10,30 +10,116 @@ Service Lasso installs, configures, starts, and monitors local services for you.
 
 Use it to bring up a local app stack or ship supporting services with a Node, web, or desktop app. Manage native service processes through the UI, CLI, or HTTP API.
 
-## Try it
+## Start the recommended stack from a clone
 
-You need **Node.js 22+**, **npm**, **Git**, and internet access to download service releases. The first start takes longer while those downloads complete.
+Install **Node.js 22.12+**, **npm**, and **Git**. Internet access is needed for
+service releases on the first start. Core itself does not require Go.
 
 ```sh
-git clone --branch develop https://github.com/service-lasso/service-lasso.git
+git clone --single-branch --branch develop https://github.com/service-lasso/service-lasso.git
 cd service-lasso
 npm ci
-npm run demo
+npm start
 ```
 
-The normal runtime starts enabled services automatically. Use `npm start -- --noautostart` when you only want the runtime API for this launch; the Service Admin **Settings → Startup** preference controls the default for future launches.
+Keep this terminal open. This builds Core and uses its owned baseline startup to
+install/configure the recommended services from `services/`, with persistent data
+in `workspace/`. The API defaults to **http://127.0.0.1:17883** with a fixed port;
+a conflicting listener is an error. Startup reports the actual API URL. First-use downloads can take several minutes. Unsupported provider
+artifacts are explicitly skipped; this is the real managed stack, not a fixture.
 
-Open **[Service Admin](http://127.0.0.1:17700/)**. If first-run setup appears, complete it and save the recovery information it provides. [First-run help →](docs/quick-start.md)
+Open **[Service Admin](http://127.0.0.1:17700/)** using the reported endpoint if it
+was allocated differently. Complete first-run setup and privately save its
+credentials and recovery information. Regular services wait for onboarding.
+Successful setup resumes the selected prepared baseline services automatically
+in the same runtime; no manual restart is needed. Saved autostart settings govern
+subsequent ordinary Core starts; they do not widen this managed baseline selection.
+`--noautostart` keeps this launch API-only. Use Admin to inspect
+any service-specific prerequisites or failures. Once running, try the [Echo service](http://127.0.0.1:4010/).
+[First-run help →](docs/quick-start.md)
 
-Once setup is complete and services are running, open the [Echo demo](http://127.0.0.1:4010/). Find `echo-service` in Service Admin to inspect its status and logs, then try stopping and starting it.
-
-To stop the demo, run this from the same folder in another terminal:
+From another terminal in the same checkout:
 
 ```sh
-npm run demo:stop
+npm run status
+npm stop
+npm start
+# Or restart the same workspace in one foreground command:
+npm restart
 ```
 
-[How Service Lasso, Secrets Broker, and templates fit together →](docs/understand-service-lasso.md)
+Ctrl+C in the start terminal also shuts down the owned runtime. Stop/restart use
+Core's workspace ownership checks and retain data. Use the same
+`SERVICE_LASSO_WORKSPACE_ROOT` (and `SERVICE_LASSO_SERVICES_ROOT` if customized)
+for every command. `SERVICE_LASSO_PORT` changes the API port; point clients at that
+actual URL. Explicit root flags, for example `npm start -- --port 18080`, also work.
+The separate [demo commands](docs/demo/README.md) use their own demo workspace.
+
+If that fixed API port is occupied (including by another application), startup
+reports `service=runtime-api phase=port_selection` and fails without stopping or
+adopting the listener. Choose an unused port explicitly, for example
+`npm start -- --port 18080` or `SERVICE_LASSO_PORT=18080 npm start` in a
+Bash-compatible shell. Set the same port for `npm restart` and keep the same workspace
+for every command. The installed CLI and TUI find its running Core.
+Do not delete another instance's workspace or stop an unrelated process to clear
+this conflict.
+
+Baseline failures name the service, lifecycle action, observed startup phase and a
+safe reason (for example `phase=health_check reason=required_readiness_failed`).
+`github_release_metadata_rate_limited` means wait for the public API limit to
+reset before retrying. An unclassified failure reports `<action>_failed` rather
+than exposing exception text. Startup stops at the first failure and rolls back
+its owned work; later services have not been proved running. Inspect that
+service's private diagnostics in the same workspace before retrying.
+
+## CLI and TUI for that same instance
+
+Core prepares the pinned `@tui` and `@cli` releases during baseline startup.
+It launches each installed binary in your terminal on demand. The CLI release
+supports Windows x64 and Linux x64.
+
+Run the TUI from the same checkout and workspace environment as Core:
+
+```sh
+node dist/cli.js tui
+```
+
+`npm run tui` is an alias for this command. The launcher finds the Core instance
+for the selected workspace, including on a custom port. On Linux with an
+onboarded Core running under the same user, it opens Stack automatically.
+For remote sign-in, use `node dist/cli.js tui --connect`, confirm the HTTPS target,
+then enter the OAuth bearer credential in the masked field. Existing named
+profiles, explicit URLs and environment credentials are also supported.
+
+To list services from the same checkout, run:
+
+```sh
+node dist/cli.js cli operator services
+```
+
+`npm run cli -- operator services` invokes the same installed binary. On Linux,
+the local CLI signs in automatically after onboarding and credential
+acknowledgement when both processes run under the same user. Use `--core-url`
+or `--connection` to select a different instance. When you set custom services
+or workspace roots, export them in both the startup and operator terminals.
+Use Arrow keys, Tab and Enter to navigate the attached TUI, then `q` to quit.
+
+### Release-backed client providers
+
+`service-lasso tui` and `service-lasso cli` are available when Core's package
+command is on `PATH`. The launcher checks that the installed binary matches
+the checked-in release tag, platform and archive checksum.
+
+## API-only development alternate
+
+```sh
+npm start -- --noautostart
+# Or invoke the explicit serve entrypoint with your own port:
+npm run serve -- --noautostart --port 18080
+```
+
+The opt-out skips service startup for this launch and preserves the saved
+startup preference. `npm run dev` retains the development server flow.
 
 ## Make it yours
 

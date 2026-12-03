@@ -57,6 +57,14 @@ test("bootstrapBaselineServices installs, configures, and starts baseline servic
     await writeExecutableFixtureService(servicesRoot, "@serviceadmin", {
       depend_on: ["@node"],
     });
+    await writeExecutableFixtureService(servicesRoot, "@tui", {
+      role: "provider",
+      healthcheck: null,
+    });
+    await writeExecutableFixtureService(servicesRoot, "@cli", {
+      role: "provider",
+      healthcheck: null,
+    });
 
     const result = await bootstrapBaselineServices({
       servicesRoot,
@@ -64,13 +72,14 @@ test("bootstrapBaselineServices installs, configures, and starts baseline servic
       version: "test-version",
     });
 
-    assert.deepEqual(result.requestedServiceIds, ["@archive", "@java", "@localcert", "@nginx", "@traefik", "@node", "@python", "@secretsbroker", "echo-service", "@serviceadmin"]);
-    assert.deepEqual(result.serviceOrder, ["@archive", "@java", "@localcert", "@nginx", "@node", "@python", "@secretsbroker", "@serviceadmin", "@traefik", "echo-service"]);
-    assert.equal(result.services.length, 10);
+    assert.deepEqual(result.requestedServiceIds, ["@archive", "@java", "@localcert", "@nginx", "@traefik", "@node", "@python", "@secretsbroker", "echo-service", "@serviceadmin", "@tui", "@cli"]);
+    assert.deepEqual(result.serviceOrder, ["@archive", "@cli", "@java", "@localcert", "@nginx", "@node", "@python", "@secretsbroker", "@serviceadmin", "@traefik", "@tui", "echo-service"]);
+    assert.equal(result.services.length, 12);
 
     for (const service of result.services) {
       assert.equal(service.status, "completed");
-      const expectedActions = service.serviceId === "@archive" || service.serviceId === "@python"
+      const provider = ["@archive", "@python", "@tui", "@cli"].includes(service.serviceId);
+      const expectedActions = provider
         ? ["install:completed", "config:completed", "start:skipped"]
         : ["install:completed", "config:completed", "start:completed"];
       assert.deepEqual(
@@ -80,7 +89,7 @@ test("bootstrapBaselineServices installs, configures, and starts baseline servic
       const state = getLifecycleState(service.serviceId);
       assert.equal(state.installed, true, `${service.serviceId} installed`);
       assert.equal(state.configured, true, `${service.serviceId} configured`);
-      assert.equal(state.running, service.serviceId !== "@archive" && service.serviceId !== "@python", `${service.serviceId} running`);
+      assert.equal(state.running, !provider, `${service.serviceId} running`);
     }
 
     const rerun = await bootstrapBaselineServices({

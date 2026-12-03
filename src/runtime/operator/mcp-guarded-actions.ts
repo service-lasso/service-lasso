@@ -142,6 +142,7 @@ interface StoredConfirmation {
   clientId: string;
   targetFingerprint: string;
   parameterFingerprint: string;
+  parameters?: McpGuardedActionParameters;
   planFingerprint: string;
   liveTargetFingerprint: string;
   semanticTargetFingerprint: string;
@@ -660,6 +661,7 @@ export async function invokeMcpGuardedAction(input: {
             liveTargetFingerprint,
             semanticTargetFingerprint,
             parameterFingerprint,
+            parameters: normalized,
             planFingerprint,
             contextFingerprint,
             correlationId,
@@ -1026,6 +1028,7 @@ async function issueConfirmation(input: {
   liveTargetFingerprint: string;
   semanticTargetFingerprint: string;
   parameterFingerprint: string;
+  parameters: McpGuardedActionParameters;
   planFingerprint: string;
   contextFingerprint: string;
   correlationId: string;
@@ -1045,6 +1048,7 @@ async function issueConfirmation(input: {
     liveTargetFingerprint: input.liveTargetFingerprint,
     semanticTargetFingerprint: input.semanticTargetFingerprint,
     parameterFingerprint: input.parameterFingerprint,
+    parameters: input.parameters,
     planFingerprint: input.planFingerprint,
     contextFingerprint: input.contextFingerprint,
     phraseHash: fingerprint(phrase),
@@ -1332,6 +1336,34 @@ async function readState(workspaceRoot: string, statePath: string): Promise<Guar
     throw new McpGuardedActionError("guarded_action_state_invalid", "Guarded action state is invalid.");
   }
   return state as GuardedActionState;
+}
+
+/** Recover only server-held inputs for the typed v2 executor. Claim and full
+ * current source revalidation remain owned by the normal guarded executor. */
+export async function readGuardedConfirmationParameters(input: {
+  workspaceRoot: string;
+  authorization: McpHttpAuthorization;
+  action: McpGuardedActionName;
+  confirmationId: string;
+  confirmationPhrase: string;
+}): Promise<McpGuardedActionParameters> {
+  const statePath = guardedActionStatePath(input.workspaceRoot);
+  return await withStateLock(statePath, async () => {
+    const state = await readState(input.workspaceRoot, statePath);
+    const record = state.confirmations.find(entry => entry.id === input.confirmationId);
+    if (!record || record.action !== input.action || record.actorId !== input.authorization.actor.actorId ||
+        record.clientId !== input.authorization.actor.clientId || record.status === "expired" ||
+        !Number.isFinite(Date.parse(record.expiresAt)) || Date.parse(record.expiresAt) <= Date.now() ||
+        record.phraseHash !== fingerprint(input.confirmationPhrase) || !record.parameters ||
+        record.parameterFingerprint !== fingerprint(record.parameters)) {
+      throw new McpGuardedActionError("confirmation_not_found", "The original guarded input binding is unavailable.");
+    }
+    const parameters = normalizeParameters(input.action, record.parameters);
+    if (fingerprint(parameters) !== record.parameterFingerprint) {
+      throw new McpGuardedActionError("confirmation_parameter_mismatch", "The original guarded input binding is invalid.");
+    }
+    return parameters;
+  });
 }
 
 function isStoredConfirmation(value: unknown): value is StoredConfirmation {

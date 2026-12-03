@@ -1,5 +1,59 @@
 # Project Intent
 
+Development #2023 / AC-1994-14 pins the published TUI Details and Logs release
+for Windows/Linux and verifies its real private default-stack use from the
+actual checkout, preserving Cabinet and existing credential boundaries.
+
+Development #2019 / AC-1994-13 replaces the operator/v2 empty Logs stub with
+actual bounded timestamped runtime output for the selected service.
+
+Development #2016 / AC-1994-12 provides a shared real default-stack E2E helper
+for the TUI and Service Admin pinned-release update flows, including exact
+artifact verification, same-generation health, and owned cleanup.
+
+Development #2015 / AC-1994-11 adds explicit in-place release updates for the
+pinned CLI and TUI through Core, Service Admin and TUI. Source pins remain the
+bootstrap baseline. The running Core prepares and activates the selected local
+client release without restarting managed services.
+
+Development #2013 / AC-1994-10 updates the default on-demand TUI provider to
+the published Windows and Linux candidate for Stack readiness, uptime, and
+actions. The installed Linux client uses the existing private operator session.
+
+Development #2011 / AC-4CG.2011 aligns only the real-app E2E verifier with same-generation automatic post-bootstrap baseline startup. Preserve real health/reachability, optional sample start, Broker restart and owner-bound reverse cleanup; no production behavior changes.
+
+Development #2007 / AC-4CG.2007 resumes the original prepared managed baseline after successful first-run vault and protected auth provisioning, on its existing generation/allocation. No manual restart, opt-out or optional-service expansion, credential acknowledgement, publication or deployment.
+
+
+## Clone-to-managed-stack startup (#1979, #1983)
+
+Development AC-4CG.1979 makes root npm start use existing owned baseline startup with repo services, persistent workspace and fixed loopback API 17883. Admin first-run security and explicit API-only opt-out remain intact. Root stop/restart/status use the same workspace. CLI/TUI remain attached on-demand tools; source startup requires no Go. No publication, deployment, release admission or existing-instance adoption is authorized. AC-4CG.1983 adds service/action/phase/closed-reason failure attribution and explicit fixed-port recovery guidance while preserving foreign listeners and secure first-run.
+
+Source operator clients resolve an owned running workspace before selecting an
+implicit endpoint. The TUI confirms an interactive target and accepts an
+in-memory credential when sign-in is required. Stack runtime intent reports
+first-run gating, daemon expectations and provider preparation from Core state
+(#1985, Stack Runtime Amendment AC-SR-6/7).
+
+The operator CLI and TUI move to release-backed service providers @cli and @tui. Each client repository owns its service manifest and binary archives. Core launches the installed provider on demand and resolves its owning workspace endpoint. SPEC-1994 adds the launcher; #1992 binds the exact published inputs and retires client source builds.
+
+Development #2009 completes the CLI cutover with its published Windows and
+Linux archives and the existing Linux private operator session after onboarding
+and acknowledgement (SPEC-1994, SPEC-2001). Both clients remain on demand.
+
+## Source-checkout operator tools (#1977)
+
+Development source-only AC-4CG.1977 adds explicit root CLI/TUI setup and launch from the Core checkout using exact reviewed sources. Existing release staging/admission remains unchanged. No runtime data, service catalog or deployment changes.
+
+## Stack Monitor real HTTP graph slice (#1973)
+
+Development adds only the selected HEALTH-CHECK-SAMPLES-AMENDMENT AC-HCS-1..6.
+The clean isolated worktree was supplied detached at current develop 8ea20e0;
+its issue branch starts at that exact develop commit (GOV-10 isolation exception).
+Use runtime-owned passive bounded samples from existing monitor probes; preserve
+probe admission, closed DTOs and release boundaries. Broad #1973 stays open.
+
+
 ## Service environment isolation documentation (#1837)
 
 Development documentation under SPEC-002 AC-4CE.1 clarifies service-local env
@@ -1718,3 +1772,29 @@ Full direct+actualforest tests cover constructor import in root/return/for/arrow
 #1562 complete B intent selected for connected source implementation: fresh DIFFERENT wholeab1 review INTENT_GO report1000D06A5BFBBC9238CBDC3A96204248762BE4E99CDDF7FB4730F535AB4776C8/coverage97D951386EFA846D769C95ED4237B3301E8DE721932F4CB9D23F1110697C39A4 covers all six proposal/map paths. Parent selects actual public SDK ownedTransport plus runner/verifier/native entry/build/Windows borrowed-original job/Linux distinct controller-pidfd/fixed fd3 barrier/finite actor-cost/T0–T7 body under CORE1562_OWNED_STDIO_FAMILY_INTENT.md. Helpers must be connected, no fake factory/unused closure/activation bypass; actual source/kernel/resource qualification remains failclosed and prior774 sourceGO does not qualify new body. Complete coherent bundle requires immediate commit/push freeze and fresh DIFFERENT ENTIRE cumulative source review. No local target execution until pending owner infrastructure decision and applicable actual-input admission; no new kill/deadline/host/permission/publication authority.
 
 #1562 development infrastructure trust choice SELECTED by actual release-owner answer (2026-10-16): Use trusted development infrastructure (Recommended), referring to BUILD-TEST-BOOTSTRAP-TRUST-CHOICE-20261016.md SHA02BE1D1E1B1DAB295B4814EE164FE7F82529B6FA1EB581E0FB49DD92BD8F80B7. Existing local Windows shell/installed tools and GitHub-hosted runners may perform exact reviewed development install/build/test/package and external acceptance orchestration without first building product-style ROOT for those infrastructure tools. Ordinary exit/stdout/stderr/source/tool records are development observations, NOT complete native-handle/loaded-input custody or product ROOT. Product principal/provider/native/source/capacity/borrower checks, actual Windows/Linux operator/consumer acceptance, exact-byte Core integration and protected qualified Development publication remain mandatory; no flags, permissions, deadlines, tests, GA or deployment are waived. Parent owns reviewed774 first pure3 verification; current connected B WIP is not reviewed774 and remains unexecuted until its applicable source review/actual input qualification. This resolves the initial infrastructure execution cycle only, not unfinished native constructors or qualification.
+
+
+## Core #1921 shared ordinary operator E2E fixture
+
+Active SPEC-1921-OPERATOR-E2E-FIXTURE / E2E-FIXTURE-1..4 owns scripts/operator-e2e-fixture*.mjs and tests/operator-e2e-fixture.test.js. Exact selected Core source build or separately labeled hash-bound unqualified artifact, private actual token, loopback direct-server smoke and awaited teardown. Reuses shipped lifecycle peer initialization pattern. CLI/TUI ordinary E2E remain separate from #1681/native/package/release qualification; no API fabrication.
+
+
+## Core #1923 ordinary source API lifecycle E2E
+
+Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-source-e2e-lifecycle.test.js only plus issue mappings. Actual Linux file/process five-action effects, genuine ephemeral JWKS OAuth denial/replay and RUNNING control identity preservation; safe private direct API initialization/teardown. Native/template/v2/package/release claims excluded.
+
+
+## Core #1925 ordinary Windows fixture portability
+
+Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
+
+Core #2001 / SPEC-2001 adds Linux same-OS-owner generation-bound local TUI sessions after actual secure setup and credential acknowledgement; explicit remote authentication and first-run gates remain authoritative.
+
+#1991 Development: SPEC-002 AC-4CG.1991 binds generation-owned Admin upstream to the matching current endpoint allocation and projects both API environment names at launch/restart. Remove fixed17883 manifest overrides; preserve unrelated callers and secure onboarding. Owned pinned Admin read-only identity/setup proof precedes integrated browser mutations.
+
+Development #2020 / AC-4CG.2020 projects live bounded service details for the existing operator view.
+
+Core #2025 / AC-4CG.2025 completes typed operator form reads for the five TUI
+journeys and composes their read disclosure and mutation availability with the
+existing canonical guarded owners. Actual private-stack TUI proof follows the
+source tests and reviewed merge.

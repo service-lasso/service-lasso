@@ -1,3 +1,9 @@
+import type { OperatorV2Availability } from "./operator-v2.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
+import { startLocalTuiSessionServer, verifyLocalTuiSession } from "../runtime/auth/local-tui-session.js";
+import { validateServiceId } from "../runtime/discovery/validateManifest.js";
+import { HttpCheckSampleRecorder } from "../runtime/health/samples.js";
 import { observeFixtureStartupPath, observeFixtureStartupDiscovery, withFixtureStartupPathForTests, type FixtureStartupPathHook } from "../runtime/startup/fixture-path-observation.js";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { once } from "node:events";
@@ -32,6 +38,23 @@ import {
   createDashboardSummaryResponse,
 } from "./routes/dashboard.js";
 import { createOperatorNotificationsResponse } from "./routes/operator-notifications.js";
+import {
+  buildOperatorV2Detail,
+  buildOperatorV2Discovery,
+  buildOperatorV2Cancel,
+  buildOperatorV2LifecycleAvailabilityFromActions,
+  buildOperatorV2LifecycleAvailabilityReady,
+  buildOperatorV2Operation,
+  buildOperatorV2Preview,
+  buildOperatorV2GraphPage,
+  buildOperatorV2EmptyPage,
+  operatorV2Effects,
+  buildOperatorV2Readback,
+  buildOperatorV2ServicesPage,
+  operatorV2ActionFromPhrase,
+  operatorV2ActionToGuarded,
+  operatorV2Envelope,
+} from "./operator-v2.js";
 import type { DiscoveredService } from "../contracts/service.js";
 import { discoverServices } from "../runtime/discovery/discoverServices.js";
 import { DependencyGraph, createServiceRegistry } from "../runtime/manager/DependencyGraph.js";
@@ -46,6 +69,7 @@ import {
 } from "../runtime/lifecycle/actions.js";
 import { prepareAndStartService, type PreparedStartSkipReason } from "../runtime/lifecycle/prepareStart.js";
 import { buildInstallArtifactCandidateBinding } from "../runtime/setup/acquire.js";
+import { artifactCommandArchitectureMismatch } from "../runtime/setup/executable-architecture.js";
 import {
   buildServiceMutationDefinitionBinding,
   buildServiceMutationDefinitionRevision,
@@ -117,6 +141,7 @@ import {
 } from "../runtime/auth/local-auth-store.js";
 import {
   FIRST_RUN_VAULT_FIELD_NAMES,
+  LOCAL_ADMIN_TOKEN_HEADER,
   LOCAL_OPERATOR_SECRET_KV_PATH,
 } from "../runtime/auth/local-auth-constants.js";
 import { parseLocalAuthValidateInput, validateLocalAuth } from "../runtime/auth/local-auth-validate.js";
@@ -124,6 +149,7 @@ import {
   bootstrapLocalVault,
   isSetupBootstrapAllowed,
   readRuntimeSetupStatus,
+  shouldBlockNormalAutostart,
   toPublicRuntimeSetupStatus,
 } from "../runtime/setup/first-run.js";
 import {
@@ -194,6 +220,7 @@ import type {
   McpGuardedActionPlan,
 } from "../runtime/operator/mcp-guarded-actions.js";
 import {
+  readGuardedConfirmationParameters,
   guardedActionPolicy,
   assertMcpGuardedActionAuthorization,
   invokeMcpGuardedAction,
@@ -203,6 +230,7 @@ import {
   type McpGuardedActionInput,
 } from "../runtime/operator/mcp-guarded-actions.js";
 import {
+  readPassiveMcpOperations,
   McpOperationError,
   McpOperationService,
   isSafelyCancellableMcpAction,
@@ -229,6 +257,7 @@ import {
   createMcpProtectedResourceMetadata,
   mcpPolicyErrorBody,
   requiredMcpScopesForRequest,
+  resolveMcpOAuthConfiguration,
   resolveMcpOperatingMode,
   resolveMcpStdioAuthorization,
   type McpHttpAuthorization,
@@ -299,6 +328,9 @@ import { isProviderRole } from "../runtime/roles.js";
 import {
   bootstrapBaselineServices,
   DEFAULT_BASELINE_SERVICE_IDS,
+  isSetupBootstrapService,
+  serviceArtifactSupportsHostPlatform,
+  shouldStartService,
   type BootstrapBaselineResult,
 } from "../runtime/cli/bootstrap.js";
 import type { LifecycleAction, LifecycleActionResult } from "../runtime/lifecycle/types.js";
@@ -337,6 +369,7 @@ import {
 } from "../runtime/setup/steps.js";
 import { listServiceActionRuns, parseServiceActionRunRequest, runServiceAction } from "../runtime/actions/runs.js";
 import {
+  actorHasPermission,
   enforcePermission,
   isPermissionGateError,
   permissionActorFromRuntimeAuth,
@@ -420,6 +453,7 @@ import {
   listServiceUpdateStates,
 } from "../runtime/updates/actions.js";
 import { checkServiceUpdate } from "../runtime/updates/check.js";
+import { checkPinnedOperatorRelease, installPinnedOperatorRelease, PinnedOperatorReleaseError } from "../runtime/updates/pinned-operator-release.js";
 import { readServiceUpdateState } from "../runtime/updates/state.js";
 import {
   getServiceCatalogPackage,
@@ -544,6 +578,7 @@ export interface ApiServerOptions {
 type McpAuthorizationAuditProjection = Omit<AppendAuditEventInput, "workspaceRoot" | "serviceRoot">;
 
 interface RuntimeShutdownSlot {
+  stopping?: boolean;
   invoke: (() => Promise<void>) | null;
 }
 
@@ -568,7 +603,10 @@ interface ApiRequestTelemetryState {
 }
 
 interface ApiRouteConfig extends RuntimeConfig {
+  healthCheckSamples: HttpCheckSampleRecorder;
+  runtimeStartedMonotonic: number;
   bindHost: string;
+  baselineServiceIds: ReadonlySet<string> | null;
   features: {
     autostart: boolean;
     monitor: boolean;
@@ -1491,7 +1529,7 @@ function isUnauthenticatedRuntimeRoute(method: string, pathname: string): boolea
 }
 
 function isMcpOwnedAuthenticationRoute(pathname: string): boolean {
-  return pathname === "/api/mcp" || pathname === MCP_PROTECTED_RESOURCE_METADATA_PATH || pathname === "/api/operator/lifecycle/reconciliation-context";
+  return pathname === "/api/mcp" || pathname === MCP_PROTECTED_RESOURCE_METADATA_PATH || pathname === "/api/operator/v2/reconciliation-context";
 }
 
 function writeMcpPolicyError(response: ServerResponse, error: McpHttpPolicyError): void {
@@ -2104,8 +2142,9 @@ function parseDurableLifecycleOperationBody(input: unknown): {
 }
 
 function durableLifecycleOperationError(error: unknown): ApiError | null {
-  if (!(error instanceof McpGuardedActionError) && !(error instanceof McpOperationError)) return null;
-  const code = error.code;
+  const candidate = error && typeof error === "object" ? error as { code?: unknown; message?: unknown } : null;
+  if (!candidate || typeof candidate.code !== "string") return null;
+  const code = candidate.code;
   const statusCode = code === "authorization_required" ? 401
     : code === "forbidden" || code === "insufficient_profile" || code === "insufficient_scope" || code === "mcp_read_only_mode" ? 403
       : code === "operation_not_found" ? 404
@@ -2113,7 +2152,7 @@ function durableLifecycleOperationError(error: unknown): ApiError | null {
           : code === "operation_capacity" ? 429
             : code.endsWith("_unavailable") || code.endsWith("_state_invalid") || code === "mcp_operation_audit_unavailable" || code === "mcp_audit_unavailable" ? 503
               : 400;
-  return new ApiError(code, statusCode, error.message);
+  return new ApiError(code, statusCode, typeof candidate.message === "string" ? candidate.message : code);
 }
 
 async function authorizeDurableLifecycleOperationRequest(
@@ -2121,6 +2160,7 @@ async function authorizeDurableLifecycleOperationRequest(
   response: ServerResponse,
   auth: RuntimeAuthPolicyStatus,
   config: ApiRouteConfig,
+  throwPolicyErrors = false,
 ): Promise<McpHttpAuthorization | null> {
   try {
     const mode = assertMcpTransportEnabled(config.mcpHttpIdentity);
@@ -2131,11 +2171,47 @@ async function authorizeDurableLifecycleOperationRequest(
     return authorization;
   } catch (error) {
     if (error instanceof McpHttpPolicyError) {
+      if (throwPolicyErrors) throw error;
       writeMcpPolicyError(response, error);
       return null;
     }
     throw error;
   }
+}
+
+async function authorizeOperatorV2LifecycleRequest(
+  request: IncomingMessage,
+  response: ServerResponse,
+  auth: RuntimeAuthPolicyStatus,
+  config: ApiRouteConfig,
+  throwPolicyErrors = false,
+): Promise<McpHttpAuthorization | null> {
+  if (!resolveMcpOAuthConfiguration(config.mcpHttpIdentity).enabled && auth.request.local && auth.actor.authenticated && (auth.actor.kind === "local-root" || auth.actor.kind === "local-token")
+      && (!request.headers.authorization || hasPrivateOperatorBearer(request, auth, config))) {
+    return {
+      actor: {
+        kind: auth.actor.kind,
+        actorId: auth.actor.actorId ?? "local-operator",
+        clientId: "service-lasso-tui",
+        scopes: ["service-lasso:read", "service-lasso:lifecycle:write", "service-lasso:config:write", "service-lasso:update:write"],
+        permissionProfile: "administrator",
+      },
+    } as unknown as McpHttpAuthorization;
+  }
+  return authorizeDurableLifecycleOperationRequest(request, response, auth, config, throwPolicyErrors);
+}
+
+function operatorSessionBinding(config: ApiRouteConfig) {
+  return {
+    workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot),
+    generationId: config.runtimeGenerationId ?? "",
+  };
+}
+
+function hasPrivateOperatorBearer(request: IncomingMessage, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig): boolean {
+  const token = request.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i)?.[1];
+  return Boolean(token && auth.actor.kind === "local-token" && !request.headers[LOCAL_ADMIN_TOKEN_HEADER]
+    && verifyLocalTuiSession(operatorSessionBinding(config), token, request));
 }
 
 async function authorizeDurableReconciliationContextRequest(
@@ -2163,7 +2239,7 @@ async function authorizeDurableReconciliationContextRequest(
           authorization,
           error.code,
           undefined,
-          "/api/operator/lifecycle/reconciliation-context",
+          "/api/operator/v2/reconciliation-context",
         );
       } catch (auditError) {
         writeMcpPolicyError(
@@ -2771,6 +2847,72 @@ async function buildLifecycleActionResponse(
   };
 }
 
+interface BaselineContinuationResponse {
+  action: "startAll";
+  ok: boolean;
+  results: { serviceId: string; ok: boolean }[];
+  skipped: { serviceId: string; reason: "already_running" | "not_installed" | "not_configured" | "dependency_not_ready" }[];
+}
+
+/** Resume selected daemons without repeating baseline materialization or setup. */
+export async function continuePreparedBaselineServices(
+  runtimeModel: RuntimeModel,
+  selectedServiceIds: ReadonlySet<string>,
+  options: {
+    workspaceRoot: string;
+    runtimeGenerationId?: string | null;
+    runtimeInstanceId?: string | null;
+    endpointAllocationPlan?: RuntimeEndpointAllocationPlan;
+  },
+): Promise<BaselineContinuationResponse> {
+  const results: BaselineContinuationResponse["results"] = [];
+  let failed = false;
+  const skipped: BaselineContinuationResponse["skipped"] = [];
+  const { workspaceRoot, runtimeGenerationId, runtimeInstanceId } = options;
+  const plannedPortsByService = options.endpointAllocationPlan
+    ? servicePortsFromEndpointAllocation(options.endpointAllocationPlan) : undefined;
+  for (const serviceId of runtimeModel.graph.getGlobalStartupOrder()) {
+    if (!selectedServiceIds.has(serviceId)) continue;
+    const service = runtimeModel.registry.getById(serviceId);
+    if (!service || service.manifest.enabled === false || isProviderRole(service.manifest)
+      || !serviceArtifactSupportsHostPlatform(service)) continue;
+    const lifecycle = getLifecycleState(serviceId);
+    if (!shouldStartService(service, lifecycle)) continue;
+    if (!lifecycle.installed || !lifecycle.configured || lifecycle.running) {
+      skipped.push({ serviceId, reason: lifecycle.running ? "already_running"
+        : !lifecycle.installed ? "not_installed" : "not_configured" });
+      continue;
+    }
+    const blockedDependency = runtimeModel.graph.getStartupOrder(serviceId).some((dependencyId) => {
+      const dependency = runtimeModel.registry.getById(dependencyId);
+      const state = getLifecycleState(dependencyId);
+      return !dependency || !state.installed || !state.configured
+        || (!isProviderRole(dependency.manifest) && !state.running);
+    });
+    if (blockedDependency) {
+      skipped.push({ serviceId, reason: "dependency_not_ready" });
+      continue;
+    }
+    try {
+      const result = await startService(service, runtimeModel.registry, {
+        workspaceRoot, runtimeGenerationId, runtimeInstanceId,
+        allocationRevision: options.endpointAllocationPlan?.allocationId,
+        plannedPorts: plannedPortsByService?.[serviceId],
+      });
+      await writeServiceState(service, result.state);
+      results.push({ serviceId, ok: result.ok });
+    } catch {
+      // Failures already recorded by the lifecycle remain available to Admin.
+      // Do not include arbitrary exception text or invalidate onboarding.
+      failed = true;
+      results.push({ serviceId, ok: false });
+      await writeServiceState(service, getLifecycleState(serviceId)).catch(() => undefined);
+    }
+  }
+  return { action: "startAll", ok: !failed && results.every((result) => result.ok)
+    && !skipped.some((entry) => entry.reason !== "already_running"), results, skipped };
+}
+
 async function executeRuntimeOrchestrationAction(
   action: "startAll" | "stopAll" | "autostart" | "reload",
   runtimeModel: RuntimeModel,
@@ -2973,6 +3115,22 @@ async function executeRuntimeOrchestrationAction(
   };
 }
 
+// Start resolves required broker refs from a running Secrets Broker and fails
+// closed ("required broker refs are unresolved (...:degraded)") when it cannot
+// reach one. Report that as a start blocker up front so lifecycle availability
+// and preview do not advertise a start that is certain to be refused.
+function requiredBrokerRefsWithoutRunningBroker(service: DiscoveredService): string | null {
+  const broker = service.manifest.broker;
+  if (!broker?.enabled || service.manifest.id === SECRETSBROKER_SERVICE_ID) return null;
+  const required = [
+    ...(broker.imports ?? []).filter((entry) => entry.required === true).map((entry) => entry.ref),
+    ...(broker.exports ?? []).filter((entry) => entry.required === true).map((entry) => entry.ref),
+  ];
+  if (required.length === 0) return null;
+  if (getLifecycleState(SECRETSBROKER_SERVICE_ID).running) return null;
+  return `requires a running ${SECRETSBROKER_SERVICE_ID} to resolve required broker refs (${[...new Set(required)].sort().join(", ")}); complete setup bootstrap or start ${SECRETSBROKER_SERVICE_ID} first`;
+}
+
 function createMcpGuardedActionFacade(
   runtimeModel: RuntimeModel,
   config: RuntimeConfig & {
@@ -3066,7 +3224,18 @@ function createMcpGuardedActionFacade(
       const definitionBinding = await buildServiceMutationDefinitionBinding(service);
       definitionRevisions[serviceId] = definitionBinding.revision;
       templateDigestsByService[serviceId] = definitionBinding.templateDigests;
-      if (getLifecycleState(serviceId).installed) continue;
+      const brokerBlocker = requiredBrokerRefsWithoutRunningBroker(service);
+      if (brokerBlocker) blockers.push(`${serviceId} ${brokerBlocker}`);
+      const installedState = getLifecycleState(serviceId);
+      if (installedState.installed) {
+        const installedArtifact = installedState.installArtifacts.artifact;
+        const architectureMismatch = await artifactCommandArchitectureMismatch(
+          installedArtifact?.extractedPath,
+          installedArtifact?.command,
+        );
+        if (architectureMismatch) blockers.push(`${serviceId} installed ${architectureMismatch}`);
+        continue;
+      }
       const binding = await buildInstallArtifactCandidateBinding(service);
       if (!binding.executable) {
         blockers.push(`${serviceId} ${binding.reason ?? "install artifact blocked"}`);
@@ -4437,6 +4606,48 @@ async function runSecretsBrokerBootstrapStage<T>(
   }
 }
 
+function createDurableOperationService(config: ApiRouteConfig): McpOperationService {
+  return new McpOperationService({
+    workspaceRoot: config.workspaceRoot,
+    afterDurableClaim: config.mcpPolicyTestHooks?.afterDurableClaim,
+    afterCancellationAccepted: config.mcpPolicyTestHooks?.afterCancellationAccepted,
+    beforeTerminalStage: config.mcpPolicyTestHooks?.beforeTerminalStage,
+    recoverDetached: async (operation) => {
+      if (!operation.guardedExecutionId) {
+        return {
+          status: "unknown_after_crash",
+          phase: "unknown_after_crash",
+          progress: 100,
+          summary: "The durable operation has no persisted guarded execution result after runtime recovery.",
+        };
+      }
+      const completed = await readMcpGuardedActionExecution({
+        workspaceRoot: config.workspaceRoot,
+        executionId: operation.guardedExecutionId,
+        expectedCorrelationId: operation.correlationId,
+      });
+      if (!completed) {
+        return {
+          status: "unknown_after_crash",
+          phase: "unknown_after_crash",
+          progress: 100,
+          summary: "The durable operation has no authoritative guarded result after runtime recovery.",
+        };
+      }
+      return {
+        status: completed.status === "skipped" || completed.status === "replayed"
+          ? "skipped"
+          : completed.ok
+            ? "succeeded"
+            : "failed",
+        phase: completed.status === "replayed" ? "replayed" : "guarded_result_reconciled",
+        progress: 100,
+        summary: completed.summary,
+      };
+    },
+  });
+}
+
 async function routeRequestWithoutMutationCoordination(
   request: IncomingMessage,
   response: ServerResponse,
@@ -4456,7 +4667,8 @@ async function routeRequestWithoutMutationCoordination(
     localOperatorConfigured: localAuth.localOperatorConfigured,
     firstRunPending: localAuth.firstRunPending,
     credentialsAcknowledged: localAuth.credentialsAcknowledged,
-    verifyLocalSecret: localAuth.verifyLocalSecret,
+    verifyLocalSecret: provided => localAuth.verifyLocalSecret(provided)
+      || verifyLocalTuiSession(operatorSessionBinding(config), provided, request),
   });
   if (
     !isUnauthenticatedRuntimeRoute(method, url.pathname) &&
@@ -4617,9 +4829,527 @@ async function routeRequestWithoutMutationCoordination(
     return;
   }
 
-  if (request.method === "GET" && url.pathname === "/api/operator/lifecycle/reconciliation-context") {
-    const authorization = await authorizeDurableReconciliationContextRequest(request, response, auth, config);
-    if (!authorization) return;
+  if (url.pathname === "/api/operator/v2" || url.pathname.startsWith("/api/operator/v2/")) {
+    const requestId = randomUUID();
+    if ((request.method === "GET" || request.method === "POST") && url.pathname.startsWith("/api/operator/v2/operations/")) {
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+      if (!authorization) return;
+      const parts = url.pathname.split("/").filter(Boolean);
+      const operationId = decodeURIComponent(parts[4] ?? "");
+      const operationService = createDurableOperationService(config);
+      if (request.method === "POST" && parts.length === 6 && parts[5] === "cancel") {
+        const payload = await operationService.cancel(operationId, authorization);
+        const operation = buildOperatorV2Operation({
+          operationId: payload.operation.operationId,
+          action: payload.operation.action,
+          targetIds: payload.operation.targetIds,
+          status: payload.operation.status,
+          phase: payload.operation.phase,
+          outcome: payload.operation.outcome,
+          correlationId: payload.operation.correlationId,
+          createdAt: payload.operation.createdAt,
+          updatedAt: payload.operation.updatedAt,
+          expiresAt: payload.operation.expiresAt,
+          cancellationSupported: payload.operation.cancellationSupported,
+        });
+        writeJson(response, 200, operatorV2Envelope(buildOperatorV2Cancel(operation, payload.cancellation.result), requestId));
+        return;
+      }
+      if (request.method === "GET" && parts.length === 5) {
+        const payload = await operationService.get(operationId, authorization);
+        const operation = buildOperatorV2Operation({
+          operationId: payload.operation.operationId,
+          action: payload.operation.action,
+          targetIds: payload.operation.targetIds,
+          status: payload.operation.status,
+          phase: payload.operation.phase,
+          outcome: payload.operation.outcome,
+          correlationId: payload.operation.correlationId,
+          createdAt: payload.operation.createdAt,
+          updatedAt: payload.operation.updatedAt,
+          expiresAt: payload.operation.expiresAt,
+          cancellationSupported: payload.operation.cancellationSupported,
+        });
+        writeJson(response, 200, operatorV2Envelope(buildOperatorV2Readback(operation), requestId));
+        return;
+      }
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/discovery") {
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions), requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      const actor = permissionActorFromRuntimeAuth(auth);
+      if (!actorHasPermission(actor, "workspace:read")) {
+        throw new ApiError("permission_denied", 403, "Read permission is required.");
+      }
+      const ids = url.searchParams.getAll("serviceId");
+      let validIds = true;
+      try { ids.forEach(id => validateServiceId(id, "operator selection")); } catch { validIds = false; }
+      if ([...url.searchParams.keys()].some(key => key !== "serviceId") || ids.length > 25 ||
+          new Set(ids).size !== ids.length || !validIds) {
+        throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      }
+      const model = await loadRuntimeModel(config.servicesRoot);
+      if (ids.some(id => !model.registry.getById(id))) throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      const entitled = actorHasPermission(actor, "*");
+      const [operations, history, setupBlocked] = await Promise.all([
+        entitled ? readPassiveMcpOperations(config.workspaceRoot).catch(() => null) : Promise.resolve(null),
+        readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null),
+        config.baselineServiceIds && ids.some(id => config.baselineServiceIds?.has(id) && !isSetupBootstrapService(id))
+          ? readRuntimeSetupStatus({ workspaceRoot: config.workspaceRoot, bindHost: config.bindHost })
+            .then(shouldBlockNormalAutostart, () => undefined)
+          : undefined,
+      ]);
+      const observedAt = new Date();
+      const incidents: Array<{ at: string; serviceId: string; kind: "health_failed" | "operation_failed" | "operation_active" | "service_stopped" }> = [];
+      for (const item of history?.items ?? []) {
+        const serviceId = item.relatedTarget?.serviceId;
+        if (!serviceId || !ids.includes(serviceId) || item.visibility !== "visible") continue;
+        if (item.source !== "service" || !Number.isFinite(Date.parse(item.createdAt)) || Date.parse(item.createdAt) > observedAt.getTime()) continue;
+        if (item.dedupeKey.startsWith("service:health.unhealthy:") || item.dedupeKey.startsWith("service:health.degraded:")) {
+          incidents.push({ at: new Date(item.createdAt).toISOString(), serviceId, kind: "health_failed" });
+        } else if (item.dedupeKey.startsWith("service:lifecycle.failed:")) {
+          incidents.push({ at: new Date(item.createdAt).toISOString(), serviceId, kind: "operation_failed" });
+        }
+      }
+      for (const operation of operations ?? []) {
+        if (!Number.isFinite(Date.parse(operation.updatedAt)) || Date.parse(operation.updatedAt) > observedAt.getTime()) continue;
+        const active = ["queued", "running", "cancelling"].includes(operation.status);
+        if (!active && operation.status !== "failed") continue;
+        for (const serviceId of operation.targetIds.filter(id => ids.includes(id))) {
+          incidents.push({ at: new Date(operation.updatedAt).toISOString(), serviceId, kind: active ? "operation_active" : "operation_failed" });
+        }
+      }
+      for (const serviceId of ids) {
+        const lifecycle = getLifecycleState(serviceId);
+        const finished = Date.parse(lifecycle.runtime.finishedAt ?? "");
+        if (!lifecycle.running && lifecycle.runtime.lastTermination === "crashed" && Number.isFinite(finished) && finished <= observedAt.getTime()) {
+          incidents.push({ at: new Date(finished).toISOString(), serviceId, kind: "service_stopped" });
+        }
+      }
+      incidents.sort((a, b) => b.at.localeCompare(a.at));
+      writeJson(response, 200, operatorV2Envelope({
+        observedAt: observedAt.toISOString(),
+        coreUptimeMs: Math.max(0, Math.floor(performance.now() - config.runtimeStartedMonotonic)),
+        activeOperations: operations === null ? null : { scope: "workspace", count: operations.filter(op => ["queued", "running", "cancelling"].includes(op.status)).length },
+        rows: ids.map(serviceId => {
+          const lifecycle = getLifecycleState(serviceId);
+          const start = Date.parse(lifecycle.runtime.startedAt ?? "");
+          const service = model.registry.getById(serviceId);
+          return { serviceId,
+            stackIntent: service ? stackServiceIntent(service, lifecycle, config, setupBlocked) : undefined,
+            uptimeMs: lifecycle.running && Number.isFinite(start) ? Math.max(0, observedAt.getTime() - start) : null,
+            restartCount: lifecycle.runtime.metrics.launchCount > 0 || lifecycle.lastAction !== null ? lifecycle.runtime.metrics.restartCount : null,
+          };
+        }),
+        incidents: history === null || (entitled && operations === null) ? null : incidents.slice(0, 12),
+      }, requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/health-check-samples") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      await enforcePermission({
+        workspaceRoot: config.workspaceRoot,
+        actor: permissionActorFromRuntimeAuth(auth), permission: "workspace:read",
+        method: "GET", routeTemplate: "/api/operator/v2/health-check-samples", subject: "read_overview",
+      });
+      const ids = url.searchParams.getAll("serviceId");
+      let validIds = true;
+      try { ids.forEach(id => validateServiceId(id, "operator selection")); } catch { validIds = false; }
+      if ([...url.searchParams.keys()].some(key => key !== "serviceId") || ids.length < 1 || ids.length > 25 ||
+          new Set(ids).size !== ids.length || !validIds) {
+        throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      }
+      const model = await loadRuntimeModel(config.servicesRoot);
+      const selected = ids.map(id => model.registry.getById(id));
+      if (selected.some(service => !service)) throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      const env = collectRuntimeGlobalEnv(model.registry.list());
+      const observedAt = new Date();
+      writeJson(response, 200, operatorV2Envelope({
+        observedAt: observedAt.toISOString(), windowSeconds: 900,
+        rows: selected.map(service => config.healthCheckSamples.row(service!, getLifecycleState(service!.manifest.id), env, observedAt)),
+      }, requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/services") {
+      const runtimeModel = await loadRuntimeModel(config.servicesRoot);
+      const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
+        id: service.manifest.id,
+        name: service.manifest.name,
+        description: service.manifest.description,
+        definitionRevision: await buildServiceMutationDefinitionRevision(service),
+        generation: config.runtimeGenerationId ?? "generation-1",
+        modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
+        running: getLifecycleState(service.manifest.id).running,
+      })));
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2ServicesPage(services), requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/graph") {
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2GraphPage(), requestId));
+      return;
+    }
+    if (request.method === "GET" && ["/api/operator/v2/inbox", "/api/operator/v2/queue", "/api/operator/v2/audit"].includes(url.pathname)) {
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2EmptyPage(), requestId));
+      return;
+    }
+    if ((request.method === "GET" || request.method === "POST") && url.pathname.startsWith("/api/operator/v2/services/")) {
+      const pathParts = url.pathname.split("/").filter(Boolean);
+      const serviceId = decodeURIComponent(pathParts[4] ?? "");
+      const runtimeModel = await loadRuntimeModel(config.servicesRoot);
+      const service = runtimeModel.registry.getById(serviceId);
+      if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+      if (request.method === "GET" && pathParts.length === 6 &&
+          ["config-form", "setup-form", "action-form", "update-form", "removal-form"].includes(pathParts[5])) {
+        if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+          throw new ApiError("permission_denied", 403, "Workspace read permission is required.");
+        }
+        if ([...url.searchParams.keys()].length) throw new ApiError("invalid_request", 400, "Form queries are not supported.");
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        const generation = config.runtimeGenerationId ?? "generation-1";
+        let form;
+        switch (pathParts[5]) {
+          case "config-form": form = buildOperatorV2ConfigForm(service, revision, config.runtimeGenerationId ?? "operator-v2-epoch-1"); break;
+          case "setup-form": {
+            const stepIds = listSetupStepIds(service);
+            if (stepIds.length > 128) throw new ApiError("limit_exceeded", 400, "The setup form exceeds the operator limit.");
+            let authorization: McpHttpAuthorization | null = null;
+            try { authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true); }
+            catch (error) { if (!(error instanceof McpHttpPolicyError)) throw error; }
+            const grants: Record<string, OperatorV2Availability> = {};
+            const facade = createMcpGuardedActionFacade(runtimeModel, config);
+            for (const stepId of stepIds) {
+              try {
+                if (!authorization) {
+                  grants[stepId] = { supported: true, available: false, reasonCode: "permission_denied" };
+                  continue;
+                }
+                await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action: "setup_step_run" });
+                const plan = await facade.preflight("setup_step_run", { serviceId, stepId });
+                grants[stepId] = { supported: true, available: plan.executable, reasonCode: plan.executable ? null : plan.skippedReason === "setup_step_already_succeeded" ? "no_mutation_required" : "dependency_blocked" };
+              } catch (error) {
+                const permissionDenied = error instanceof McpGuardedActionError &&
+                  ["insufficient_profile", "insufficient_scope", "mcp_read_only_mode"].includes(error.code);
+                grants[stepId] = { supported: true, available: false, reasonCode: permissionDenied ? "permission_denied" : "source_unavailable" };
+              }
+            }
+            form = buildOperatorV2SetupForm(service, revision, getLifecycleState(serviceId), grants);
+            break;
+          }
+          case "action-form": form = buildOperatorV2ActionForm(service, revision); break;
+          case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readOperatorV2UpdateState(service)); break;
+          default: form = buildOperatorV2RemovalForm(service, revision, generation);
+        }
+        writeJson(response, 200, operatorV2Envelope(form, requestId));
+        return;
+      }
+      if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "logs") {
+        if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) {
+          throw new ApiError("permission_denied", 403, "Service diagnostic permission is required.");
+        }
+        const page = await readOperatorV2Logs(service,
+          getLifecycleState(serviceId).runtime.logs.runId, config.runtimeGenerationId ?? "", url.searchParams, config.workspaceRoot);
+        writeJson(response, 200, operatorV2Envelope(page, requestId));
+        return;
+      }
+      if (request.method === "GET" && pathParts.length === 6 && ["variables", "endpoints", "health-history", "history"].includes(pathParts[5])) {
+        writeJson(response, 200, operatorV2Envelope(buildOperatorV2EmptyPage(), requestId));
+        return;
+      }
+      if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "meta") {
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        writeJson(response, 200, operatorV2Envelope({
+          serviceId,
+          sourceRevision: revision,
+          favorite: false,
+          position: null,
+          availability: { supported: true, available: true, reasonCode: null },
+        }, requestId));
+        return;
+      }
+      if (pathParts.length === 6 && pathParts[5] === "lifecycle-availability") {
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        if (!authorization) return;
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        const facade = createMcpGuardedActionFacade(runtimeModel, config);
+        const actionAvailability: Record<string, { available: boolean; reasonCode: string | null }> = {};
+        for (const [name, action] of Object.entries(durableLifecycleOperationActions)) {
+          try {
+            await assertMcpGuardedActionAuthorization({
+              workspaceRoot: config.workspaceRoot,
+              operatingMode: "guarded",
+              authorization,
+              action,
+            });
+            const plan = await facade.preflight(action, { serviceId });
+            actionAvailability[name] = { available: plan.executable === true, reasonCode: plan.skippedReason };
+          } catch (error) {
+            actionAvailability[name] = {
+              available: false,
+              reasonCode: error instanceof McpGuardedActionError ? error.code : "dependency_blocked",
+            };
+          }
+        }
+        actionAvailability.reload = { available: false, reasonCode: "unsupported_capability" };
+        writeJson(response, 200, operatorV2Envelope(buildOperatorV2LifecycleAvailabilityFromActions(
+          serviceId,
+          revision,
+          config.runtimeGenerationId ?? "generation-1",
+          config.runtimeGenerationId ?? "operator-v2-epoch-1",
+          actionAvailability,
+        ), requestId));
+        return;
+      }
+      if (pathParts.length === 6 && pathParts[5] === "preview") {
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        if (!authorization) return;
+        const body = await readJsonBody(request) as { actionId?: unknown; definitionRevision?: unknown; expectedRevision?: unknown; input?: unknown };
+        if (typeof body?.actionId !== "string") throw new ApiError("invalid_request", 400, "actionId is required.");
+        const guardedAction = operatorV2ActionToGuarded(body.actionId);
+        if (!guardedAction) throw new ApiError("invalid_request", 400, "Unsupported actionId.");
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        if (body.definitionRevision !== revision || body.expectedRevision !== revision) {
+          throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
+        }
+        let parameters: McpGuardedActionParameters = { serviceId };
+        if (guardedAction === "setup_step_run") {
+          const input = body.input as Record<string, unknown> | null;
+          if (!input || typeof input !== "object" || Array.isArray(input) ||
+              Object.keys(input).sort().join(",") !== "force,includeManual,stepId,values" ||
+              typeof input.stepId !== "string" || typeof input.force !== "boolean" || typeof input.includeManual !== "boolean" ||
+              !input.values || typeof input.values !== "object" || Array.isArray(input.values) || Object.keys(input.values).length ||
+              input.force || input.includeManual) throw new ApiError("invalid_request", 400, "Unsupported setup input.");
+          parameters = { serviceId, stepId: input.stepId };
+        }
+        const facade = createMcpGuardedActionFacade(runtimeModel, config);
+        try {
+          const preview = await invokeMcpGuardedAction({
+            workspaceRoot: config.workspaceRoot,
+            operatingMode: "guarded",
+            authorization,
+            facade,
+            action: guardedAction as McpGuardedActionName,
+            parameters: { ...parameters, execute: false },
+          });
+          if (!preview.preflight.executable && typeof preview.preflight.skippedReason === "string"
+            && preview.preflight.skippedReason.endsWith("_preflight_blocked")) {
+            throw new ApiError(
+              "dependency_blocked",
+              409,
+              `The ${body.actionId} action is blocked: ${preview.preflight.effects.join("; ") || preview.preflight.skippedReason}.`,
+            );
+          }
+          const expiresAt = preview.confirmation.expiresAt ?? new Date(Date.now() + 60_000).toISOString();
+          writeJson(response, 200, operatorV2Envelope(buildOperatorV2Preview({
+            serviceId,
+            actionId: body.actionId,
+            definitionRevision: revision,
+            expectedRevision: revision,
+            generation: config.runtimeGenerationId ?? "generation-1",
+            modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
+            planId: preview.preflight.planId,
+            targets: preview.preflight.targets,
+            effects: operatorV2Effects(body.actionId, preview.preflight.effects),
+            confirmationId: preview.confirmation.id,
+            confirmationPhrase: preview.confirmation.confirmationPhrase ?? null,
+            confirmationExpiresAt: preview.confirmation.expiresAt,
+            expiresAt,
+          }), requestId));
+          return;
+        } catch (error) {
+          // Availability reports an action whose preflight throws as dependency_blocked; preview must
+          // refuse that action with the same typed reason instead of an internal error (#2031).
+          if (error instanceof McpGuardedActionError && error.code === "preflight_failed") {
+            let reason = error.message;
+            try {
+              await facade.preflight(guardedAction as McpGuardedActionName, parameters);
+            } catch (cause) {
+              if (cause instanceof Error && cause.message) reason = cause.message;
+            }
+            throw new ApiError("dependency_blocked", 409, `The ${body.actionId} action is blocked: ${reason}`);
+          }
+          throw durableLifecycleOperationError(error) ?? error;
+        }
+      }
+      if (pathParts.length === 6 && pathParts[5] === "execute") {
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        if (!authorization) return;
+        const body = await readJsonBody(request) as {
+          planId?: unknown; idempotencyKey?: unknown; confirmationId?: unknown; confirmationResponse?: unknown; expectedRevision?: unknown;
+        };
+        if (typeof body?.idempotencyKey !== "string" || typeof body?.confirmationResponse !== "string") {
+          throw new ApiError("invalid_request", 400, "idempotencyKey and confirmationResponse are required.");
+        }
+        const idempotencyKey = body.idempotencyKey as string;
+        const confirmationResponse = body.confirmationResponse as string;
+        const actionId = operatorV2ActionFromPhrase(confirmationResponse);
+        if (!actionId) throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
+        const action = operatorV2ActionToGuarded(actionId);
+        if (!action) throw new ApiError("invalid_request", 400, "Unsupported action.");
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        if (body.expectedRevision !== revision) {
+          throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
+        }
+        const facade = createMcpGuardedActionFacade(runtimeModel, config);
+        try {
+          const parameters = actionId === "setup_step_run"
+            ? await readGuardedConfirmationParameters({ workspaceRoot: config.workspaceRoot, authorization,
+              action: "setup_step_run", confirmationId: typeof body.confirmationId === "string" ? body.confirmationId : "",
+              confirmationPhrase: confirmationResponse })
+            : { serviceId };
+          if (parameters.serviceId !== serviceId) throw new ApiError("revision_conflict", 409, "The original service binding changed.");
+          const preflight = await preflightMcpGuardedActionExecution({
+            workspaceRoot: config.workspaceRoot,
+            operatingMode: "guarded",
+            authorization,
+            facade,
+            action: action as McpGuardedActionName,
+            parameters: {
+              ...parameters,
+              execute: true,
+              idempotencyKey,
+              confirmationId: typeof body.confirmationId === "string" ? body.confirmationId : undefined,
+              confirmationPhrase: confirmationResponse,
+            },
+            hasDurableClaim: async () => false,
+          });
+          const operationService = createDurableOperationService(config);
+          const submission = await operationService.submit({
+            authorization,
+            action: action as McpGuardedActionName,
+            targetIds: [serviceId],
+            cancellationSupported: isSafelyCancellableMcpAction(action as McpGuardedActionName),
+            guardedExecutionId: preflight.guardedExecutionId,
+            requestFingerprint: preflight.requestFingerprint,
+            alwaysAccept: true,
+            deduplicateByGuardedExecution: true,
+            execute: async (signal, reportProgress, correlationId) => await invokeMcpGuardedAction({
+              workspaceRoot: config.workspaceRoot,
+              operatingMode: "guarded",
+              authorization,
+              facade,
+              action: action as McpGuardedActionName,
+              parameters: {
+                ...parameters,
+                execute: true,
+                idempotencyKey,
+                confirmationId: typeof body.confirmationId === "string" ? body.confirmationId : undefined,
+                confirmationPhrase: confirmationResponse,
+              },
+              signal,
+              reportProgress,
+              correlationId,
+            }),
+          });
+          if (submission.kind !== "accepted") throw new ApiError("invalid_request", 400, "Durable submission was not accepted.");
+          const record = submission.payload.operation;
+          const operation = buildOperatorV2Operation({
+            operationId: record.operationId,
+            action: record.action,
+            targetIds: record.targetIds,
+            status: record.status,
+            phase: record.phase,
+            outcome: record.outcome,
+            correlationId: record.correlationId,
+            createdAt: record.createdAt,
+            updatedAt: record.updatedAt,
+            expiresAt: record.expiresAt,
+            cancellationSupported: record.cancellationSupported,
+          });
+          writeJson(response, 200, operatorV2Envelope({ kind: "accepted", operation }, requestId));
+          return;
+        } catch (error) {
+          throw durableLifecycleOperationError(error) ?? error;
+        }
+      }
+      if (request.method === "GET" && pathParts.length === 5) {
+        const definitionRevision = await buildServiceMutationDefinitionRevision(service);
+        const dependencySummary = runtimeModel.graph.getServiceDependencies(serviceId);
+        const lifecycle = getLifecycleState(serviceId);
+        const provider = isProviderRole(service.manifest);
+        const health = lifecycle.running || (provider && lifecycle.installed && lifecycle.configured)
+          ? await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service,
+            collectRuntimeGlobalEnv(runtimeModel.registry.list()))
+          : undefined;
+        const ports = lifecycle.runtime.ports;
+        const endpoints = resolveServiceEndpoints(service, ports).filter(endpoint => endpoint.kind === "network")
+          .slice(0, 128).map(endpoint => {
+            const port = ports[endpoint.id] ?? endpoint.port ?? null;
+            const allocated = lifecycle.running && Object.hasOwn(ports, endpoint.id) && port !== null;
+            const protocol = endpoint.protocol === "http" || endpoint.protocol === "https"
+              ? endpoint.protocol : endpoint.transport === "udp" || endpoint.protocol === "udp" ? "udp" : "tcp";
+            return { label: endpoint.id, protocol, port, availability: {
+              supported: true, available: allocated, reasonCode: allocated ? null : "source_unavailable",
+            } };
+          });
+        writeJson(response, 200, operatorV2Envelope(buildOperatorV2Detail({
+          id: service.manifest.id,
+          name: service.manifest.name,
+          description: service.manifest.description,
+          definitionRevision,
+          generation: config.runtimeGenerationId ?? "generation-1",
+          modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
+          running: lifecycle.running,
+          installed: lifecycle.installed,
+          configured: lifecycle.configured,
+          providerRole: provider ? "provider" : "service",
+          healthStatus: health?.type === "unknown" ? "not_configured" : health ? (health.healthy ? "healthy" : "unhealthy") : "unknown",
+          dependencies: dependencySummary.dependencies.map((id) => ({
+            fromServiceId: id,
+            toServiceId: service.manifest.id,
+            kind: "service",
+            state: "unknown",
+          })),
+          endpoints,
+          setupMetadata: Object.entries(service.manifest.setup?.steps ?? {}).slice(0, 128).map(([stepId, step]) => ({
+            stepId,
+            description: step.description ?? stepId,
+            rerun: step.rerun ?? "manual",
+            definitionRevision,
+            inputFields: [],
+            status: null,
+            availability: { supported: true, available: true, reasonCode: null },
+            expectedRevision: definitionRevision,
+          })),
+          actionMetadata: Object.entries(service.manifest.actions ?? {}).slice(0, 128).map(([actionId, action]) => ({
+            actionId,
+            description: action.description ?? action.label ?? actionId,
+            definitionRevision,
+            payloadPolicy: { inline: false, references: false, allowMixed: false, required: false },
+            inputFields: null,
+            payloadReferences: [],
+            requiredProfile: "operator",
+            requiredScopes: [],
+            declaredPermission: action.permissions?.[0] ?? "service:read",
+            availability: { supported: true, available: true, reasonCode: null },
+            expectedRevision: definitionRevision,
+          })),
+        }), requestId));
+        return;
+      }
+    }
+  }
+
+  if (request.method === "GET" && url.pathname === "/api/operator/v2/reconciliation-context") {
+    let authorization: McpHttpAuthorization | null;
+    if (!request.headers.authorization && !resolveMcpOAuthConfiguration(config.mcpHttpIdentity).enabled && auth.request.local && auth.actor.authenticated && (auth.actor.kind === "local-root" || auth.actor.kind === "local-token")) {
+      authorization = {
+        actor: {
+          kind: auth.actor.kind,
+          actorId: auth.actor.actorId ?? "local-operator",
+          clientId: "service-lasso-tui",
+          scopes: ["service-lasso:read"],
+          permissionProfile: "administrator",
+        },
+      } as unknown as McpHttpAuthorization;
+    } else {
+      authorization = await authorizeDurableReconciliationContextRequest(request, response, auth, config);
+      if (!authorization) return;
+    }
     try {
       const reconciliationContext = await createDurableReconciliationContextResponse(config, authorization);
       await recordMcpAuthorizationAudit(
@@ -4630,7 +5360,7 @@ async function routeRequestWithoutMutationCoordination(
         authorization,
         undefined,
         undefined,
-        "/api/operator/lifecycle/reconciliation-context",
+        "/api/operator/v2/reconciliation-context",
       );
       writeJson(response, 200, reconciliationContext);
     } catch (error) {
@@ -4644,7 +5374,7 @@ async function routeRequestWithoutMutationCoordination(
             authorization,
             "reconciliation_context_unavailable",
             undefined,
-            "/api/operator/lifecycle/reconciliation-context",
+            "/api/operator/v2/reconciliation-context",
             "allowed",
           );
         } catch (auditError) {
@@ -4660,178 +5390,6 @@ async function routeRequestWithoutMutationCoordination(
       throw error;
     }
     return;
-  }
-
-  if (url.pathname.startsWith("/api/operator/lifecycle/")) {
-    const authorization = await authorizeDurableLifecycleOperationRequest(request, response, auth, config);
-    if (!authorization) return;
-    const runtimeModel = await loadRuntimeModel(config.servicesRoot);
-    const facade = createMcpGuardedActionFacade(runtimeModel, config);
-    const operationService = new McpOperationService({
-      workspaceRoot: config.workspaceRoot,
-      afterDurableClaim: config.mcpPolicyTestHooks?.afterDurableClaim,
-      afterCancellationAccepted: config.mcpPolicyTestHooks?.afterCancellationAccepted,
-      beforeTerminalStage: config.mcpPolicyTestHooks?.beforeTerminalStage,
-      recoverDetached: async (operation) => {
-        if (!operation.guardedExecutionId) {
-          return {
-            status: "unknown_after_crash",
-            phase: "unknown_after_crash",
-            progress: 100,
-            summary: "The durable operation has no persisted guarded execution result after runtime recovery.",
-          };
-        }
-        const completed = await readMcpGuardedActionExecution({
-          workspaceRoot: config.workspaceRoot,
-          executionId: operation.guardedExecutionId,
-          expectedCorrelationId: operation.correlationId,
-        });
-        if (!completed) {
-          return {
-            status: "unknown_after_crash",
-            phase: "unknown_after_crash",
-            progress: 100,
-            summary: "The durable operation has no authoritative guarded result after runtime recovery.",
-          };
-        }
-        return {
-          status: completed.status === "skipped" || completed.status === "replayed"
-            ? "skipped"
-            : completed.ok
-              ? "succeeded"
-              : "failed",
-          phase: completed.status === "replayed" ? "replayed" : "guarded_result_reconciled",
-          progress: 100,
-          summary: completed.summary,
-        };
-      },
-    });
-    const pathParts = url.pathname.split("/").filter(Boolean);
-    try {
-      if (request.method === "GET" && pathParts.length === 6 && pathParts[3] === "services" && pathParts[5] === "availability") {
-        const serviceId = decodeURIComponent(pathParts[4] ?? "");
-        const service = runtimeModel.registry.getById(serviceId);
-        if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
-        const actions = await Promise.all(Object.entries(durableLifecycleOperationActions).map(async ([name, action]) => {
-          const policy = guardedActionPolicy(action);
-          let authorizationFailure: McpGuardedActionError | null = null;
-          try {
-            await assertMcpGuardedActionAuthorization({
-              workspaceRoot: config.workspaceRoot,
-              operatingMode: "guarded",
-              authorization,
-              action,
-            });
-          } catch (error) {
-            if (!(error instanceof McpGuardedActionError)) throw error;
-            authorizationFailure = error;
-          }
-          const plan = authorizationFailure ? null : await facade.preflight(action, { serviceId });
-          return {
-            action: name,
-            available: !authorizationFailure && plan?.executable === true,
-            reason: authorizationFailure?.code ?? plan?.skippedReason ?? null,
-            permission: policy.requiredScope,
-            requiresConfirmation: policy.confirmationRequired,
-          };
-        }));
-        actions.push({
-          action: "reload",
-          available: false,
-          reason: "durable_operation_unavailable",
-          permission: "service-lasso:lifecycle:write",
-          requiresConfirmation: true,
-        });
-        writeJson(response, 200, {
-          contractVersion: "service-lasso-durable-lifecycle-operation.v1",
-          serviceId,
-          actions,
-          safety: { mutating: false, redacted: true, omittedSensitiveFields: ["command lines", "environment and config values"] },
-        });
-        return;
-      }
-
-      if (request.method === "GET" && url.pathname === "/api/operator/lifecycle/operations") {
-        const cursor = url.searchParams.get("cursor");
-        const limit = url.searchParams.get("limit");
-        const payload = await operationService.list({
-          authorization,
-          cursor: cursor === null ? undefined : Number(cursor),
-          limit: limit === null ? undefined : Number(limit),
-        });
-        writeJson(response, 200, payload);
-        return;
-      }
-
-      if (request.method === "POST" && url.pathname === "/api/operator/lifecycle/operations") {
-        assertMcpJsonContentType(request);
-        const body = parseDurableLifecycleOperationBody(await readJsonBody(request, {
-          maxBytes: MCP_MAX_REQUEST_BODY_BYTES,
-          rejectDuplicateKeys: true,
-        }));
-        const invoke = async (
-          signal?: AbortSignal,
-          reportProgress?: McpGuardedActionExecutionOptions["reportProgress"],
-          correlationId?: string,
-        ) => await invokeMcpGuardedAction({
-          workspaceRoot: config.workspaceRoot,
-          operatingMode: "guarded",
-          authorization,
-          facade,
-          action: body.action,
-          parameters: body.parameters,
-          signal,
-          reportProgress,
-          correlationId,
-        });
-        if (body.parameters.execute !== true) {
-          writeJson(response, 200, await invoke());
-          return;
-        }
-        const preflight = await preflightMcpGuardedActionExecution({
-          workspaceRoot: config.workspaceRoot,
-          operatingMode: "guarded",
-          authorization,
-          facade,
-          action: body.action,
-          parameters: body.parameters,
-          hasDurableClaim: async (guardedExecutionId) => await operationService.hasGuardedExecutionClaim({
-            authorization,
-            guardedExecutionId,
-          }),
-        });
-        const submission = await operationService.submit({
-          authorization,
-          action: body.action,
-          targetIds: body.parameters.serviceId ? [body.parameters.serviceId] : [],
-          cancellationSupported: isSafelyCancellableMcpAction(body.action),
-          guardedExecutionId: preflight.guardedExecutionId,
-          requestFingerprint: preflight.requestFingerprint,
-          alwaysAccept: true,
-          deduplicateByGuardedExecution: true,
-          execute: async (signal, reportProgress, correlationId) => await invoke(signal, reportProgress, correlationId),
-        });
-        writeJson(response, 202, submission.kind === "accepted" ? submission.payload : submission.response);
-        return;
-      }
-
-      if (pathParts.length === 5 && pathParts[3] === "operations") {
-        const operationId = decodeURIComponent(pathParts[4] ?? "");
-        if (request.method === "GET") {
-          writeJson(response, 200, await operationService.get(operationId, authorization));
-          return;
-        }
-      }
-
-      if (request.method === "POST" && pathParts.length === 6 && pathParts[3] === "operations" && pathParts[5] === "cancel") {
-        const operationId = decodeURIComponent(pathParts[4] ?? "");
-        writeJson(response, 200, await operationService.cancel(operationId, authorization));
-        return;
-      }
-    } catch (error) {
-      const translated = durableLifecycleOperationError(error);
-      throw translated ?? error;
-    }
   }
 
   if (request.method === "GET" && url.pathname === "/api/services") {
@@ -5432,6 +5990,10 @@ async function routeRequestWithoutMutationCoordination(
   }
 
   if (request.method === "POST" && url.pathname === "/api/setup/bootstrap") {
+    if (config.baselineServiceIds && (!config.runtimeShutdownSlot?.invoke || config.runtimeShutdownSlot.stopping)) {
+      throw new ApiError("runtime_startup_not_ready", 503,
+        "Managed runtime is not ready for first-run bootstrap. Retry after startup completes.");
+    }
     const body = await readJsonBody(request);
     const setup = await runSecretsBrokerBootstrapStage(
       "secrets_broker_setup_status_failed",
@@ -5640,11 +6202,31 @@ async function routeRequestWithoutMutationCoordination(
       knownBrokerFactsFromRuntime(runtimeModel.registry, completedSetup),
     );
 
+    let continuation: BaselineContinuationResponse | undefined;
+    if (config.baselineServiceIds && completedSetup.vault.ready && !completedSetup.setupMode
+      && config.runtimeShutdownSlot?.invoke && !config.runtimeShutdownSlot.stopping) {
+      try {
+        continuation = await continuePreparedBaselineServices(
+          runtimeModel, config.baselineServiceIds, {
+            workspaceRoot: config.workspaceRoot,
+            runtimeGenerationId: config.runtimeGenerationId,
+            runtimeInstanceId: resolveRuntimeInstanceId(config),
+            endpointAllocationPlan: config.endpointAllocationPlan,
+          },
+        );
+      } catch {
+        // Onboarding has succeeded. Keep it successful even when continuation
+        // fails; existing lifecycle state/start traces retain service evidence.
+        continuation = { action: "startAll", ok: false, results: [], skipped: [] };
+      }
+    }
+
     writeJson(response, 201, {
       bootstrap: {
         ok: bootstrap.ok,
         state: bootstrap.state,
         provisionedSecretCount: provisionedSecrets.length,
+        ...(continuation ? { continuation } : {}),
       },
       setup: {
         ...toPublicRuntimeSetupStatus(completedSetup),
@@ -6789,6 +7371,47 @@ async function routeRequestWithoutMutationCoordination(
           summary: "Failed to run recovery doctor.",
           reason: getAuditFailureReason(error),
         });
+        throw error;
+      }
+      return;
+    }
+
+    if (request.method === "POST" && pathParts.length === 5 && pathParts[3] === "pinned-release"
+        && (pathParts[4] === "check" || pathParts[4] === "install")) {
+      const install = pathParts[4] === "install";
+      const policy = getDurableHttpMutationPolicy(install ? "update-install" : "update-check");
+      const body = await readJsonBody(request);
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
+        throw new ApiError("invalid_request", 400, "A JSON object is required.");
+      }
+      const input = body as Record<string, unknown>;
+      if (install ? Object.keys(input).some(key => key !== "tag" && key !== "confirm")
+          || typeof input.tag !== "string" || !/^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/.test(input.tag)
+          : Object.keys(input).length > 0) {
+        throw new ApiError("invalid_request", 400, "Invalid pinned release request.");
+      }
+      const actor = permissionActorFromRuntimeAuth(auth);
+      const routeTemplate = install ? "/api/services/:serviceId/pinned-release/install" : "/api/services/:serviceId/pinned-release/check";
+      await enforcePermission({
+        serviceRoot: service.serviceRoot, serviceId, actor, permission: policy.permission,
+        sensitive: policy.sensitive, confirmed: input.confirm === true, method: "POST",
+        routeTemplate, subject: "pinned-release",
+      });
+      try {
+        if (install && input.confirm !== true) throw new ApiError("confirmation_required", 403, "Confirm the exact release before installation.");
+        const result = install
+          ? await installPinnedOperatorRelease(service, input.tag as string)
+          : await checkPinnedOperatorRelease(service);
+        if (install) {
+          await appendAuditEvent({
+            serviceRoot: service.serviceRoot, source: "runtime-api", action: "service.update.install",
+            actor: actor.id, subject: "pinned-release", serviceId, method: "POST", routeTemplate,
+            outcome: "success", statusCode: 200, summary: "Installed the confirmed pinned release.",
+          });
+        }
+        writeJson(response, 200, result);
+      } catch (error) {
+        if (error instanceof PinnedOperatorReleaseError) throw new ApiError(error.code, error.status, error.message);
         throw error;
       }
       return;
@@ -8115,6 +8738,82 @@ if (request.method === "GET" && pathParts.length === 4 && pathParts[3] === "term
   notFound(response);
 }
 
+function operatorV2ErrorStatus(error: unknown): number {
+  return operatorV2MappedError(error).status;
+}
+
+/**
+ * Maps a Core error onto the operator v2 error contract. Typed guarded-action and durable-operation
+ * errors (idempotency, confirmation, capacity, state) keep a typed 4xx/503 refusal instead of
+ * falling through to 500 internal_error (#2048).
+ */
+function operatorV2MappedError(error: unknown): { status: number; code: string; retryability: string } {
+  const body = toApiErrorBody(error);
+  const code = body.error;
+  switch (code) {
+  case "service_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "source_unavailable": return { status: 503, code: "source_unavailable", retryability: "read_retry" };
+  case "source_corrupt": return { status: 503, code: "source_corrupt", retryability: "read_retry" };
+  case "limit_exceeded": return { status: 400, code: "limit_exceeded", retryability: "never" };
+  case "snapshot_expired": return { status: 410, code: "snapshot_expired", retryability: "read_retry" };
+  case "revision_conflict": return { status: 409, code: "revision_conflict", retryability: "new_preview" };
+  case "confirmation_required": return { status: 409, code: "confirmation_required", retryability: "new_preview" };
+  case "confirmation_expired": return { status: 409, code: "confirmation_expired", retryability: "new_preview" };
+  case "binding_stale": return { status: 409, code: "binding_stale", retryability: "new_preview" };
+  case "permission_denied":
+  case "forbidden":
+  case "insufficient_profile":
+  case "insufficient_scope":
+  case "mcp_read_only_mode": return { status: 403, code: "permission_denied", retryability: "never" };
+  case "remote_auth_required":
+  case "trusted_ingress_identity_missing":
+  case "trusted_ingress_identity_mismatch":
+  case "force_sso_required":
+  case "authorization_required":
+  case "authentication_required": return { status: 401, code: "authentication_required", retryability: "never" };
+  case "invalid_request":
+  case "invalid_body":
+  case "invalid_json":
+  case "invalid_idempotency_key":
+  case "invalid_operation_id":
+  case "invalid_cursor": return { status: 400, code: "invalid_request", retryability: "never" };
+  case "idempotency_conflict": return { status: 409, code: "idempotency_conflict", retryability: "never" };
+  case "idempotency_in_progress": return { status: 409, code: "idempotency_in_progress", retryability: "read_retry" };
+  case "operation_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "operation_capacity":
+  case "confirmation_capacity": return { status: 429, code: "limit_exceeded", retryability: "read_retry" };
+  case "unsupported_capability": return { status: 422, code: "unsupported_capability", retryability: "never" };
+  case "dependency_blocked": return { status: 422, code: "dependency_blocked", retryability: "new_preview" };
+  default: break;
+  }
+  if (code.endsWith("_unavailable") || code.endsWith("_state_invalid")) {
+    return { status: 503, code: "source_unavailable", retryability: "read_retry" };
+  }
+  if (code.startsWith("confirmation_")) {
+    // Confirmation mismatch, reuse and not-found refusals all require a fresh preview.
+    return { status: 409, code: "confirmation_required", retryability: "new_preview" };
+  }
+  if (body.statusCode >= 400 && body.statusCode < 500) {
+    return { status: body.statusCode, code: "invalid_request", retryability: "never" };
+  }
+  return { status: 500, code: "internal_error", retryability: "never" };
+}
+
+function operatorV2ErrorBody(error: unknown): { contractVersion: string; requestId: string; generatedAt: string; error: { code: string; messageKey: string; retryability: string; fieldErrors: unknown[] } } {
+  const mapped = operatorV2MappedError(error);
+  return {
+    contractVersion: "service-lasso-operator.v2",
+    requestId: randomUUID(),
+    generatedAt: new Date().toISOString(),
+    error: {
+      code: mapped.code,
+      messageKey: `operator.error.${mapped.code}`,
+      retryability: mapped.retryability,
+      fieldErrors: [],
+    },
+  };
+}
+
 async function routeRequest(
   request: IncomingMessage,
   response: ServerResponse,
@@ -8161,7 +8860,27 @@ export function createApiServer(options: ApiServerOptions = {}): Server {
   return createApiServerOnCandidate(options);
 }
 
-function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: Server): Server {
+function stackServiceIntent(
+  service: DiscoveredService,
+  lifecycle: ReturnType<typeof getLifecycleState>,
+  config: ApiRouteConfig,
+  setupBlocked: boolean | undefined,
+): "expected" | "gated" | "optional" | "disabled" | "unsupported" | "prepared" | "unprepared" | undefined {
+  if (!serviceArtifactSupportsHostPlatform(service)) return "unsupported";
+  if (isProviderRole(service.manifest)) {
+    return lifecycle.installed && lifecycle.configured ? "prepared" : "unprepared";
+  }
+  if (service.manifest.enabled === false) return "disabled";
+  const selected = config.baselineServiceIds?.has(service.manifest.id) ?? config.features.autostart;
+  if (!selected) return "optional";
+  if (config.baselineServiceIds !== null && !isSetupBootstrapService(service.manifest.id)) {
+    if (setupBlocked === undefined) return undefined;
+    if (setupBlocked) return "gated";
+  }
+  return shouldStartService(service, lifecycle) ? "expected" : "optional";
+}
+
+function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: Server, healthCheckSamples = new HttpCheckSampleRecorder()): Server {
   if (options.mcpPolicyTestHooks && process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS !== "1") {
     throw new Error("MCP policy test hooks require SERVICE_LASSO_ENABLE_TEST_HOOKS=1.");
   }
@@ -8175,6 +8894,11 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   );
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
+    healthCheckSamples,
+    runtimeStartedMonotonic: performance.now(),
+    baselineServiceIds: options.baselineBootstrap
+      ? new Set(options.baselineBootstrap.serviceIds ?? DEFAULT_BASELINE_SERVICE_IDS)
+      : null,
     bindHost: options.host ?? process.env.SERVICE_LASSO_HOST ?? "127.0.0.1",
     features: {
       autostart: options.autostart === true,
@@ -8254,6 +8978,14 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
       () => apiRequestTelemetryState.droppedCount,
       getTelemetryContinuousExportState,
     ).catch((error: unknown) => {
+      const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+      // The durable reconciliation-context route predates the operator v2 envelope and keeps its own
+      // service-lasso-durable-reconciliation-context.v1 error contract (503 reconciliation_context_unavailable).
+      if ((pathname === "/api/operator/v2" || pathname.startsWith("/api/operator/v2/"))
+        && pathname !== "/api/operator/v2/reconciliation-context") {
+        if (!response.writableEnded) writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
+        return;
+      }
       const body = toApiErrorBody(error);
       writeJson(response, body.statusCode, body);
     });
@@ -8687,9 +9419,11 @@ async function startApiServerGeneration(
   const automaticApiRange = requestedPort === 0 && apiPortPolicy === "automatic"
     ? getConfiguredPortRange()
     : null;
+  const healthCheckSamples = new HttpCheckSampleRecorder();
   const monitor = options.monitor
     ? createRuntimeServiceMonitor({
         registry: bootModel.registry,
+        healthCheckSamples,
         intervalMs: options.monitorIntervalMs,
         lifecycleOptions: () => ({
           workspaceRoot: config.workspaceRoot,
@@ -8799,6 +9533,7 @@ async function startApiServerGeneration(
         ...config,
         host: bindHost,
         autostart: runtimeAutostart,
+        baselineBootstrap: options.baselineBootstrap,
         monitor: options.monitor,
         updateScheduler: options.updateScheduler,
         serviceCatalogUrl: options.serviceCatalogUrl,
@@ -8814,7 +9549,7 @@ async function startApiServerGeneration(
         stagedServiceTransfer: options.stagedServiceTransfer,
         stagedServiceTransferCatalogPath: options.stagedServiceTransferCatalogPath,
         runtimeShutdownSlot,
-      }, candidateServer ?? undefined);
+      }, candidateServer ?? undefined, healthCheckSamples);
       await waitForApiServerInitialization(candidateServer);
       await recordProcessOwnership(config.workspaceRoot, {
         ownerType: "runtime",
@@ -9224,6 +9959,15 @@ async function startApiServerGeneration(
     );
   }
 
+  const localTui = await startLocalTuiSessionServer({
+    workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot),
+    generationId: runtimeGenerationId, origin: new URL(instance.apiUrl).origin,
+  }, async () => {
+    const setup = await readRuntimeSetupStatus({ workspaceRoot: config.workspaceRoot });
+    const state = await readLocalOperatorAuthState(config.workspaceRoot);
+    return setup.vault.ready && !setup.setupMode && state?.credentialsAcknowledged === true;
+  }).catch(() => null);
+
   let stopOnce: Promise<void> | null = null;
   let stop: () => Promise<void> = async () => {};
   stop = async (): Promise<void> => {
@@ -9231,7 +9975,9 @@ async function startApiServerGeneration(
       await stopOnce;
       return;
     }
+    runtimeShutdownSlot.stopping = true;
     stopOnce = (async () => {
+      await localTui?.close();
       await publishRuntimeGeneration(config, runtimeGenerationId, { phase: "stopping" });
       clearInterval(leaseHeartbeat);
       await transitionProcessOwnership(
@@ -9246,7 +9992,9 @@ async function startApiServerGeneration(
       await updateScheduler?.stop();
       await telemetryExportScheduler?.stop();
       await mcpStdio?.close();
-      await stopAllManagedProcesses();
+      await withRuntimeMutationCoordination(config.workspaceRoot, async () => {
+        await stopAllManagedProcesses();
+      });
       await markRuntimeInstanceStopped(config, runtimeGenerationId);
       await closeApiServer(server);
       await transitionProcessOwnership(

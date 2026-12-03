@@ -1,10 +1,9 @@
+import { selectArtifactPlatform } from "../setup/artifact-platform.js";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { extractZipSafely } from "../files/safe-zip.js";
 import * as tar from "tar";
 import type {
@@ -229,9 +228,7 @@ export class UpdateInstallDeferredError extends Error {
 }
 
 function getCurrentPlatformArtifact(artifact: ServiceArchiveArtifact): ServiceArtifactPlatform {
-  const platform = Object.prototype.hasOwnProperty.call(artifact.platforms, process.platform)
-    ? artifact.platforms[process.platform]
-    : artifact.platforms.default;
+  const platform = selectArtifactPlatform(artifact.platforms)?.definition;
 
   if (!platform) {
     throw new Error(`No update artifact platform is configured for "${process.platform}" and no default platform exists.`);
@@ -509,7 +506,7 @@ async function downloadToFile(
   }
 }
 
-async function extractArchive(
+export async function extractUpdateArchive(
   archiveBytes: Buffer,
   archiveType: ServiceArtifactPlatform["archiveType"],
   destinationPath: string,
@@ -522,7 +519,7 @@ async function extractArchive(
     return;
   }
 
-  await pipeline(Readable.from([archiveBytes]), tar.extract({ cwd: destinationPath }));
+  await tar.extract({ input: archiveBytes, cwd: destinationPath });
 }
 
 function summarizeReadiness(checks: UpdateRollbackReadinessCheck[]): UpdateRollbackReadinessReport {
@@ -913,7 +910,7 @@ export async function installServiceUpdateCandidate(
           throw new Error(`The downloaded update candidate for "${service.manifest.id}" changed before immutable extraction.`);
         }
       }
-      await extractArchive(archiveBytes, platform.archiveType, extractedPath);
+      await extractUpdateArchive(archiveBytes, platform.archiveType, extractedPath);
     } catch (error) {
       await persistUpdateFailure(service, {
         reason: error instanceof Error ? error.message : "Failed to install update candidate.",

@@ -1,5 +1,6 @@
 // Committed normative roster, SOURCE_UNRUN. Target programs are parsed only.
 import test from 'node:test';
+import { f25PowerShellParserSkip } from './helpers/core1562-f25-parser-gate.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertPowerShellOriginalRetention, isF25AstRejection } from './helpers/core1562-powershell-retention-source.mjs';
@@ -21,7 +22,7 @@ const replace = (id, needle, replacement) => ({ id, mutate(actual) {
   return actual.replace(needle, replacement);
 } });
 
-test('F25 normative enclosing context and both actual native calls', async t => {
+test('F25 normative enclosing context and both actual native calls', { skip: f25PowerShellParserSkip }, async t => {
   const actual = await source();
   const definition = 'function Invoke-RetainedNativeTool(';
   const registry = '$script:NativeToolOwners = [Collections.Generic.Dictionary[string,object]]::new([StringComparer]::Ordinal)';
@@ -71,7 +72,7 @@ test('F25 normative enclosing context and both actual native calls', async t => 
   await rejectRows(t, actual, rows);
 });
 
-test('F25 normative signatures, named blocks and each selected nested definition', async t => {
+test('F25 normative signatures, named blocks and each selected nested definition', { skip: f25PowerShellParserSkip }, async t => {
   const actual = await source();
   const signature = 'function Get-Sha256Hex([byte[]]$bytes) {';
   const at = actual.indexOf(signature), end = actual.indexOf('function Get-NormalizedNativePeBytes', at);
@@ -117,7 +118,7 @@ test('F25 normative signatures, named blocks and each selected nested definition
   await rejectRows(t, actual, rows);
 });
 
-test('F25 normative every original recorder operand and every inner shield', async t => {
+test('F25 normative every original recorder operand and every inner shield', { skip: f25PowerShellParserSkip }, async t => {
   const actual = await source();
   const rows = [];
   for (const phase of ['retention-copy-observation', 'custody-record', 'custody-wait']) {

@@ -1,11 +1,12 @@
 import test from 'node:test';
+import { f25PowerShellParserSkip } from './helpers/core1562-f25-parser-gate.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertPowerShellOriginalRetention, assertPowerShellRecorderReleaseRetention, isF25AstRejection } from './helpers/core1562-powershell-retention-source.mjs';
 const source = async () => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
   .decode(await readFile('scripts/verify-windows-managed-launcher-bootstrap.ps1'));
 
-test('F25 committed complete definition and command-binding adversary roster', async () => {
+test('F25 committed complete definition and command-binding adversary roster', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   const signature = 'function Get-Sha256Hex([byte[]]$bytes) {';
   const start = actual.indexOf(signature);
@@ -49,7 +50,7 @@ test('F25 committed complete definition and command-binding adversary roster', a
   }
 });
 
-test('F25 real AST rejects generic method binding and script requirement effects', async () => {
+test('F25 real AST rejects generic method binding and script requirement effects', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   await assert.doesNotReject(() => assertPowerShellOriginalRetention(actual));
   for (const [needle, replacement] of [
@@ -66,7 +67,7 @@ test('F25 real AST rejects generic method binding and script requirement effects
     await assert.rejects(() => assertPowerShellOriginalRetention(`${requirement}\n${actual}`), isF25AstRejection);
   }
 });
-test('F25 selected actual PowerShell barrier consumes original rooted owner and complete shielded tail', async () => {
+test('F25 selected actual PowerShell barrier consumes original rooted owner and complete shielded tail', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   await assert.doesNotReject(() => assertPowerShellOriginalRetention(actual));
   await assert.doesNotReject(() => assertPowerShellOriginalRetention(actual.replace('while ($true) { try { [Threading.Thread]', '# inert comment\n      while ($true) { try { [Threading.Thread]')));
@@ -75,7 +76,7 @@ test('F25 selected actual PowerShell barrier consumes original rooted owner and 
     "Add-OriginalToolError `\n 'custody-wait' $_.Exception")));
 });
 
-test('F25 complete enclosing definitions and actual caller context reject semantic escapes', async () => {
+test('F25 complete enclosing definitions and actual caller context reject semantic escapes', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   const cases = [
     ['[CmdletBinding()]', '[CmdletBinding(SupportsShouldProcess)]'],
@@ -104,7 +105,7 @@ test('F25 complete enclosing definitions and actual caller context reject semant
     }
   }
 });
-test('F25 finite, escaping, unshielded, unrooted and unreachable-copy mutations deny', async () => {
+test('F25 finite, escaping, unshielded, unrooted and unreachable-copy mutations deny', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   const barrier = 'while ($true) { try { [Threading.Thread]::Sleep([Threading.Timeout]::Infinite) } catch { try { Add-OriginalToolError \'custody-wait\' $_.Exception } catch { $owner.recordingFailure = $_.Exception; $owner.recordingFailed = $true } } }';
   const mutations = [
@@ -134,7 +135,7 @@ test('F25 finite, escaping, unshielded, unrooted and unreachable-copy mutations 
   }
 });
 
-test('F25 either release or recorder failure retains the original invocation', async () => {
+test('F25 either release or recorder failure retains the original invocation', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   const gate = 'if ($releaseFailed -or $owner.recordingFailed) { Retain-ActiveOriginalOwner }';
   assert.ok(actual.includes(gate));
@@ -144,7 +145,7 @@ test('F25 either release or recorder failure retains the original invocation', a
     await assert.rejects(() => assertPowerShellRecorderReleaseRetention(actual.replace(gate, changedGate)), isF25AstRejection);
   }
 });
-test('F25 all original recorder operands preserve actual command-line boundaries', async () => {
+test('F25 all original recorder operands preserve actual command-line boundaries', { skip: f25PowerShellParserSkip }, async () => {
   const actual = await source();
   for (const phase of ['retention-copy-observation', 'custody-record', 'custody-wait']) {
     const call = `Add-OriginalToolError '${phase}' $_.Exception`;

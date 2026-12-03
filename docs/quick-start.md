@@ -2,13 +2,13 @@
 title: Quick Start
 ---
 
-# Try Service Lasso
+# Start Service Lasso
 
-Bring up the demo, open the browser UI, and try managing a service. For background, see the [introduction](INTRODUCTION.md).
+Start the recommended managed stack, open the browser UI, and try managing a service. For background, see the [introduction](INTRODUCTION.md).
 
-## 1. Start the demo
+## 1. Start the stack
 
-Install **Node.js 22+**, **npm**, and **Git**. You also need internet access to download the service releases; the first start takes longer than subsequent starts. Service artifacts have platform-specific support; for example, the pinned Python provider is Windows-only and is skipped on other hosts.
+Install **Node.js 22.12+**, **npm**, and **Git**. You also need internet access to download the service releases; the first start takes longer than subsequent starts. Service artifacts have platform-specific support; for example, the pinned Python provider is Windows-only and is skipped on other hosts.
 
 Run these commands in PowerShell or your usual terminal:
 
@@ -16,16 +16,16 @@ Run these commands in PowerShell or your usual terminal:
 git clone --branch develop https://github.com/service-lasso/service-lasso.git
 cd service-lasso
 npm ci
-npm run demo
+npm start
 ```
 
-The demo command builds the runtime, uses the checked-in `services/` manifests, and keeps its runtime state in `workspace/demo-instance/`. Keep the terminal open while trying it.
+The start command builds Core and starts the baseline using the checked-in `services/` manifests and persistent `workspace/`. It prepares the pinned `@tui` and `@cli` binaries on supported hosts. The API uses a fixed loopback port, 17883. Keep the terminal open.
 
 ## 2. Open Service Admin
 
 Open **[http://127.0.0.1:17700/](http://127.0.0.1:17700/)**.
 
-A fresh workspace may show first-run setup. Complete the setup and save the credentials and recovery information it provides. Regular services wait until setup is complete. If setup has finished but a service remains stopped, use its Install/Configure/Start actions in Admin when offered. The [independent example review](development/documented-examples-verification.md) records a current Windows recycle/shutdown defect; recycle is not a qualified recovery step. For setup details, see [vault bootstrap](reference/vault-key-bootstrap.md).
+A fresh workspace may show first-run setup. Complete the setup and save the credentials and recovery information it provides. Regular services wait until setup is complete. Successful setup automatically resumes the selected prepared baseline daemons in the same runtime; no manual restart is needed. The saved Startup preference controls subsequent ordinary Core launches; the explicit managed checkout baseline retains its own service selection, and `--noautostart` keeps this launch API-only. Inspect any service-specific prerequisites or failures in Admin. The [independent example review](development/documented-examples-verification.md) records a current Windows recycle/shutdown defect; recycle is not a qualified recovery step. For setup details, see [vault bootstrap](reference/vault-key-bootstrap.md).
 
 ## 3. Try a service
 
@@ -37,35 +37,73 @@ Once the services are running:
 2. Find `echo-service` in Service Admin, open **Details**, and inspect its status and logs.
 3. On that detail page, click **Stop service**, accept its confirmation dialog, wait for **Stopped**, then click **Start service** and reload the Echo page.
 
+Run `node dist/cli.js tui` or `npm run tui` in the same checkout and workspace
+environment. On Linux, the onboarded local Core signs in the TUI automatically
+when both run under the same user. Use `node dist/cli.js tui --connect` to confirm
+a remote target and sign in to it.
+In **Stack**, select a service to see its HTTP health latency. Admin, NGINX,
+Traefik and Echo have scheduled HTTP checks. Allow about 30 seconds for the first
+sample. Providers and the IPC-based Secrets Broker have no HTTP latency graph.
+**Ready** marks a prepared service. The service list shows uptime for confirmed
+running services. Select a service and press **a** to open its lifecycle actions.
+For `@tui` and `@cli`, **Check new releases** is available under Lifecycle in
+the TUI and **Client releases** in Service Admin. Review and confirm the exact
+release before installing. The new binary is used on the next client launch,
+while the running Core and its managed services continue.
+Run `node dist/cli.js cli operator services` to list the services from the same
+checkout on Windows x64 or Linux x64. For connection options, see the
+[root README client setup](https://github.com/service-lasso/service-lasso/blob/develop/README.md#cli-and-tui-for-that-same-instance).
+
 Use the detail-page controls: the evaluated Admin release's table-row Stop button rejects the action because it does not present the required confirmation.
 
-The demo includes a browser admin, Echo Service, NGINX, Traefik, and supporting providers. See [baseline services](ecosystem/README.md#baseline-services) for their roles and platform notes.
+The baseline includes a browser admin, Echo Service, NGINX, Traefik, and supporting providers. See [baseline services](ecosystem/README.md#baseline-services) for their roles and platform notes.
 
 ## Automatic service startup
 
-Normal runtime launches start enabled services automatically after the runtime API is ready. This is the default for both `npm start` and the demo runtime.
+The managed `npm start` path prepares the baseline providers and starts all supported runnable baseline services after secure onboarding. Optional service manifests outside that baseline are not added to this startup set. The demo runtime has its own startup flow. The saved Admin automatic-start preference controls manifest automatic startup when requested; `npm start` explicitly starts the baseline instead.
 
-To keep that preference but start only the runtime API for one launch, pass the explicit opt-out flag:
+To start only the runtime API for one launch, pass the explicit opt-out flag:
 
 ```sh
 npm start -- --noautostart
 ```
 
-In Service Admin releases that include the **Settings → Startup** page, turn off **Automatically start enabled services** to leave services stopped when the runtime starts; turn it back on to restore the default. The one-launch flag does not change this saved preference.
+In Service Admin releases that include the **Settings → Startup** page, **Automatically start enabled services** controls launches that request manifest automatic startup. The one-launch flag above does not change this saved preference.
 
-## 4. Stop the demo
+## 4. Stop the stack
 
 From another terminal in the same folder:
 
 ```sh
-npm run demo:stop
+npm stop
 ```
 
-You can also press `Ctrl+C` in the original start terminal. Start again with `npm run demo`; stopping keeps the workspace data.
+You can also press `Ctrl+C` in the original start terminal. Start again with `npm start` (or use `npm restart` to stop and start the same owned workspace); stopping keeps the workspace data.
 
 ## Something didn't start?
 
-Run `npm run demo:status` for a read-only report. The [runtime health endpoint](http://127.0.0.1:17883/api/health) helps distinguish runtime startup from an Admin UI problem. Use the [demo operations guide](demo/README.md) for endpoint URLs, port conflicts, logs, recovery, and reset commands.
+If that fixed API port is occupied (including by another application), startup
+reports `service=runtime-api phase=port_selection` and fails without stopping or
+adopting the listener. Choose an unused port explicitly, for example
+`npm start -- --port 18080` or `SERVICE_LASSO_PORT=18080 npm start` in a
+Bash-compatible shell. Set the same port for `npm restart`, keep the same workspace
+for every command, and connect Admin/CLI/TUI to the actual reported API URL.
+Do not delete another instance's workspace or stop an unrelated process to clear
+this conflict.
+
+Baseline failures name the service, lifecycle action, observed startup phase and a
+safe reason (for example `phase=health_check reason=required_readiness_failed`).
+`github_release_metadata_rate_limited` means wait for the public API limit to
+reset before retrying. An unclassified failure reports `<action>_failed` rather
+than exposing exception text. Startup stops at the first failure and rolls back
+its owned work; later services have not been proved running. Inspect that
+service's private diagnostics in the same workspace before retrying.
+
+Run `npm run status` for the source stack's read-only workspace report. The
+[runtime health endpoint](http://127.0.0.1:17883/api/health) uses the selected API
+port and helps distinguish Core startup from an Admin UI problem. Demo commands
+use a separate workspace; see [baseline dependency diagnostics](reference/baseline-dependency-diagnostics.md)
+for service readiness and blockers.
 
 ## Next steps
 

@@ -73,7 +73,7 @@ jobs:
       CORE_NPM_INTEGRITY: ${{ inputs.core_npm_integrity }}
       CORE_RELEASE_ASSET: service-lasso-${{ inputs.core_release_tag }}-${{ matrix.core_suffix }}
       CORE_SHA256: ${{ matrix.core_sha256 }}
-      ADMIN_HARNESS_REVISION: dda9f964fb131e4d0f75c788cc629a739e86e8c6
+      ADMIN_HARNESS_REVISION: e778bef22ffeb6b3bb10064ad511d40ce42d9e60
       QUALIFICATION_PLATFORM: ${{ matrix.platform }}
       # Apply before checkout so Windows receives genuine tracked blob bytes.
       GIT_CONFIG_COUNT: "1"
@@ -232,6 +232,14 @@ jobs:
         run: |
           set -euo pipefail
           node "$GITHUB_WORKSPACE/scripts/establish-admin-trusted-unlock-receipt-caller.mjs"
+
+      - name: Build exact Core qualification harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$QUALIFICATION_CANDIDATE_SHA"
+          npm ci
+          npm run build
 
       - name: Verify and prepare published packages
         id: prepare
