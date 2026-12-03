@@ -8739,67 +8739,68 @@ if (request.method === "GET" && pathParts.length === 4 && pathParts[3] === "term
 }
 
 function operatorV2ErrorStatus(error: unknown): number {
-  const code = toApiErrorBody(error).error;
+  return operatorV2MappedError(error).status;
+}
+
+/**
+ * Maps a Core error onto the operator v2 error contract. Typed guarded-action and durable-operation
+ * errors (idempotency, confirmation, capacity, state) keep a typed 4xx/503 refusal instead of
+ * falling through to 500 internal_error (#2048).
+ */
+function operatorV2MappedError(error: unknown): { status: number; code: string; retryability: string } {
+  const body = toApiErrorBody(error);
+  const code = body.error;
   switch (code) {
-  case "service_not_found": return 404;
-  case "source_unavailable":
-  case "source_corrupt": return 503;
-  case "snapshot_expired": return 410;
-  case "revision_conflict": return 409;
-  case "confirmation_required":
-  case "confirmation_expired":
-  case "binding_stale": return 409;
+  case "service_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "source_unavailable": return { status: 503, code: "source_unavailable", retryability: "read_retry" };
+  case "source_corrupt": return { status: 503, code: "source_corrupt", retryability: "read_retry" };
+  case "limit_exceeded": return { status: 400, code: "limit_exceeded", retryability: "never" };
+  case "snapshot_expired": return { status: 410, code: "snapshot_expired", retryability: "read_retry" };
+  case "revision_conflict": return { status: 409, code: "revision_conflict", retryability: "new_preview" };
+  case "confirmation_required": return { status: 409, code: "confirmation_required", retryability: "new_preview" };
+  case "confirmation_expired": return { status: 409, code: "confirmation_expired", retryability: "new_preview" };
+  case "binding_stale": return { status: 409, code: "binding_stale", retryability: "new_preview" };
   case "permission_denied":
   case "forbidden":
   case "insufficient_profile":
   case "insufficient_scope":
-  case "mcp_read_only_mode": return 403;
+  case "mcp_read_only_mode": return { status: 403, code: "permission_denied", retryability: "never" };
   case "remote_auth_required":
   case "trusted_ingress_identity_missing":
   case "trusted_ingress_identity_mismatch":
   case "force_sso_required":
-  case "authentication_required": return 401;
-  case "limit_exceeded":
+  case "authorization_required":
+  case "authentication_required": return { status: 401, code: "authentication_required", retryability: "never" };
   case "invalid_request":
   case "invalid_body":
-  case "invalid_json": return 400;
-  case "unsupported_capability":
-  case "dependency_blocked": return 422;
-  default: return 500;
+  case "invalid_json":
+  case "invalid_idempotency_key":
+  case "invalid_operation_id":
+  case "invalid_cursor": return { status: 400, code: "invalid_request", retryability: "never" };
+  case "idempotency_conflict": return { status: 409, code: "idempotency_conflict", retryability: "never" };
+  case "idempotency_in_progress": return { status: 409, code: "idempotency_in_progress", retryability: "read_retry" };
+  case "operation_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "operation_capacity":
+  case "confirmation_capacity": return { status: 429, code: "limit_exceeded", retryability: "read_retry" };
+  case "unsupported_capability": return { status: 422, code: "unsupported_capability", retryability: "never" };
+  case "dependency_blocked": return { status: 422, code: "dependency_blocked", retryability: "new_preview" };
+  default: break;
   }
+  if (code.endsWith("_unavailable") || code.endsWith("_state_invalid")) {
+    return { status: 503, code: "source_unavailable", retryability: "read_retry" };
+  }
+  if (code.startsWith("confirmation_")) {
+    // Confirmation mismatch, reuse and not-found refusals all require a fresh preview.
+    return { status: 409, code: "confirmation_required", retryability: "new_preview" };
+  }
+  if (body.statusCode >= 400 && body.statusCode < 500) {
+    return { status: body.statusCode, code: "invalid_request", retryability: "never" };
+  }
+  return { status: 500, code: "internal_error", retryability: "never" };
 }
 
 function operatorV2ErrorBody(error: unknown): { contractVersion: string; requestId: string; generatedAt: string; error: { code: string; messageKey: string; retryability: string; fieldErrors: unknown[] } } {
-  const code = toApiErrorBody(error).error;
-  const mapped = (() => {
-    switch (code) {
-    case "service_not_found": return { code: "not_found", retryability: "never" };
-    case "source_unavailable": return { code: "source_unavailable", retryability: "read_retry" };
-    case "source_corrupt": return { code: "source_corrupt", retryability: "read_retry" };
-    case "limit_exceeded": return { code: "limit_exceeded", retryability: "never" };
-    case "snapshot_expired": return { code: "snapshot_expired", retryability: "read_retry" };
-    case "revision_conflict": return { code: "revision_conflict", retryability: "new_preview" };
-    case "confirmation_required": return { code: "confirmation_required", retryability: "new_preview" };
-    case "confirmation_expired": return { code: "confirmation_expired", retryability: "new_preview" };
-    case "binding_stale": return { code: "binding_stale", retryability: "new_preview" };
-    case "permission_denied":
-    case "forbidden":
-    case "insufficient_profile":
-    case "insufficient_scope":
-    case "mcp_read_only_mode": return { code: "permission_denied", retryability: "never" };
-    case "remote_auth_required":
-    case "trusted_ingress_identity_missing":
-    case "trusted_ingress_identity_mismatch":
-    case "force_sso_required":
-    case "authentication_required": return { code: "authentication_required", retryability: "never" };
-    case "invalid_request":
-    case "invalid_body":
-    case "invalid_json": return { code: "invalid_request", retryability: "never" };
-    case "unsupported_capability": return { code: "unsupported_capability", retryability: "never" };
-    case "dependency_blocked": return { code: "dependency_blocked", retryability: "new_preview" };
-    default: return { code: "internal_error", retryability: "never" };
-    }
-  })();
+  const mapped = operatorV2MappedError(error);
   return {
     contractVersion: "service-lasso-operator.v2",
     requestId: randomUUID(),
