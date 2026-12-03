@@ -1,4 +1,5 @@
 import { managedAdminUpstreamEnvironment } from "./admin-upstream.js";
+import { describeSpawnError } from "../setup/executable-architecture.js";
 import type {
   DiscoveredService,
   ServiceActionDefinition,
@@ -1695,9 +1696,7 @@ async function startServiceSerialized(
       },
     });
   } catch (error) {
-    const message = `Cannot start service "${serviceId}" because process spawn failed: ${
-      error instanceof Error ? error.message : String(error)
-    }`;
+    const message = `Cannot start service "${serviceId}" because process spawn failed: ${describeSpawnError(error)}`;
     if (error instanceof ManagedProcessEnrollmentContainmentError) {
       const retainedHandle = error.handle;
       const retainedState = updateRuntimeState(serviceId, (state) => ({
@@ -2104,9 +2103,7 @@ export async function restartService(
   } catch (error) {
     recordRestartTrace(serviceId, restartTrace, "replacement_spawn", "failed", current.running ? "prior_generation_running" : "unavailable");
     finishRestartTrace(serviceId, restartTrace, "failed", current.running ? "prior_generation_running" : "unavailable");
-    const message = `Cannot restart service "${serviceId}" because process spawn failed: ${
-      error instanceof Error ? error.message : String(error)
-    }`;
+    const message = `Cannot restart service "${serviceId}" because process spawn failed: ${describeSpawnError(error)}`;
     if (error instanceof ManagedProcessEnrollmentContainmentError) {
       const retainedHandle = error.handle;
       const retainedState = updateRuntimeState(serviceId, (state) => ({

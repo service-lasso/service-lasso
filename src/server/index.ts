@@ -69,6 +69,7 @@ import {
 } from "../runtime/lifecycle/actions.js";
 import { prepareAndStartService, type PreparedStartSkipReason } from "../runtime/lifecycle/prepareStart.js";
 import { buildInstallArtifactCandidateBinding } from "../runtime/setup/acquire.js";
+import { artifactCommandArchitectureMismatch } from "../runtime/setup/executable-architecture.js";
 import {
   buildServiceMutationDefinitionBinding,
   buildServiceMutationDefinitionRevision,
@@ -3207,7 +3208,16 @@ function createMcpGuardedActionFacade(
       const definitionBinding = await buildServiceMutationDefinitionBinding(service);
       definitionRevisions[serviceId] = definitionBinding.revision;
       templateDigestsByService[serviceId] = definitionBinding.templateDigests;
-      if (getLifecycleState(serviceId).installed) continue;
+      const installedState = getLifecycleState(serviceId);
+      if (installedState.installed) {
+        const installedArtifact = installedState.installArtifacts.artifact;
+        const architectureMismatch = await artifactCommandArchitectureMismatch(
+          installedArtifact?.extractedPath,
+          installedArtifact?.command,
+        );
+        if (architectureMismatch) blockers.push(`${serviceId} installed ${architectureMismatch}`);
+        continue;
+      }
       const binding = await buildInstallArtifactCandidateBinding(service);
       if (!binding.executable) {
         blockers.push(`${serviceId} ${binding.reason ?? "install artifact blocked"}`);
@@ -5107,6 +5117,14 @@ async function routeRequestWithoutMutationCoordination(
             action: guardedAction as McpGuardedActionName,
             parameters: { ...parameters, execute: false },
           });
+          if (!preview.preflight.executable && typeof preview.preflight.skippedReason === "string"
+            && preview.preflight.skippedReason.endsWith("_preflight_blocked")) {
+            throw new ApiError(
+              "dependency_blocked",
+              409,
+              `The ${body.actionId} action is blocked: ${preview.preflight.effects.join("; ") || preview.preflight.skippedReason}.`,
+            );
+          }
           const expiresAt = preview.confirmation.expiresAt ?? new Date(Date.now() + 60_000).toISOString();
           writeJson(response, 200, operatorV2Envelope(buildOperatorV2Preview({
             serviceId,
