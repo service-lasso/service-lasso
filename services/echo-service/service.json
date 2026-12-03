@@ -42,7 +42,7 @@
         "archiveType": "tar.gz",
         "command": "./echo-service"
       },
-      "darwin": {
+      "darwin-arm64": {
         "assetName": "echo-service-darwin.tar.gz",
         "archiveType": "tar.gz",
         "command": "./echo-service"

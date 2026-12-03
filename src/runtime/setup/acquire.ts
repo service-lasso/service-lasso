@@ -1,4 +1,5 @@
 import { selectArtifactPlatform } from "./artifact-platform.js";
+import { artifactCommandArchitectureMismatch } from "./executable-architecture.js";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { access, chmod, link, lstat, mkdir, open, readFile, rm, unlink, writeFile } from "node:fs/promises";
@@ -603,6 +604,12 @@ export async function acquireInstallArtifact(
   }
 
   await ensurePosixArtifactCommandExecutable(selectedExtractedPath, definition.command);
+  const architectureMismatch = await artifactCommandArchitectureMismatch(selectedExtractedPath, definition.command);
+  if (architectureMismatch) {
+    throw new Error(
+      `Service artifact "${resolved.assetName}" for ${service.manifest.id} cannot run on this host: ${architectureMismatch}.`,
+    );
+  }
 
   const acquired: AcquiredArtifactState = {
     sourceType: artifact.source.type,
