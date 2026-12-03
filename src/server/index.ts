@@ -8960,7 +8960,10 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
       getTelemetryContinuousExportState,
     ).catch((error: unknown) => {
       const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
-      if (pathname === "/api/operator/v2" || pathname.startsWith("/api/operator/v2/")) {
+      // The durable reconciliation-context route predates the operator v2 envelope and keeps its own
+      // service-lasso-durable-reconciliation-context.v1 error contract (503 reconciliation_context_unavailable).
+      if ((pathname === "/api/operator/v2" || pathname.startsWith("/api/operator/v2/"))
+        && pathname !== "/api/operator/v2/reconciliation-context") {
         if (!response.writableEnded) writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
         return;
       }
