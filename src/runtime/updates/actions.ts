@@ -4,8 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { constants as fsConstants } from "node:fs";
 import { copyFile, link, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { extractZipSafely } from "../files/safe-zip.js";
 import * as tar from "tar";
 import type {
@@ -521,7 +519,7 @@ export async function extractUpdateArchive(
     return;
   }
 
-  await pipeline(Readable.from([archiveBytes]), tar.extract({ cwd: destinationPath }));
+  await tar.extract({ input: archiveBytes, cwd: destinationPath });
 }
 
 function summarizeReadiness(checks: UpdateRollbackReadinessCheck[]): UpdateRollbackReadinessReport {
