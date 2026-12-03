@@ -511,6 +511,34 @@ test("install fails clearly when release metadata does not contain the requested
   }
 });
 
+test("install refuses a host the manifest publishes no artifact for with a typed 409, not an internal error", async () => {
+  resetLifecycleState();
+  const { root, servicesRoot } = await makeTempServicesRoot();
+  const assetName = "downloaded-service.zip";
+  const releaseServer = await startFakeGitHubReleaseServer(assetName, createZipWithRuntimeScript());
+  const manifest = createReleaseBackedManifest(releaseServer, assetName);
+  const foreign = process.platform === "win32" ? "linux" : "win32";
+  manifest.artifact.platforms = { [foreign]: manifest.artifact.platforms.default };
+  const serviceRoot = await writeManifest(servicesRoot, "downloaded-service", manifest);
+  const apiServer = await startApiServer({ port: 0, servicesRoot });
+
+  try {
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const stored = await readStoredState(serviceRoot);
+
+    assert.equal(install.status, 409);
+    assert.equal(install.body.error, "artifact_platform_unsupported");
+    assert.match(install.body.message, new RegExp(`"${process.platform}-${process.arch}" is not configured`));
+    assert.equal(stored.install, null);
+    assert.equal(releaseServer.getRequestCount(), 0);
+  } finally {
+    await apiServer.stop();
+    await releaseServer.stop();
+    resetLifecycleState();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("install classifies GitHub release metadata rate limiting without exposing upstream response details", async () => {
   resetLifecycleState();
   const { root, servicesRoot } = await makeTempServicesRoot();

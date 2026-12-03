@@ -73,6 +73,16 @@ export class ReleaseAcquisitionError extends Error {
   }
 }
 
+export class ArtifactPlatformUnsupportedError extends Error {
+  readonly code = "artifact_platform_unsupported";
+  readonly statusCode = 409;
+
+  constructor(readonly hostTarget: string) {
+    super(`Service artifact for "${hostTarget}" is not configured and no "default" artifact entry exists.`);
+    this.name = "ArtifactPlatformUnsupportedError";
+  }
+}
+
 function isTransientDownloadStatus(status: number): boolean {
   return TRANSIENT_DOWNLOAD_STATUSES.has(status);
 }
@@ -192,9 +202,9 @@ function getCurrentPlatformArtifact(artifact: ServiceArchiveArtifact): {
 } {
   const selected = selectArtifactPlatform(artifact.platforms);
   if (!selected) {
-    throw new Error(
-      `Service artifact for "${process.platform}" is not configured and no "default" artifact entry exists.`,
-    );
+    // A host the manifest does not publish for is a client-visible refusal, not
+    // an internal failure: the API maps code/statusCode to 409 instead of 500.
+    throw new ArtifactPlatformUnsupportedError(`${process.platform}-${process.arch}`);
   }
 
   return selected;
