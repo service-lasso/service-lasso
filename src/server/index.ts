@@ -5143,6 +5143,17 @@ async function routeRequestWithoutMutationCoordination(
           }), requestId));
           return;
         } catch (error) {
+          // Availability reports an action whose preflight throws as dependency_blocked; preview must
+          // refuse that action with the same typed reason instead of an internal error (#2031).
+          if (error instanceof McpGuardedActionError && error.code === "preflight_failed") {
+            let reason = error.message;
+            try {
+              await facade.preflight(guardedAction as McpGuardedActionName, parameters);
+            } catch (cause) {
+              if (cause instanceof Error && cause.message) reason = cause.message;
+            }
+            throw new ApiError("dependency_blocked", 409, `The ${body.actionId} action is blocked: ${reason}`);
+          }
           throw durableLifecycleOperationError(error) ?? error;
         }
       }

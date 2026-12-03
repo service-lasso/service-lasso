@@ -210,3 +210,35 @@ test("AC-2031-7 an installed artifact the host cannot run is unavailable to star
     }
   }
 });
+
+test("AC-2031-8 a service with no artifact for this host is refused by preview with a typed reason, not internal_error", async () => {
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot("core-2031-no-host-artifact-");
+  const otherPlatform = process.platform === "darwin" ? "linux" : "darwin";
+  await writeManifest(servicesRoot, "no-host-artifact-fixture", {
+    id: "no-host-artifact-fixture", name: "Architecture fixture", description: "No artifact for this host", version: "1.0.0",
+    artifact: { kind: "archive", source: { type: "github-release", repo: "fixture/arch", tag: "1" },
+      platforms: { [`${otherPlatform}-arm64`]: { assetName: "tool.tar.gz", archiveType: "tar.gz", command: "./tool" } } },
+  });
+  await ensureTestSecretsBrokerReady(workspaceRoot);
+  const server = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
+  try {
+    const availability = await (await fetch(`${server.url}/api/operator/v2/services/no-host-artifact-fixture/lifecycle-availability`)).json();
+    const revision = availability.data.definitionRevision;
+    for (const actionId of ["service_install", "service_start"]) {
+      const entry = availability.data.capabilities.find((capability) => capability.id === actionId);
+      assert.equal(entry.availability.available, false, `${actionId} is unavailable`);
+      assert.equal(entry.availability.reasonCode, "dependency_blocked");
+      const preview = await fetch(`${server.url}/api/operator/v2/services/no-host-artifact-fixture/preview`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ actionId, definitionRevision: revision, expectedRevision: revision, input: {} }),
+      });
+      const body = await preview.json();
+      assert.equal(preview.status, 422, `${actionId} preview is a typed refusal`);
+      assert.equal(body.error.code, "dependency_blocked");
+      assert.equal(body.error.retryability, "new_preview");
+    }
+  } finally {
+    await server.stop().catch(() => undefined);
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
