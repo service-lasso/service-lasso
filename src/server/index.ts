@@ -3115,6 +3115,22 @@ async function executeRuntimeOrchestrationAction(
   };
 }
 
+// Start resolves required broker refs from a running Secrets Broker and fails
+// closed ("required broker refs are unresolved (...:degraded)") when it cannot
+// reach one. Report that as a start blocker up front so lifecycle availability
+// and preview do not advertise a start that is certain to be refused.
+function requiredBrokerRefsWithoutRunningBroker(service: DiscoveredService): string | null {
+  const broker = service.manifest.broker;
+  if (!broker?.enabled || service.manifest.id === SECRETSBROKER_SERVICE_ID) return null;
+  const required = [
+    ...(broker.imports ?? []).filter((entry) => entry.required === true).map((entry) => entry.ref),
+    ...(broker.exports ?? []).filter((entry) => entry.required === true).map((entry) => entry.ref),
+  ];
+  if (required.length === 0) return null;
+  if (getLifecycleState(SECRETSBROKER_SERVICE_ID).running) return null;
+  return `requires a running ${SECRETSBROKER_SERVICE_ID} to resolve required broker refs (${[...new Set(required)].sort().join(", ")}); complete setup bootstrap or start ${SECRETSBROKER_SERVICE_ID} first`;
+}
+
 function createMcpGuardedActionFacade(
   runtimeModel: RuntimeModel,
   config: RuntimeConfig & {
@@ -3208,6 +3224,8 @@ function createMcpGuardedActionFacade(
       const definitionBinding = await buildServiceMutationDefinitionBinding(service);
       definitionRevisions[serviceId] = definitionBinding.revision;
       templateDigestsByService[serviceId] = definitionBinding.templateDigests;
+      const brokerBlocker = requiredBrokerRefsWithoutRunningBroker(service);
+      if (brokerBlocker) blockers.push(`${serviceId} ${brokerBlocker}`);
       const installedState = getLifecycleState(serviceId);
       if (installedState.installed) {
         const installedArtifact = installedState.installArtifacts.artifact;
