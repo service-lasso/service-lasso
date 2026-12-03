@@ -63,6 +63,20 @@ executable supplies the expected command. Private extracted `lsof` packages may
 also need their matching libraries in the test process's `LD_LIBRARY_PATH`.
 Do not skip the tests to compensate for absent tools.
 
+The first-custody producer holds `git cat-file --batch-command --buffer`, which
+needs Git 2.36 or later (`git --version`). Older Git exits at once with
+`unknown option 'batch-command'`, and the custody suites then fail with
+`first_custody_native_helper_incomplete` (on macOS the native witness reports
+`bsdinfo_unavailable` for the already-exited Git). Put Git 2.36+ first on the
+test process's `PATH`.
+
+On macOS, `/usr/bin/git` is Apple Git, which is older than 2.36 on macOS 11 and
+earlier; a non-interactive shell (for example over SSH) often resolves it even
+when a newer Homebrew Git is installed. Prepend the newer Git's directory, such
+as `/usr/local/bin` or `/opt/homebrew/bin`, after the Node.js directory. Run the
+full suite in a clean clone: tests that use the repository's `services/` root
+read any `services/*/.state` left by earlier local runs.
+
 The foreign-owner rejection regression needs
 `SERVICE_LASSO_UNOWNED_FIXTURE_ROOT`: an absolute physical directory owned by a
 different UID, provisioned specifically for the test. Its writable parent must
