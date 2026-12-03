@@ -6,12 +6,13 @@ import path from "node:path";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { ZipArchive } from "./helpers/zip-fixture.mjs";
+import { makeCanonicalTempDir } from "./test-helpers.js";
 import { startApiServer } from "../dist/server/index.js";
 import { resetLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { readStoredState } from "../dist/runtime/state/readState.js";
 
 async function makeTempServicesRoot() {
-  const root = await mkdtemp(path.join(os.tmpdir(), "service-lasso-acquire-"));
+  const root = await makeCanonicalTempDir("service-lasso-acquire-");
   const servicesRoot = path.join(root, "services");
   await mkdir(servicesRoot, { recursive: true });
   return { root, servicesRoot };

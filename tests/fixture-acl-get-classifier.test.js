@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { encodeGuardianCommand } from './fixture-diagnostic-hold-protocol.js';
+import { fixedPowerShellSkip } from './helpers/powershell-test-gate.mjs';
+
+const clrSkip = fixedPowerShellSkip({ win32: 'C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe', linux: '/opt/microsoft/powershell/7/pwsh' });
 
 const originals = new WeakMap();
 const runFixed = (source, expected) => new Promise((resolve, reject) => {
@@ -66,11 +69,11 @@ if($operation -cne 'owner_read_acl_get' -or $script:originals.Count -ne 2 -or -n
 [Console]::Out.Write('ACLCLR1|failed|1'); [Console]::Out.Flush()
 `;
 
-test('genuine CLR shared classifier distinguishes direct, other, wrapped and null without acquisition authority', async () => {
+test('genuine CLR shared classifier distinguishes direct, other, wrapped and null without acquisition authority', { skip: clrSkip }, async () => {
   const classifier = await readFile(new URL('./fixture-acl-get-classifier.ps1', import.meta.url), 'utf8');
   await runFixed(prefix + classifier + normal, 'ACLCLR1|normal|4');
 });
-test('genuine CLR fixed observation-failure mutant preserves first and independent later originals', async () => {
+test('genuine CLR fixed observation-failure mutant preserves first and independent later originals', { skip: clrSkip }, async () => {
   const classifier = await readFile(new URL('./fixture-acl-get-classifier.ps1', import.meta.url), 'utf8');
   const work = '$exception=$original.Exception';
   assert.equal(classifier.split(work).length - 1, 1);
