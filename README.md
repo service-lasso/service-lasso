@@ -10,13 +10,28 @@ Service Lasso installs, configures, starts, and monitors local services for you.
 
 Use it to bring up a local app stack or ship supporting services with a Node, web, or desktop app. Manage native service processes through the UI, CLI, or HTTP API.
 
+## Install from a release
+
+Each stable release on the [Releases page](https://github.com/service-lasso/service-lasso/releases/latest)
+ships `service-lasso-bundled-<tag>-<platform>` archives (Core, its production
+`node_modules` and the baseline `services/`) for `linux`, `win32` and
+`darwin`, plus `SHA256SUMS.txt` and CycloneDX SBOMs. With Node.js 22:
+
+```sh
+tar xzf service-lasso-bundled-<tag>-linux.tar.gz
+cd service-lasso-bundled-<tag>
+node dist/cli.js start
+```
+
+On Windows, extract the `-win32.zip` and run `node dist\cli.js start`.
+
 ## Start the recommended stack from a clone
 
 Install **Node.js 22.12+**, **npm**, and **Git**. Internet access is needed for
 service releases on the first start. Core itself does not require Go.
 
 ```sh
-git clone --single-branch --branch develop https://github.com/service-lasso/service-lasso.git
+git clone --single-branch --branch main https://github.com/service-lasso/service-lasso.git
 cd service-lasso
 npm ci
 npm start
