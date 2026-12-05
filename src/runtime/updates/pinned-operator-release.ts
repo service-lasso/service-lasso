@@ -13,6 +13,7 @@ const producers = {
   "@cli": { repo: "service-lasso/service-lasso-cli", binary: "service-lassoctl", tag: /^cli-v\d+\.\d+\.\d+-dev\.([a-f0-9]{7})-candidate-\1$/ },
   "@tui": { repo: "service-lasso/service-lasso-tui", binary: "service-lasso-tui", tag: /^candidate-\d{4}\.\d{1,2}\.\d{1,2}-[a-f0-9]{7}$/ },
 } as const;
+const stableTag = /^\d{4}\.\d{1,2}\.\d{1,2}-[a-f0-9]{7}$/;
 const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
 const manifestFingerprint = (manifest: DiscoveredService["manifest"]) => sha256(JSON.stringify(manifest));
 const shaPattern = /^[a-f0-9]{64}$/;
@@ -32,6 +33,7 @@ interface PublicAsset { name?: string; size?: number; digest?: string; browser_d
 interface PublicRelease {
   tag_name?: string;
   draft?: boolean;
+  prerelease?: boolean;
   immutable?: boolean;
   published_at?: string;
   assets?: PublicAsset[];
@@ -49,7 +51,7 @@ function eligibleProvider(service: DiscoveredService) {
   const source = service.manifest.artifact?.source;
   if (!selected || service.manifest.role !== "provider" || service.manifest.enabled === false ||
       source?.repo !== selected.repo || source?.type !== "github-release" || source.channel ||
-      source.api_base_url || !source.tag || !selected.tag.test(source.tag)) return null;
+      source.api_base_url || !source.tag || !(selected.tag.test(source.tag) || stableTag.test(source.tag))) return null;
   return { ...selected, sourceTag: source.tag };
 }
 
@@ -68,7 +70,8 @@ async function readActivation(service: DiscoveredService): Promise<ActivatedRele
   const saved = await readPrivateJson(service.serviceRoot, receipt) as Partial<ActivatedRelease> | null;
   if (!saved || saved.base !== manifestFingerprint(service.manifest)) return null;
   const { base, tag, executable, executableSha256 } = saved;
-  if (!base || typeof tag !== "string" || !selected.tag.test(tag) ||
+  if (!base || typeof tag !== "string" ||
+      !(stableTag.test(tag) || (!stableTag.test(selected.sourceTag) && selected.tag.test(tag))) ||
       typeof executable !== "string" || !path.isAbsolute(executable) || typeof executableSha256 !== "string" ||
       !shaPattern.test(executableSha256)) unavailable();
   return { base, tag, executable, executableSha256 };
@@ -152,14 +155,18 @@ async function candidateFor(service: DiscoveredService, deadline: AbortSignal) {
   const activeExecutable = active && await resolveActivatedOperatorExecutable(service).catch(() => null);
   const currentTag = activeExecutable ? active.tag : selected.sourceTag;
   const base = manifestFingerprint(service.manifest);
-  // These producer tags are prereleases, so GitHub's /latest endpoint omits them.
+  // The full list includes candidate releases as well as stable publications.
   const current = await metadata<PublicRelease>(selected.repo + "/releases/tags/" + currentTag, deadline);
   const publishedAt = Date.parse(current.published_at ?? "");
-  if (current.tag_name !== currentTag || current.draft !== false || current.immutable !== true || !Number.isFinite(publishedAt)) unavailable();
+  const currentIsStable = stableTag.test(currentTag);
+  if (current.tag_name !== currentTag || current.draft !== false || current.immutable !== true ||
+      (currentIsStable && current.prerelease !== false) || !Number.isFinite(publishedAt)) unavailable();
   const releases = await metadata<PublicRelease[]>(selected.repo + "/releases?per_page=30", deadline);
   const newer = releases.filter(row => row.immutable === true && row.draft === false &&
-    typeof row.tag_name === "string" && selected.tag.test(row.tag_name) && Date.parse(row.published_at ?? "") > publishedAt);
-  newer.sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!));
+    typeof row.tag_name === "string" && Date.parse(row.published_at ?? "") > publishedAt &&
+    (stableTag.test(row.tag_name) ? row.prerelease === false : !currentIsStable && selected.tag.test(row.tag_name)));
+  newer.sort((a, b) => Number(stableTag.test(b.tag_name!)) - Number(stableTag.test(a.tag_name!)) ||
+    Date.parse(b.published_at!) - Date.parse(a.published_at!));
   for (const release of newer) {
     const tag = release.tag_name!;
     const manifestBytes = await download(asset(release, "service.json", selected.repo, 128 * 1024), deadline);
@@ -172,11 +179,12 @@ async function candidateFor(service: DiscoveredService, deadline: AbortSignal) {
     if (!platform) continue;
     const command = selected.binary + (process.platform === "win32" ? ".exe" : "");
     const definition = platform.definition;
+    const archiveType = process.platform !== "win32" || (service.manifest.id === "@cli" && !stableTag.test(tag))
+      ? "tar.gz" : "zip";
     if (definition.command !== "./" + command || definition.args?.length ||
         !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(definition.assetName ?? "") ||
         !shaPattern.test(definition.sha256 ?? "") ||
-        (process.platform === "win32" ? definition.archiveType !== (service.manifest.id === "@tui" ? "zip" : "tar.gz") :
-          definition.archiveType !== "tar.gz")) unavailable();
+        definition.archiveType !== archiveType) unavailable();
     const binaryAsset = asset(release, definition.assetName!, selected.repo, 128 * 1024 * 1024);
     if (binaryAsset.digest !== "sha256:" + definition.sha256) unavailable();
     return { currentTag, base, candidate: { tag, command, binaryAsset, archiveType: definition.archiveType } };

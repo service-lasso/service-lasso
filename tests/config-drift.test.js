@@ -121,8 +121,8 @@ test("config drift is exposed through API and CLI read-only surfaces", async () 
     const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
     try {
-      await fetch(apiServer.url + "/api/services/api-config-service/install", { method: "POST" });
-      await fetch(apiServer.url + "/api/services/api-config-service/config", { method: "POST" });
+      await fetch(apiServer.url + "/api/services/api-config-service/install", { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+      await fetch(apiServer.url + "/api/services/api-config-service/config", { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
 
       const response = await fetch(apiServer.url + "/api/services/api-config-service/config-drift");
       const body = await response.json();

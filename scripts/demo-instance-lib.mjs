@@ -1447,7 +1447,7 @@ async function waitFor(check, timeoutMs = 2_000, intervalMs = 50) {
 }
 
 async function postServiceAction(apiUrl, serviceId, action) {
-  const result = await getJson(`${apiUrl}/api/services/${encodeURIComponent(serviceId)}/${action}`, "POST");
+  const result = await getJson(`${apiUrl}/api/services/${encodeURIComponent(serviceId)}/${action}`, "POST", 30_000, { confirm: true });
   assertCondition(
     result.status === 200,
     `Expected ${serviceId} ${action} to return 200, got ${result.status}: ${JSON.stringify(result.body)}`,
@@ -1583,13 +1583,13 @@ export async function runDemoSmoke(options = {}) {
     assertCondition(echoState.running === true, "Expected echo-service persisted runtime state to report running.");
 
     for (const action of ["install", "config"]) {
-      const result = await getJson(`${runtime.apiServer.url}/api/services/%40node/${action}`, "POST");
+      const result = await getJson(`${runtime.apiServer.url}/api/services/%40node/${action}`, "POST", 30_000, { confirm: true });
       assertCondition(result.status === 200, `Expected @node ${action} to return 200.`);
     }
 
-    const providerInstall = await getJson(`${runtime.apiServer.url}/api/services/node-sample-service/install`, "POST");
+    const providerInstall = await getJson(`${runtime.apiServer.url}/api/services/node-sample-service/install`, "POST", 30_000, { confirm: true });
     assertCondition(providerInstall.status === 200, "Expected node-sample-service install to return 200.");
-    const providerConfig = await getJson(`${runtime.apiServer.url}/api/services/node-sample-service/config`, "POST");
+    const providerConfig = await getJson(`${runtime.apiServer.url}/api/services/node-sample-service/config`, "POST", 30_000, { confirm: true });
     assertCondition(providerConfig.status === 409, "Expected node-sample-service config to fail closed before Broker setup.");
     assertCondition(providerConfig.body.error === "invalid_lifecycle_state", "Expected a typed setup-required lifecycle error.");
     assertCondition(

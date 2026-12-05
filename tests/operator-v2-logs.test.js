@@ -21,7 +21,9 @@ test('operator logs page genuine captured output with bounded filters, redaction
   };
   try {
     const first = await read('?stream=combined&limit=2');
-    assert.equal(first.status, 200);
+    const code = ['runtime_startup_not_ready', 'source_unavailable']
+      .find(knownCode => knownCode === first.body.error?.code) ?? 'unknown';
+    assert.equal(first.status, 200, `operator/v2 logs response code: ${code}`);
     assert.equal(first.body.data.rows.length, 2);
     assert.equal(first.body.data.rows[0].time, capturedAt);
     assert.equal(first.body.data.rows[0].stream, 'stderr');

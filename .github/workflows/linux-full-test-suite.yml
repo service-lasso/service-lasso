@@ -1,0 +1,60 @@
+name: Linux full test suite
+
+on:
+  pull_request:
+    branches: [develop]
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-full-suite:
+    name: Linux full npm test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Provision full suite prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixed=/opt/microsoft/powershell/7/pwsh
+          if [[ ! -x "$fixed" ]]; then
+            pwsh_path="$(realpath "$(command -v pwsh)")"
+            sudo install -d "$(dirname "$fixed")"
+            sudo ln -s "$pwsh_path" "$fixed"
+          fi
+          "$fixed" -NoProfile -NonInteractive -Command '$PSVersionTable.PSVersion.ToString()'
+          owned="$(mktemp -d "$RUNNER_TEMP/core-full-suite.XXXXXXXX")"
+          foreign="$owned-foreign"
+          sudo install -d -m 0700 -o root -g root "$foreign"
+          install -d -m 0700 .tmp
+          {
+            echo "SERVICE_LASSO_WORKSPACE_ROOT=$owned/workspace"
+            echo "SERVICE_LASSO_INSTANCE_REGISTRY_PATH=$owned/instances.json"
+            echo "SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=$owned/ports.json"
+            echo "SERVICE_LASSO_UNOWNED_FIXTURE_ROOT=$foreign"
+            echo "SL_FULL_SUITE_STATE=$owned"
+          } >> "$GITHUB_ENV"
+      - name: Run the complete isolated suite
+        env:
+          SERVICE_LASSO_RELEASE_METADATA_TOKEN: ${{ github.token }}
+        run: npm test
+      - name: Report isolated suite totals and failing test names
+        if: always() && env.SL_FULL_SUITE_STATE != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for log in "$SL_FULL_SUITE_STATE"/isolated-test-receipts/test-*.stdout.log; do
+            grep -E '^(not ok |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )' "$log" || true
+          done

@@ -270,6 +270,7 @@ async function acquireBundledServices({
   repoRoot,
   artifactRoot,
   serviceIds = DEFAULT_BUNDLED_SERVICE_IDS,
+  releaseMetadataToken,
 }) {
   const [
     { discoverServices },
@@ -348,7 +349,7 @@ async function acquireBundledServices({
       );
     }
 
-    const result = await installService(service, registry);
+    const result = await installService(service, registry, { releaseMetadataToken });
     await writeServiceState(service, result.state);
     await rewriteInstallStateWithRelativeArtifactPaths(service.serviceRoot);
     installed.push({
@@ -705,6 +706,7 @@ export async function stageBundledReleaseArtifact({
     repoRoot,
     artifactRoot,
     serviceIds,
+    releaseMetadataToken: metadataToken,
   });
   const manifest = await writeReleaseManifest({
     repoRoot,

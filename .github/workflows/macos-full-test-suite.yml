@@ -1,0 +1,75 @@
+name: macOS full test suite
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - '.github/workflows/macos-full-test-suite.yml'
+      - 'scripts/*isolated-test*.mjs'
+      - 'scripts/run-tests-isolated.mjs'
+      - 'src/runtime/setup/**'
+      - 'src/runtime/operator/**'
+      - 'tests/api-spine.test.js'
+      - 'tests/operator-data.test.js'
+      - 'tests/operator-v2-logs.test.js'
+      - 'tests/setup-status-contract.test.js'
+      - 'tests/test-helpers.js'
+  push:
+    branches: [develop]
+    paths:
+      - '.github/workflows/macos-full-test-suite.yml'
+      - 'scripts/*isolated-test*.mjs'
+      - 'scripts/run-tests-isolated.mjs'
+      - 'src/runtime/setup/**'
+      - 'src/runtime/operator/**'
+      - 'tests/api-spine.test.js'
+      - 'tests/operator-data.test.js'
+      - 'tests/operator-v2-logs.test.js'
+      - 'tests/setup-status-contract.test.js'
+      - 'tests/test-helpers.js'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-full-suite:
+    name: Intel macOS full npm test
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Provision isolated fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          owned="$(mktemp -d "$RUNNER_TEMP/core-full-suite.XXXXXXXX")"
+          owned="$(cd "$owned" && pwd -P)"
+          foreign="$owned-foreign"
+          sudo install -d -m 0700 -o root -g wheel "$foreign"
+          install -d -m 0700 .tmp
+          {
+            echo "SERVICE_LASSO_WORKSPACE_ROOT=$owned/workspace"
+            echo "SERVICE_LASSO_INSTANCE_REGISTRY_PATH=$owned/instances.json"
+            echo "SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=$owned/ports.json"
+            echo "SERVICE_LASSO_UNOWNED_FIXTURE_ROOT=$foreign"
+            echo "SL_FULL_SUITE_STATE=$owned"
+          } >> "$GITHUB_ENV"
+      - name: Run the complete isolated suite
+        run: npm test
+      - name: Report isolated suite totals and failing test names
+        if: always() && env.SL_FULL_SUITE_STATE != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for log in "$SL_FULL_SUITE_STATE"/isolated-test-receipts/test-*.stdout.log; do
+            grep -E '^(not ok |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )' "$log" || true
+            grep -Eo '(setup bootstrap|operator(/v2)? logs) response code: (runtime_startup_not_ready|secrets_broker_(setup_status_failed|bootstrap_audit_unavailable|registry_load_failed|unavailable|not_prepared)|source_unavailable|unknown)' "$log" || true
+          done

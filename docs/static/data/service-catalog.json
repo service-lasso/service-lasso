@@ -322,7 +322,7 @@
       "summary": "Standalone command-line client prepared at startup and launched on demand on Windows x64 and Linux x64.",
       "enabled": true,
       "role": "provider",
-      "releaseTag": "cli-v0.1.0-dev.fac4318-candidate-fac4318"
+      "releaseTag": "2026.12.5-dff18f1"
     },
     {
       "id": "@tui",
@@ -333,7 +333,7 @@
       "summary": "Keyboard-first terminal client prepared at startup and launched on demand.",
       "enabled": true,
       "role": "provider",
-      "releaseTag": "candidate-2026.11.29-1173a15"
+      "releaseTag": "2026.12.5-f1e17ad"
     }
   ]
 }

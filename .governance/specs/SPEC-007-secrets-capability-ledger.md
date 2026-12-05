@@ -543,3 +543,58 @@ No target Node/npm/Go/Python/import/parser/gofmt/compiler/build/test/helper/nati
 Active full source programme remains SPEC-002 AC-4DI.4/R3/C3/G1 and SPEC-007 AC-7G. Actual selected acquisition source scripts/native/core1681-acquisition.cs:255 declares internal volatile bool CallbackCompleted; the inherited CS-FINITE-2 modifier list omits volatile. Preserve that original field and every original selected unit. Author39 must explicitly reconcile the selected symbolic grammar/version and actual field metadata, derive volatile read/write ordering and corresponding conditional CLR/concurrency premises, and independently check the original occurrences. A lexical representation alone supplies no admission. Do not treat volatile access as a plain field, invent synchronizing actor behavior, change protected source to fit the narrower list, or silently amend the frozen inherited profile.
 
 This is an additional concrete prerequisite within the already required whole actual-source programme, mapped to the existing compiler/proof/caller backlog and INIT remediation work. The complete successor must include the authored profile correction and all affected binding/transfer/condition identities for fresh DIFFERENT ENTIRE reviewer40. Inherited profile bytes remain literal custody; incomplete or incompatible selections deny. Current SOURCE_NO_GO, genuine empty provider catalogues, all protected assertions and original failure/native/GA boundaries remain. No target execution, self GO or parent admission is granted.
+
+### AC-7G.2064 — bundled acquisition metadata credential
+
+Release staging passes its consumed releaseMetadataToken explicitly through bundled
+service installation to acquisition. Use it only for canonical HTTPS api.github.com
+release metadata routes, with redirects refused. Never project it into ambient
+environment, asset/checksum requests, retained install state or diagnostics.
+Prove authenticated metadata and token-free assets/state, including noncanonical
+metadata and redirect failure. Issue #2064; packaging regression tests.
+
+### AC-7G.2070 - v1 lifecycle explicit confirmation
+
+Every v1 service lifecycle POST, including install/config/start, requires literal
+confirm: true from loopback and remote actors with permission. Missing/false
+confirmation returns HTTP 409 confirmation_required without mutation. Confirmed
+operations retain existing behavior and permission denial precedence. Dashboard
+permission projections advertise confirmation so the pinned Service Admin caller
+uses its existing confirmation dialog and explicit request field. Operator/v2
+durable preview/execute contracts stay unchanged. Issue #2070, Phase 2.3 #2066.
+
+### AC-7G.1974 - truthful lifecycle authorization availability
+
+Operator/v2 lifecycle availability maps guarded insufficient_profile to
+permission_denied, retaining unavailable status, null mutation revision, guard
+audit and all authorization checks. Genuine dependency preflight failures remain
+dependency_blocked. Prove the distinction through signed OAuth observer/operator
+tokens validated by real local JWKS and guarded Core HTTP routes. Issue #1974.
+
+### AC-7H macOS full-suite fixture isolation (#2039)
+
+Run the complete isolated test suite on Intel macOS after the native custody
+selection change. The setup and operator log fixtures must own their writable
+roots and use the runtime's canonical workspace identity. Assert HTTP status
+and closed error codes without recording response bodies. Preserve all
+applicable cases and report any remaining assertions by their test identity.
+
+### Linux full-suite branch gate (#2040)
+
+A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.
+
+### AC-7H.2080 Supported broker secret-files runner
+
+The native Broker secret-files workflow must exercise the pinned Broker and
+Echo integration on Linux, Windows, and a supported Intel macOS runner.
+Evidence must show the macOS job reached the real native integration with
+`SERVICE_LASSO_REQUIRE_SECRET_FILES_NATIVE=1`. Issue #2080.
+
+### Linux full-suite public metadata quota (#2040)
+
+The required full Linux suite must use the step-scoped GitHub Actions
+metadata credential already supported by packaging. Its real demo smoke
+resolves the existing pinned Echo and Node release asset names and digests
+from their canonical GitHub metadata, then installs those exact archives
+through the same lifecycle API. Keep the credential out of the demo
+subprocess and archive downloads. Do not omit tests on quota failure.

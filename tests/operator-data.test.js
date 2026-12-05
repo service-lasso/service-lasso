@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { readFileSync } from "node:fs";
 import { readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { startApiServer } from "../dist/server/index.js";
 import { getLifecycleState, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { readStoredState } from "../dist/runtime/state/readState.js";
-import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
 import { clearPersistedFixtureState, makeTempServicesRoot, writeExecutableFixtureService, writeManifest } from "./test-helpers.js";
 
 const servicesRoot = path.resolve("services");
@@ -87,38 +85,30 @@ test("service detail exposes read-only catalog provenance", async () => {
   }
 });
 
-// The logs route is exercised through the real repo echo-service install. Its
-// manifest publishes no artifact for some hosts (e.g. darwin-x64), where install
-// is refused with a typed 409 (#2036), so the test cannot run there.
-const echoPlatforms = JSON.parse(readFileSync(path.join(servicesRoot, "echo-service", "service.json"), "utf8")).artifact?.platforms ?? {};
-const echoArtifactUnavailable = selectArtifactPlatform(echoPlatforms) === null
-  ? `echo-service publishes no ${process.platform}-${process.arch} artifact; install is refused on this host (#2036, #2038)`
-  : false;
-
-test("GET /api/services/:id/logs returns operator log payload", { skip: echoArtifactUnavailable }, async () => {
-  resetLifecycleState();
-  await clearPersistedFixtureState(servicesRoot);
-  const apiServer = await startApiServer({ port: 0, servicesRoot });
+test("GET /api/services/:id/logs returns operator log payload", async () => {
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot("service-lasso-v1-logs-");
+  await writeExecutableFixtureService(servicesRoot, "logs-service");
+  const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
+    assert.equal((await postJson(`${apiServer.url}/api/services/logs-service/install`, { confirm: true })).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/logs-service/config`, { confirm: true })).status, 200);
 
-    const response = await fetch(`${apiServer.url}/api/services/echo-service/logs`);
+    const response = await fetch(`${apiServer.url}/api/services/logs-service/logs`);
     const body = await response.json();
 
-    assert.equal(response.status, 200);
-    assert.equal(body.logs.serviceId, "echo-service");
-    assert.equal(body.logs.logPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "service.log")), true);
-    assert.equal(body.logs.stdoutPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "stdout.log")), true);
-    assert.equal(body.logs.stderrPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "stderr.log")), true);
+    const code = body.error === "runtime_startup_not_ready" ? body.error : "unknown";
+    assert.equal(response.status, 200, `operator logs response code: ${code}`);
+    assert.equal(body.logs.serviceId, "logs-service");
+    assert.equal(body.logs.logPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "service.log")), true);
+    assert.equal(body.logs.stdoutPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "stdout.log")), true);
+    assert.equal(body.logs.stderrPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "stderr.log")), true);
     assert.equal(body.logs.retention.maxArchives, 3);
     assert.deepEqual(body.logs.archives, []);
-    assert.deepEqual(body.logs.entries.map((entry) => entry.message), ["echo-service:install", "echo-service:config"]);
+    assert.deepEqual(body.logs.entries.map((entry) => entry.message), ["logs-service:install", "logs-service:config"]);
   } finally {
     await apiServer.stop();
-    resetLifecycleState();
-    await clearPersistedFixtureState(servicesRoot);
+    await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
@@ -282,9 +272,9 @@ test("managed stdout/stderr are captured into runtime-owned log files and surfac
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/loggy-service/install`);
-    await postJson(`${apiServer.url}/api/services/loggy-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/loggy-service/start`);
+    await postJson(`${apiServer.url}/api/services/loggy-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/loggy-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/loggy-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(typeof start.body.state.runtime.logs.runId, "string");
@@ -352,9 +342,9 @@ test("live log info and chunk routes expose runtime-owned log files for admin co
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/%40reader-service/install`);
-    await postJson(`${apiServer.url}/api/services/%40reader-service/config`);
-    await postJson(`${apiServer.url}/api/services/%40reader-service/start`);
+    await postJson(`${apiServer.url}/api/services/%40reader-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/%40reader-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/%40reader-service/start`, { confirm: true });
 
     await waitFor(async () => {
       const response = await fetch(`${apiServer.url}/api/services/%40reader-service/logs`);
@@ -539,12 +529,12 @@ test("runtime logs archive previous runs and enforce bounded retention", async (
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/archive-loggy-service/install`);
-    await postJson(`${apiServer.url}/api/services/archive-loggy-service/config`);
+    await postJson(`${apiServer.url}/api/services/archive-loggy-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/archive-loggy-service/config`, { confirm: true });
 
     const runIds = [];
     for (let run = 0; run < 5; run += 1) {
-      const start = await postJson(`${apiServer.url}/api/services/archive-loggy-service/start`);
+      const start = await postJson(`${apiServer.url}/api/services/archive-loggy-service/start`, { confirm: true });
       assert.equal(start.status, 200);
       runIds.push(start.body.state.runtime.logs.runId);
 
@@ -633,9 +623,9 @@ test("service metrics surface persisted process evidence and survive runtime res
   const firstServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${firstServer.url}/api/services/metric-service/install`);
-    await postJson(`${firstServer.url}/api/services/metric-service/config`);
-    const start = await postJson(`${firstServer.url}/api/services/metric-service/start`);
+    await postJson(`${firstServer.url}/api/services/metric-service/install`, { confirm: true });
+    await postJson(`${firstServer.url}/api/services/metric-service/config`, { confirm: true });
+    const start = await postJson(`${firstServer.url}/api/services/metric-service/start`, { confirm: true });
     assert.equal(start.status, 200);
     await writeFile(path.join(serviceRoot, exitFileRelativePath), "exit");
 
@@ -742,9 +732,9 @@ test("runtime-captured output variables satisfy healthchecks and API variable sc
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/captured-variable-service/install`);
-    await postJson(`${apiServer.url}/api/services/captured-variable-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/captured-variable-service/start`);
+    await postJson(`${apiServer.url}/api/services/captured-variable-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/captured-variable-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/captured-variable-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.health.type, "variable");
@@ -795,9 +785,9 @@ test("runtime-captured output variables satisfy canonical healthchecks arrays", 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/install`);
-    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/captured-variable-array-service/start`);
+    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/captured-variable-array-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.health.type, "aggregate");
@@ -934,9 +924,9 @@ test("service variables include merged globalenv entries and managed processes r
       ),
     );
 
-    await postJson(`${apiServer.url}/api/services/consumer-service/install`);
-    await postJson(`${apiServer.url}/api/services/consumer-service/config`);
-    await postJson(`${apiServer.url}/api/services/consumer-service/start`);
+    await postJson(`${apiServer.url}/api/services/consumer-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/consumer-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/consumer-service/start`, { confirm: true });
 
     const envSnapshot = JSON.parse(
       await waitFor(async () => {
@@ -1087,11 +1077,11 @@ test("config negotiates colliding ports deterministically and surfaces resolved 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/alpha-service/install`);
-    await postJson(`${apiServer.url}/api/services/beta-service/install`);
+    await postJson(`${apiServer.url}/api/services/alpha-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/beta-service/install`, { confirm: true });
 
-    const alphaConfig = await postJson(`${apiServer.url}/api/services/alpha-service/config`);
-    const betaConfig = await postJson(`${apiServer.url}/api/services/beta-service/config`);
+    const alphaConfig = await postJson(`${apiServer.url}/api/services/alpha-service/config`, { confirm: true });
+    const betaConfig = await postJson(`${apiServer.url}/api/services/beta-service/config`, { confirm: true });
 
     assert.equal(alphaConfig.status, 200);
     assert.equal(betaConfig.status, 200);
@@ -1134,9 +1124,9 @@ test("managed processes receive negotiated port env values", async () => {
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/port-env-service/install`);
-    const config = await postJson(`${apiServer.url}/api/services/port-env-service/config`);
-    await postJson(`${apiServer.url}/api/services/port-env-service/start`);
+    await postJson(`${apiServer.url}/api/services/port-env-service/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/port-env-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/port-env-service/start`, { confirm: true });
 
     const envSnapshot = JSON.parse(
       await waitFor(async () => {

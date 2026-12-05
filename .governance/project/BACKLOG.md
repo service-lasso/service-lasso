@@ -1,5 +1,7 @@
 # Backlog
 
+- #2065 in_progress: AC-P2065-1..4 in operator-v2-selected/PROJECTION-AMENDMENT.md. Real read projections, metadata CAS and real Core HTTP product proof.
+
 - #2023 in_progress: SPEC-1994 AC-1994-14. Import the exact published TUI Details and Logs Windows/Linux manifest; verify immutable assets and actual-checkout private-stack terminal proof.
 
 - #2019 in_progress: SPEC-1994 AC-1994-13. Real bounded operator/v2 runtime logs.
@@ -2068,3 +2070,11 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2020 in_progress. SPEC-002 AC-4CG.2020 live service details.
 
 - #2025 in_progress — SPEC-002 AC-4CG.2025, five typed operator form reads and canonical guarded-family admission with real route tests.
+
+- #2038 — Linux/Windows native custody suite applicability (SPEC-002).
+
+- #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).
+
+- #2080 — restore the native Broker secret-files CI lane on a supported Intel macOS runner (SPEC-007).
+
+- #2083 — stable release admission for pinned CLI and TUI updates (SPEC-002 AC-4CG.2083).

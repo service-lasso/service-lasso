@@ -789,13 +789,13 @@ test("start sequences dependencies in order and waits for dependency readiness",
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await fetch(`${apiServer.url}/api/services/provider-service/install`, { method: "POST" });
-    await fetch(`${apiServer.url}/api/services/provider-service/config`, { method: "POST" });
-    await fetch(`${apiServer.url}/api/services/consumer-service/install`, { method: "POST" });
-    await fetch(`${apiServer.url}/api/services/consumer-service/config`, { method: "POST" });
+    await fetch(`${apiServer.url}/api/services/provider-service/install`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+    await fetch(`${apiServer.url}/api/services/provider-service/config`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+    await fetch(`${apiServer.url}/api/services/consumer-service/install`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+    await fetch(`${apiServer.url}/api/services/consumer-service/config`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
 
     const startedAt = Date.now();
-    const response = await fetch(`${apiServer.url}/api/services/consumer-service/start`, { method: "POST" });
+    const response = await fetch(`${apiServer.url}/api/services/consumer-service/start`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
     const body = await response.json();
     const elapsedMs = Date.now() - startedAt;
 
@@ -861,7 +861,7 @@ test("start does not restart dependencies that are already running", async () =>
 
   try {
     for (const action of ["install", "config", "start"]) {
-      const response = await fetch(`${apiServer.url}/api/services/provider-service/${action}`, { method: "POST" });
+      const response = await fetch(`${apiServer.url}/api/services/provider-service/${action}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }) });
       await response.json();
       assert.equal(response.status, 200, JSON.stringify({
         fixtureStage: `provider_${action}`,
@@ -871,9 +871,9 @@ test("start does not restart dependencies that are already running", async () =>
     const firstProviderDetail = await fetch(`${apiServer.url}/api/services/provider-service`);
     const firstProviderBody = await firstProviderDetail.json();
 
-    await fetch(`${apiServer.url}/api/services/consumer-service/install`, { method: "POST" });
-    await fetch(`${apiServer.url}/api/services/consumer-service/config`, { method: "POST" });
-    const consumerStart = await fetch(`${apiServer.url}/api/services/consumer-service/start`, { method: "POST" });
+    await fetch(`${apiServer.url}/api/services/consumer-service/install`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+    await fetch(`${apiServer.url}/api/services/consumer-service/config`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
+    const consumerStart = await fetch(`${apiServer.url}/api/services/consumer-service/start`, { headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), method: "POST" });
     const consumerBody = await consumerStart.json();
 
     const secondProviderDetail = await fetch(`${apiServer.url}/api/services/provider-service`);
