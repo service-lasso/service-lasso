@@ -266,14 +266,17 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
 
 ### 2.3 #2070 — v1 loopback lifecycle confirmation
 
-- [ ] Open a concise Core issue, then set `sensitive: true` for `install`,
+- [x] Open a concise Core issue, then set `sensitive: true` for `install`,
       `config` and `start` in `src/runtime/permissions/lifecycle.ts`.
-- [ ] Regression: loopback `POST /api/services/:id/start` and `/install`
+- [x] Regression: loopback `POST /api/services/:id/start` and `/install`
       without `confirm: true` return 409 `confirmation_required`, same as
       `/stop` today. With `confirm: true` they still work. Update Service
       Admin only if it does not already send `confirm: true` (it should).
-- [ ] Mention in `docs/operator-v2-coverage.md` (or the API spine doc) that
+- [x] Mention in `docs/operator-v2-coverage.md` (or the API spine doc) that
       v1 lifecycle POSTs all require confirmation; durable work stays on v2.
+  [Core PR #2074](https://github.com/service-lasso/service-lasso/pull/2074)
+  and the [postmerge proof](https://github.com/service-lasso/service-lasso/issues/2070#issuecomment-7438646597)
+  cover the v1 callers and the pinned Service Admin confirmation contract.
 
 ### 2.4 #2038 and #2039 — macOS suites
 
@@ -298,9 +301,11 @@ on `main` early; otherwise Phase 6.
 
 Can start in parallel with Phases 1–2.
 
-- [ ] **#183** `--version`: print `<release> <commit>`, exit 0, no Core, no
+- [x] **#183** `--version`: print `<release> <commit>`, exit 0, no Core, no
       TTY. Stamp via `-ldflags` in both release workflows; `go run` prints
       `dev`. Test the flag and the CI smoke.
+  [TUI PR #194](https://github.com/service-lasso/service-lasso-tui/pull/194)
+  landed with exact postmerge source and stamped command proofs.
 - [ ] **#184** `?` help overlay (Esc closes) and remove or retarget the
       sidebar placeholders (Security, Settings, Help Center, Runtime,
       Installed). Reducer test and a terminal E2E step that presses `?`.

@@ -244,10 +244,13 @@ export function normalizeOperatorActionQueueState(input: unknown): OperatorActio
   };
 }
 
-export async function readOperatorActionQueue(workspaceRoot: string): Promise<OperatorActionQueueState> {
+export async function readOperatorActionQueue(workspaceRoot: string, options: { strict?: boolean } = {}): Promise<OperatorActionQueueState> {
   try {
-    return normalizeOperatorActionQueueState(JSON.parse(await readFile(queuePath(workspaceRoot), "utf8")) as unknown);
-  } catch {
+    const raw: unknown = JSON.parse(await readFile(queuePath(workspaceRoot), "utf8"));
+    if (options.strict && (!raw || typeof raw !== "object" || !Array.isArray((raw as OperatorActionQueueState).items) || (raw as OperatorActionQueueState).items.some(item => !normalizeItem(item)))) throw new Error("Action queue is invalid.");
+    return normalizeOperatorActionQueueState(raw);
+  } catch (error) {
+    if (options.strict && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return normalizeOperatorActionQueueState(null);
   }
 }

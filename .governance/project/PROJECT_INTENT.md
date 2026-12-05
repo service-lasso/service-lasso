@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2065 implements Phase 1 real operator/v2 projections and metadata CAS under [AC-P2065](../specs/operator-v2-selected/PROJECTION-AMENDMENT.md), retaining existing source stores and secret-free closed DTOs. No release or deployment is part of this slice.
+
 Development #2023 / AC-1994-14 pins the published TUI Details and Logs release
 for Windows/Linux and verifies its real private default-stack use from the
 actual checkout, preserving Cabinet and existing credential boundaries.
@@ -1806,5 +1808,8 @@ with an explicitly passed, metadata-only staging credential.
 
 Development #2070 / AC-7G.2070 requires explicit confirmation for v1 install,
 config and start, preserving canonical Admin and v2 guarded operation contracts.
+
+Development #1974 / AC-7G.1974 projects insufficient lifecycle profiles as
+permission_denied while preserving genuine dependency blockers and guards.
 
 Development #2040 adds the full Linux isolated test suite as a develop integration gate under SPEC-007.

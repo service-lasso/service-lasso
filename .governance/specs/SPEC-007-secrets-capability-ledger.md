@@ -563,6 +563,14 @@ permission projections advertise confirmation so the pinned Service Admin caller
 uses its existing confirmation dialog and explicit request field. Operator/v2
 durable preview/execute contracts stay unchanged. Issue #2070, Phase 2.3 #2066.
 
+### AC-7G.1974 - truthful lifecycle authorization availability
+
+Operator/v2 lifecycle availability maps guarded insufficient_profile to
+permission_denied, retaining unavailable status, null mutation revision, guard
+audit and all authorization checks. Genuine dependency preflight failures remain
+dependency_blocked. Prove the distinction through signed OAuth observer/operator
+tokens validated by real local JWKS and guarded Core HTTP routes. Issue #1974.
+
 ### Linux full-suite branch gate (#2040)
 
 A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.
