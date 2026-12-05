@@ -1,12 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
-import { readFileSync } from "node:fs";
 import { readFile, readdir, rm, unlink, writeFile } from "node:fs/promises";
 import { startApiServer } from "../dist/server/index.js";
 import { getLifecycleState, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { readStoredState } from "../dist/runtime/state/readState.js";
-import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
 import { clearPersistedFixtureState, makeTempServicesRoot, writeExecutableFixtureService, writeManifest } from "./test-helpers.js";
 
 const servicesRoot = path.resolve("services");
@@ -87,38 +85,30 @@ test("service detail exposes read-only catalog provenance", async () => {
   }
 });
 
-// The logs route is exercised through the real repo echo-service install. Its
-// manifest publishes no artifact for some hosts (e.g. darwin-x64), where install
-// is refused with a typed 409 (#2036), so the test cannot run there.
-const echoPlatforms = JSON.parse(readFileSync(path.join(servicesRoot, "echo-service", "service.json"), "utf8")).artifact?.platforms ?? {};
-const echoArtifactUnavailable = selectArtifactPlatform(echoPlatforms) === null
-  ? `echo-service publishes no ${process.platform}-${process.arch} artifact; install is refused on this host (#2036, #2038)`
-  : false;
-
-test("GET /api/services/:id/logs returns operator log payload", { skip: echoArtifactUnavailable }, async () => {
-  resetLifecycleState();
-  await clearPersistedFixtureState(servicesRoot);
-  const apiServer = await startApiServer({ port: 0, servicesRoot });
+test("GET /api/services/:id/logs returns operator log payload", async () => {
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot("service-lasso-v1-logs-");
+  await writeExecutableFixtureService(servicesRoot, "logs-service");
+  const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
+    assert.equal((await postJson(`${apiServer.url}/api/services/logs-service/install`, { confirm: true })).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/logs-service/config`, { confirm: true })).status, 200);
 
-    const response = await fetch(`${apiServer.url}/api/services/echo-service/logs`);
+    const response = await fetch(`${apiServer.url}/api/services/logs-service/logs`);
     const body = await response.json();
 
-    assert.equal(response.status, 200);
-    assert.equal(body.logs.serviceId, "echo-service");
-    assert.equal(body.logs.logPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "service.log")), true);
-    assert.equal(body.logs.stdoutPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "stdout.log")), true);
-    assert.equal(body.logs.stderrPath.endsWith(path.join("services", "echo-service", "logs", "runtime", "stderr.log")), true);
+    const code = body.error === "runtime_startup_not_ready" ? body.error : "unknown";
+    assert.equal(response.status, 200, `operator logs response code: ${code}`);
+    assert.equal(body.logs.serviceId, "logs-service");
+    assert.equal(body.logs.logPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "service.log")), true);
+    assert.equal(body.logs.stdoutPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "stdout.log")), true);
+    assert.equal(body.logs.stderrPath.endsWith(path.join("services", "logs-service", "logs", "runtime", "stderr.log")), true);
     assert.equal(body.logs.retention.maxArchives, 3);
     assert.deepEqual(body.logs.archives, []);
-    assert.deepEqual(body.logs.entries.map((entry) => entry.message), ["echo-service:install", "echo-service:config"]);
+    assert.deepEqual(body.logs.entries.map((entry) => entry.message), ["logs-service:install", "logs-service:config"]);
   } finally {
     await apiServer.stop();
-    resetLifecycleState();
-    await clearPersistedFixtureState(servicesRoot);
+    await rm(tempRoot, { recursive: true, force: true });
   }
 });
 

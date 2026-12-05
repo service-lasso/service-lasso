@@ -71,4 +71,5 @@ jobs:
           shopt -s nullglob
           for log in "$SL_FULL_SUITE_STATE"/isolated-test-receipts/test-*.stdout.log; do
             grep -E '^(not ok |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )' "$log" || true
+            grep -Eo '(setup bootstrap|operator(/v2)? logs) response code: (runtime_startup_not_ready|secrets_broker_(setup_status_failed|bootstrap_audit_unavailable|registry_load_failed|unavailable|not_prepared)|source_unavailable|unknown)' "$log" || true
           done

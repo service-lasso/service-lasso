@@ -204,24 +204,38 @@ test("GET /api/setup/status rejects a legacy vault marker without protected Brok
 });
 
 test("POST /api/setup/bootstrap fails closed until Secrets Broker is installed and configured", async () => {
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), "service-lasso-setup-bootstrap-"));
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot("service-lasso-setup-bootstrap-");
+  await writeManifest(servicesRoot, "@secretsbroker", {
+    id: "@secretsbroker",
+    name: "Secrets Broker",
+    description: "Unprepared setup fixture",
+  });
   const apiServer = await startApiServer({
     port: 0,
     host: "127.0.0.1",
-    workspaceRoot: tempDir,
+    servicesRoot,
+    workspaceRoot,
     version: "setup-bootstrap-test",
   });
 
   try {
     const result = await postJson(`${apiServer.url}/api/setup/bootstrap`, { actor: "local-operator" });
 
-    assert.equal(result.status, 409);
+    const code = [
+      "runtime_startup_not_ready",
+      "secrets_broker_setup_status_failed",
+      "secrets_broker_bootstrap_audit_unavailable",
+      "secrets_broker_registry_load_failed",
+      "secrets_broker_unavailable",
+      "secrets_broker_not_prepared",
+    ].find((knownCode) => knownCode === result.body.error) ?? "unknown";
+    assert.equal(result.status, 409, `setup bootstrap response code: ${code}`);
     assert.equal(result.body.error, "secrets_broker_not_prepared");
     assert.doesNotMatch(JSON.stringify(result.body), /store\.json|master-key|broker-token|signing-key/i);
-    assert.deepEqual(await readRuntimeAuditActions(tempDir), ["setup.bootstrap.started"]);
+    assert.deepEqual(await readRuntimeAuditActions(workspaceRoot), ["setup.bootstrap.started"]);
   } finally {
     await apiServer.stop();
-    await rm(tempDir, { recursive: true, force: true });
+    await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
