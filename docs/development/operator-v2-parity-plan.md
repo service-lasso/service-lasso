@@ -262,11 +262,13 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
 
 ### 2.2 #2040 — full-suite CI job
 
-- [ ] Add a Linux workflow job that runs `npm test`
-      (`scripts/run-tests-isolated.mjs`) with pwsh at the path the script
-      expects. Required on PRs to `develop`. Timeout sized for the full suite
-      (it is long; look at local/mac runs before picking a number, and do not
-      shrink the suite to fit).
+- [x] [Core #2071](https://github.com/service-lasso/service-lasso/pull/2071)
+      adds the unfiltered `Linux full npm test` job with a 60-minute timeout
+      and PowerShell at the expected path. Ruleset 21891323 requires the job
+      on PRs to `develop`. The workflow passed on the
+      [initial hosted run](https://github.com/service-lasso/service-lasso/actions/runs/47523489706/job/145684750742).
+      [Exact develop verification](https://github.com/service-lasso/service-lasso/actions/runs/47530098384)
+      is tracked before issue closure.
 - [ ] Fix any drift the first required run exposes, on the same issue or a
       child, before leaving the job red.
 - [ ] Close #2040.
