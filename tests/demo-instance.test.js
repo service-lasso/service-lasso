@@ -7,6 +7,7 @@ import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
+import { consumeReleaseMetadataToken } from "../scripts/operator-tool-packaging-lib.mjs";
 import { DEFAULT_BASELINE_SERVICE_IDS } from "../dist/runtime/cli/bootstrap.js";
 import {
   assertDemoPortsAvailable,
@@ -67,6 +68,8 @@ import {
   seedAcknowledgedWorktreeProofLocalOperator,
   waitForWorktreeOwnedShutdown,
 } from "../scripts/demo-worktree-proof.mjs";
+
+const demoSmokeMetadataToken = consumeReleaseMetadataToken();
 
 async function listenOnLoopback() {
   const server = net.createServer();
@@ -1846,6 +1849,38 @@ const echoSmokeSkip = (() => {
     : `echo-service publishes no artifact for ${process.platform}-${process.arch}`;
 })();
 
+async function resolveDemoSmokeAsset(manifest, expectedRepository, token) {
+  const { source, platforms } = manifest.artifact;
+  const platform = selectArtifactPlatform(platforms)?.definition;
+  assert.equal(source.repo, expectedRepository);
+  assert.match(source.tag, /^[A-Za-z0-9.-]+$/);
+  assert.match(platform?.assetName, /^[A-Za-z0-9_.-]+$/);
+  const response = await fetch(`https://api.github.com/repos/${expectedRepository}/releases/tags/${source.tag}`, {
+    redirect: "error",
+    headers: {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${token}`,
+      "user-agent": "service-lasso-demo-smoke",
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.ok(response.ok, `Pinned demo metadata request returned HTTP ${response.status}`);
+  const release = await response.json();
+  assert.equal(release.tag_name, source.tag);
+  assert.equal(release.draft, false);
+  const matching = release.assets.filter(asset => asset.name === platform.assetName);
+  assert.equal(matching.length, 1);
+  const [asset] = matching;
+  const downloadUrl = `https://github.com/${expectedRepository}/releases/download/${source.tag}/${platform.assetName}`;
+  assert.equal(asset.browser_download_url, downloadUrl);
+  assert.match(asset.digest, /^sha256:[a-f0-9]{64}$/);
+  const sha256 = asset.digest.slice(7);
+  if (platform.sha256) assert.equal(platform.sha256, sha256);
+  if (platform.checksum?.value) assert.equal(platform.checksum.value, sha256);
+  platform.assetUrl = downloadUrl;
+  platform.sha256 = sha256;
+}
+
 test("demo smoke script validates the bounded demo instance end to end", { skip: echoSmokeSkip }, async () => {
   const demoScript = path.resolve("scripts", "demo-smoke.mjs");
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "service-lasso-demo-smoke-"));
@@ -1863,6 +1898,15 @@ test("demo smoke script validates the bounded demo instance end to end", { skip:
       health: healthPort,
       tcp_health: tcpHealthPort,
     };
+    if (demoSmokeMetadataToken) {
+      const nodePath = path.join(servicesRoot, "@node", "service.json");
+      const nodeManifest = JSON.parse(await readFile(nodePath, "utf8"));
+      await Promise.all([
+        resolveDemoSmokeAsset(echoManifest, "service-lasso/lasso-echoservice", demoSmokeMetadataToken),
+        resolveDemoSmokeAsset(nodeManifest, "service-lasso/lasso-node", demoSmokeMetadataToken),
+      ]);
+      await writeFile(nodePath, `${JSON.stringify(nodeManifest, null, 2)}\n`);
+    }
     await writeFile(echoManifestPath, `${JSON.stringify(echoManifest, null, 2)}\n`);
 
     const result = await new Promise((resolve, reject) => {
