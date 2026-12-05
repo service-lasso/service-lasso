@@ -64,9 +64,9 @@ test("lifecycle actions write structured .state records to disk", async () => {
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
-    await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    await postJson(`${apiServer.url}/api/services/echo-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
 
     const statePaths = getServiceStatePaths(serviceRoot);
     const stored = await readStoredState(serviceRoot);
@@ -815,9 +815,9 @@ test("HTTP healthcheck lifecycle actions fail start cleanly when the probe is un
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/http-health-fixture/install`);
-    const config = await postJson(`${apiServer.url}/api/services/http-health-fixture/config`);
-    const start = await postJson(`${apiServer.url}/api/services/http-health-fixture/start`);
+    const install = await postJson(`${apiServer.url}/api/services/http-health-fixture/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/http-health-fixture/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/http-health-fixture/start`, { confirm: true });
     const stop = await postJson(`${apiServer.url}/api/services/http-health-fixture/stop`, { confirm: true });
 
     for (const response of [install, config, start]) {
@@ -849,9 +849,9 @@ test("TCP healthcheck lifecycle actions fail start cleanly when the probe is una
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/install`);
-    const config = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/config`);
-    const start = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/start`);
+    const install = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/start`, { confirm: true });
     const stop = await postJson(`${apiServer.url}/api/services/tcp-health-fixture/stop`, { confirm: true });
 
     for (const response of [install, config, start]) {
@@ -988,9 +988,9 @@ test("file healthcheck lifecycle actions fail start cleanly when the file is una
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/file-health-fixture/install`);
-    const config = await postJson(`${apiServer.url}/api/services/file-health-fixture/config`);
-    const start = await postJson(`${apiServer.url}/api/services/file-health-fixture/start`);
+    const install = await postJson(`${apiServer.url}/api/services/file-health-fixture/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/file-health-fixture/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/file-health-fixture/start`, { confirm: true });
     const stop = await postJson(`${apiServer.url}/api/services/file-health-fixture/stop`, { confirm: true });
 
     for (const response of [install, config, start]) {
@@ -1056,9 +1056,9 @@ test("variable healthcheck lifecycle actions fail start cleanly when the variabl
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/variable-health-fixture/install`);
-    const config = await postJson(`${apiServer.url}/api/services/variable-health-fixture/config`);
-    const start = await postJson(`${apiServer.url}/api/services/variable-health-fixture/start`);
+    const install = await postJson(`${apiServer.url}/api/services/variable-health-fixture/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/variable-health-fixture/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/variable-health-fixture/start`, { confirm: true });
     const stop = await postJson(`${apiServer.url}/api/services/variable-health-fixture/stop`, { confirm: true });
 
     for (const response of [install, config, start]) {
@@ -1085,9 +1085,9 @@ test("runtime summary reports healthy services", async () => {
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
-    await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    await postJson(`${apiServer.url}/api/services/echo-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
 
     const response = await fetch(`${apiServer.url}/api/runtime`);
     const body = await response.json();
@@ -1283,9 +1283,9 @@ test("managed process exits update lifecycle and persisted runtime state", async
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/short-lived-service/install`);
-    await postJson(`${apiServer.url}/api/services/short-lived-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/short-lived-service/start`);
+    await postJson(`${apiServer.url}/api/services/short-lived-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/short-lived-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/short-lived-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.state.running, true);

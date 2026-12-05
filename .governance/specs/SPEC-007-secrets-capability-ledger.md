@@ -553,6 +553,16 @@ environment, asset/checksum requests, retained install state or diagnostics.
 Prove authenticated metadata and token-free assets/state, including noncanonical
 metadata and redirect failure. Issue #2064; packaging regression tests.
 
+### AC-7G.2070 - v1 lifecycle explicit confirmation
+
+Every v1 service lifecycle POST, including install/config/start, requires literal
+confirm: true from loopback and remote actors with permission. Missing/false
+confirmation returns HTTP 409 confirmation_required without mutation. Confirmed
+operations retain existing behavior and permission denial precedence. Dashboard
+permission projections advertise confirmation so the pinned Service Admin caller
+uses its existing confirmation dialog and explicit request field. Operator/v2
+durable preview/execute contracts stay unchanged. Issue #2070, Phase 2.3 #2066.
+
 ### Linux full-suite branch gate (#2040)
 
 A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.

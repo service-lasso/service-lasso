@@ -838,9 +838,9 @@ test("GET /api/diagnostics/dependencies reports start blockers and safe next act
 
   try {
     for (const serviceId of ["alpha-running", "bravo-ready", "delta-occupied-port", "foxtrot-unhealthy"]) {
-      let result = await postJson(apiServer.url + "/api/services/" + serviceId + "/install");
+      let result = await postJson(apiServer.url + "/api/services/" + serviceId + "/install", { confirm: true });
       assert.equal(result.status, 200);
-      result = await postJson(apiServer.url + "/api/services/" + serviceId + "/config");
+      result = await postJson(apiServer.url + "/api/services/" + serviceId + "/config", { confirm: true });
       assert.equal(result.status, 200);
     }
 
@@ -849,9 +849,9 @@ test("GET /api/diagnostics/dependencies reports start blockers and safe next act
       occupiedPortServer.listen(occupiedPort, "127.0.0.1", resolve);
     });
 
-    let result = await postJson(apiServer.url + "/api/services/alpha-running/start");
+    let result = await postJson(apiServer.url + "/api/services/alpha-running/start", { confirm: true });
     assert.equal(result.status, 200);
-    result = await postJson(apiServer.url + "/api/services/foxtrot-unhealthy/start");
+    result = await postJson(apiServer.url + "/api/services/foxtrot-unhealthy/start", { confirm: true });
     assert.equal(result.status, 200);
 
     const diagnostics = await getJson(apiServer.url + "/api/diagnostics/dependencies");
@@ -939,13 +939,13 @@ test("dashboard adapter routes expose bounded admin-facing service and summary s
 
   try {
     for (const serviceId of ["alpha-service", "bravo-service", "provider-utility"]) {
-      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`);
+      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true });
       assert.equal(result.status, 200);
-      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`);
+      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true });
       assert.equal(result.status, 200);
     }
 
-    let result = await postJson(`${apiServer.url}/api/services/alpha-service/start`);
+    let result = await postJson(`${apiServer.url}/api/services/alpha-service/start`, { confirm: true });
     assert.equal(result.status, 200);
 
     const favoriteResponse = await fetch(`${apiServer.url}/api/services/alpha-service/meta`, {
@@ -1485,7 +1485,7 @@ test("POST /api/services/:id/start prepares missing dependencies before starting
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const start = await postJson(`${apiServer.url}/api/services/bravo-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/bravo-service/start`, { confirm: true });
     assert.equal(start.status, 200);
     assert.equal(start.body.action, "start");
     assert.equal(start.body.ok, true);
@@ -1522,11 +1522,11 @@ test("POST /api/runtime/actions/startAll preserves only true skip semantics", as
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    let result = await postJson(`${apiServer.url}/api/services/alpha-installed-only/install`);
+    let result = await postJson(`${apiServer.url}/api/services/alpha-installed-only/install`, { confirm: true });
     assert.equal(result.status, 200);
 
     for (const action of ["install", "config", "start"]) {
-      result = await postJson(`${apiServer.url}/api/services/charlie-running/${action}`);
+      result = await postJson(`${apiServer.url}/api/services/charlie-running/${action}`, { confirm: true });
       assert.equal(result.status, 200);
     }
 
@@ -1614,9 +1614,9 @@ test("GET /api/runtime/actions/startAll/plan returns dependency ordered dry-run 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    let result = await postJson(apiServer.url + "/api/services/alpha-service/install");
+    let result = await postJson(apiServer.url + "/api/services/alpha-service/install", { confirm: true });
     assert.equal(result.status, 200);
-    result = await postJson(apiServer.url + "/api/services/alpha-service/config");
+    result = await postJson(apiServer.url + "/api/services/alpha-service/config", { confirm: true });
     assert.equal(result.status, 200);
 
     const plan = await getJson(apiServer.url + "/api/runtime/actions/startAll/plan");
@@ -2033,9 +2033,9 @@ test("POST /api/runtime/actions/autostart starts only autostart-eligible service
 
   try {
     for (const serviceId of ["alpha-service", "bravo-service", "charlie-service"]) {
-      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`);
+      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true });
       assert.equal(result.status, 200);
-      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`);
+      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true });
       assert.equal(result.status, 200);
     }
 
@@ -2069,9 +2069,9 @@ test("runtime boot starts all enabled rehydrated services by default and --noaut
 
   try {
     for (const serviceId of ["auto-service", "manual-service"]) {
-      let result = await postJson(`${bootstrapServer.url}/api/services/${serviceId}/install`);
+      let result = await postJson(`${bootstrapServer.url}/api/services/${serviceId}/install`, { confirm: true });
       assert.equal(result.status, 200);
-      result = await postJson(`${bootstrapServer.url}/api/services/${serviceId}/config`);
+      result = await postJson(`${bootstrapServer.url}/api/services/${serviceId}/config`, { confirm: true });
       assert.equal(result.status, 200);
     }
   } finally {
@@ -2139,9 +2139,9 @@ test("POST /api/runtime/actions/reload rediscover manifests and restart previous
 
   try {
     for (const serviceId of ["alpha-service", "bravo-service"]) {
-      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`);
+      let result = await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true });
       assert.equal(result.status, 200);
-      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`);
+      result = await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true });
       assert.equal(result.status, 200);
     }
 

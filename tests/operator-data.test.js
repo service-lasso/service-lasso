@@ -101,8 +101,8 @@ test("GET /api/services/:id/logs returns operator log payload", { skip: echoArti
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
+    await postJson(`${apiServer.url}/api/services/echo-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/config`, { confirm: true });
 
     const response = await fetch(`${apiServer.url}/api/services/echo-service/logs`);
     const body = await response.json();
@@ -282,9 +282,9 @@ test("managed stdout/stderr are captured into runtime-owned log files and surfac
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/loggy-service/install`);
-    await postJson(`${apiServer.url}/api/services/loggy-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/loggy-service/start`);
+    await postJson(`${apiServer.url}/api/services/loggy-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/loggy-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/loggy-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(typeof start.body.state.runtime.logs.runId, "string");
@@ -352,9 +352,9 @@ test("live log info and chunk routes expose runtime-owned log files for admin co
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/%40reader-service/install`);
-    await postJson(`${apiServer.url}/api/services/%40reader-service/config`);
-    await postJson(`${apiServer.url}/api/services/%40reader-service/start`);
+    await postJson(`${apiServer.url}/api/services/%40reader-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/%40reader-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/%40reader-service/start`, { confirm: true });
 
     await waitFor(async () => {
       const response = await fetch(`${apiServer.url}/api/services/%40reader-service/logs`);
@@ -539,12 +539,12 @@ test("runtime logs archive previous runs and enforce bounded retention", async (
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/archive-loggy-service/install`);
-    await postJson(`${apiServer.url}/api/services/archive-loggy-service/config`);
+    await postJson(`${apiServer.url}/api/services/archive-loggy-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/archive-loggy-service/config`, { confirm: true });
 
     const runIds = [];
     for (let run = 0; run < 5; run += 1) {
-      const start = await postJson(`${apiServer.url}/api/services/archive-loggy-service/start`);
+      const start = await postJson(`${apiServer.url}/api/services/archive-loggy-service/start`, { confirm: true });
       assert.equal(start.status, 200);
       runIds.push(start.body.state.runtime.logs.runId);
 
@@ -633,9 +633,9 @@ test("service metrics surface persisted process evidence and survive runtime res
   const firstServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${firstServer.url}/api/services/metric-service/install`);
-    await postJson(`${firstServer.url}/api/services/metric-service/config`);
-    const start = await postJson(`${firstServer.url}/api/services/metric-service/start`);
+    await postJson(`${firstServer.url}/api/services/metric-service/install`, { confirm: true });
+    await postJson(`${firstServer.url}/api/services/metric-service/config`, { confirm: true });
+    const start = await postJson(`${firstServer.url}/api/services/metric-service/start`, { confirm: true });
     assert.equal(start.status, 200);
     await writeFile(path.join(serviceRoot, exitFileRelativePath), "exit");
 
@@ -742,9 +742,9 @@ test("runtime-captured output variables satisfy healthchecks and API variable sc
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/captured-variable-service/install`);
-    await postJson(`${apiServer.url}/api/services/captured-variable-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/captured-variable-service/start`);
+    await postJson(`${apiServer.url}/api/services/captured-variable-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/captured-variable-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/captured-variable-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.health.type, "variable");
@@ -795,9 +795,9 @@ test("runtime-captured output variables satisfy canonical healthchecks arrays", 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/install`);
-    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/captured-variable-array-service/start`);
+    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/captured-variable-array-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/captured-variable-array-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.health.type, "aggregate");
@@ -934,9 +934,9 @@ test("service variables include merged globalenv entries and managed processes r
       ),
     );
 
-    await postJson(`${apiServer.url}/api/services/consumer-service/install`);
-    await postJson(`${apiServer.url}/api/services/consumer-service/config`);
-    await postJson(`${apiServer.url}/api/services/consumer-service/start`);
+    await postJson(`${apiServer.url}/api/services/consumer-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/consumer-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/consumer-service/start`, { confirm: true });
 
     const envSnapshot = JSON.parse(
       await waitFor(async () => {
@@ -1087,11 +1087,11 @@ test("config negotiates colliding ports deterministically and surfaces resolved 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/alpha-service/install`);
-    await postJson(`${apiServer.url}/api/services/beta-service/install`);
+    await postJson(`${apiServer.url}/api/services/alpha-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/beta-service/install`, { confirm: true });
 
-    const alphaConfig = await postJson(`${apiServer.url}/api/services/alpha-service/config`);
-    const betaConfig = await postJson(`${apiServer.url}/api/services/beta-service/config`);
+    const alphaConfig = await postJson(`${apiServer.url}/api/services/alpha-service/config`, { confirm: true });
+    const betaConfig = await postJson(`${apiServer.url}/api/services/beta-service/config`, { confirm: true });
 
     assert.equal(alphaConfig.status, 200);
     assert.equal(betaConfig.status, 200);
@@ -1134,9 +1134,9 @@ test("managed processes receive negotiated port env values", async () => {
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/port-env-service/install`);
-    const config = await postJson(`${apiServer.url}/api/services/port-env-service/config`);
-    await postJson(`${apiServer.url}/api/services/port-env-service/start`);
+    await postJson(`${apiServer.url}/api/services/port-env-service/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/port-env-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/port-env-service/start`, { confirm: true });
 
     const envSnapshot = JSON.parse(
       await waitFor(async () => {

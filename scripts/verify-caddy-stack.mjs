@@ -45,11 +45,11 @@ const server = await startApiServer({
   noAutostart: true,
 });
 
-async function post(urlPath) {
+async function post(urlPath, requestBody = {}) {
   const response = await fetch(server.url + urlPath, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(requestBody),
   });
   return { status: response.status, body: await response.text() };
 }
@@ -63,7 +63,7 @@ async function get(urlPath, host) {
 try {
   for (const id of order) {
     for (const action of ["install", "config", "start"]) {
-      const result = await post(`/api/services/${encodeURIComponent(id)}/${action}`);
+      const result = await post(`/api/services/${encodeURIComponent(id)}/${action}`, { confirm: true });
       console.log(`[stack] ${id} ${action} -> ${result.status} ${result.body.slice(0, 160)}`);
       if (result.status !== 200) { console.error(`[stack] ${id} ${action} body: ${result.body}`);
         throw new Error(`[stack] ${id} ${action} failed with ${result.status}`);
@@ -87,7 +87,7 @@ try {
 } finally {
   for (const id of [...order].reverse()) {
     try {
-      await post(`/api/services/${encodeURIComponent(id)}/stop`);
+      await post(`/api/services/${encodeURIComponent(id)}/stop`, { confirm: true });
     } catch {}
   }
   await server.stop();

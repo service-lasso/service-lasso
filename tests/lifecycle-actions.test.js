@@ -162,7 +162,7 @@ test("lifecycle actions execute in the expected bounded order", async () => {
 
   try {
     const install = await postJson(
-      `${apiServer.url}/api/services/echo-service/install`,
+      `${apiServer.url}/api/services/echo-service/install`, { confirm: true },
     );
     assert.equal(install.status, 200);
     assert.equal(install.body.action, "install");
@@ -171,14 +171,14 @@ test("lifecycle actions execute in the expected bounded order", async () => {
     assert.equal(install.body.state.running, false);
 
     const config = await postJson(
-      `${apiServer.url}/api/services/echo-service/config`,
+      `${apiServer.url}/api/services/echo-service/config`, { confirm: true },
     );
     assert.equal(config.status, 200);
     assert.equal(config.body.action, "config");
     assert.equal(config.body.state.configured, true);
 
     const start = await postJson(
-      `${apiServer.url}/api/services/echo-service/start`,
+      `${apiServer.url}/api/services/echo-service/start`, { confirm: true },
     );
     assert.equal(start.status, 200);
     assert.equal(start.body.action, "start");
@@ -272,10 +272,10 @@ test("install and config materialize bounded on-disk artifacts and persist them 
 
   try {
     const install = await postJson(
-      `${apiServer.url}/api/services/materialized-service/install`,
+      `${apiServer.url}/api/services/materialized-service/install`, { confirm: true },
     );
     const config = await postJson(
-      `${apiServer.url}/api/services/materialized-service/config`,
+      `${apiServer.url}/api/services/materialized-service/config`, { confirm: true },
     );
 
     const installPath = path.join(serviceRoot, "runtime", "install.txt");
@@ -449,15 +449,15 @@ test("config can rerun without reinstall and rewrites effective config artifacts
 
   try {
     await postJson(
-      `${apiServer.url}/api/services/rerunnable-config-service/install`,
+      `${apiServer.url}/api/services/rerunnable-config-service/install`, { confirm: true },
     );
 
     const firstConfig = await postJson(
-      `${apiServer.url}/api/services/rerunnable-config-service/config`,
+      `${apiServer.url}/api/services/rerunnable-config-service/config`, { confirm: true },
     );
     await new Promise((resolve) => setTimeout(resolve, 20));
     const secondConfig = await postJson(
-      `${apiServer.url}/api/services/rerunnable-config-service/config`,
+      `${apiServer.url}/api/services/rerunnable-config-service/config`, { confirm: true },
     );
 
     const configPath = path.join(serviceRoot, "runtime", "config.env");
@@ -505,9 +505,9 @@ test("intentional stop keeps persisted lifecycle metadata on stop", async () => 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
-    await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    await postJson(`${apiServer.url}/api/services/echo-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
 
     const stop = await postJson(
       `${apiServer.url}/api/services/echo-service/stop`,
@@ -552,10 +552,10 @@ test("restart replaces the running process and clears stale termination evidence
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/restart-service/install`);
-    await postJson(`${apiServer.url}/api/services/restart-service/config`);
+    await postJson(`${apiServer.url}/api/services/restart-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/restart-service/config`, { confirm: true });
     const start = await postJson(
-      `${apiServer.url}/api/services/restart-service/start`,
+      `${apiServer.url}/api/services/restart-service/start`, { confirm: true },
     );
     const restart = await postJson(
       `${apiServer.url}/api/services/restart-service/restart`,
@@ -688,13 +688,13 @@ test("restart fails closed when isolation.require cannot be met", async () => {
 
   try {
     await postJson(
-      `${apiServer.url}/api/services/restart-isolation-service/install`,
+      `${apiServer.url}/api/services/restart-isolation-service/install`, { confirm: true },
     );
     await postJson(
-      `${apiServer.url}/api/services/restart-isolation-service/config`,
+      `${apiServer.url}/api/services/restart-isolation-service/config`, { confirm: true },
     );
     const start = await postJson(
-      `${apiServer.url}/api/services/restart-isolation-service/start`,
+      `${apiServer.url}/api/services/restart-isolation-service/start`, { confirm: true },
     );
     assert.equal(start.status, 200);
 
@@ -824,7 +824,7 @@ test("start fails when the executable is missing and keeps the error explicit", 
 
   try {
     const start = await postJson(
-      `${apiServer.url}/api/services/missing-executable/start`,
+      `${apiServer.url}/api/services/missing-executable/start`, { confirm: true },
     );
     assert.equal(start.status, 409);
     assert.equal(start.body.error, "invalid_lifecycle_state");
@@ -870,9 +870,9 @@ test("runtime summary reflects running services after lifecycle actions", async 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/echo-service/install`);
-    await postJson(`${apiServer.url}/api/services/echo-service/config`);
-    await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    await postJson(`${apiServer.url}/api/services/echo-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/config`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
 
     const runtimeResponse = await fetch(`${apiServer.url}/api/runtime`);
     const runtimeBody = await runtimeResponse.json();
@@ -909,9 +909,9 @@ test("runtime shutdown retries a transient owned-tree termination failure and cl
   });
 
   try {
-    await postJson(`${apiServer.url}/api/services/stop-retry-service/install`);
-    await postJson(`${apiServer.url}/api/services/stop-retry-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/stop-retry-service/start`);
+    await postJson(`${apiServer.url}/api/services/stop-retry-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/stop-retry-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/stop-retry-service/start`, { confirm: true });
     assert.equal(start.body.ok, true);
 
     await apiServer.stop();
@@ -948,12 +948,12 @@ test("start waits for configured readiness and returns healthy once ready", asyn
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/ready-file-service/install`);
-    await postJson(`${apiServer.url}/api/services/ready-file-service/config`);
+    await postJson(`${apiServer.url}/api/services/ready-file-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/ready-file-service/config`, { confirm: true });
 
     const startedAt = Date.now();
     const start = await postJson(
-      `${apiServer.url}/api/services/ready-file-service/start`,
+      `${apiServer.url}/api/services/ready-file-service/start`, { confirm: true },
     );
     const elapsedMs = Date.now() - startedAt;
 
@@ -1029,10 +1029,10 @@ test("start waits for each required healthchecks array item and reports attempts
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/array-ready-service/install`);
-    await postJson(`${apiServer.url}/api/services/array-ready-service/config`);
+    await postJson(`${apiServer.url}/api/services/array-ready-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/array-ready-service/config`, { confirm: true });
 
-    const start = await postJson(`${apiServer.url}/api/services/array-ready-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/array-ready-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.ok, true);
@@ -1105,10 +1105,10 @@ test("start blocks on a failed required healthchecks item and names the check id
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/array-not-ready-service/install`);
-    await postJson(`${apiServer.url}/api/services/array-not-ready-service/config`);
+    await postJson(`${apiServer.url}/api/services/array-not-ready-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/array-not-ready-service/config`, { confirm: true });
 
-    const start = await postJson(`${apiServer.url}/api/services/array-not-ready-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/array-not-ready-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.ok, false);
@@ -1414,10 +1414,10 @@ test("start does not block on failed optional healthchecks array items", async (
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/optional-array-service/install`);
-    await postJson(`${apiServer.url}/api/services/optional-array-service/config`);
+    await postJson(`${apiServer.url}/api/services/optional-array-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/optional-array-service/config`, { confirm: true });
 
-    const start = await postJson(`${apiServer.url}/api/services/optional-array-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/optional-array-service/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.ok, true);
@@ -1461,10 +1461,10 @@ test("explicit HTTP healthcheck without readiness options waits with default att
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/http-default-readiness/install`);
-    await postJson(`${apiServer.url}/api/services/http-default-readiness/config`);
+    await postJson(`${apiServer.url}/api/services/http-default-readiness/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/http-default-readiness/config`, { confirm: true });
 
-    const start = await postJson(`${apiServer.url}/api/services/http-default-readiness/start`);
+    const start = await postJson(`${apiServer.url}/api/services/http-default-readiness/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.ok, true);
@@ -1511,10 +1511,10 @@ test("explicit TCP healthcheck without retries uses default attempts", async () 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/tcp-default-attempts/install`);
-    await postJson(`${apiServer.url}/api/services/tcp-default-attempts/config`);
+    await postJson(`${apiServer.url}/api/services/tcp-default-attempts/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/tcp-default-attempts/config`, { confirm: true });
 
-    const start = await postJson(`${apiServer.url}/api/services/tcp-default-attempts/start`);
+    const start = await postJson(`${apiServer.url}/api/services/tcp-default-attempts/start`, { confirm: true });
 
     assert.equal(start.status, 200);
     assert.equal(start.body.ok, true);
@@ -1682,9 +1682,9 @@ test("start waits for variable readiness captured from stdout", async () => {
     const apiServer = await startApiServer({ port: 0, servicesRoot });
 
     try {
-      await postJson(`${apiServer.url}/api/services/filebeat-style-service/install`);
-      await postJson(`${apiServer.url}/api/services/filebeat-style-service/config`);
-      const start = await postJson(`${apiServer.url}/api/services/filebeat-style-service/start`);
+      await postJson(`${apiServer.url}/api/services/filebeat-style-service/install`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/filebeat-style-service/config`, { confirm: true });
+      const start = await postJson(`${apiServer.url}/api/services/filebeat-style-service/start`, { confirm: true });
       const stored = await readStoredState(serviceRoot);
 
       assert.equal(start.status, 200);
@@ -1943,11 +1943,11 @@ test("start returns a deterministic non-ready result when readiness times out", 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/not-ready-service/install`);
-    await postJson(`${apiServer.url}/api/services/not-ready-service/config`);
+    await postJson(`${apiServer.url}/api/services/not-ready-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/not-ready-service/config`, { confirm: true });
 
     const start = await postJson(
-      `${apiServer.url}/api/services/not-ready-service/start`,
+      `${apiServer.url}/api/services/not-ready-service/start`, { confirm: true },
     );
 
     assert.equal(start.status, 200);
