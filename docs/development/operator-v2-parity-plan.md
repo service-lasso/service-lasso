@@ -225,14 +225,15 @@ implemented, with the test columns filled. Discovery
 
 - [x] Coverage doc rewritten.
 - [x] #1974 permission mapping + test.
-- [ ] Close #2065 and #1974 only when the E2E lanes in
-      `v2-product-e2e.yml` are green on the merge commit.
+- [x] Close #2065 and #1974 after their exact merge-head hosted E2E runs
+      pass ([#2065](https://github.com/service-lasso/service-lasso/actions/runs/47526860063),
+      [#1974](https://github.com/service-lasso/service-lasso/actions/runs/47526680080)).
 
 Core [PR #2075](https://github.com/service-lasso/service-lasso/pull/2075) and
 [PR #2076](https://github.com/service-lasso/service-lasso/pull/2076) landed.
 The exact merged Core `b637eee9491b97f968c0c1d76e572b8a783632ba` passed the
-four local cross-client E2E lanes. The hosted merge-head runs remain the
-issue-closure proof. Clients opt into scoped metadata CAS through
+four local cross-client E2E lanes. The hosted merge-head runs passed and
+both issues are closed. Clients opt into scoped metadata CAS through
 `GET /api/operator/v2/discovery?metadata=cas`; the default response stays
 compatible with the already released TUI.
 
@@ -262,13 +263,20 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
 
 ### 2.2 #2040 — full-suite CI job
 
-- [ ] Add a Linux workflow job that runs `npm test`
-      (`scripts/run-tests-isolated.mjs`) with pwsh at the path the script
-      expects. Required on PRs to `develop`. Timeout sized for the full suite
-      (it is long; look at local/mac runs before picking a number, and do not
-      shrink the suite to fit).
-- [ ] Fix any drift the first required run exposes, on the same issue or a
-      child, before leaving the job red.
+- [x] [Core #2071](https://github.com/service-lasso/service-lasso/pull/2071)
+      adds the unfiltered `Linux full npm test` job with a 60-minute timeout
+      and PowerShell at the expected path. Ruleset 21891323 requires the job
+      on PRs to `develop`. The workflow passed on the
+      [initial hosted run](https://github.com/service-lasso/service-lasso/actions/runs/47523489706/job/145684750742).
+      The [first exact develop run](https://github.com/service-lasso/service-lasso/actions/runs/47530098384)
+      exposed three public GitHub metadata quota failures.
+- [x] [Core PR #2085](https://github.com/service-lasso/service-lasso/pull/2085)
+      fixes the three quota failures using scoped metadata requests. The
+      [required full Linux suite](https://github.com/service-lasso/service-lasso/actions/runs/47538566838)
+      passed with 2,741 passes, 92 existing skips, and zero failures. The three
+      affected tests passed again on exact merged Core `dbbbf868`. The
+      [merged full suite](https://github.com/service-lasso/service-lasso/actions/runs/47543923139)
+      records the develop verification.
 - [ ] Close #2040.
 
 ### 2.3 #2070 — v1 loopback lifecycle confirmation
@@ -292,12 +300,11 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
       `hard-crash-fixture-custody` on darwin with a written reason (Linux and
       Windows still run). Close #2038.
   [Core PR #2068](https://github.com/service-lasso/service-lasso/pull/2068) covers platform selection; the actual Mac full run belongs to #2039.
-- [ ] #2039: isolate or fix the full-suite 503s on setup/logs
-      (`api-spine`, `operator-v2-logs`, `operator-data`,
-      `setup-status-contract`). Re-run the full isolated suite on a Mac after
-      the portability fixes and keep the 503 bodies if it still fails. Close
-      #2039 only when the suite is green or the remaining failure has a new,
-      specific issue.
+- [x] #2039: [Core PR #2073](https://github.com/service-lasso/service-lasso/pull/2073)
+      fixed the setup/log fixtures to use their owned workspace on macOS.
+      The [exact merged Intel macOS full suite](https://github.com/service-lasso/service-lasso/actions/runs/47529008847/job/145701809355)
+      ran all affected assertions and finished with 2,295 passes, 146 existing
+      skips and zero failures. #2039 is closed.
 
 **Repos / issues:** Core #2064, #2040, #2038, #2039, plus the new
 confirmation issue.
@@ -318,13 +325,15 @@ Can start in parallel with Phases 1–2.
       Installed). Reducer test and a terminal E2E step that presses `?`.
   [TUI PR #195](https://github.com/service-lasso/service-lasso-tui/pull/195)
   landed with terminal proof and exact postmerge checks.
-- [ ] **#186** real-Core lifecycle cancel E2E: advertised cancel, too-late,
-      and not-advertised. Extend `scripts/local-e2e-lifecycle.mjs`; drop the
-      assertion that `cancellationSupported === false`.
-- [ ] **#187** Windows ConPTY lane: capture the failing step, fix or bound
-      the wait, and document local prerequisites in
-      `docs/local-e2e-platforms.md`. Aim for a clean `windows-latest` record
-      on `develop`, not a flake noted as "passed on rerun".
+- [x] **#186** [TUI PR #197](https://github.com/service-lasso/service-lasso-tui/pull/197)
+      covers confirmed cancellation, too-late readback, and unavailable
+      cancellation with no request. Exact merged terminal proof and the
+      [hosted ordinary suite](https://github.com/service-lasso/service-lasso-tui/actions/runs/47530002984)
+      passed. #186 is closed.
+- [x] **#187** [TUI PR #196](https://github.com/service-lasso/service-lasso-tui/pull/196)
+      bounded ConPTY startup waits and documented the platform prerequisites.
+      [Ten frozen Windows observations and the exact develop replay](https://github.com/service-lasso/service-lasso-tui/issues/187#issuecomment-7439825726)
+      passed on the first attempt. #187 is closed.
 
 **Repos / issues:** TUI #183, #184, #186, #187 (parent #159).
 **Release:** Phase 6.
@@ -334,29 +343,35 @@ Can start in parallel with Phases 1–2.
 Depends on Phase 1 being on Core `develop` (pin the Core revision the E2E
 and CLI harnesses use).
 
-- [ ] **TUI, against real data:** extend `scripts/run-local-e2e.mjs` (and
-      the forms/lifecycle suites as needed) so Graph, Variables, Endpoints,
-      Health, History, Inbox, Queue and Audit each show at least one real
-      row, and a favorite PATCH survives GET. Update
-      `docs/parity-matrix.md` and #159.
-- [ ] **#185** command palette (`Ctrl+K` / `:`), after #184, never jumping
-      straight into a mutation. Reducer tests and a terminal E2E step.
-- [ ] **CLI #93** read commands: `operator logs`, `operator forms`,
-      `operator graph`, `operator stack-runtime`, `operator health-samples`,
-      `operator inbox|queue|audit`, each with `--json` and closed-schema
-      validation. Remove or actually expose the unused v1 methods in
-      `src/core-client.ts`. Tests against the real-Core harness.
-- [ ] **CLI #92** `operator execute … --wait [--timeout]` and optional
-      `operator run <id> <action> --confirm [--wait]` that uses only
-      server-issued preview values. Still requires `--confirm`, never
-      prompts. Tests in `tests/real-core-durable-acceptance.test.js`.
-- [ ] **CLI #94** portable package `--version` matches the release tag
-      (stamp `package.json` or read `provenance.json`). Smoke the portable
-      artifact.
-- [ ] **CLI #95** read the TUI profile JSON via `--profile`; credentials
-      stay in the environment. Contract test that one profile selects the
-      same Core in both clients.
-- [ ] Tick the CLI capability matrix / BACKLOG and the TUI parity matrix.
+- [x] **TUI, against real data:** [TUI PR #198](https://github.com/service-lasso/service-lasso-tui/pull/198)
+      landed the eight live projection screens and the updated parity matrix.
+      Exact merged terminal proof against Core `b637eee9` verified one
+      favorite PATCH persisted through GET and refresh, and all four
+      ordinary E2E modes passed. #159 retains the Phase 5 follow-on scope.
+- [x] **#185** [TUI PR #199](https://github.com/service-lasso/service-lasso-tui/pull/199)
+      provides `Ctrl+K` and `:` for view and service navigation. Reducer
+      tests cover the confirmation boundary. Exact merged terminal E2E passed
+      across Linux, Windows ConPTY and macOS.
+- [x] **CLI #93** [PR #101](https://github.com/service-lasso/service-lasso-cli/pull/101)
+      added the requested v2 reads, `--json`, and closed return validation.
+      The exact merged CLI passed the actual Core read contracts.
+- [x] **CLI #92** [PR #100](https://github.com/service-lasso/service-lasso-cli/pull/100)
+      added bounded `operator execute … --wait [--timeout]` and
+      `operator run <id> <action> --confirm [--wait]`. The latter uses
+      server-issued values and a literal confirmation flag. The exact merged
+      CLI passed both real Core durable acceptance tests.
+- [x] **CLI #94** stamps and verifies portable package `--version` in the
+      stable workflow. [PR #98](https://github.com/service-lasso/service-lasso-cli/pull/98)
+      landed at `8da04fe4dd1799c533838f6e8f940c4a46a97340`. The extracted
+      stable-format postmerge smoke reported `2026.12.6-8da04fe` in both
+      the package manifest and the CLI. Phase 6 verifies the published tag.
+- [x] **CLI #95** [PR #99](https://github.com/service-lasso/service-lasso-cli/pull/99)
+      reads the TUI profile JSON with `--profile` and keeps credentials in
+      the environment. One profile selected the same live Core in both
+      clients. The exact merged CLI passed all 11 [develop CI jobs](https://github.com/service-lasso/service-lasso-cli/actions/runs/47543172378).
+- [x] Update the [CLI capability matrix and backlog](https://github.com/service-lasso/service-lasso-cli/pull/102)
+      and the [TUI parity matrix](https://github.com/service-lasso/service-lasso-tui/pull/201)
+      with verified development behavior and the published baseline.
 
 **Repos / issues:** TUI #185, #159; CLI #92, #93, #94, #95.
 **Release:** Phase 6.
