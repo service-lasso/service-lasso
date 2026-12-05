@@ -543,3 +543,12 @@ No target Node/npm/Go/Python/import/parser/gofmt/compiler/build/test/helper/nati
 Active full source programme remains SPEC-002 AC-4DI.4/R3/C3/G1 and SPEC-007 AC-7G. Actual selected acquisition source scripts/native/core1681-acquisition.cs:255 declares internal volatile bool CallbackCompleted; the inherited CS-FINITE-2 modifier list omits volatile. Preserve that original field and every original selected unit. Author39 must explicitly reconcile the selected symbolic grammar/version and actual field metadata, derive volatile read/write ordering and corresponding conditional CLR/concurrency premises, and independently check the original occurrences. A lexical representation alone supplies no admission. Do not treat volatile access as a plain field, invent synchronizing actor behavior, change protected source to fit the narrower list, or silently amend the frozen inherited profile.
 
 This is an additional concrete prerequisite within the already required whole actual-source programme, mapped to the existing compiler/proof/caller backlog and INIT remediation work. The complete successor must include the authored profile correction and all affected binding/transfer/condition identities for fresh DIFFERENT ENTIRE reviewer40. Inherited profile bytes remain literal custody; incomplete or incompatible selections deny. Current SOURCE_NO_GO, genuine empty provider catalogues, all protected assertions and original failure/native/GA boundaries remain. No target execution, self GO or parent admission is granted.
+
+### AC-7G.2064 — bundled acquisition metadata credential
+
+Release staging passes its consumed releaseMetadataToken explicitly through bundled
+service installation to acquisition. Use it only for canonical HTTPS api.github.com
+release metadata routes, with redirects refused. Never project it into ambient
+environment, asset/checksum requests, retained install state or diagnostics.
+Prove authenticated metadata and token-free assets/state, including noncanonical
+metadata and redirect failure. Issue #2064; packaging regression tests.

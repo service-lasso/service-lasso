@@ -436,3 +436,62 @@ test("operator tools retry only a transient 5xx asset response before checksum v
     assert.equal(manifest.tools[1].status, "available");
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test("bundled service metadata credential is explicit and never reaches asset downloads or retained state", async () => {
+  const { acquireInstallArtifact } = await import("../dist/runtime/setup/acquire.js");
+  const { ZipArchive } = await import("./helpers/zip-fixture.mjs");
+  const { mkdir } = await import("node:fs/promises");
+  const root = await mkdtemp(path.join(os.tmpdir(), "bundled-metadata-"));
+  const originalFetch = globalThis.fetch;
+  const token = "bounded-metadata-fixture";
+  const zip = new ZipArchive();
+  zip.addFile("runtime/tool.js", Buffer.from("fixture"));
+  const bytes = zip.toBuffer();
+  const service = {
+    serviceRoot: path.join(root, "services", "fixture"),
+    manifest: { id: "fixture", artifact: {
+      source: { type: "github-release", repo: "owner/fixture", tag: "v1" },
+      platforms: { default: { assetName: "fixture.zip", archiveType: "zip", command: "runtime/tool.js", checksum: { algorithm: "sha256", assetName: "SHA256SUMS.txt" } } },
+    } },
+  };
+  const calls = [];
+  try {
+    await mkdir(service.serviceRoot, { recursive: true });
+    globalThis.fetch = async (url, options = {}) => {
+      const parsed = new URL(url);
+      calls.push(parsed.hostname);
+      if (parsed.hostname === "api.github.com") {
+        assert.ok(options.headers?.authorization === `Bearer ${token}`, "metadata is authenticated");
+        assert.equal(options.redirect, "error");
+        return Response.json({ tag_name: "v1", assets: [
+          { name: "fixture.zip", browser_download_url: "https://assets.example/fixture.zip" },
+          { name: "SHA256SUMS.txt", browser_download_url: "https://assets.example/SHA256SUMS.txt" },
+        ] });
+      }
+      assert.ok(!JSON.stringify(options).includes(token), "asset request excludes metadata credential");
+      return new Response(parsed.pathname.endsWith(".zip") ? bytes : `${hash(bytes)}  fixture.zip\n`);
+    };
+    const acquired = await acquireInstallArtifact(service, undefined, undefined, token);
+    assert.ok(!JSON.stringify(acquired).includes(token), "retained acquisition state excludes credential");
+    assert.ok(calls.includes("api.github.com") && calls.includes("assets.example"));
+
+    service.manifest.artifact.source.api_base_url = "https://metadata.example";
+    globalThis.fetch = async (_url, options = {}) => {
+      assert.ok(!JSON.stringify(options).includes(token), "custom metadata host excludes credential");
+      return new Response(null, { status: 403 });
+    };
+    await assert.rejects(acquireInstallArtifact(service, undefined, undefined, token), /403/u);
+    delete service.manifest.artifact.source.api_base_url;
+    globalThis.fetch = async (_url, options = {}) => {
+      assert.equal(options.redirect, "error");
+      return new Response(null, { status: 302, headers: { location: "https://metadata.example/leak" } });
+    };
+    await assert.rejects(acquireInstallArtifact(service, undefined, undefined, token), /302/u);
+    const source = await readFile("scripts/release-artifact-lib.mjs", "utf8");
+    assert.match(source, /installService\(service, registry, \{ releaseMetadataToken \}\)/u);
+    assert.match(source, /acquireBundledServices\(\{[\s\S]*?releaseMetadataToken: metadataToken,/u);
+  } finally {
+    globalThis.fetch = originalFetch;
+    await rm(root, { recursive: true, force: true });
+  }
+});
