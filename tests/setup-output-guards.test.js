@@ -75,8 +75,8 @@ async function startGuardFixture() {
   });
   await writeGuardScript(serviceRoot);
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-  await postJson(`${apiServer.url}/api/services/guarded-setup/install`);
-  await postJson(`${apiServer.url}/api/services/guarded-setup/config`);
+  await postJson(`${apiServer.url}/api/services/guarded-setup/install`, { confirm: true });
+  await postJson(`${apiServer.url}/api/services/guarded-setup/config`, { confirm: true });
   return { tempRoot, serviceRoot, apiServer };
 }
 

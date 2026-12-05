@@ -181,7 +181,7 @@ test("lifecycle routes project and enforce config and declared reload permission
         granted: localActions.get("config").granted,
         requiresConfirmation: localActions.get("config").requiresConfirmation,
       },
-      { permission: "service:configure", granted: true, requiresConfirmation: false },
+      { permission: "service:configure", granted: true, requiresConfirmation: true },
     );
     assert.deepEqual(
       {
@@ -193,8 +193,16 @@ test("lifecycle routes project and enforce config and declared reload permission
     );
 
     for (const action of ["install", "config", "start"]) {
-      const result = await requestJson(`${route}/${action}`, { method: "POST", body: {} });
-      assert.equal(result.status, 200, `${action} should succeed for local-root`);
+      const before = await requestJson(route);
+      for (const body of [{}, { confirm: false }]) {
+        const refused = await requestJson(`${route}/${action}`, { method: "POST", body });
+        assert.equal(refused.status, 409, `${action} requires literal confirmation`);
+        assert.equal(refused.body.error, "confirmation_required");
+        const after = await requestJson(route);
+        assert.deepEqual(after.body.service.lifecycle, before.body.service.lifecycle, `${action} denial must not mutate lifecycle`);
+      }
+      const result = await requestJson(`${route}/${action}`, { method: "POST", body: { confirm: true } });
+      assert.equal(result.status, 200, `${action} should succeed for confirmed local-root`);
     }
 
     const missingConfirmation = await requestJson(`${route}/reload`, { method: "POST", body: {} });
@@ -287,15 +295,15 @@ test("packaged Admin contract: trusted confirmed one-shot restart and typed deny
     const localActions = dashboardActionsByKind(localDashboard.body.service.actions);
     assert.deepEqual(
       packagedActionDecision(localActions.get("install")),
-      { permission: "service:install", granted: true, requiresConfirmation: false, unavailableReason: null },
+      { permission: "service:install", granted: true, requiresConfirmation: true, unavailableReason: null },
     );
     assert.deepEqual(
       packagedActionDecision(localActions.get("config")),
-      { permission: "service:configure", granted: true, requiresConfirmation: false, unavailableReason: null },
+      { permission: "service:configure", granted: true, requiresConfirmation: true, unavailableReason: null },
     );
     assert.deepEqual(
       packagedActionDecision(localActions.get("start")),
-      { permission: "service:start", granted: true, requiresConfirmation: false, unavailableReason: null },
+      { permission: "service:start", granted: true, requiresConfirmation: true, unavailableReason: null },
     );
     assert.deepEqual(
       packagedActionDecision(localActions.get("stop")),
@@ -321,8 +329,16 @@ test("packaged Admin contract: trusted confirmed one-shot restart and typed deny
     assert.equal(providerKinds.includes("config"), true);
 
     for (const action of ["install", "config", "start"]) {
-      const result = await requestJson(`${route}/${action}`, { method: "POST", body: {} });
-      assert.equal(result.status, 200, `${action} should succeed for local-root`);
+      const before = await requestJson(route);
+      for (const body of [{}, { confirm: false }]) {
+        const refused = await requestJson(`${route}/${action}`, { method: "POST", body });
+        assert.equal(refused.status, 409, `${action} requires literal confirmation`);
+        assert.equal(refused.body.error, "confirmation_required");
+        const after = await requestJson(route);
+        assert.deepEqual(after.body.service.lifecycle, before.body.service.lifecycle, `${action} denial must not mutate lifecycle`);
+      }
+      const result = await requestJson(`${route}/${action}`, { method: "POST", body: { confirm: true } });
+      assert.equal(result.status, 200, `${action} should succeed for confirmed local-root`);
     }
 
     const started = await requestJson(`${apiServer.url}/api/services/restart-service`);

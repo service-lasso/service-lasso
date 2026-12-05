@@ -53,9 +53,9 @@ test("service start trace API returns ordered redacted success timeline", async 
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(tempRoot, "workspace") });
 
   try {
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-success/install")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-success/config")).status, 200);
-    const started = await postJson(apiServer.url + "/api/services/trace-success/start");
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-success/install", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-success/config", { confirm: true })).status, 200);
+    const started = await postJson(apiServer.url + "/api/services/trace-success/start", { confirm: true });
     assert.equal(started.status, 200);
 
     const result = await getJson(apiServer.url + "/api/services/trace-success/start-trace");
@@ -123,9 +123,9 @@ test("failed required readiness exposes per-check trace and operator diagnostic 
   });
 
   try {
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-health-failure/install")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-health-failure/config")).status, 200);
-    const blocked = await postJson(apiServer.url + "/api/services/trace-health-failure/start");
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-health-failure/install", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-health-failure/config", { confirm: true })).status, 200);
+    const blocked = await postJson(apiServer.url + "/api/services/trace-health-failure/start", { confirm: true });
     assert.equal(blocked.status, 200);
     assert.equal(blocked.body.ok, false);
     assert.equal(blocked.body.health.healthy, false);
@@ -169,7 +169,7 @@ test("service start trace API records failed start without leaking request mater
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(tempRoot, "workspace") });
 
   try {
-    const blocked = await postJson(apiServer.url + "/api/services/trace-blocked/start");
+    const blocked = await postJson(apiServer.url + "/api/services/trace-blocked/start", { confirm: true });
     assert.equal(blocked.status, 409);
 
     const result = await getJson(apiServer.url + "/api/services/trace-blocked/start-trace");
@@ -203,9 +203,9 @@ test("service start trace blocks unresolved local env selectors before spawn", a
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(tempRoot, "workspace") });
 
   try {
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-env-blocked/install")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/trace-env-blocked/config")).status, 200);
-    const blocked = await postJson(apiServer.url + "/api/services/trace-env-blocked/start");
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-env-blocked/install", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/trace-env-blocked/config", { confirm: true })).status, 200);
+    const blocked = await postJson(apiServer.url + "/api/services/trace-env-blocked/start", { confirm: true });
     assert.equal(blocked.status, 409);
     assert.equal(blocked.body.error, "invalid_lifecycle_state");
     assert.match(blocked.body.message, /PYTHON_HOME/);

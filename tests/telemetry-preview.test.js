@@ -1622,9 +1622,9 @@ test("GET /api/telemetry reports start-trace phases without trace messages or me
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/install")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/config")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/start")).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/install", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/config", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/start", { confirm: true })).status, 200);
 
     const result = await getJson(apiServer.url + "/api/telemetry");
 

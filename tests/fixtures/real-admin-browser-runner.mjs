@@ -1462,7 +1462,7 @@ try {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ confirm: false }),
+        body: JSON.stringify({ confirm: true }),
       },
     );
     if (startResponse.status !== 200) {

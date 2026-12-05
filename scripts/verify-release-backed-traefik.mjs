@@ -243,28 +243,28 @@ const api = await startApiServer({ port: ports.api, servicesRoot, workspaceRoot 
 
 try {
   for (const dependencyId of coreTraefikManifest.depend_on ?? []) {
-    const dependencyInstall = await postJson(`${api.url}/api/services/${encodeURIComponent(dependencyId)}/install`);
+    const dependencyInstall = await postJson(`${api.url}/api/services/${encodeURIComponent(dependencyId)}/install`, { confirm: true });
     if (!dependencyInstall.ok || !dependencyInstall.state.installed) {
       throw new Error(`${dependencyId} install failed: ${JSON.stringify(dependencyInstall)}`);
     }
 
-    const dependencyConfig = await postJson(`${api.url}/api/services/${encodeURIComponent(dependencyId)}/config`);
+    const dependencyConfig = await postJson(`${api.url}/api/services/${encodeURIComponent(dependencyId)}/config`, { confirm: true });
     if (!dependencyConfig.ok || !dependencyConfig.state.configured) {
       throw new Error(`${dependencyId} config failed: ${JSON.stringify(dependencyConfig)}`);
     }
   }
 
-  const install = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/install`);
+  const install = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/install`, { confirm: true });
   if (!install.ok || !install.state.installed) {
     throw new Error(`Traefik install failed: ${JSON.stringify(install)}`);
   }
 
-  const config = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/config`);
+  const config = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/config`, { confirm: true });
   if (!config.ok || !config.state.configured) {
     throw new Error(`Traefik config failed: ${JSON.stringify(config)}`);
   }
 
-  const start = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/start`);
+  const start = await postJson(`${api.url}/api/services/${encodeURIComponent(serviceId)}/start`, { confirm: true });
   if (!start.ok || !start.state.running) {
     throw new Error(`Traefik start failed: ${JSON.stringify(start)}`);
   }

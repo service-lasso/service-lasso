@@ -332,11 +332,11 @@ test("provider-backed lifecycle action includes provider details in API response
     const apiServer = await startApiServer({ port: 0, servicesRoot: root });
 
     try {
-      await postJson(`${apiServer.url}/api/services/@node/install`);
-      await postJson(`${apiServer.url}/api/services/@node/config`);
-      await postJson(`${apiServer.url}/api/services/node-sample-service/install`);
-      await postJson(`${apiServer.url}/api/services/node-sample-service/config`);
-      const start = await postJson(`${apiServer.url}/api/services/node-sample-service/start`);
+      await postJson(`${apiServer.url}/api/services/@node/install`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/@node/config`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/node-sample-service/install`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/node-sample-service/config`, { confirm: true });
+      const start = await postJson(`${apiServer.url}/api/services/node-sample-service/start`, { confirm: true });
 
       assert.equal(start.status, 200);
       assert.equal(start.body.provider.provider, "node");
@@ -439,11 +439,11 @@ test("java provider-backed lifecycle action records bounded provider evidence", 
     const apiServer = await startApiServer({ port: 0, servicesRoot: root });
 
     try {
-      await postJson(`${apiServer.url}/api/services/@java/install`);
-      await postJson(`${apiServer.url}/api/services/@java/config`);
-      await postJson(`${apiServer.url}/api/services/java-sample-service/install`);
-      await postJson(`${apiServer.url}/api/services/java-sample-service/config`);
-      const start = await postJson(`${apiServer.url}/api/services/java-sample-service/start`);
+      await postJson(`${apiServer.url}/api/services/@java/install`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/@java/config`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/java-sample-service/install`, { confirm: true });
+      await postJson(`${apiServer.url}/api/services/java-sample-service/config`, { confirm: true });
+      const start = await postJson(`${apiServer.url}/api/services/java-sample-service/start`, { confirm: true });
 
       assert.equal(start.status, 200);
       assert.equal(start.body.provider.provider, "java");

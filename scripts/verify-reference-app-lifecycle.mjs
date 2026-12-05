@@ -432,7 +432,7 @@ async function verifyOneApp(app, root) {
     }
 
     for (const action of ["install", "config", "start"]) {
-      const result = await postJson(`http://127.0.0.1:${runtimePort}/api/services/echo-service/${action}`);
+      const result = await postJson(`http://127.0.0.1:${runtimePort}/api/services/echo-service/${action}`, { confirm: true });
       assert(result.ok !== false, `${app.name} echo-service ${action} returned ok=false.`);
     }
 

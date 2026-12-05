@@ -98,8 +98,8 @@ test("setup run executes direct steps, captures logs, and persists setup history
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/setup-service/install`);
-    await postJson(`${apiServer.url}/api/services/setup-service/config`);
+    await postJson(`${apiServer.url}/api/services/setup-service/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/setup-service/config`, { confirm: true });
     const setup = await postJson(`${apiServer.url}/api/services/setup-service/setup/run/write-file`);
 
     assert.equal(setup.status, 200);
@@ -162,8 +162,8 @@ test("setup env excludes uncontrolled host variables while preserving controlled
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/controlled-env-setup/install`);
-    await postJson(`${apiServer.url}/api/services/controlled-env-setup/config`);
+    await postJson(`${apiServer.url}/api/services/controlled-env-setup/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/controlled-env-setup/config`, { confirm: true });
     const setup = await postJson(`${apiServer.url}/api/services/controlled-env-setup/setup/run/capture-env`);
 
     assert.equal(setup.status, 200);
@@ -217,8 +217,8 @@ test("setup run resolves explicit cwd selectors and records cwd in history", asy
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/setup-cwd/install`);
-    await postJson(`${apiServer.url}/api/services/setup-cwd/config`);
+    await postJson(`${apiServer.url}/api/services/setup-cwd/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/setup-cwd/config`, { confirm: true });
 
     const serviceRootRun = await postJson(`${apiServer.url}/api/services/setup-cwd/setup/run/service-root`);
     assert.equal(serviceRootRun.status, 200);
@@ -272,8 +272,8 @@ test("setup run fails before spawning when cwd is missing or outside the service
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/bad-setup-cwd/install`);
-    await postJson(`${apiServer.url}/api/services/bad-setup-cwd/config`);
+    await postJson(`${apiServer.url}/api/services/bad-setup-cwd/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/bad-setup-cwd/config`, { confirm: true });
 
     const missing = await postJson(`${apiServer.url}/api/services/bad-setup-cwd/setup/run/missing`);
     assert.equal(missing.status, 200);
@@ -328,8 +328,8 @@ test("provider-backed setup runs through execservice with provider env", async (
 
   try {
     for (const serviceId of ["@node", "consumer"]) {
-      assert.equal((await postJson(`${apiServer.url}/api/services/${encodeURIComponent(serviceId)}/install`)).status, 200);
-      assert.equal((await postJson(`${apiServer.url}/api/services/${encodeURIComponent(serviceId)}/config`)).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/${encodeURIComponent(serviceId)}/install`, { confirm: true })).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/${encodeURIComponent(serviceId)}/config`, { confirm: true })).status, 200);
     }
 
     const setup = await postJson(`${apiServer.url}/api/services/consumer/setup/run/provider-write`);
@@ -379,8 +379,8 @@ test("setup dependencies start required daemon services before running the step"
 
   try {
     for (const serviceId of ["database", "loader"]) {
-      assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`)).status, 200);
-      assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`)).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true })).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true })).status, 200);
     }
 
     const setup = await postJson(`${apiServer.url}/api/services/loader/setup/run/load`);
@@ -424,8 +424,8 @@ test("setup records failed and timed-out steps without pretending success", asyn
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/broken-setup/install`);
-    await postJson(`${apiServer.url}/api/services/broken-setup/config`);
+    await postJson(`${apiServer.url}/api/services/broken-setup/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/broken-setup/config`, { confirm: true });
 
     const failure = await postJson(`${apiServer.url}/api/services/broken-setup/setup/run/fail`);
     assert.equal(failure.status, 200);
@@ -474,7 +474,7 @@ test("CLI setup list and run expose stable JSON output", async () => {
     await runCli(["install", "cli-setup", "--services-root", servicesRoot, "--workspace-root", workspaceRoot, "--json"]);
     const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
     try {
-      assert.equal((await postJson(`${apiServer.url}/api/services/cli-setup/config`)).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/cli-setup/config`, { confirm: true })).status, 200);
     } finally {
       await apiServer.stop();
     }

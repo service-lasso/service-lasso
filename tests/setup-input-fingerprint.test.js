@@ -94,8 +94,8 @@ async function startFingerprintFixture(databaseUrl) {
   const serviceRoot = await writeFingerprintManifest(servicesRoot, databaseUrl);
   await writeFingerprintScript(serviceRoot);
   const apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-  await postJson(`${apiServer.url}/api/services/fingerprint-setup/install`);
-  await postJson(`${apiServer.url}/api/services/fingerprint-setup/config`);
+  await postJson(`${apiServer.url}/api/services/fingerprint-setup/install`, { confirm: true });
+  await postJson(`${apiServer.url}/api/services/fingerprint-setup/config`, { confirm: true });
   return { tempRoot, serviceRoot, servicesRoot, workspaceRoot, apiServer };
 }
 
