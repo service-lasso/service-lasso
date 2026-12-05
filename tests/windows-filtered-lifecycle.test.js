@@ -257,8 +257,8 @@ test("Windows request-context stop takes a fresh managed inspection before contr
       return await terminateOwnedProcessTree(target, timeoutMs, dependencies);
     });
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, {})).status, 200);
-    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, {})).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true })).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true })).status, 200);
     assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/start`, { confirm: true })).status, 200);
     sentinel.kill("SIGKILL");
     await sentinelClosed;
@@ -317,8 +317,8 @@ test("Windows confirmed operator stop takes a fresh managed inspection before co
       return await terminateOwnedProcessTree(target, timeoutMs, dependencies);
     });
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, {})).status, 200);
-    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, {})).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true })).status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true })).status, 200);
     assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/start`, { confirm: true })).status, 200);
     sentinel.kill("SIGKILL");
     await sentinelClosed;

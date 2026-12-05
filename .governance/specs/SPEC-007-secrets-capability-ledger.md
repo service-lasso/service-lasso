@@ -553,6 +553,16 @@ environment, asset/checksum requests, retained install state or diagnostics.
 Prove authenticated metadata and token-free assets/state, including noncanonical
 metadata and redirect failure. Issue #2064; packaging regression tests.
 
+### AC-7G.2070 - v1 lifecycle explicit confirmation
+
+Every v1 service lifecycle POST, including install/config/start, requires literal
+confirm: true from loopback and remote actors with permission. Missing/false
+confirmation returns HTTP 409 confirmation_required without mutation. Confirmed
+operations retain existing behavior and permission denial precedence. Dashboard
+permission projections advertise confirmation so the pinned Service Admin caller
+uses its existing confirmation dialog and explicit request field. Operator/v2
+durable preview/execute contracts stay unchanged. Issue #2070, Phase 2.3 #2066.
+
 ### AC-7H macOS full-suite fixture isolation (#2039)
 
 Run the complete isolated test suite on Intel macOS after the native custody

@@ -25,8 +25,8 @@ async function getJson(url) {
   };
 }
 
-async function postJson(url) {
-  const response = await fetch(url, { method: "POST" });
+async function postJson(url, requestBody = {}) {
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(requestBody) });
   return {
     status: response.status,
     body: await response.json(),
@@ -1622,9 +1622,9 @@ test("GET /api/telemetry reports start-trace phases without trace messages or me
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/install")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/config")).status, 200);
-    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/start")).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/install", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/config", { confirm: true })).status, 200);
+    assert.equal((await postJson(apiServer.url + "/api/services/telemetry-start-trace/start", { confirm: true })).status, 200);
 
     const result = await getJson(apiServer.url + "/api/telemetry");
 

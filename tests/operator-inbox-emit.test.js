@@ -345,11 +345,11 @@ test("lifecycle start failure produces a durable service Inbox item through the 
   const apiServer = await startInboxEmitApiServer({ servicesRoot, workspaceRoot });
 
   try {
-    const installed = await postJson(`${apiServer.url}/api/services/no-exec-service/install`);
+    const installed = await postJson(`${apiServer.url}/api/services/no-exec-service/install`, { confirm: true });
     assert.equal(installed.status, 200);
-    const configured = await postJson(`${apiServer.url}/api/services/no-exec-service/config`);
+    const configured = await postJson(`${apiServer.url}/api/services/no-exec-service/config`, { confirm: true });
     assert.equal(configured.status, 200);
-    const started = await postJson(`${apiServer.url}/api/services/no-exec-service/start`);
+    const started = await postJson(`${apiServer.url}/api/services/no-exec-service/start`, { confirm: true });
     assert.equal(started.status, 409);
 
     const inbox = await getJson(`${apiServer.url}/api/operator/inbox?filter=all`);

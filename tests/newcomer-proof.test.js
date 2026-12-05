@@ -59,6 +59,7 @@ test("bootstrap starts a stopped service and rejects start failures", async () =
   const methods = [];
   await assert.rejects(ensureServiceStarted("http://127.0.0.1:21000", "echo-service", async (_url, options) => {
     methods.push(options.method ?? "GET");
+    if (options.method === "POST") assert.deepEqual(JSON.parse(options.body), { confirm: true });
     return options.method === "POST" ? new Response("", { status: 409 }) : Response.json({ service: { lifecycle: { running: false } } });
   }), /returned 409/);
   assert.deepEqual(methods, ["GET", "POST"]);
