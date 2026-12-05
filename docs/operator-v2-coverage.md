@@ -25,10 +25,58 @@ GA follow-up work: [`development/operator-v2-parity-plan.md`](development/operat
 
 ## Advertised journeys
 
-`overview`, `detail`, and `graph` are implemented and advertised. `logs` and the
-remaining mutation/form journeys are not advertised until corresponding Core
-routes exist. TUI navigation skips unadmitted journeys, so it cannot turn into a
-404.
+Discovery advertises `overview`, `detail`, `graph`, `variables`, `endpoints`,
+`health_history`, `inbox`, `queue`, `audit`, `logs`, `config`, `setup`,
+`declared_actions` and `updates`. Form routes expose supported input and truthful
+availability; advertisement does not grant every mutation. Metadata reads and
+`service_meta_patch` use the existing preference store with a separate CAS
+revision. `mutationSemantics: unavailable` continues to describe the absence of
+system-wide all-writer atomic definition edits; metadata CAS does not claim that
+stronger guarantee.
+
+Core #2065 / AC-P2065-1..4 provides actual projections, exercised over a real
+Core HTTP server by `tests/operator-v2-projections.test.js` in `npm run test:v2`:
+
+- Graph: dependency→dependent edges, provider kinds and positively referenced
+  missing nodes; groups contain at most 16 edges and pages at most 10 groups.
+  Source: [dependency graph](reference/dependency-graph-api.md).
+- Variables: manifest/global/runtime/derived names and `set`/`unset`/`masked`
+  resolution, with no values. Broker and sensitive variables are masked.
+- Endpoints: [existing endpoint sources](reference/endpoints-contract.md), with
+  protocol and nullable allocated port. Availability requires a running lifecycle
+  and a current runtime allocation; it is not independent socket ownership proof.
+- Health history: newest-first [durable transitions](reference/service-health-history.md),
+  status filter and health-only summaries, with no original check details.
+- History: actor-visible durable operations, setup outcomes, action runs, update
+  checks, start traces and recovery restart records, merged newest-first.
+  Both `kind=` (current TUI) and `filter=` (plan) select lifecycle/setup/action/update.
+- Inbox: [existing store](reference/operator-inbox.md), visible-only default,
+  filter/service selection, metadata without details or action payloads.
+- Queue: [existing store](reference/operator-action-queue.md), open-only default,
+  status/service selection, no evidence or execution payloads.
+- Audit: [runtime and service audit](reference/audit.md), general-read AND audit
+  permission, action/status/service filters and integrity metadata. Guarded action
+  target IDs supply per-service association; request bodies are never copied.
+- Meta: own source revision, partial favorite/position PATCH, stale 409, explicit
+  null layout reset, legacy-writer serialization and restart persistence. Corrupt
+  metadata fails closed. Every changed write gets a fresh revision nonce.
+
+Inbox unread and queue pending counts on the service list derive from these
+stores. Global records with no service association use reserved `@runtime`.
+Projection pages carry actor/filter-bound opaque cursors and retain a bounded
+60-second snapshot for append-stable continuation. Expired/evicted snapshots
+require a refresh. Audit reads currently bound acquisition to 500 source events.
+
+The confirmed lifecycle proof starts a real fixture child through v2 preview /
+execute / durable readback, verifies its history/audit association and current
+endpoint allocation, then stops it. These are source integration proofs, not
+published-package or native qualification. The existing forms and logs suites
+remain separate compatibility proofs.
+
+Client synchronization is tracked by #2066 Phase 4: the current TUI variable
+validator accepts configured/resolved/unresolved/unavailable, while the approved
+plan and Core use set/unset/masked. The Phase 4 real-Core matrix must verify the
+updated client. No client compatibility PASS is inferred from Core route tests.
 
 ## Executable gates
 
@@ -36,8 +84,8 @@ Core:
 
 ```sh
 npm run build
-node --test --test-concurrency=1 tests/operator-v2-contract.test.js tests/operator-v2-routes.test.js
-node --experimental-test-coverage --test --test-concurrency=1 tests/operator-v2-contract.test.js tests/operator-v2-routes.test.js
+npm run test:v2
+npm run test:v2:coverage
 GO=/path/to/go node scripts/verify-v2-clients.mjs
 GO=/path/to/go node scripts/verify-v2-mutable-clients.mjs
 ```
@@ -76,7 +124,7 @@ not 100% and is not claimed.
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
-- Full TUI journeys beyond `overview`/`detail`/`graph` are intentionally not advertised.
+- Phase 4 client consumption/decoder and terminal row proofs remain tracked in #2066.
 
 ## Passive HTTP check samples (#1973 graph slice)
 

@@ -82,3 +82,6 @@ Service Admin should use:
 - `POST /api/operator/inbox/:id/read` when an operator opens or acknowledges an item
 - `POST /api/operator/inbox/:id/hide` for dismiss actions that should be restorable
 - `GET /api/operator/inbox?filter=hidden` and `POST /api/operator/inbox/:id/unhide` for restore surfaces
+
+
+Operator/v2 `GET /api/operator/v2/inbox` projects this store as a bounded metadata-only page; read/hide mutations remain on v1 (#2065).

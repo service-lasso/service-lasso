@@ -59,6 +59,7 @@ test('v2 discovery has bounded read capabilities and no mutations', () => {
     'read_audit',
     'read_logs',
     'service_meta_read',
+    'service_meta_patch',
   ]);
   assert.ok(discovery.capabilities.every((entry) => entry.confirmationPolicy === 'none'));
   assert.ok(discovery.capabilities.every((entry) => entry.availability.available === true));
