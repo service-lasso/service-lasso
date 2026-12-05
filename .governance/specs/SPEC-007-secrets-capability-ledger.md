@@ -579,6 +579,10 @@ roots and use the runtime's canonical workspace identity. Assert HTTP status
 and closed error codes without recording response bodies. Preserve all
 applicable cases and report any remaining assertions by their test identity.
 
+### Linux full-suite branch gate (#2040)
+
+A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.
+
 ### AC-7H.2080 Supported broker secret-files runner
 
 The native Broker secret-files workflow must exercise the pinned Broker and
