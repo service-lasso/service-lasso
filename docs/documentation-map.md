@@ -43,6 +43,7 @@ This inventory records every Markdown page that existed when issue [#1258](https
 | `development/dagu-service-plan.md` | Contribute and maintain | plan | Unlisted: service-specific draft plan |
 | `development/dependency-security.md` | Security and access | reference | Unlisted: detailed boundary contract |
 | `development/deprecated-service-decisions.md` | Contribute and maintain | evidence record | Unlisted: historical decision record |
+| `development/operator-v2-parity-plan.md` | Contribute and maintain | plan | Unlisted: implementation plan |
 | `development/reference-template-provider-inventory-plan.md` | Use in your app | plan | Unlisted: implementation plan |
 | `development/runtime-provider-release-services-delivery-plan.md` | Contribute and maintain | plan | Unlisted: implementation plan |
 | `development/service-recovery-doctor-upgrade-hooks-plan.md` | Run and manage services | plan | Unlisted: implementation plan, not runbook |
