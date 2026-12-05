@@ -295,12 +295,11 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
       `hard-crash-fixture-custody` on darwin with a written reason (Linux and
       Windows still run). Close #2038.
   [Core PR #2068](https://github.com/service-lasso/service-lasso/pull/2068) covers platform selection; the actual Mac full run belongs to #2039.
-- [ ] #2039: isolate or fix the full-suite 503s on setup/logs
-      (`api-spine`, `operator-v2-logs`, `operator-data`,
-      `setup-status-contract`). Re-run the full isolated suite on a Mac after
-      the portability fixes and keep the 503 bodies if it still fails. Close
-      #2039 only when the suite is green or the remaining failure has a new,
-      specific issue.
+- [x] #2039: [Core PR #2073](https://github.com/service-lasso/service-lasso/pull/2073)
+      fixed the setup/log fixtures to use their owned workspace on macOS.
+      The [exact merged Intel macOS full suite](https://github.com/service-lasso/service-lasso/actions/runs/47529008847/job/145701809355)
+      ran all affected assertions and finished with 2,295 passes, 146 existing
+      skips and zero failures. #2039 is closed.
 
 **Repos / issues:** Core #2064, #2040, #2038, #2039, plus the new
 confirmation issue.
