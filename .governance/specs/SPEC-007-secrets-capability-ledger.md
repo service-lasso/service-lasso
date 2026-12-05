@@ -544,6 +544,15 @@ Active full source programme remains SPEC-002 AC-4DI.4/R3/C3/G1 and SPEC-007 AC-
 
 This is an additional concrete prerequisite within the already required whole actual-source programme, mapped to the existing compiler/proof/caller backlog and INIT remediation work. The complete successor must include the authored profile correction and all affected binding/transfer/condition identities for fresh DIFFERENT ENTIRE reviewer40. Inherited profile bytes remain literal custody; incomplete or incompatible selections deny. Current SOURCE_NO_GO, genuine empty provider catalogues, all protected assertions and original failure/native/GA boundaries remain. No target execution, self GO or parent admission is granted.
 
+### AC-7G.2064 — bundled acquisition metadata credential
+
+Release staging passes its consumed releaseMetadataToken explicitly through bundled
+service installation to acquisition. Use it only for canonical HTTPS api.github.com
+release metadata routes, with redirects refused. Never project it into ambient
+environment, asset/checksum requests, retained install state or diagnostics.
+Prove authenticated metadata and token-free assets/state, including noncanonical
+metadata and redirect failure. Issue #2064; packaging regression tests.
+
 ### Linux full-suite branch gate (#2040)
 
 A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.

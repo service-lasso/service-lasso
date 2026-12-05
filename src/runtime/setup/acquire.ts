@@ -97,11 +97,11 @@ function isGitHubReleaseMetadataRateLimited(response: Response): boolean {
     || response.headers.has("retry-after");
 }
 
-async function fetchReleaseAsset(url: string, headers?: Record<string, string>): Promise<Response> {
+async function fetchReleaseAsset(url: string, headers?: Record<string, string>, redirect?: "error"): Promise<Response> {
   let lastNetworkError: unknown = null;
   for (let attempt = 1; attempt <= TRANSIENT_DOWNLOAD_ATTEMPTS; attempt += 1) {
     try {
-      const response = await fetch(url, headers ? { headers } : undefined);
+      const response = await fetch(url, { ...(headers ? { headers } : {}), ...(redirect ? { redirect } : {}) });
       if (response.ok || !isTransientDownloadStatus(response.status) || attempt === TRANSIENT_DOWNLOAD_ATTEMPTS) {
         return response;
       }
@@ -214,6 +214,7 @@ async function resolveGitHubReleaseDownload(
   artifact: ServiceArchiveArtifact,
   platform: ServiceArtifactPlatform,
   lockedEntry: ServiceLockfileEntry | null,
+  releaseMetadataToken?: string,
 ): Promise<ResolvedArtifactDownload> {
   if (lockedEntry?.assetUrl && !platform.checksum?.assetName) {
     return {
@@ -252,7 +253,17 @@ async function resolveGitHubReleaseDownload(
     : artifact.source.channel && artifact.source.channel.trim().length > 0 && artifact.source.channel.trim() !== "latest"
       ? "/repos/" + repoPath + "/releases/tags/" + encodeURIComponent(artifact.source.channel.trim())
       : "/repos/" + repoPath + "/releases/latest";
-  const response = await fetchReleaseAsset(apiBaseUrl + releasePath, githubHeaders());
+  const metadataUrl = new URL(apiBaseUrl + releasePath);
+  // The staging credential must never reach manifest-selected hosts or redirects.
+  const useStagingToken = Boolean(releaseMetadataToken?.trim())
+    && metadataUrl.origin === "https://api.github.com"
+    && !metadataUrl.username && !metadataUrl.password
+    && /^\/repos\/[^/]+\/[^/]+\/releases\/(?:latest|tags\/[^/]+)$/u.test(metadataUrl.pathname)
+    && !metadataUrl.search && !metadataUrl.hash;
+  const headers = useStagingToken
+    ? { accept: "application/vnd.github+json", "user-agent": "service-lasso-core-runtime", authorization: `Bearer ${releaseMetadataToken!.trim()}` }
+    : githubHeaders();
+  const response = await fetchReleaseAsset(metadataUrl.href, headers, useStagingToken ? "error" : undefined);
 
   if (!response.ok) {
     if (isGitHubReleaseMetadataRateLimited(response)) {
@@ -532,6 +543,7 @@ export async function acquireInstallArtifact(
   service: DiscoveredService,
   hooks?: StartupArtifactAcquisitionHooks,
   expectedCandidateRevision?: string,
+  releaseMetadataToken?: string,
 ): Promise<AcquiredArtifactState | null> {
   const artifact = service.manifest.artifact;
   if (!artifact) {
@@ -542,7 +554,7 @@ export async function acquireInstallArtifact(
   const lockfile = await readServiceLockfile(servicesRoot);
   const lockedEntry = lockfile ? getLockedServiceEntry(service, lockfile) : null;
   const { definition } = getCurrentPlatformArtifact(artifact);
-  const resolved = await resolveGitHubReleaseDownload(artifact, definition, lockedEntry);
+  const resolved = await resolveGitHubReleaseDownload(artifact, definition, lockedEntry, releaseMetadataToken);
   if (expectedCandidateRevision) {
     const binding = await installArtifactBinding(service, resolved);
     if (!binding.executable || binding.revision !== expectedCandidateRevision) {
