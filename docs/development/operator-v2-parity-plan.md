@@ -320,13 +320,15 @@ Can start in parallel with Phases 1–2.
       Installed). Reducer test and a terminal E2E step that presses `?`.
   [TUI PR #195](https://github.com/service-lasso/service-lasso-tui/pull/195)
   landed with terminal proof and exact postmerge checks.
-- [ ] **#186** real-Core lifecycle cancel E2E: advertised cancel, too-late,
-      and not-advertised. Extend `scripts/local-e2e-lifecycle.mjs`; drop the
-      assertion that `cancellationSupported === false`.
-- [ ] **#187** Windows ConPTY lane: capture the failing step, fix or bound
-      the wait, and document local prerequisites in
-      `docs/local-e2e-platforms.md`. Aim for a clean `windows-latest` record
-      on `develop`, not a flake noted as "passed on rerun".
+- [x] **#186** [TUI PR #197](https://github.com/service-lasso/service-lasso-tui/pull/197)
+      covers confirmed cancellation, too-late readback, and unavailable
+      cancellation with no request. Exact merged terminal proof and the
+      [hosted ordinary suite](https://github.com/service-lasso/service-lasso-tui/actions/runs/47530002984)
+      passed. #186 is closed.
+- [x] **#187** [TUI PR #196](https://github.com/service-lasso/service-lasso-tui/pull/196)
+      bounded ConPTY startup waits and documented the platform prerequisites.
+      [Ten frozen Windows observations and the exact develop replay](https://github.com/service-lasso/service-lasso-tui/issues/187#issuecomment-7439825726)
+      passed on the first attempt. #187 is closed.
 
 **Repos / issues:** TUI #183, #184, #186, #187 (parent #159).
 **Release:** Phase 6.
@@ -336,11 +338,11 @@ Can start in parallel with Phases 1–2.
 Depends on Phase 1 being on Core `develop` (pin the Core revision the E2E
 and CLI harnesses use).
 
-- [ ] **TUI, against real data:** extend `scripts/run-local-e2e.mjs` (and
-      the forms/lifecycle suites as needed) so Graph, Variables, Endpoints,
-      Health, History, Inbox, Queue and Audit each show at least one real
-      row, and a favorite PATCH survives GET. Update
-      `docs/parity-matrix.md` and #159.
+- [x] **TUI, against real data:** [TUI PR #198](https://github.com/service-lasso/service-lasso-tui/pull/198)
+      landed the eight live projection screens and the updated parity matrix.
+      Exact merged terminal proof against Core `b637eee9` verified one
+      favorite PATCH persisted through GET and refresh, and all four
+      ordinary E2E modes passed. #159 retains the Phase 5 follow-on scope.
 - [ ] **#185** command palette (`Ctrl+K` / `:`), after #184, never jumping
       straight into a mutation. Reducer tests and a terminal E2E step.
 - [ ] **CLI #93** read commands: `operator logs`, `operator forms`,
