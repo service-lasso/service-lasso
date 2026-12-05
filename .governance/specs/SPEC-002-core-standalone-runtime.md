@@ -1829,3 +1829,22 @@ never grants the unavailable declared-action execution capability.
 ### Native qualification host applicability (#2038)
 
 The standard isolated test runner selects the three native custody suites only on Linux and Windows and records the reason for each suite excluded on other hosts. General runtime tests, including setup and logs, remain selected on macOS. Direct native-qualification commands retain their original behavior.
+
+### AC-4CG.2083 Stable pinned operator releases
+
+The @cli and @tui update actions admit immutable stable releases from the
+respective existing producer only. A candidate pin can select a newer
+compatible stable release. Once the active pin is stable, later candidate
+releases are ineligible. Preserve candidate-only updates, exact asset identity
+and checksums, confirmation, audited activation, source pin, and allowed
+archive paths. Stable Windows CLI releases use the producer's ZIP; older
+Windows CLI candidates retain their TAR.GZ format. Verify with existing public
+producer assets and closed focused regression tests. Issue #2083.
+
+For the #2066 GA promotion, the checkout pins the producer-owned, verified
+CLI and TUI release manifests for Windows x64 and Linux x64. Install and
+configure those providers through Core. The checkout commands report the
+published identities and attach to the owned running Core using its
+existing local connection flow. Explicit shared-profile selection belongs to
+the installed client, including when no local Core is running. Providers
+remain available on demand.

@@ -2076,3 +2076,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).
 
 - #2080 — restore the native Broker secret-files CI lane on a supported Intel macOS runner (SPEC-007).
+
+- #2083 — stable release admission for pinned CLI and TUI updates (SPEC-002 AC-4CG.2083).
