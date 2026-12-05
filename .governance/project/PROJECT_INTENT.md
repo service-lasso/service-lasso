@@ -1814,3 +1814,5 @@ permission_denied while preserving genuine dependency blockers and guards.
 
 Development #2039 addresses setup and log assertions seen in the complete macOS
 suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
+
+Development #2040 adds the full Linux isolated test suite as a develop integration gate under SPEC-007.
