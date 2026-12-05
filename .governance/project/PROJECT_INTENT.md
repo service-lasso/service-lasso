@@ -1798,3 +1798,5 @@ Core #2025 / AC-4CG.2025 completes typed operator form reads for the five TUI
 journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
+
+Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
