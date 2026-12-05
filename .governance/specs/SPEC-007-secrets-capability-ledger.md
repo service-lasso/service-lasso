@@ -571,6 +571,14 @@ audit and all authorization checks. Genuine dependency preflight failures remain
 dependency_blocked. Prove the distinction through signed OAuth observer/operator
 tokens validated by real local JWKS and guarded Core HTTP routes. Issue #1974.
 
+### AC-7H macOS full-suite fixture isolation (#2039)
+
+Run the complete isolated test suite on Intel macOS after the native custody
+selection change. The setup and operator log fixtures must own their writable
+roots and use the runtime's canonical workspace identity. Assert HTTP status
+and closed error codes without recording response bodies. Preserve all
+applicable cases and report any remaining assertions by their test identity.
+
 ### Linux full-suite branch gate (#2040)
 
 A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.
