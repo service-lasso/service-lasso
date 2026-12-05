@@ -1817,5 +1817,12 @@ suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
 
 Development #2040 adds the full Linux isolated test suite as a develop integration gate under SPEC-007.
 
+Development #2080 restores the hosted macOS Broker secret-files lane following
+runner retirement. SPEC-007 requires the existing real native fixture on the
+replacement Intel runner.
+
+Development #2040 keeps the full Linux suite independent of unauthenticated
+GitHub API quotas while retaining real released artifact and demo coverage.
+
 Development #2083 extends exact pinned @cli and @tui updates to existing
 immutable stable producer releases under SPEC-002 AC-4CG.2083.
