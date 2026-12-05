@@ -10,6 +10,7 @@ import {
 } from "../dist/runtime/setup/first-run.js";
 import { writePrivateJson } from "../dist/runtime/security/private-json.js";
 import { secretsBrokerUnixSocketPath } from "../dist/runtime/broker/runtime.js";
+import { makeCanonicalTempDir } from "./test-helpers.js";
 
 test("public first-run setup projection omits internal vault and credential evidence", () => {
   const status = {
@@ -47,7 +48,7 @@ test("public first-run setup projection omits internal vault and credential evid
 });
 
 test("an initialized vault with a missing OS wrapper remains outside first-run mode", async () => {
-  const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-locked-setup-"));
+  const workspaceRoot = await makeCanonicalTempDir("service-lasso-locked-setup-");
   const privateRoot = path.join(workspaceRoot, ".service-lasso");
   const brokerRoot = path.join(privateRoot, "secretsbroker");
   const storePath = path.join(brokerRoot, "store.json");

@@ -1811,3 +1811,6 @@ config and start, preserving canonical Admin and v2 guarded operation contracts.
 
 Development #1974 / AC-7G.1974 projects insufficient lifecycle profiles as
 permission_denied while preserving genuine dependency blockers and guards.
+
+Development #2039 addresses setup and log assertions seen in the complete macOS
+suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
