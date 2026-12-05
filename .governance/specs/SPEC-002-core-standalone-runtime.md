@@ -1840,3 +1840,9 @@ and checksums, confirmation, audited activation, source pin, and allowed
 archive paths. Stable Windows CLI releases use the producer's ZIP; older
 Windows CLI candidates retain their TAR.GZ format. Verify with existing public
 producer assets and closed focused regression tests. Issue #2083.
+
+For the #2066 GA promotion, the checkout pins the producer-owned, verified
+CLI and TUI release manifests for Windows x64 and Linux x64. Install and
+configure those providers through Core. The checkout commands report the
+published identities and attach to the owned running Core using its
+existing local connection flow. Providers remain available on demand.
