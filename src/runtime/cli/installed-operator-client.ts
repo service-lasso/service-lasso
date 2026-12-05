@@ -30,11 +30,11 @@ function hasFlag(args: readonly string[], ...flags: string[]): boolean {
 
 function selectCheckoutTarget(client: InstalledOperatorClient, args: readonly string[], env: NodeJS.ProcessEnv): boolean {
   if (hasFlag(args, "--help", "-help", "-h", "--version", "-V") || env[providers[client].originEnv]) return false;
+  if (hasFlag(args, "--connections", "--profile") || env.SERVICE_LASSO_API_PROFILE || env.SERVICE_LASSO_CONNECTIONS_CONFIG) return false;
   if (client === "tui") {
-    return !hasFlag(args, "--api", "-api", "--connections", "-connections", "--profile", "-profile", "--connect", "-connect")
-      && !env.SERVICE_LASSO_API_PROFILE && !env.SERVICE_LASSO_CONNECTIONS_CONFIG;
+    return !hasFlag(args, "--api", "-api", "-connections", "-profile", "--connect", "-connect");
   }
-  if (hasFlag(args, "--core-url", "--connection") || env.SERVICE_LASSO_CONNECTION) return false;
+  if (hasFlag(args, "--core-url", "--connection", "--token-env") || env.SERVICE_LASSO_CONNECTION) return false;
   const [group, action] = args.filter(arg => !arg.startsWith("-"));
   return group === "instance" || group === "operator"
     || (group === "service" && ["list", "register", "operation"].includes(action));

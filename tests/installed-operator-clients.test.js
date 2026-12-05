@@ -91,6 +91,18 @@ test('AC-1994 installed provider archives attach to the owning instance and reta
     assert.deepEqual(success(launch(['tui'],other)).args,['--connect']);
     assert.match(launch(['cli','instance','status'],other).stderr,/No running Core found/);
 
+    const sharedProfile = ['--connections', 'shared.json', '--profile', 'work', 'instance', 'status'];
+    const explicitProfile = success(launch(['cli', ...sharedProfile], other));
+    assert.deepEqual(explicitProfile.args, sharedProfile);
+    assert.equal(explicitProfile.cli, null);
+    assert.equal(success(launch(['cli', '--token-env', 'PROFILE_TOKEN', 'instance', 'status'], other)).cli, null);
+    const profileEnvironment = {
+      ...other,
+      SERVICE_LASSO_CONNECTIONS_CONFIG: 'shared.json',
+      SERVICE_LASSO_API_PROFILE: 'work',
+    };
+    assert.equal(success(launch(['cli', 'instance', 'status'], profileEnvironment)).cli, null);
+
     const configFile = path.join(home,'.service-lasso-cli','config.json');
     for (const saved of [
       {coreUrl:'https://saved.example'},

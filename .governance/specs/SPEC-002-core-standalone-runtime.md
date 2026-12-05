@@ -1845,4 +1845,6 @@ For the #2066 GA promotion, the checkout pins the producer-owned, verified
 CLI and TUI release manifests for Windows x64 and Linux x64. Install and
 configure those providers through Core. The checkout commands report the
 published identities and attach to the owned running Core using its
-existing local connection flow. Providers remain available on demand.
+existing local connection flow. Explicit shared-profile selection belongs to
+the installed client, including when no local Core is running. Providers
+remain available on demand.
