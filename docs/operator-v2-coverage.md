@@ -3,6 +3,9 @@
 Scope: current `develop` operator/v2 contract. This is not native, ROOT, or GA
 qualification evidence.
 
+Implementation plan for filling the remaining advertised projections and the
+GA follow-up work: [`development/operator-v2-parity-plan.md`](development/operator-v2-parity-plan.md) (issue #2066).
+
 ## Contract operations
 
 | Operation | Core test | CLI test | TUI test | Cross-client |
