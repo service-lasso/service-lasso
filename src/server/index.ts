@@ -1,3 +1,4 @@
+import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
 import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
@@ -46,8 +47,6 @@ import {
   buildOperatorV2LifecycleAvailabilityReady,
   buildOperatorV2Operation,
   buildOperatorV2Preview,
-  buildOperatorV2GraphPage,
-  buildOperatorV2EmptyPage,
   operatorV2Effects,
   buildOperatorV2Readback,
   buildOperatorV2ServicesPage,
@@ -83,7 +82,7 @@ import { evaluateServiceHealth } from "../runtime/health/evaluateHealth.js";
 import type { ServiceHealthResult } from "../runtime/health/types.js";
 import { readServiceHealthHistory, recordServiceHealthTransitionResult } from "../runtime/health/history.js";
 import { getServiceStatePaths } from "../runtime/state/paths.js";
-import { buildPersistedServiceMeta, writeServiceMeta } from "../runtime/state/meta.js";
+import { buildPersistedServiceMeta, writeServiceMeta, readServiceMetaRevision, compareAndSwapServiceMeta } from "../runtime/state/meta.js";
 import { writeServiceState } from "../runtime/state/writeState.js";
 import { readRuntimeStartupSettings, writeRuntimeStartupSettings } from "../runtime/startup/settings.js";
 import {
@@ -605,6 +604,7 @@ interface ApiRequestTelemetryState {
 interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
   runtimeStartedMonotonic: number;
+  operatorProjectionInstanceId: string;
   bindHost: string;
   baselineServiceIds: ReadonlySet<string> | null;
   features: {
@@ -4875,7 +4875,9 @@ async function routeRequestWithoutMutationCoordination(
       }
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/discovery") {
-      writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions), requestId));
+      if (url.searchParams.getAll("metadata").length > 1 ||
+          url.searchParams.has("metadata") && url.searchParams.get("metadata") !== "cas") throw new ApiError("invalid_request", 400, "Invalid discovery negotiation.");
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions, { metadataCas: url.searchParams.get("metadata") === "cas" }), requestId));
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
@@ -4973,11 +4975,21 @@ async function routeRequestWithoutMutationCoordination(
       }, requestId));
       return;
     }
+    // Read projections share the discovery's general-read boundary; audit has an additional entitlement.
+    if (["GET", "PATCH"].includes(request.method ?? "") && !url.pathname.endsWith("/discovery")) {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
+    }
+    const projectionBinding = JSON.stringify({ workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot), instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor") });
     if (request.method === "GET" && url.pathname === "/api/operator/v2/services") {
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
+      const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
+      const queue = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
       const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
         id: service.manifest.id,
         name: service.manifest.name,
+        inboxUnread: inbox?.items.filter(item => item.relatedTarget?.serviceId === service.manifest.id && item.state === "unread" && item.visibility === "visible").length ?? null,
+        queuePending: queue?.items.filter(item => item.source.serviceId === service.manifest.id && item.status === "open").length ?? null,
         description: service.manifest.description,
         definitionRevision: await buildServiceMutationDefinitionRevision(service),
         generation: config.runtimeGenerationId ?? "generation-1",
@@ -4988,14 +5000,28 @@ async function routeRequestWithoutMutationCoordination(
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/graph") {
-      writeJson(response, 200, operatorV2Envelope(buildOperatorV2GraphPage(), requestId));
+      validateProjectionQuery(url.searchParams);
+      const model = await loadRuntimeModel(config.servicesRoot);
+      writeJson(response, 200, operatorV2Envelope(projectionPage(projectGraph(model.discovered, model.graph), url.searchParams, projectionBinding, 10), requestId));
       return;
     }
     if (request.method === "GET" && ["/api/operator/v2/inbox", "/api/operator/v2/queue", "/api/operator/v2/audit"].includes(url.pathname)) {
-      writeJson(response, 200, operatorV2Envelope(buildOperatorV2EmptyPage(), requestId));
+      validateProjectionQuery(url.searchParams, ["filter", "status", "serviceId", "action"]);
+      let rows;
+      let sourceTruncated = false;
+      if (url.pathname.endsWith("/inbox")) rows = projectInbox((await projectionSource(readOperatorInbox(config.workspaceRoot, { strict: true }))).items, url.searchParams);
+      else if (url.pathname.endsWith("/queue")) rows = projectQueue((await projectionSource(readOperatorActionQueue(config.workspaceRoot, { strict: true }))).items, url.searchParams);
+      else {
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:audit")) throw new ApiError("permission_denied", 403, "Audit permission is required.");
+        const model = await loadRuntimeModel(config.servicesRoot);
+        const audit = await readAuditEvents({ workspaceRoot: config.workspaceRoot, serviceRoots: model.discovered.map(service => service.serviceRoot), query: { limit: "500" } });
+        rows = projectAudit(audit.events, url.searchParams);
+        sourceTruncated = audit.pagination.total > audit.events.length;
+      }
+      writeJson(response, 200, operatorV2Envelope({ ...projectionPage<unknown>(rows, url.searchParams, projectionBinding), truncated: sourceTruncated }, requestId));
       return;
     }
-    if ((request.method === "GET" || request.method === "POST") && url.pathname.startsWith("/api/operator/v2/services/")) {
+    if ((request.method === "GET" || request.method === "POST" || request.method === "PATCH") && url.pathname.startsWith("/api/operator/v2/services/")) {
       const pathParts = url.pathname.split("/").filter(Boolean);
       const serviceId = decodeURIComponent(pathParts[4] ?? "");
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
@@ -5057,18 +5083,44 @@ async function routeRequestWithoutMutationCoordination(
         return;
       }
       if (request.method === "GET" && pathParts.length === 6 && ["variables", "endpoints", "health-history", "history"].includes(pathParts[5])) {
-        writeJson(response, 200, operatorV2Envelope(buildOperatorV2EmptyPage(), requestId));
+        validateProjectionQuery(url.searchParams, ["scope", "status", "kind", "filter"]);
+        const lifecycle = getLifecycleState(serviceId);
+        const globalEnv = collectRuntimeGlobalEnv(runtimeModel.registry.list());
+        const ports = Object.keys(lifecycle.runtime.ports).length ? lifecycle.runtime.ports : service.manifest.ports ?? {};
+        let rows;
+        switch (pathParts[5]) {
+          case "variables": rows = projectVariables(buildServiceVariables(service, globalEnv, ports), url.searchParams); break;
+          case "endpoints": rows = projectEndpoints(buildServiceNetwork(service, globalEnv, ports), lifecycle.running, lifecycle.runtime.ports); break;
+          case "health-history": rows = projectHealth(await projectionSource(readServiceHealthHistory(service, { strict: true })), url.searchParams); break;
+          default: {
+            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+            if (!authorization) return;
+            const operations = (await createDurableOperationService(config).list({ authorization, limit: 100 })).operations;
+            const kindQuery = new URLSearchParams(url.searchParams);
+            if (kindQuery.has("filter")) kindQuery.set("kind", kindQuery.get("filter")!);
+            const kind = projectionFilter(kindQuery, "kind", ["all", "lifecycle", "setup", "action", "update"]);
+            rows = await projectionSource(readProjectionHistory(service, lifecycle, operations, kind));
+          }
+        }
+        writeJson(response, 200, operatorV2Envelope(projectionPage<unknown>(rows, url.searchParams, projectionBinding), requestId));
         return;
       }
-      if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "meta") {
-        const revision = await buildServiceMutationDefinitionRevision(service);
-        writeJson(response, 200, operatorV2Envelope({
-          serviceId,
-          sourceRevision: revision,
-          favorite: false,
-          position: null,
-          availability: { supported: true, available: true, reasonCode: null },
-        }, requestId));
+      if (["GET", "PATCH"].includes(request.method ?? "") && pathParts.length === 6 && pathParts[5] === "meta") {
+        if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Metadata queries are not supported.");
+        let current;
+        if (request.method === "PATCH") {
+          if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:configure")) throw new ApiError("permission_denied", 403, "Metadata write permission is required.");
+          const body = await readJsonBody(request) as Record<string, unknown>;
+          if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !["expectedRevision", "favorite", "position"].includes(key)) ||
+              typeof body.expectedRevision !== "string" || !("favorite" in body || "position" in body) || "favorite" in body && typeof body.favorite !== "boolean") throw new ApiError("invalid_request", 400, "Invalid metadata patch.");
+          const position = body.position as { x: number; y: number } | null | undefined;
+          if ("position" in body && position !== null && (!position || typeof position !== "object" || Object.keys(position).length !== 2 || !Number.isSafeInteger(position.x) || !Number.isSafeInteger(position.y) || Math.abs(position.x) > 100000 || Math.abs(position.y) > 100000)) throw new ApiError("invalid_request", 400, "Invalid metadata position.");
+          current = await compareAndSwapServiceMeta(service.serviceRoot, body.expectedRevision, { favorite: body.favorite as boolean | undefined, dependencyGraphPosition: position });
+          await appendAuditEvent({ workspaceRoot: config.workspaceRoot, serviceRoot: service.serviceRoot, source: "operator", action: "service.meta.update", actor: auth.actor.actorId ?? "operator", serviceId, method: "PATCH", routeTemplate: "/api/operator/v2/services/:id/meta", outcome: "success", statusCode: 200, summary: "Updated operator service preferences." });
+        }
+        current ??= await readServiceMetaRevision(service.serviceRoot);
+        writeJson(response, 200, operatorV2Envelope({ serviceId, sourceRevision: current.revision, favorite: current.meta.favorite,
+          position: current.meta.dependencyGraphPosition, availability: projectionAvailable }, requestId));
         return;
       }
       if (pathParts.length === 6 && pathParts[5] === "lifecycle-availability") {
@@ -5275,6 +5327,8 @@ async function routeRequestWithoutMutationCoordination(
           ? await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service,
             collectRuntimeGlobalEnv(runtimeModel.registry.list()))
           : undefined;
+        const inboxState = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
+        const queueState = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
         const ports = lifecycle.runtime.ports;
         const endpoints = resolveServiceEndpoints(service, ports).filter(endpoint => endpoint.kind === "network")
           .slice(0, 128).map(endpoint => {
@@ -5290,6 +5344,8 @@ async function routeRequestWithoutMutationCoordination(
           id: service.manifest.id,
           name: service.manifest.name,
           description: service.manifest.description,
+          inboxUnread: inboxState?.items.filter(item => item.relatedTarget?.serviceId === serviceId && item.state === "unread" && item.visibility === "visible").length ?? null,
+          queuePending: queueState?.items.filter(item => item.source.serviceId === serviceId && item.status === "open").length ?? null,
           definitionRevision,
           generation: config.runtimeGenerationId ?? "generation-1",
           modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
@@ -8896,6 +8952,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
     ...resolvedConfig,
     healthCheckSamples,
     runtimeStartedMonotonic: performance.now(),
+    operatorProjectionInstanceId: randomUUID(),
     baselineServiceIds: options.baselineBootstrap
       ? new Set(options.baselineBootstrap.serviceIds ?? DEFAULT_BASELINE_SERVICE_IDS)
       : null,

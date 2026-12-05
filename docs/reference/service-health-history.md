@@ -91,3 +91,6 @@ check proves UI listener/static readiness, while its retained process check and
 Core setup state describe separate concerns. Secrets Broker uses production
 local IPC. PHP is a runtime provider, not a managed HTTP daemon; neither receives
 an invented HTTP probe.
+
+
+Operator/v2 `GET /api/operator/v2/services/{id}/health-history` projects this same transition file as bounded, newest-first metadata without check details (#2065).

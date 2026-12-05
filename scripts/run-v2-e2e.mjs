@@ -51,6 +51,7 @@ function runLane(name, command, args, cwd, extraEnv = {}) {
 }
 
 const lanes = [];
+// Includes real source-backed read projections and persisted metadata CAS, not empty-page stubs.
 lanes.push(await runLane("core-v2", npm, ["run", "test:v2"], coreRoot));
 lanes.push(await runLane("cli-full", "bash", ["-lc", "umask 0022; npm test"], cliRoot, npmCli ? { NPM_CLI: npmCli } : {}));
 lanes.push(await runLane("tui-go", go, ["test", "./..."], tuiRoot));

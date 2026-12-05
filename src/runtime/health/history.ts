@@ -271,15 +271,16 @@ export function normalizeServiceHealthHistoryState(input: unknown, serviceId: st
   };
 }
 
-export async function readServiceHealthHistory(service: DiscoveredService): Promise<ServiceHealthHistoryState> {
+export async function readServiceHealthHistory(service: DiscoveredService, options: { strict?: boolean } = {}): Promise<ServiceHealthHistoryState> {
   const paths = getServiceStatePaths(service.serviceRoot);
 
   try {
-    return normalizeServiceHealthHistoryState(
-      JSON.parse(await readFile(paths.health, "utf8")) as unknown,
-      service.manifest.id,
-    );
-  } catch {
+    const raw: unknown = JSON.parse(await readFile(paths.health, "utf8"));
+    if (options.strict && (!raw || typeof raw !== "object" || !Array.isArray((raw as ServiceHealthHistoryState).transitions) ||
+        (raw as ServiceHealthHistoryState).transitions.some(item => !normalizeTransition(item, service.manifest.id)))) throw new Error("Health history is invalid.");
+    return normalizeServiceHealthHistoryState(raw, service.manifest.id);
+  } catch (error) {
+    if (options.strict && (error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return normalizeServiceHealthHistoryState(null, service.manifest.id);
   }
 }

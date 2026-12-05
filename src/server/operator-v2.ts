@@ -14,6 +14,8 @@ export interface OperatorV2ServiceInput {
   providerRole?: "provider" | "service";
   dependencies?: Array<{ fromServiceId: string; toServiceId: string; kind: string; state: string }>;
   endpoints?: Array<{ label: string; protocol: string; port: number | null; availability: OperatorV2Availability }>;
+  inboxUnread?: number | null;
+  queuePending?: number | null;
   setupMetadata?: unknown[];
   actionMetadata?: unknown[];
 }
@@ -132,14 +134,14 @@ export function operatorV2Envelope<T>(data: T, requestId: string, generatedAt = 
   };
 }
 
-export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"]): OperatorV2Discovery {
+export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"], options: { metadataCas?: boolean } = {}): OperatorV2Discovery {
   const all = permissions.includes("*");
   const read = all || permissions.includes("workspace:read");
   const logs = all || permissions.includes("service:diagnose");
   return {
-    metadataRevision: "operator-v2-metadata-1",
+    metadataRevision: "operator-v2-metadata-2",
     modelEpoch: "operator-v2-epoch-1",
-    supportedJourneys: ["overview", "detail", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs", "config", "setup", "declared_actions", "updates"],
+    supportedJourneys: ["overview", "detail", "lifecycle", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs", "config", "setup", "declared_actions", "updates"],
     mutationSemantics: "unavailable",
     limits: { ...V2_LIMITS },
     capabilities: [
@@ -154,6 +156,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"])
       readCapability("read_audit", ["service-lasso:read", "service-lasso:audit:read"], all || permissions.includes("service:audit")),
       readCapability("read_logs", ["service-lasso:read", "service-lasso:logs:read"], logs),
       readCapability("service_meta_read", READ_SCOPES, read),
+      ...(options.metadataCas ? [{ ...readCapability("service_meta_patch", ["service-lasso:read", "service-lasso:config:write"], read && (all || permissions.includes("service:configure"))), requiredProfile: "operator" as const, bindingRequirements: ["metadata_revision"] }] : []),
     ],
   };
 }
@@ -171,8 +174,8 @@ export function buildOperatorV2Service(input: OperatorV2ServiceInput): OperatorV
     running: input.running === true ? "yes" : input.running === false ? "no" : "unknown",
     healthStatus: input.healthStatus ?? "unknown",
     updateStatus: "not_checked",
-    inboxUnread: null,
-    queuePending: null,
+    inboxUnread: input.inboxUnread ?? null,
+    queuePending: input.queuePending ?? null,
     capabilityIds: ["read_overview", "read_detail"],
   };
 }
@@ -189,7 +192,6 @@ export function buildOperatorV2EmptyPage<T>(options: { sourceRevision?: string; 
   };
 }
 
-export const buildOperatorV2GraphPage = buildOperatorV2EmptyPage<never>;
 
 export function buildOperatorV2ServicesPage(
   services: readonly OperatorV2ServiceInput[],

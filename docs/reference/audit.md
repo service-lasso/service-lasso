@@ -148,3 +148,6 @@ The Service Admin Audit page should read from `GET /api/audit`, display the prod
 Audit is not a secret store, credential vault, log archive, telemetry warehouse, SIEM replacement, legal records system, or immutable remote ledger. It is local-first metadata evidence for Service Lasso actions.
 
 Audit cannot recover events that were never emitted, prove intent beyond the actor envelope it received, or guarantee host-level integrity after filesystem compromise. External backup, signing, rotation, or retention services may strengthen the evidence chain later, but those are outside the current local runtime contract.
+
+
+Operator/v2 `GET /api/operator/v2/audit` projects runtime/service audit metadata with general-read and audit-read authorization; bodies and event metadata are omitted (#2065).
