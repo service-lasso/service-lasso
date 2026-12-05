@@ -108,10 +108,13 @@ export function projectEndpoints(payload: ServiceNetworkPayload, running: boolea
   return payload.endpoints.flatMap(item => {
     let protocol = item.protocol ?? item.transport;
     let port = item.port;
-    if (item.url) { try { const url = new URL(item.url); protocol ??= url.protocol.slice(0,-1); port ??= Number(url.port || (protocol === "https" ? 443 : 80)); } catch { /* unresolved URL */ } }
+    if (item.url) { try { const url = new URL(item.url); protocol ??= url.protocol.slice(0,-1); port ??= url.port ? Number(url.port) : protocol === "https" ? 443 : protocol === "http" ? 80 : undefined; } catch { /* unresolved URL */ } }
     if (!protocol || !["http", "https", "tcp", "udp"].includes(protocol)) return [];
     const validPort = port && Number.isInteger(port) && port > 0 && port <= 65535 ? port : null;
-    return [{ label: publicProjectionText(item.label, 256), protocol, port: validPort, availability: running && validPort !== null && Object.values(boundPorts).includes(validPort) ? projectionAvailable : unavailable }];
+    const allocationId = item.kind === "network" ? item.id : item.target;
+    const network = allocationId ? payload.endpoints.find(endpoint => endpoint.id === allocationId && endpoint.kind === "network") : undefined;
+    const allocated = running && validPort !== null && network !== undefined && boundPorts[allocationId!] === validPort;
+    return [{ label: publicProjectionText(item.label, 256), protocol, port: validPort, availability: allocated ? projectionAvailable : unavailable }];
   });
 }
 export function projectHealth(state: ServiceHealthHistoryState, query: URLSearchParams) {
@@ -145,9 +148,15 @@ export function projectAudit(events: AuditEvent[], query: URLSearchParams) {
 }
 export interface ProjectionHistoryRow { rowId: string; serviceId: string; kind: string; status: string; phase: string; outcome: string | null; startedAt: string; endedAt: string | null; summary: string }
 export function projectOperations(operations: McpOperationPublicRecord[], serviceId: string): ProjectionHistoryRow[] {
-  return operations.filter(operation => operation.targetIds.includes(serviceId)).map(item => ({ rowId: item.operationId, serviceId,
-    kind: item.action.startsWith("update_") ? "update" : item.action === "setup_step_run" ? "setup" : String(item.action) === "declared_action_run" ? "action" : "lifecycle",
-    status: item.status, phase: item.phase, outcome: item.outcome, startedAt: item.createdAt, endedAt: item.completedAt, summary: publicProjectionText(item.summary) }));
+  return operations.filter(operation => operation.targetIds.includes(serviceId)).flatMap(item => {
+    const kind = item.action.startsWith("update_") ? "update" : item.action === "setup_step_run" ? "setup" : String(item.action) === "declared_action_run" ? "action" : "lifecycle";
+    // Setup/action history records outcomes; active work remains in operation readback.
+    if (["setup", "action"].includes(kind) && item.outcome === null) return [];
+    if (["setup", "action"].includes(kind) && !["succeeded", "failed", "skipped"].includes(item.status)) throw new ApiError("source_unavailable", 503, "The operation outcome cannot be represented in this history.");
+    return [{ rowId: item.operationId, serviceId, kind, status: item.status,
+      phase: ["setup", "action"].includes(kind) ? item.status === "succeeded" ? "completed" : item.status : item.phase,
+      outcome: item.outcome, startedAt: item.createdAt, endedAt: item.completedAt, summary: publicProjectionText(item.summary) }];
+  });
 }
 
 export async function readProjectionHistory(service: DiscoveredService, lifecycle: ServiceLifecycleState, operations: McpOperationPublicRecord[], kind: string): Promise<ProjectionHistoryRow[]> {

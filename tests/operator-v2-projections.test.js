@@ -75,7 +75,7 @@ test('real Core projects all nine read journeys and metadata CAS without source 
     const initial = (await read(prefix + 'meta')).body.data;
     assert.equal((await read(prefix + 'meta', { method: 'PATCH', headers: { ...remote, 'content-type': 'application/json' }, body: JSON.stringify({ expectedRevision: initial.sourceRevision, favorite: true }) })).status, 403);
     const patch = body => read(prefix + 'meta', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    for (const invalid of [{ expectedRevision: initial.sourceRevision }, { expectedRevision: initial.sourceRevision, favorite: null }, { expectedRevision: initial.sourceRevision, position: { x: 1.5, y: 2 } }, { expectedRevision: initial.sourceRevision, favorite: true, extra: 1 }]) assert.equal((await patch(invalid)).status, 400);
+    for (const invalid of [{ expectedRevision: initial.sourceRevision }, { expectedRevision: initial.sourceRevision, favorite: null }, { expectedRevision: initial.sourceRevision, position: { x: 1.5, y: 2 } }, { expectedRevision: initial.sourceRevision, position: { x: 100001, y: 2 } }, { expectedRevision: initial.sourceRevision, position: { x: 1, y: -100001 } }, { expectedRevision: initial.sourceRevision, favorite: true, extra: 1 }]) assert.equal((await patch(invalid)).status, 400);
     const results = await Promise.all([true, false].map(favorite => patch({ expectedRevision: initial.sourceRevision, favorite, position: { x: 10, y: 20 } })));
     assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
     let meta = (await read(prefix + 'meta')).body.data;
@@ -90,14 +90,29 @@ test('real Core projects all nine read journeys and metadata CAS without source 
     runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
     meta = (await read(prefix + 'meta')).body.data;
     assert.equal(meta.favorite, true); assert.equal(meta.position, null);
+    const noOp = await patch({ expectedRevision: meta.sourceRevision, favorite: meta.favorite });
+    assert.equal(noOp.body.data.sourceRevision, meta.sourceRevision);
+    const fractional = await fetch(runtime.url + '/api/services/projection-service/meta', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ dependencyGraphPosition: { x: 1.25, y: 2.5 } }) });
+    assert.equal(fractional.status, 200);
+    assert.equal((await read(prefix + 'meta')).status, 503);
+    const legacy = await fetch(runtime.url + '/api/services/projection-service/meta', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ favorite: false }) });
+    assert.equal(legacy.status, 200);
+    assert.deepEqual((await legacy.json()).meta.dependencyGraphPosition, { x: 1.25, y: 2.5 });
+    await writeServiceMeta(serviceRoot, { dependencyGraphPosition: null });
     await writeFile(path.join(serviceRoot, '.state', 'meta.json'), '{broken');
     assert.equal((await read(prefix + 'meta')).status, 503);
     await writeFile(path.join(serviceRoot, '.state', 'health.json'), '{broken');
     assert.equal((await read(prefix + 'health-history')).status, 503);
     await writeFile(path.join(workspaceRoot, '.state', 'operator-actions.json'), '{broken');
     assert.equal((await read('queue')).status, 503);
+    const partialServices = await page('services');
+    assert.equal(partialServices.rows[0].queuePending, null);
+    assert.equal(partialServices.rows[0].inboxUnread, 1);
+    const partialDetail = (await read('services/projection-service')).body.data;
+    assert.equal(partialDetail.summary.queuePending, null);
     await writeFile(path.join(workspaceRoot, '.state', 'operator-inbox.json'), '{broken');
     assert.equal((await read('inbox')).status, 503);
+    assert.equal((await page('services')).rows[0].inboxUnread, null);
   } finally { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); }
 });
 
@@ -152,7 +167,7 @@ test('confirmed v2 start creates matching lifecycle history, audit and live endp
 });
 
 test('projection graph fragments preserve direction, dual provider edges and bounded windows', async () => {
-  const { projectGraph, projectEndpoints, projectionPage } = await import('../dist/server/operator-v2-projections.js');
+  const { projectGraph, projectEndpoints, projectionPage, projectOperations } = await import('../dist/server/operator-v2-projections.js');
   const { DependencyGraph, createServiceRegistry } = await import('../dist/runtime/manager/DependencyGraph.js');
   const services = Array.from({ length: 18 }, (_, index) => ({ manifest: { id: `source-${String(index).padStart(2, '0')}`, name: 'Source', provides: index === 0 ? { runtime: '1.0.0' } : undefined } }));
   services.push({ manifest: { id: 'target', name: 'Target', depend_on: services.map(service => service.manifest.id), requires: { runtime: '*' } } });
@@ -162,9 +177,39 @@ test('projection graph fragments preserve direction, dual provider edges and bou
   assert.deepEqual(target[0].edges.slice(0, 2).map(edge => edge.kind), ['provider', 'service']);
   assert.ok(target.flatMap(group => group.edges).every(edge => edge.toServiceId === 'target'));
   assert.equal(projectEndpoints({ endpoints: [{ label: 'Waiting', protocol: 'tcp' }] }, false, {})[0].port, null);
+  const endpoints = projectEndpoints({ endpoints: [
+    { id: 'bound', kind: 'network', label: 'Bound', protocol: 'tcp', port: 43210 },
+    { id: 'other', kind: 'network', label: 'Other', protocol: 'tcp', port: 43210 },
+    { id: 'no-port', kind: 'url', label: 'TCP URL', url: 'tcp://127.0.0.1' },
+    { id: 'alias', kind: 'url', label: 'Alias', url: 'tcp://127.0.0.1:43210', target: 'bound' },
+  ] }, true, { bound: 43210 });
+  assert.deepEqual(endpoints.map(row => [row.port, row.availability.available]), [[43210, true], [43210, false], [null, false], [43210, true]]);
+  const setupRows = projectOperations([{ operationId: 'setup-operation', action: 'setup_step_run', targetIds: ['target'], status: 'succeeded', phase: 'guarded_result_reconciled', outcome: 'succeeded', createdAt: at, completedAt: at, summary: 'Setup complete' }], 'target');
+  assert.equal(setupRows[0].phase, 'completed');
   const query = new URLSearchParams('limit=1');
   const first = projectionPage([{ id: 1 }, { id: 2 }], query, 'same-actor');
   const continuation = new URLSearchParams({ limit: '1', cursor: first.nextCursor });
   assert.deepEqual(projectionPage([{ id: 0 }, { id: 1 }, { id: 2 }], continuation, 'same-actor').rows, [{ id: 2 }]);
   assert.throws(() => projectionPage([], continuation, 'different-actor'), /snapshot expired/);
+});
+
+test('projection cursors cannot cross safe synthetic workspace instances or restarts', async () => {
+  const roots = await Promise.all(['a', 'b'].map(label => makeTempServicesRoot('v2-cursor-' + label + '-')));
+  for (const [index, root] of roots.entries()) await writeManifest(root.servicesRoot, 'cursor-service', { id: 'cursor-service', name: 'Cursor', description: 'Safe synthetic cursor fixture', env: { ['SYNTHETIC_' + index + '_A']: 'set', ['SYNTHETIC_' + index + '_B']: 'set' } });
+  let first = await startApiServer({ port: 0, ...roots[0], runtimeGenerationId: 'synthetic-shared-generation' });
+  const second = await startApiServer({ port: 0, ...roots[1], runtimeGenerationId: 'synthetic-shared-generation' });
+  const suffix = '/api/operator/v2/services/cursor-service/variables?scope=manifest&limit=1';
+  try {
+    const firstPage = await (await fetch(first.url + suffix)).json();
+    const cursor = encodeURIComponent(firstPage.data.nextCursor);
+    const cross = await fetch(second.url + suffix + '&cursor=' + cursor);
+    assert.equal(cross.status, 409);
+    assert.doesNotMatch(await cross.text(), /SYNTHETIC_0/);
+    await first.stop();
+    first = await startApiServer({ port: 0, ...roots[0], runtimeGenerationId: 'synthetic-shared-generation' });
+    assert.equal((await fetch(first.url + suffix + '&cursor=' + cursor)).status, 409);
+  } finally {
+    await first.stop(); await second.stop();
+    await Promise.all(roots.map(root => rm(root.tempRoot, { recursive: true, force: true })));
+  }
 });

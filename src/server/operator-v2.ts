@@ -14,8 +14,8 @@ export interface OperatorV2ServiceInput {
   providerRole?: "provider" | "service";
   dependencies?: Array<{ fromServiceId: string; toServiceId: string; kind: string; state: string }>;
   endpoints?: Array<{ label: string; protocol: string; port: number | null; availability: OperatorV2Availability }>;
-  inboxUnread?: number;
-  queuePending?: number;
+  inboxUnread?: number | null;
+  queuePending?: number | null;
   setupMetadata?: unknown[];
   actionMetadata?: unknown[];
 }
@@ -141,7 +141,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"])
   return {
     metadataRevision: "operator-v2-metadata-2",
     modelEpoch: "operator-v2-epoch-1",
-    supportedJourneys: ["overview", "detail", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs", "config", "setup", "declared_actions", "updates"],
+    supportedJourneys: ["overview", "detail", "lifecycle", "graph", "variables", "endpoints", "health_history", "inbox", "queue", "audit", "logs", "config", "setup", "declared_actions", "updates"],
     mutationSemantics: "unavailable",
     limits: { ...V2_LIMITS },
     capabilities: [

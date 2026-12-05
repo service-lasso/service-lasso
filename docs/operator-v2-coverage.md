@@ -25,14 +25,14 @@ GA follow-up work: [`development/operator-v2-parity-plan.md`](development/operat
 
 ## Advertised journeys
 
-Discovery advertises `overview`, `detail`, `graph`, `variables`, `endpoints`,
+Discovery advertises `overview`, `detail`, `lifecycle`, `graph`, `variables`, `endpoints`,
 `health_history`, `inbox`, `queue`, `audit`, `logs`, `config`, `setup`,
 `declared_actions` and `updates`. Form routes expose supported input and truthful
 availability; advertisement does not grant every mutation. Metadata reads and
 `service_meta_patch` use the existing preference store with a separate CAS
 revision. `mutationSemantics: unavailable` continues to describe the absence of
 system-wide all-writer atomic definition edits; metadata CAS does not claim that
-stronger guarantee.
+stronger guarantee. History is consumed under the closed `detail`/`lifecycle` journeys; metadata is discovered by its existing capabilities. There are no `history`, `meta` or `removal` identifiers in the current TUI journey enum, so those are not invented here.
 
 Core #2065 / AC-P2065-1..4 provides actual projections, exercised over a real
 Core HTTP server by `tests/operator-v2-projections.test.js` in `npm run test:v2`:
@@ -59,11 +59,15 @@ Core HTTP server by `tests/operator-v2-projections.test.js` in `npm run test:v2`
   target IDs supply per-service association; request bodies are never copied.
 - Meta: own source revision, partial favorite/position PATCH, stale 409, explicit
   null layout reset, legacy-writer serialization and restart persistence. Corrupt
-  metadata fails closed. Every changed write gets a fresh revision nonce.
+  metadata fails closed. Legacy fractional/out-of-range coordinates remain valid
+  for v1; v2 refuses them with a typed source error. New v2 coordinates are
+  integers within ±100000. Every changed write gets a fresh revision nonce, and
+  GET/CAS/readback share the legacy writer lock.
 
 Inbox unread and queue pending counts on the service list derive from these
-stores. Global records with no service association use reserved `@runtime`.
-Projection pages carry actor/filter-bound opaque cursors and retain a bounded
+stores; an unavailable optional store produces a null count while service
+browsing remains available. Explicit feed reads still fail closed. Global records with no service association use reserved `@runtime`.
+Projection pages carry workspace/runtime-instance/actor/filter-bound opaque cursors and retain a bounded
 60-second snapshot for append-stable continuation. Expired/evicted snapshots
 require a refresh. Audit reads currently bound acquisition to 500 source events.
 
