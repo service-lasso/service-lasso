@@ -1,8 +1,5 @@
 # Project Intent
 
-Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
-with an explicitly passed, metadata-only staging credential.
-
 Development #2023 / AC-1994-14 pins the published TUI Details and Logs release
 for Windows/Linux and verifies its real private default-stack use from the
 actual checkout, preserving Cabinet and existing credential boundaries.
@@ -1801,3 +1798,6 @@ Core #2025 / AC-4CG.2025 completes typed operator form reads for the five TUI
 journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
+
+Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
+with an explicitly passed, metadata-only staging credential.
