@@ -2070,3 +2070,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2025 in_progress — SPEC-002 AC-4CG.2025, five typed operator form reads and canonical guarded-family admission with real route tests.
 
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
+
+- #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).

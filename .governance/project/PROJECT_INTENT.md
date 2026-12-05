@@ -1800,3 +1800,5 @@ existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
 
 Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
+
+Development #2040 adds the full Linux isolated test suite as a develop integration gate under SPEC-007.
