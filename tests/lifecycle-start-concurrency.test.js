@@ -43,7 +43,7 @@ test("AC-4AJ.4d automatic startup and HTTP start converge without duplicate init
       endpointAllocationTestHooks: { beforeApiBind: async ({ endpoint }) => { apiUrl = endpoint.selectors.url.replace(/\/$/, ""); } },
       startupTransactionTestHooks: { afterPhase: async ({ phase }) => {
         if (phase === "process_spawned") {
-          request = fetch(`${apiUrl}/api/services/${id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(20000) });
+          request = fetch(`${apiUrl}/api/services/${id}/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(20000) });
           void request.catch(() => undefined);
         }
       } },

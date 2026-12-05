@@ -202,7 +202,7 @@ test("install can acquire and unpack a manifest-owned release artifact without s
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
     const extractedScript = path.join(serviceRoot, ".state", "extracted", "current", "runtime", "downloaded-service.mjs");
 
@@ -242,7 +242,7 @@ test("install verifies and records a manifest-declared artifact checksum before 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 200);
@@ -278,7 +278,7 @@ test("install verifies a release SHA256SUMS asset before extraction", async () =
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 200);
@@ -308,7 +308,7 @@ test("install fails before state mutation when the artifact checksum mismatches"
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 500);
@@ -341,7 +341,7 @@ test("install fails before state mutation when the release checksum asset is mis
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 500);
@@ -371,7 +371,7 @@ test("install fails before state mutation when the release checksum asset is mis
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 500);
@@ -398,9 +398,9 @@ test("start can use the installed artifact command when the manifest has no chec
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
-    const config = await postJson(`${apiServer.url}/api/services/downloaded-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/downloaded-service/start`);
+    await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/downloaded-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/downloaded-service/start`, { confirm: true });
     const stop = await postJson(`${apiServer.url}/api/services/downloaded-service/stop`, { confirm: true });
 
     assert.equal(config.status, 200);
@@ -431,9 +431,9 @@ test("start prefers an installed artifact command over a checked-in fixture comm
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
-    const config = await postJson(`${apiServer.url}/api/services/downloaded-service/config`);
-    const start = await postJson(`${apiServer.url}/api/services/downloaded-service/start`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
+    const config = await postJson(`${apiServer.url}/api/services/downloaded-service/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/downloaded-service/start`, { confirm: true });
     const extractedPath = install.body.state.installArtifacts.artifact.extractedPath;
     const cwdProofPath = path.join(servicesRoot, "downloaded-service", "artifact-cwd.txt");
     const cwdProof = await waitFor(() => readFile(cwdProofPath, "utf8"));
@@ -471,7 +471,7 @@ test("install reuses a preloaded archive without downloading it again", async ()
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 200);
@@ -496,7 +496,7 @@ test("install fails clearly when release metadata does not contain the requested
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 500);
@@ -523,7 +523,7 @@ test("install refuses a host the manifest publishes no artifact for with a typed
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 409);
@@ -551,7 +551,7 @@ test("install classifies GitHub release metadata rate limiting without exposing 
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 503);
@@ -578,7 +578,7 @@ test("install fails clearly when the resolved artifact download URL is bad", asy
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 500);
@@ -612,7 +612,7 @@ test("install retries a transient release-asset failure before checksum-bound ex
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
     const stored = await readStoredState(serviceRoot);
 
     assert.equal(install.status, 200);
@@ -637,7 +637,7 @@ test("install exhausts the bounded retry budget for a transient release-asset fa
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/downloaded-service/install`, { confirm: true });
 
     assert.equal(install.status, 500);
     assert.match(install.body.message, /504/);

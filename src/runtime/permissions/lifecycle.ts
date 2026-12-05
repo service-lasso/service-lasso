@@ -12,9 +12,9 @@ export interface ServiceLifecycleActionPolicy {
 }
 
 const lifecycleActionPolicies: Record<ServiceLifecycleAction, ServiceLifecycleActionPolicy> = {
-  install: { permission: "service:install", sensitive: false },
-  config: { permission: "service:configure", sensitive: false },
-  start: { permission: "service:start", sensitive: false },
+  install: { permission: "service:install", sensitive: true },
+  config: { permission: "service:configure", sensitive: true },
+  start: { permission: "service:start", sensitive: true },
   stop: { permission: "service:stop", sensitive: true },
   restart: { permission: "service:restart", sensitive: true },
   reload: { permission: "service:reload", sensitive: true },

@@ -243,7 +243,7 @@ test("recovery E2E keeps API, CLI, monitor health, supervised restart, doctor, a
     });
 
     for (const action of ["install", "config", "start"]) {
-      const response = await postJson(`${apiServer.url}/api/services/echo-recovery/${action}`);
+      const response = await postJson(`${apiServer.url}/api/services/echo-recovery/${action}`, { confirm: true });
       assert.equal(response.status, 200, `${action} failed: ${JSON.stringify(response.body)}`);
     }
 

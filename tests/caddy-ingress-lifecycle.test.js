@@ -14,11 +14,11 @@ import {
   writeManifest,
 } from "./test-helpers.js";
 
-function postJson(url) {
+function postJson(url, requestBody = {}) {
   return fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(requestBody),
   }).then(async (response) => ({
     status: response.status,
     body: await response.json().catch(() => null),
@@ -84,11 +84,11 @@ test("starting a service registers ingress with @caddy and stopping unregisters 
 
     apiServer = await startApiServer({ port: 0, servicesRoot });
 
-    let result = await postJson(`${apiServer.url}/api/services/ingress-consumer/install`);
+    let result = await postJson(`${apiServer.url}/api/services/ingress-consumer/install`, { confirm: true });
     assert.equal(result.status, 200, `install: ${JSON.stringify(result.body)}`);
-    result = await postJson(`${apiServer.url}/api/services/ingress-consumer/config`);
+    result = await postJson(`${apiServer.url}/api/services/ingress-consumer/config`, { confirm: true });
     assert.equal(result.status, 200, `config: ${JSON.stringify(result.body)}`);
-    result = await postJson(`${apiServer.url}/api/services/ingress-consumer/start`);
+    result = await postJson(`${apiServer.url}/api/services/ingress-consumer/start`, { confirm: true });
     assert.equal(result.status, 200, `start: ${JSON.stringify(result.body)}`);
 
     const register = requests.find((request) => request.url === "/service-lasso/register");

@@ -236,7 +236,7 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
       return child;
     });
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
     const diagnostic = await collectStartupFailure(apiServer.url, "echo-service");
     assert.equal(diagnostic.observations[0].attemptStatus, "failed");
@@ -1490,7 +1490,7 @@ test("API startup clears a reused PID and starts a replacement without touching 
     assert.equal(unrelated.exitCode, null);
     assert.equal(unrelated.signalCode, null);
 
-    const start = await postJson(`${apiServer.url}/api/services/api-reused-pid-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/api-reused-pid-service/start`, { confirm: true });
 
     assert.equal(start.response.status, 200);
     assert.equal(start.body.action, "start");
@@ -2233,7 +2233,7 @@ test("AC-4BJ.9b projects a real native payload rejection through guarded lifecyc
       },
     }));
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
     const diagnostic = await collectStartupFailure(apiServer.url, "echo-service");
     assert.equal(diagnostic.observations[0].attemptStatus, "failed");
@@ -3346,7 +3346,7 @@ test("newcomer diagnostics observe a real API startup failure before owned clean
     await writeFile(path.join(stateRoot, "config.json"), JSON.stringify({ configured: true }), "utf8");
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
     setManagedProcessAfterReleaseHookForTests(async () => { throw new Error("PRIVATE-DIAGNOSTIC-SENTINEL"); });
-    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
     const diagnostic = await collectStartupFailure(apiServer.url, "echo-service");
     assert.equal(diagnostic.observations[0].attemptStatus, "failed");
@@ -3388,7 +3388,7 @@ test("API preserves and can stop truthful running state after enrollment contain
       throw new Error("injected containment failure");
     });
 
-    const start = await postJson(`${apiServer.url}/api/services/api-containment-failure-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/api-containment-failure-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
     const retainedState = getLifecycleState("api-containment-failure-service");
     assert.equal(retainedState.running, true);
@@ -3448,7 +3448,7 @@ test("API restart preserves and can stop truthful replacement state after enroll
     await writeFile(path.join(stateRoot, "install.json"), JSON.stringify({ installed: true }), "utf8");
     await writeFile(path.join(stateRoot, "config.json"), JSON.stringify({ configured: true }), "utf8");
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    const start = await postJson(`${apiServer.url}/api/services/api-restart-containment-failure-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/api-restart-containment-failure-service/start`, { confirm: true });
     assert.equal(start.response.status, 200, JSON.stringify(start.body));
     const originalPid = start.body.state.runtime.pid;
     assert.equal(originalPid > 0, true);
@@ -3524,7 +3524,7 @@ test("API restart persists stopped state when ordinary replacement enrollment fa
     await writeFile(path.join(stateRoot, "install.json"), JSON.stringify({ installed: true }), "utf8");
     await writeFile(path.join(stateRoot, "config.json"), JSON.stringify({ configured: true }), "utf8");
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
-    const start = await postJson(`${apiServer.url}/api/services/api-restart-enrollment-failure-service/start`);
+    const start = await postJson(`${apiServer.url}/api/services/api-restart-enrollment-failure-service/start`, { confirm: true });
     assert.equal(start.response.status, 200, JSON.stringify(start.body));
     const originalPid = start.body.state.runtime.pid;
     assert.equal(originalPid > 0, true);
@@ -4116,11 +4116,11 @@ test("runtime and service ownership are durable before readiness and clear after
     assert.equal(runtimeEntry.pid, process.pid);
     assert.match(runtimeEntry.generationId, UUID_PATTERN);
 
-    assert.equal((await postJson(`${apiServer.url}/api/services/owned-service/install`)).response.status, 200);
-    assert.equal((await postJson(`${apiServer.url}/api/services/owned-service/config`)).response.status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/owned-service/install`, { confirm: true })).response.status, 200);
+    assert.equal((await postJson(`${apiServer.url}/api/services/owned-service/config`, { confirm: true })).response.status, 200);
 
     let startFailure = null;
-    const startPromise = postJson(`${apiServer.url}/api/services/owned-service/start`).catch((error) => {
+    const startPromise = postJson(`${apiServer.url}/api/services/owned-service/start`, { confirm: true }).catch((error) => {
       startFailure = error;
       return null;
     });
@@ -4244,7 +4244,7 @@ test("runtime restart adopts a registry owner even when runtime.json discarded r
     assert.equal(serviceOwner.identityStatus, "owned");
     assert.equal(serviceOwner.pid, child.pid);
 
-    const start = await postJson(`${apiServer.url}/api/services/registry-adopt-alive/start`);
+    const start = await postJson(`${apiServer.url}/api/services/registry-adopt-alive/start`, { confirm: true });
     assert.equal(start.response.status, 409);
     assert.equal(hasManagedProcess("registry-adopt-alive"), true);
     assert.equal(getLifecycleState("registry-adopt-alive").runtime.pid, child.pid);
