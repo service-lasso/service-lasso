@@ -582,3 +582,12 @@ applicable cases and report any remaining assertions by their test identity.
 ### Linux full-suite branch gate (#2040)
 
 A Linux GitHub Actions job on pull requests to develop and pushes to develop runs the complete isolated `npm test` command with Node 22, the PowerShell host path required by qualification tests, and the same owned and foreign custody fixtures as release qualification. Bind the ruleset to the exact GitHub Actions job after a successful full run. A failed suite blocks integration; do not substitute targeted suites.
+
+### Linux full-suite public metadata quota (#2040)
+
+The required full Linux suite must use the step-scoped GitHub Actions
+metadata credential already supported by packaging. Its real demo smoke
+resolves the existing pinned Echo and Node release asset names and digests
+from their canonical GitHub metadata, then installs those exact archives
+through the same lifecycle API. Keep the credential out of the demo
+subprocess and archive downloads. Do not omit tests on quota failure.
