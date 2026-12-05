@@ -25,8 +25,8 @@ async function getJson(url) {
   };
 }
 
-async function postJson(url) {
-  const response = await fetch(url, { method: "POST" });
+async function postJson(url, requestBody = {}) {
+  const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(requestBody) });
   return {
     status: response.status,
     body: await response.json(),

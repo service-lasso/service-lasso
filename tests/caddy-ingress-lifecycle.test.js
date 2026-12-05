@@ -14,11 +14,11 @@ import {
   writeManifest,
 } from "./test-helpers.js";
 
-function postJson(url) {
+function postJson(url, requestBody = {}) {
   return fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(requestBody),
   }).then(async (response) => ({
     status: response.status,
     body: await response.json().catch(() => null),

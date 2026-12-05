@@ -45,11 +45,11 @@ const server = await startApiServer({
   noAutostart: true,
 });
 
-async function post(urlPath) {
+async function post(urlPath, requestBody = {}) {
   const response = await fetch(server.url + urlPath, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: "{}",
+    body: JSON.stringify(requestBody),
   });
   return { status: response.status, body: await response.text() };
 }
