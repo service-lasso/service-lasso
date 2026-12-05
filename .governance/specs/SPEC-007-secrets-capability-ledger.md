@@ -589,3 +589,12 @@ The native Broker secret-files workflow must exercise the pinned Broker and
 Echo integration on Linux, Windows, and a supported Intel macOS runner.
 Evidence must show the macOS job reached the real native integration with
 `SERVICE_LASSO_REQUIRE_SECRET_FILES_NATIVE=1`. Issue #2080.
+
+### Linux full-suite public metadata quota (#2040)
+
+The required full Linux suite must use the step-scoped GitHub Actions
+metadata credential already supported by packaging. Its real demo smoke
+resolves the existing pinned Echo and Node release asset names and digests
+from their canonical GitHub metadata, then installs those exact archives
+through the same lifecycle API. Keep the credential out of the demo
+subprocess and archive downloads. Do not omit tests on quota failure.
