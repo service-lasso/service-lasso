@@ -1814,3 +1814,7 @@ permission_denied while preserving genuine dependency blockers and guards.
 
 Development #2039 addresses setup and log assertions seen in the complete macOS
 suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
+
+Development #2080 restores the hosted macOS Broker secret-files lane following
+runner retirement. SPEC-007 requires the existing real native fixture on the
+replacement Intel runner.

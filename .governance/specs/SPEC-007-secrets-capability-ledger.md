@@ -578,3 +578,10 @@ selection change. The setup and operator log fixtures must own their writable
 roots and use the runtime's canonical workspace identity. Assert HTTP status
 and closed error codes without recording response bodies. Preserve all
 applicable cases and report any remaining assertions by their test identity.
+
+### AC-7H.2080 Supported broker secret-files runner
+
+The native Broker secret-files workflow must exercise the pinned Broker and
+Echo integration on Linux, Windows, and a supported Intel macOS runner.
+Evidence must show the macOS job reached the real native integration with
+`SERVICE_LASSO_REQUIRE_SECRET_FILES_NATIVE=1`. Issue #2080.
