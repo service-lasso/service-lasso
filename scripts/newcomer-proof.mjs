@@ -175,7 +175,7 @@ async function waitForAdmin(url, owner, timeoutMs = 300_000) {
 }
 
 async function postJson(url, request = fetch) {
-  const response = await request(url, { method: "POST", headers: { "content-type": "application/json" }, body: "{}", signal: AbortSignal.timeout(30_000) });
+  const response = await request(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ confirm: true }), signal: AbortSignal.timeout(30_000) });
   if (!response.ok) throw new Error(`POST ${new URL(url).pathname} returned ${response.status}.`);
   return response.json().catch(() => null);
 }

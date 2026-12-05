@@ -114,7 +114,7 @@ test("start uses installed artifact commands from the service root working direc
         },
       });
 
-      const start = await postJson(`${apiServer.url}/api/services/${serviceId}/start`);
+      const start = await postJson(`${apiServer.url}/api/services/${serviceId}/start`, { confirm: true });
       assert.equal(start.status, 200);
 
       const output = JSON.parse(
@@ -192,9 +192,9 @@ test("start uses manifest commandline with resolved service variables instead of
     const apiServer = await startApiServer({ port: 0, servicesRoot });
 
     try {
-      assert.equal((await postJson(`${apiServer.url}/api/services/commandline-service/install`)).status, 200);
-      assert.equal((await postJson(`${apiServer.url}/api/services/commandline-service/config`)).status, 200);
-      const start = await postJson(`${apiServer.url}/api/services/commandline-service/start`);
+      assert.equal((await postJson(`${apiServer.url}/api/services/commandline-service/install`, { confirm: true })).status, 200);
+      assert.equal((await postJson(`${apiServer.url}/api/services/commandline-service/config`, { confirm: true })).status, 200);
+      const start = await postJson(`${apiServer.url}/api/services/commandline-service/start`, { confirm: true });
 
       assert.equal(start.status, 200);
       assert.match(start.body.state.runtime.command, /commandline-fixture\.mjs --port=43175 "--message=hello command line"|commandline-fixture\.mjs --port=43175 --message=hello command line/);

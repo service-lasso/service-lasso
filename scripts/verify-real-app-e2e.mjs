@@ -458,7 +458,7 @@ try {
     verificationStep = `node_sample_${action}`;
     const detail = await waitForJson(`${apiUrl}/api/services/${encodeURIComponent("node-sample-service")}`);
     if (detail.service?.lifecycle?.[stateField] !== true) {
-      await postJson(`${apiUrl}/api/services/${encodeURIComponent("node-sample-service")}/${action}`);
+      await postJson(`${apiUrl}/api/services/${encodeURIComponent("node-sample-service")}/${action}`, { confirm: true });
     }
   }
 

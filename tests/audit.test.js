@@ -314,9 +314,9 @@ test("audit API returns durable safe service and runtime mutation events after r
     assert.equal(initial.body.rawMaterialReturned, false);
     assert.equal(initial.body.nextCursor, null);
 
-    const install = await postJson(`${apiServer.url}/api/services/audit-service/install`);
+    const install = await postJson(`${apiServer.url}/api/services/audit-service/install`, { confirm: true });
     assert.equal(install.status, 200);
-    const config = await postJson(`${apiServer.url}/api/services/audit-service/config`);
+    const config = await postJson(`${apiServer.url}/api/services/audit-service/config`, { confirm: true });
     assert.equal(config.status, 200);
     const meta = await patchJson(`${apiServer.url}/api/services/audit-service/meta`, {
       actor: "operator-ui",
@@ -903,7 +903,7 @@ test("#757 mutating actions append durable metadata-only audit events after rest
   });
 
   try {
-    const install = await sendJsonWithSecretHeaders("POST", `${apiServer.url}/api/services/audit-regression-service/install`);
+    const install = await sendJsonWithSecretHeaders("POST", `${apiServer.url}/api/services/audit-regression-service/install`, { confirm: true });
     assert.equal(install.status, 200);
 
     const runtime = await sendJsonWithSecretHeaders("POST", `${apiServer.url}/api/runtime/actions/stopAll`, {

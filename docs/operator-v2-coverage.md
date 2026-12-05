@@ -149,3 +149,9 @@ proof: `npm run build && node --test tests/health-check-samples.test.js`. Existi
 `tests/recovery-monitor.test.js`, v2 contract/routes, health-state and health-timeout
 suites guard compatibility. This slice does not complete uptime/restart/incident
 work in #1973 and is not native/release qualification.
+
+All v1 service lifecycle POSTs (install, config, start, stop, restart and
+reload) require explicit `confirm: true`, including loopback callers. Omitted
+or false confirmation returns HTTP 409 `confirmation_required`. The pinned
+Service Admin follows Core confirmation projections; durable client mutations
+continue to use the existing operator/v2 preview and execute contract.

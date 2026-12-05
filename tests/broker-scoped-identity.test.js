@@ -199,9 +199,9 @@ test("runtime injects scoped broker credential without persisting or logging raw
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/writer/install`);
-    await postJson(`${apiServer.url}/api/services/writer/config`);
-    const start = await postJson(`${apiServer.url}/api/services/writer/start`);
+    await postJson(`${apiServer.url}/api/services/writer/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/writer/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/writer/start`, { confirm: true });
     assert.equal(start.status, 200);
     assert.equal(start.body.state.running, true);
     assert.equal(typeof start.body.state.runtime.brokerIdentity.id, "string");
@@ -315,9 +315,9 @@ process.stdout.write(JSON.stringify({ serviceId: "@secretsbroker", apiVersion: "
   const apiServer = await startApiServer({ port: 0, servicesRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/writer/install`);
-    await postJson(`${apiServer.url}/api/services/writer/config`);
-    const start = await postJson(`${apiServer.url}/api/services/writer/start`);
+    await postJson(`${apiServer.url}/api/services/writer/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/writer/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/writer/start`, { confirm: true });
     assert.equal(start.status, 200);
 
     const envPath = path.join(serviceRoot, "runtime", "env.json");

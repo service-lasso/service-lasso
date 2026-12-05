@@ -157,9 +157,9 @@ async function runScenario(healthcheck, exercise) {
   const apiServer = await startApiServer({ port: ports.api, servicesRoot, workspaceRoot });
 
   try {
-    await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/install`);
-    await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/config`);
-    const start = await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/start`);
+    await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/install`, { confirm: true });
+    await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/config`, { confirm: true });
+    const start = await postJson(`${apiServer.url}/api/services/${ECHO_SERVICE_ID}/start`, { confirm: true });
 
     if (!start.ok || !start.state.running) {
       throw new Error(`Echo Service did not start: ${JSON.stringify(start)}`);

@@ -246,10 +246,12 @@ Can start in parallel with Phase 1 on separate issue branches.
 metadata is fetched anonymously and hits the 60 req/h rate limit (GA attempt 1
 failed with `github_release_metadata_rate_limited`).
 
-- [ ] Thread `releaseMetadataToken` into bundled service acquisition.
-- [ ] Keep and extend the token-projection tests in
+- [x] Thread `releaseMetadataToken` into bundled service acquisition.
+- [x] Keep and extend the token-projection tests in
       `tests/operator-tool-packaging.test.js`. Do not log or assert the token.
-- [ ] Close #2064 when the tests pass.
+- [x] Close #2064 when the tests pass.
+
+Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/2069), with 27 focused tests passing after merge.
 
 ### 2.2 #2040 — full-suite CI job
 
@@ -262,7 +264,7 @@ failed with `github_release_metadata_rate_limited`).
       child, before leaving the job red.
 - [ ] Close #2040.
 
-### 2.3 v1 loopback start/install confirmation (new Core issue, child of #2066)
+### 2.3 #2070 — v1 loopback lifecycle confirmation
 
 - [ ] Open a concise Core issue, then set `sensitive: true` for `install`,
       `config` and `start` in `src/runtime/permissions/lifecycle.ts`.
@@ -275,10 +277,11 @@ failed with `github_release_metadata_rate_limited`).
 
 ### 2.4 #2038 and #2039 — macOS suites
 
-- [ ] #2038: skip or gate `private-first-custody-v3`,
+- [x] #2038: skip or gate `private-first-custody-v3`,
       `packaged-admin-lifecycle-first-custody-execution` and
       `hard-crash-fixture-custody` on darwin with a written reason (Linux and
       Windows still run). Close #2038.
+  [Core PR #2068](https://github.com/service-lasso/service-lasso/pull/2068) covers platform selection; the actual Mac full run belongs to #2039.
 - [ ] #2039: isolate or fix the full-suite 503s on setup/logs
       (`api-spine`, `operator-v2-logs`, `operator-data`,
       `setup-status-contract`). Re-run the full isolated suite on a Mac after
