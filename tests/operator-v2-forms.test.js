@@ -76,7 +76,7 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
 test('setup uses server-held step input through confirmed execution and durable readback', async () => {
   const f = await fixture();
   try {
-    for (const action of ['install', 'config']) assert.equal((await f.request('/api/services/operator-e2e/' + action, {})).status, 200);
+    for (const action of ['install', 'config']) assert.equal((await f.request('/api/services/operator-e2e/' + action, { confirm: true })).status, 200);
     const route = '/api/operator/v2/services/operator-e2e';
     const form = (await f.request(route + '/setup-form')).body.data;
     const step = form.steps[0];

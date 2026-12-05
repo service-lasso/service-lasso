@@ -563,6 +563,14 @@ permission projections advertise confirmation so the pinned Service Admin caller
 uses its existing confirmation dialog and explicit request field. Operator/v2
 durable preview/execute contracts stay unchanged. Issue #2070, Phase 2.3 #2066.
 
+### AC-7G.1974 - truthful lifecycle authorization availability
+
+Operator/v2 lifecycle availability maps guarded insufficient_profile to
+permission_denied, retaining unavailable status, null mutation revision, guard
+audit and all authorization checks. Genuine dependency preflight failures remain
+dependency_blocked. Prove the distinction through signed OAuth observer/operator
+tokens validated by real local JWKS and guarded Core HTTP routes. Issue #1974.
+
 ### AC-7H macOS full-suite fixture isolation (#2039)
 
 Run the complete isolated test suite on Intel macOS after the native custody

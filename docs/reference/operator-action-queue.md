@@ -103,3 +103,6 @@ The CLI uses the same --services-root and --workspace-root options as the other 
 ## Safety
 
 Producers must pass only safe summaries and references. The queue writer also redacts common credential-like patterns from title, summary, and evidence fields before persistence, but that is a guardrail rather than permission to submit secret-bearing data.
+
+
+Operator/v2 `GET /api/operator/v2/queue` projects this store as a bounded metadata-only page, open items by default; mutations remain on v1 (#2065).
