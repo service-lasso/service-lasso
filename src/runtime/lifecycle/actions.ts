@@ -236,6 +236,8 @@ function applyProcessLaunchMetrics(
 }
 
 export interface ServiceLifecycleActionOptions {
+  /** Packaging-only GitHub release metadata credential; never inherited by children. */
+  releaseMetadataToken?: string;
   variableResolution?: ServiceVariableResolutionOptions;
   brokerLookup?: BrokerLaunchLookup;
   brokerRuntime?: SecretsBrokerRuntimeContext | null;
@@ -1177,6 +1179,7 @@ export async function installService(
     service,
     options.artifactAcquisitionHooks,
     options.expectedArtifactRevision,
+    options.releaseMetadataToken,
   );
   const artifacts = await materializeInstallArtifacts(
     service,

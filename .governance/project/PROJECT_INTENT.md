@@ -1,5 +1,8 @@
 # Project Intent
 
+Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
+with an explicitly passed, metadata-only staging credential.
+
 Development #2023 / AC-1994-14 pins the published TUI Details and Logs release
 for Windows/Linux and verifies its real private default-stack use from the
 actual checkout, preserving Cabinet and existing credential boundaries.
