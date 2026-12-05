@@ -225,14 +225,15 @@ implemented, with the test columns filled. Discovery
 
 - [x] Coverage doc rewritten.
 - [x] #1974 permission mapping + test.
-- [ ] Close #2065 and #1974 only when the E2E lanes in
-      `v2-product-e2e.yml` are green on the merge commit.
+- [x] Close #2065 and #1974 after their exact merge-head hosted E2E runs
+      pass ([#2065](https://github.com/service-lasso/service-lasso/actions/runs/47526860063),
+      [#1974](https://github.com/service-lasso/service-lasso/actions/runs/47526680080)).
 
 Core [PR #2075](https://github.com/service-lasso/service-lasso/pull/2075) and
 [PR #2076](https://github.com/service-lasso/service-lasso/pull/2076) landed.
 The exact merged Core `b637eee9491b97f968c0c1d76e572b8a783632ba` passed the
-four local cross-client E2E lanes. The hosted merge-head runs remain the
-issue-closure proof. Clients opt into scoped metadata CAS through
+four local cross-client E2E lanes. The hosted merge-head runs passed and
+both issues are closed. Clients opt into scoped metadata CAS through
 `GET /api/operator/v2/discovery?metadata=cas`; the default response stays
 compatible with the already released TUI.
 
@@ -352,9 +353,11 @@ and CLI harnesses use).
       `operator run <id> <action> --confirm [--wait]` that uses only
       server-issued preview values. Still requires `--confirm`, never
       prompts. Tests in `tests/real-core-durable-acceptance.test.js`.
-- [ ] **CLI #94** portable package `--version` matches the release tag
-      (stamp `package.json` or read `provenance.json`). Smoke the portable
-      artifact.
+- [x] **CLI #94** stamps and verifies portable package `--version` in the
+      stable workflow. [PR #98](https://github.com/service-lasso/service-lasso-cli/pull/98)
+      landed at `8da04fe4dd1799c533838f6e8f940c4a46a97340`. The extracted
+      stable-format postmerge smoke reported `2026.12.6-8da04fe` in both
+      the package manifest and the CLI. Phase 6 verifies the published tag.
 - [ ] **CLI #95** read the TUI profile JSON via `--profile`; credentials
       stay in the environment. Contract test that one profile selects the
       same Core in both clients.
