@@ -1,3 +1,5 @@
+import { selectIsolatedTestFiles } from "./isolated-test-platforms.mjs";
+
 const inputKeys = ["SERVICE_LASSO_WORKSPACE_ROOT", "SERVICE_LASSO_INSTANCE_REGISTRY_PATH", "SERVICE_LASSO_HOST_PORT_REGISTRY_PATH"];
 const rawInputs = Object.fromEntries(inputKeys.map((key) => [key, process.env[key] ?? null]));
 const suppliedInputs = inputKeys.filter((key) => rawInputs[key] !== null);
@@ -196,12 +198,26 @@ await mkdir(receiptDirectory, { recursive: true });
 const existingReceiptJson = (await readdir(receiptDirectory)).filter((fileName) => fileName.endsWith(".json"));
 if (existingReceiptJson.length !== 0) throw new Error("Isolated receipt directory already contains JSON receipt material.");
 
+const discoveredFiles = [];
+const requestedFiles = process.env.SERVICE_LASSO_ISOLATED_TEST_FILES;
+if (requestedFiles) {
+  for (const filePath of requestedFiles.split(",")) {
+    if (!/^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(filePath) || filePath.includes("..")) throw new Error("SERVICE_LASSO_ISOLATED_TEST_FILES may contain only repository tests/*.test.js paths.");
+    discoveredFiles.push(filePath);
+  }
+} else for await (const filePath of glob("tests/**/*.test.js")) discoveredFiles.push(filePath);
+discoveredFiles.sort();
+const { selected: testFiles, excluded } = selectIsolatedTestFiles(discoveredFiles, process.platform);
+for (const { file, reason } of excluded) console.log(`Excluded ${file} on ${process.platform}: ${reason}`);
+if (testFiles.length === 0) throw new Error("No applicable test files were found.");
+
 const receiptPath = path.join(receiptDirectory, `run-${Date.now()}-${process.pid}.json`);
 const receipt = {
   schema: "service-lasso.isolated-test-receipt.v1", fileName: path.basename(receiptPath), inputMode: usesExternalInputs ? "external" : "owned-default", rawInputs, actualInputs: inputs,
   initial: initialInputs, initialCapturedAt,
   source: await gitIdentity(), nativeHash: { executable: process.execPath, sha256: await sha256File(process.execPath) },
   nativeAssets: await nativeAssetHashes(),
+  testSelection: { platform: process.platform, excluded },
   processes: [], rawLogs: { disposition: "retained_private", files: [] }, terminal: null,
 };
 async function persistReceipt({ closed = false } = {}) {
@@ -213,16 +229,6 @@ async function persistReceipt({ closed = false } = {}) {
 await persistReceipt();
 
 const childEnv = { ...process.env, ...inputs };
-const testFiles = [];
-const requestedFiles = process.env.SERVICE_LASSO_ISOLATED_TEST_FILES;
-if (requestedFiles) {
-  for (const filePath of requestedFiles.split(",")) {
-    if (!/^tests\/[A-Za-z0-9_./-]+\.test\.js$/.test(filePath) || filePath.includes("..")) throw new Error("SERVICE_LASSO_ISOLATED_TEST_FILES may contain only repository tests/*.test.js paths.");
-    testFiles.push(filePath);
-  }
-} else for await (const filePath of glob("tests/**/*.test.js")) testFiles.push(filePath);
-testFiles.sort();
-if (testFiles.length === 0) throw new Error("No test files were found.");
 
 try {
   const buildCommand = commandForNpm(["run", "build"]);

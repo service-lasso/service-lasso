@@ -1825,3 +1825,7 @@ through the actual HTTP routes and existing installed TUI decoder.
 AC-4CG.2025 action disclosure uses the existing Detail permission label
 `service:read` when a declaration has no explicit permission. This read label
 never grants the unavailable declared-action execution capability.
+
+### Native qualification host applicability (#2038)
+
+The standard isolated test runner selects the three native custody suites only on Linux and Windows and records the reason for each suite excluded on other hosts. General runtime tests, including setup and logs, remain selected on macOS. Direct native-qualification commands retain their original behavior.

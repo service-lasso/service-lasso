@@ -1799,5 +1799,7 @@ journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
 
+Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
+
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
