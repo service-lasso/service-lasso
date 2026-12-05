@@ -270,8 +270,11 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
       [initial hosted run](https://github.com/service-lasso/service-lasso/actions/runs/47523489706/job/145684750742).
       [Exact develop verification](https://github.com/service-lasso/service-lasso/actions/runs/47530098384)
       is tracked before issue closure.
-- [ ] Fix any drift the first required run exposes, on the same issue or a
-      child, before leaving the job red.
+- [ ] Fix the three public GitHub metadata quota failures from the
+      [first exact required run](https://github.com/service-lasso/service-lasso/actions/runs/47530098384).
+      [PR #2085](https://github.com/service-lasso/service-lasso/pull/2085)
+      authenticates bounded metadata requests. All three affected tests
+      passed locally with scoped credentials. The full required job is pending.
 - [ ] Close #2040.
 
 ### 2.3 #2070 — v1 loopback lifecycle confirmation
@@ -343,17 +346,18 @@ and CLI harnesses use).
       Exact merged terminal proof against Core `b637eee9` verified one
       favorite PATCH persisted through GET and refresh, and all four
       ordinary E2E modes passed. #159 retains the Phase 5 follow-on scope.
-- [ ] **#185** command palette (`Ctrl+K` / `:`), after #184, never jumping
-      straight into a mutation. Reducer tests and a terminal E2E step.
-- [ ] **CLI #93** read commands: `operator logs`, `operator forms`,
-      `operator graph`, `operator stack-runtime`, `operator health-samples`,
-      `operator inbox|queue|audit`, each with `--json` and closed-schema
-      validation. Remove or actually expose the unused v1 methods in
-      `src/core-client.ts`. Tests against the real-Core harness.
-- [ ] **CLI #92** `operator execute … --wait [--timeout]` and optional
-      `operator run <id> <action> --confirm [--wait]` that uses only
-      server-issued preview values. Still requires `--confirm`, never
-      prompts. Tests in `tests/real-core-durable-acceptance.test.js`.
+- [x] **#185** [TUI PR #199](https://github.com/service-lasso/service-lasso-tui/pull/199)
+      provides `Ctrl+K` and `:` for view and service navigation. Reducer
+      tests cover the confirmation boundary. Exact merged terminal E2E passed
+      across Linux, Windows ConPTY and macOS.
+- [x] **CLI #93** [PR #101](https://github.com/service-lasso/service-lasso-cli/pull/101)
+      added the requested v2 reads, `--json`, and closed return validation.
+      The exact merged CLI passed the actual Core read contracts.
+- [x] **CLI #92** [PR #100](https://github.com/service-lasso/service-lasso-cli/pull/100)
+      added bounded `operator execute … --wait [--timeout]` and
+      `operator run <id> <action> --confirm [--wait]`. The latter uses
+      server-issued values and a literal confirmation flag. The exact merged
+      CLI passed both real Core durable acceptance tests.
 - [x] **CLI #94** stamps and verifies portable package `--version` in the
       stable workflow. [PR #98](https://github.com/service-lasso/service-lasso-cli/pull/98)
       landed at `8da04fe4dd1799c533838f6e8f940c4a46a97340`. The extracted
