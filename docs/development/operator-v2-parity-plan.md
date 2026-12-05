@@ -268,13 +268,15 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
       and PowerShell at the expected path. Ruleset 21891323 requires the job
       on PRs to `develop`. The workflow passed on the
       [initial hosted run](https://github.com/service-lasso/service-lasso/actions/runs/47523489706/job/145684750742).
-      [Exact develop verification](https://github.com/service-lasso/service-lasso/actions/runs/47530098384)
-      is tracked before issue closure.
-- [ ] Fix the three public GitHub metadata quota failures from the
-      [first exact required run](https://github.com/service-lasso/service-lasso/actions/runs/47530098384).
-      [PR #2085](https://github.com/service-lasso/service-lasso/pull/2085)
-      authenticates bounded metadata requests. All three affected tests
-      passed locally with scoped credentials. The full required job is pending.
+      The [first exact develop run](https://github.com/service-lasso/service-lasso/actions/runs/47530098384)
+      exposed three public GitHub metadata quota failures.
+- [x] [Core PR #2085](https://github.com/service-lasso/service-lasso/pull/2085)
+      fixes the three quota failures using scoped metadata requests. The
+      [required full Linux suite](https://github.com/service-lasso/service-lasso/actions/runs/47538566838)
+      passed with 2,741 passes, 92 existing skips, and zero failures. The three
+      affected tests passed again on exact merged Core `dbbbf868`. The
+      [merged full suite](https://github.com/service-lasso/service-lasso/actions/runs/47543923139)
+      records the develop verification.
 - [ ] Close #2040.
 
 ### 2.3 #2070 — v1 loopback lifecycle confirmation
@@ -363,10 +365,13 @@ and CLI harnesses use).
       landed at `8da04fe4dd1799c533838f6e8f940c4a46a97340`. The extracted
       stable-format postmerge smoke reported `2026.12.6-8da04fe` in both
       the package manifest and the CLI. Phase 6 verifies the published tag.
-- [ ] **CLI #95** read the TUI profile JSON via `--profile`; credentials
-      stay in the environment. Contract test that one profile selects the
-      same Core in both clients.
-- [ ] Tick the CLI capability matrix / BACKLOG and the TUI parity matrix.
+- [x] **CLI #95** [PR #99](https://github.com/service-lasso/service-lasso-cli/pull/99)
+      reads the TUI profile JSON with `--profile` and keeps credentials in
+      the environment. One profile selected the same live Core in both
+      clients. The exact merged CLI passed all 11 [develop CI jobs](https://github.com/service-lasso/service-lasso-cli/actions/runs/47543172378).
+- [x] Update the [CLI capability matrix and backlog](https://github.com/service-lasso/service-lasso-cli/pull/102)
+      and the [TUI parity matrix](https://github.com/service-lasso/service-lasso-tui/pull/201)
+      with verified development behavior and the published baseline.
 
 **Repos / issues:** TUI #185, #159; CLI #92, #93, #94, #95.
 **Release:** Phase 6.
