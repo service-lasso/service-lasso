@@ -46,6 +46,8 @@ jobs:
             echo "SL_FULL_SUITE_STATE=$owned"
           } >> "$GITHUB_ENV"
       - name: Run the complete isolated suite
+        env:
+          SERVICE_LASSO_RELEASE_METADATA_TOKEN: ${{ github.token }}
         run: npm test
       - name: Report isolated suite totals and failing test names
         if: always() && env.SL_FULL_SUITE_STATE != ''
