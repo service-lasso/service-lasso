@@ -552,3 +552,11 @@ release metadata routes, with redirects refused. Never project it into ambient
 environment, asset/checksum requests, retained install state or diagnostics.
 Prove authenticated metadata and token-free assets/state, including noncanonical
 metadata and redirect failure. Issue #2064; packaging regression tests.
+
+### AC-7H macOS full-suite fixture isolation (#2039)
+
+Run the complete isolated test suite on Intel macOS after the native custody
+selection change. The setup and operator log fixtures must own their writable
+roots and use the runtime's canonical workspace identity. Assert HTTP status
+and closed error codes without recording response bodies. Preserve all
+applicable cases and report any remaining assertions by their test identity.

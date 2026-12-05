@@ -1803,3 +1803,6 @@ Development #2038 limits the native first-custody and hard-crash qualification s
 
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
+
+Development #2039 addresses setup and log assertions seen in the complete macOS
+suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
