@@ -108,9 +108,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: fixture graph with a missing dependency and a cycle-free multi-edge node, in `tests/operator-v2-routes.test.js` / a new `tests/operator-v2-projections.test.js`. Real Core: at least one group with `presence: "present"` and a declared edge in `npm run test:v2` and in `.github/workflows/v2-product-e2e.yml` (`scripts/run-v2-e2e.mjs`). |
 | Docs | `docs/operator-v2-coverage.md` row for graph; point at the v1 graph doc. |
 
-- [ ] Projector and route.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.2 Variables — `GET /api/operator/v2/services/{id}/variables`
 
@@ -121,9 +121,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: mixed manifest/global/secret set. Assert no secret substring in the raw body. Real Core: a known manifest variable is `set` and a missing one is absent or `unset`. |
 | Docs | Coverage doc; one sentence in `docs/reference` if a variables contract page exists, otherwise a short subsection here is enough. |
 
-- [ ] Projector, secret-safe, route.
-- [ ] Unit + v2 product E2E (including a leak assertion).
-- [ ] Coverage doc.
+- [x] Projector, secret-safe, route.
+- [x] Unit + v2 product E2E (including a leak assertion).
+- [x] Coverage doc.
 
 ### 1.3 Endpoints — `GET /api/operator/v2/services/{id}/endpoints`
 
@@ -134,9 +134,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: allocated HTTP port vs unallocated. Real Core: a running fixture service exposes at least one row with a numeric port. |
 | Docs | Coverage doc; link the endpoints contract. |
 
-- [ ] Projector and route.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.4 Health history — `GET /api/operator/v2/services/{id}/health-history`
 
@@ -147,9 +147,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: append two transitions (healthy → unhealthy) and read them back. Real Core: a fixture that records at least one transition. |
 | Docs | Coverage doc; one line in the health-history reference that v2 is a projection of the same file. |
 
-- [ ] Projector and route.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.5 History — `GET /api/operator/v2/services/{id}/history`
 
@@ -160,9 +160,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: one of each kind, filter hides the others. Real Core: after a confirmed start, a `lifecycle` row exists and matches the operation readback. |
 | Docs | Coverage doc. |
 
-- [ ] Projector and route.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.6 Inbox — `GET /api/operator/v2/inbox`
 
@@ -173,9 +173,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: seed two items, one hidden; default page is visible only. Real Core: an induced lifecycle failure produces a visible row (v1 already emits these). |
 | Docs | Coverage doc; one line in the inbox reference. |
 
-- [ ] Projector and route; `inboxUnread` on services.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route; `inboxUnread` on services.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.7 Queue — `GET /api/operator/v2/queue`
 
@@ -186,9 +186,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: seed an open item, assert it appears; acknowledged items follow the existing v1 default. Real Core: at least the empty-page header is a real snapshot (and a row when the fixture records one). |
 | Docs | Coverage doc; one line in the queue reference. |
 
-- [ ] Projector and route; `queuePending` on services.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] Projector and route; `queuePending` on services.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.8 Audit — `GET /api/operator/v2/audit`
 
@@ -199,9 +199,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: append one success and one failure, filter by action. Real Core: a confirmed lifecycle execute produces a row. Denied reads return the v2 error envelope, not an empty page. |
 | Docs | Coverage doc; one line in the audit reference. |
 
-- [ ] Projector and route.
-- [ ] Unit + v2 product E2E, including a permission denial.
-- [ ] Coverage doc.
+- [x] Projector and route.
+- [x] Unit + v2 product E2E, including a permission denial.
+- [x] Coverage doc.
 
 ### 1.9 Meta — `GET` and `PATCH /api/operator/v2/services/{id}/meta`
 
@@ -212,9 +212,9 @@ Also do #1974 in this phase (small, same availability file): project
 | Tests | Unit: patch favorite, omit position, stale revision → 409. Real Core: TUI-shaped PATCH then GET. |
 | Docs | Coverage doc; `docs/operator-metadata.md` in the TUI repo can stay as-is until Phase 4. |
 
-- [ ] GET from the store; PATCH CAS.
-- [ ] Unit + v2 product E2E.
-- [ ] Coverage doc.
+- [x] GET from the store; PATCH CAS.
+- [x] Unit + v2 product E2E.
+- [x] Coverage doc.
 
 ### 1.10 Docs and close-out
 
@@ -223,13 +223,20 @@ advertised. After 1.1–1.9 it must list every advertised journey as
 implemented, with the test columns filled. Discovery
 `supportedJourneys` stays in sync with reality.
 
-- [ ] Coverage doc rewritten.
-- [ ] #1974 permission mapping + test.
+- [x] Coverage doc rewritten.
+- [x] #1974 permission mapping + test.
 - [ ] Close #2065 and #1974 only when the E2E lanes in
       `v2-product-e2e.yml` are green on the merge commit.
 
-**Repos / issues:** Core #2065, #1974; no TUI/CLI code required yet (their
-clients already decode the DTOs).
+Core [PR #2075](https://github.com/service-lasso/service-lasso/pull/2075) and
+[PR #2076](https://github.com/service-lasso/service-lasso/pull/2076) landed.
+The exact merged Core `b637eee9491b97f968c0c1d76e572b8a783632ba` passed the
+four local cross-client E2E lanes. The hosted merge-head runs remain the
+issue-closure proof. Clients opt into scoped metadata CAS through
+`GET /api/operator/v2/discovery?metadata=cas`; the default response stays
+compatible with the already released TUI.
+
+**Repos / issues:** Core #2065 and #1974. Phase 4 consumes the merged services.
 **Release:** wait for Phase 6 (or the optional mid-plan Core release in
 Phase 2).
 
@@ -306,9 +313,11 @@ Can start in parallel with Phases 1–2.
       `dev`. Test the flag and the CI smoke.
   [TUI PR #194](https://github.com/service-lasso/service-lasso-tui/pull/194)
   landed with exact postmerge source and stamped command proofs.
-- [ ] **#184** `?` help overlay (Esc closes) and remove or retarget the
+- [x] **#184** `?` help overlay (Esc closes) and remove or retarget the
       sidebar placeholders (Security, Settings, Help Center, Runtime,
       Installed). Reducer test and a terminal E2E step that presses `?`.
+  [TUI PR #195](https://github.com/service-lasso/service-lasso-tui/pull/195)
+  landed with terminal proof and exact postmerge checks.
 - [ ] **#186** real-Core lifecycle cancel E2E: advertised cancel, too-late,
       and not-advertised. Extend `scripts/local-e2e-lifecycle.mjs`; drop the
       assertion that `cancellationSupported === false`.
