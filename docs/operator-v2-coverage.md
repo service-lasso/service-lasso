@@ -50,6 +50,10 @@ Core HTTP server by `tests/operator-v2-projections.test.js` in `npm run test:v2`
 - History: actor-visible durable operations, setup outcomes, action runs, update
   checks, start traces and recovery restart records, merged newest-first.
   Both `kind=` (current TUI) and `filter=` (plan) select lifecycle/setup/action/update.
+  A selected kind reads only its own sources. Unknown-after-crash lifecycle/update
+  operations retain that status. Setup/action history has no corresponding closed
+  outcome enum, so selecting such an outcome fails with typed source_unavailable;
+  it cannot blank unrelated lifecycle history or invent a terminal outcome.
 - Inbox: [existing store](reference/operator-inbox.md), visible-only default,
   filter/service selection, metadata without details or action payloads.
 - Queue: [existing store](reference/operator-action-queue.md), open-only default,

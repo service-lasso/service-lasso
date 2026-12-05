@@ -213,3 +213,25 @@ test('projection cursors cannot cross safe synthetic workspace instances or rest
     await Promise.all(roots.map(root => rm(root.tempRoot, { recursive: true, force: true })));
   }
 });
+
+test('unknown setup outcome and unrelated corrupt update source cannot blank lifecycle history', async () => {
+  const { readProjectionHistory } = await import('../dist/server/operator-v2-projections.js');
+  const { tempRoot, servicesRoot } = await makeTempServicesRoot('v2-history-scope-');
+  const serviceRoot = await writeManifest(servicesRoot, 'history-scope', { id: 'history-scope', name: 'History', description: 'Safe history scope fixture' });
+  await mkdir(path.join(serviceRoot, '.state'), { recursive: true });
+  await writeFile(path.join(serviceRoot, '.state', 'updates.json'), '{broken');
+  const service = { serviceRoot, manifest: { id: 'history-scope' } };
+  const base = { targetIds: ['history-scope'], createdAt: at, completedAt: at, summary: 'Synthetic persisted operation metadata' };
+  const operations = [
+    { ...base, operationId: 'lifecycle-unknown', action: 'service_start', status: 'unknown_after_crash', phase: 'unknown_after_crash', outcome: 'unknown_after_crash' },
+    { ...base, operationId: 'setup-unknown', action: 'setup_step_run', status: 'unknown_after_crash', phase: 'unknown_after_crash', outcome: 'unknown_after_crash' },
+  ];
+  try {
+    const history = await readProjectionHistory(service, getLifecycleState('history-scope'), operations, 'lifecycle');
+    assert.equal(history.length, 1);
+    assert.equal(history[0].status, 'unknown_after_crash');
+    assert.equal(history[0].outcome, 'unknown_after_crash');
+    await assert.rejects(readProjectionHistory(service, getLifecycleState('history-scope'), operations, 'setup'), error => error.code === 'source_unavailable' && error.statusCode === 503);
+    await assert.rejects(readProjectionHistory(service, getLifecycleState('history-scope'), operations, 'update'), error => error.code === 'source_corrupt');
+  } finally { await rm(tempRoot, { recursive: true, force: true }); }
+});
