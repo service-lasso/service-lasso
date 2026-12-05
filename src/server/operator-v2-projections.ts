@@ -169,16 +169,16 @@ export async function readProjectionHistory(service: DiscoveredService, lifecycl
   if (kind === "all" || kind === "setup") for (const step of Object.values(lifecycle.setup.steps)) for (const run of step.history) history.push(terminal(run.runId, "setup", run.status, run.startedAt, run.finishedAt));
   if (kind === "all" || kind === "action") for (const run of await listServiceActionRuns(service)) history.push(terminal(run.runId, "action", run.status, run.startedAt, run.finishedAt));
   if (kind === "all" || kind === "update") {
-  const update = await readOperatorV2UpdateState(service);
-  if (update.lastCheck) history.push({ rowId: `update-${Date.parse(update.lastCheck.checkedAt)}`, serviceId, kind: "update", status: update.lastCheck.status, phase: "checked", outcome: update.lastCheck.status, startedAt: update.lastCheck.checkedAt, endedAt: update.lastCheck.checkedAt, summary: `Update ${update.lastCheck.status}` });
+    const update = await readOperatorV2UpdateState(service);
+    if (update.lastCheck) history.push({ rowId: `update-${Date.parse(update.lastCheck.checkedAt)}`, serviceId, kind: "update", status: update.lastCheck.status, phase: "checked", outcome: update.lastCheck.status, startedAt: update.lastCheck.checkedAt, endedAt: update.lastCheck.checkedAt, summary: `Update ${update.lastCheck.status}` });
   }
   if (kind === "all" || kind === "lifecycle") {
-  for (const trace of [...lifecycle.runtime.startTrace.history, ...(lifecycle.runtime.startTrace.current ? [lifecycle.runtime.startTrace.current] : [])].filter((trace, index, all) => all.findIndex(other => other.attemptId === trace.attemptId) === index)) history.push({ rowId: trace.attemptId, serviceId, kind: "lifecycle", status: trace.status === "blocked" ? "failed" : trace.status, phase: trace.status === "succeeded" ? "completed" : trace.status === "running" ? "executing" : "failed", outcome: trace.status === "running" ? null : trace.status === "succeeded" ? "succeeded" : "failed", startedAt: trace.startedAt, endedAt: trace.finishedAt, summary: `Lifecycle ${trace.action} ${trace.status}` });
-  const recovery = await readServiceRecoveryHistory(service);
-  for (const event of recovery.events) {
-    if (event.kind !== "restart") continue;
-    history.push(terminal(`recovery-${Date.parse(event.at)}`, "lifecycle", event.ok ? "succeeded" : "failed", event.at, event.at));
+    for (const trace of [...lifecycle.runtime.startTrace.history, ...(lifecycle.runtime.startTrace.current ? [lifecycle.runtime.startTrace.current] : [])].filter((trace, index, all) => all.findIndex(other => other.attemptId === trace.attemptId) === index)) history.push({ rowId: trace.attemptId, serviceId, kind: "lifecycle", status: trace.status === "blocked" ? "failed" : trace.status, phase: trace.status === "succeeded" ? "completed" : trace.status === "running" ? "executing" : "failed", outcome: trace.status === "running" ? null : trace.status === "succeeded" ? "succeeded" : "failed", startedAt: trace.startedAt, endedAt: trace.finishedAt, summary: `Lifecycle ${trace.action} ${trace.status}` });
+    const recovery = await readServiceRecoveryHistory(service);
+    for (const event of recovery.events) {
+      if (event.kind !== "restart") continue;
+      history.push(terminal(`recovery-${Date.parse(event.at)}`, "lifecycle", event.ok ? "succeeded" : "failed", event.at, event.at));
+    }
   }
-  }
-  return history.filter(item => kind === "all" || item.kind === kind).sort((a,b) => b.startedAt.localeCompare(a.startedAt) || a.rowId.localeCompare(b.rowId));
+  return history.sort((a,b) => b.startedAt.localeCompare(a.startedAt) || a.rowId.localeCompare(b.rowId));
 }

@@ -526,7 +526,7 @@ export function buildOperatorV2LifecycleAvailabilityFromActions(
     const result = actions[action] ?? { available: false, reasonCode: "dependency_blocked" };
     const reason = result.available
       ? null
-      : result.reasonCode === "permission_denied" || result.reasonCode === "forbidden" || result.reasonCode === "insufficient_scope"
+      : result.reasonCode === "permission_denied" || result.reasonCode === "forbidden" || result.reasonCode === "insufficient_scope" || result.reasonCode === "insufficient_profile"
         ? "permission_denied"
         : result.reasonCode === "confirmation_required"
           ? "confirmation_required"
