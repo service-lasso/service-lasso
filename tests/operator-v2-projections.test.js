@@ -67,6 +67,14 @@ test('real Core projects all nine read journeys and metadata CAS without source 
     assert.equal((await page('audit?action=projection.test')).rows.length, 1);
     const remote = { 'x-service-lasso-internal-proxy': 'serviceadmin', 'x-service-lasso-proxy': 'serviceadmin', 'x-service-lasso-trusted-ingress': 'serviceadmin-loopback', 'x-service-lasso-client-address': '192.0.2.1', 'x-service-lasso-zitadel-user-id': 'viewer', 'x-service-lasso-zitadel-roles': 'viewer' };
     assert.equal((await read('audit', { headers: remote })).status, 403);
+    const legacyDiscovery = (await read('discovery')).body.data;
+    assert.equal(legacyDiscovery.capabilities.some(capability => capability.id === 'service_meta_patch'), false);
+    const casDiscovery = (await read('discovery?metadata=cas')).body.data;
+    assert.equal(casDiscovery.mutationSemantics, 'unavailable');
+    assert.equal(casDiscovery.capabilities.find(capability => capability.id === 'service_meta_patch').availability.available, true);
+    assert.deepEqual(casDiscovery.capabilities.find(capability => capability.id === 'service_meta_patch').bindingRequirements, ['metadata_revision']);
+    assert.equal((await read('discovery?metadata=cas', { headers: remote })).body.data.capabilities.find(capability => capability.id === 'service_meta_patch').availability.reasonCode, 'permission_denied');
+    for (const invalid of ['discovery?metadata=other', 'discovery?metadata=cas&metadata=cas', 'discovery?unknown=1']) assert.equal((await read(invalid)).status, 400);
     const history = await page(prefix + 'history?kind=action');
     assert.equal(history.rows[0].kind, 'action');
     const services = await page('services');

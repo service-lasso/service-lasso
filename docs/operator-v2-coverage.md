@@ -30,7 +30,11 @@ Discovery advertises `overview`, `detail`, `lifecycle`, `graph`, `variables`, `e
 `declared_actions` and `updates`. Form routes expose supported input and truthful
 availability; advertisement does not grant every mutation. Metadata reads and
 `service_meta_patch` use the existing preference store with a separate CAS
-revision. `mutationSemantics: unavailable` continues to describe the absence of
+revision. The additive patch capability is advertised only on explicit
+`GET /api/operator/v2/discovery?metadata=cas`; the default response preserves the
+released TUI read-capability decoder. Opted-in clients validate the scoped
+`metadata_revision` binding, operator profile and config-write scope. PATCH
+continues to check actual permissions and expected metadata revision. `mutationSemantics: unavailable` continues to describe the absence of
 system-wide all-writer atomic definition edits; metadata CAS does not claim that
 stronger guarantee. History is consumed under the closed `detail`/`lifecycle` journeys; metadata is discovered by its existing capabilities. There are no `history`, `meta` or `removal` identifiers in the current TUI journey enum, so those are not invented here.
 

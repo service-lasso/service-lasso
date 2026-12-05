@@ -134,7 +134,7 @@ export function operatorV2Envelope<T>(data: T, requestId: string, generatedAt = 
   };
 }
 
-export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"]): OperatorV2Discovery {
+export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"], options: { metadataCas?: boolean } = {}): OperatorV2Discovery {
   const all = permissions.includes("*");
   const read = all || permissions.includes("workspace:read");
   const logs = all || permissions.includes("service:diagnose");
@@ -156,7 +156,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"])
       readCapability("read_audit", ["service-lasso:read", "service-lasso:audit:read"], all || permissions.includes("service:audit")),
       readCapability("read_logs", ["service-lasso:read", "service-lasso:logs:read"], logs),
       readCapability("service_meta_read", READ_SCOPES, read),
-      { ...readCapability("service_meta_patch", ["service-lasso:read", "service-lasso:config:write"], read && (all || permissions.includes("service:configure"))), requiredProfile: "operator" },
+      ...(options.metadataCas ? [{ ...readCapability("service_meta_patch", ["service-lasso:read", "service-lasso:config:write"], read && (all || permissions.includes("service:configure"))), requiredProfile: "operator" as const, bindingRequirements: ["metadata_revision"] }] : []),
     ],
   };
 }

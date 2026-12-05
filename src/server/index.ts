@@ -4875,7 +4875,9 @@ async function routeRequestWithoutMutationCoordination(
       }
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/discovery") {
-      writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions), requestId));
+      if ([...url.searchParams.keys()].some(key => key !== "metadata") || url.searchParams.getAll("metadata").length > 1 ||
+          url.searchParams.has("metadata") && url.searchParams.get("metadata") !== "cas") throw new ApiError("invalid_request", 400, "Invalid discovery negotiation.");
+      writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions, { metadataCas: url.searchParams.get("metadata") === "cas" }), requestId));
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {

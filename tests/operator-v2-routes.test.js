@@ -32,7 +32,6 @@ test('Core serves v2 discovery and an empty services page', async () => {
       'read_audit',
       'read_logs',
       'service_meta_read',
-    'service_meta_patch',
     ]);
 
     const graphResponse = await fetch(`${server.url}/api/operator/v2/graph`);

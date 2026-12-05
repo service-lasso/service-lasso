@@ -59,7 +59,6 @@ test('v2 discovery has bounded read capabilities and no mutations', () => {
     'read_audit',
     'read_logs',
     'service_meta_read',
-    'service_meta_patch',
   ]);
   assert.ok(discovery.capabilities.every((entry) => entry.confirmationPolicy === 'none'));
   assert.ok(discovery.capabilities.every((entry) => entry.availability.available === true));
@@ -237,4 +236,17 @@ test('v2 discovery advertises only implemented read journeys', () => {
   assert.deepEqual(viewer.supportedJourneys, ['overview', 'detail', 'lifecycle', 'graph', 'variables', 'endpoints', 'health_history', 'inbox', 'queue', 'audit', 'logs', 'config', 'setup', 'declared_actions', 'updates']);
   const full = buildOperatorV2Discovery(['*']);
   assert.deepEqual(full.capabilities.find((entry) => entry.id === 'service_meta_read').availability.available, true);
+});
+
+test('metadata CAS discovery is additive, opt-in and permission-gated without a global atomic claim', () => {
+  const defaultDiscovery = buildOperatorV2Discovery(['*']);
+  assert.equal(defaultDiscovery.capabilities.some(capability => capability.id === 'service_meta_patch'), false);
+  const admitted = buildOperatorV2Discovery(['*'], { metadataCas: true });
+  const patch = admitted.capabilities.find(capability => capability.id === 'service_meta_patch');
+  assert.equal(admitted.mutationSemantics, 'unavailable');
+  assert.equal(patch.availability.available, true);
+  assert.equal(patch.requiredProfile, 'operator');
+  assert.deepEqual(patch.requiredScopes, ['service-lasso:read', 'service-lasso:config:write']);
+  assert.deepEqual(patch.bindingRequirements, ['metadata_revision']);
+  assert.equal(buildOperatorV2Discovery(['workspace:read'], { metadataCas: true }).capabilities.find(capability => capability.id === 'service_meta_patch').availability.reasonCode, 'permission_denied');
 });
