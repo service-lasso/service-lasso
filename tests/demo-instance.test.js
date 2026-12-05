@@ -69,6 +69,8 @@ import {
   waitForWorktreeOwnedShutdown,
 } from "../scripts/demo-worktree-proof.mjs";
 
+const demoSmokeMetadataToken = consumeReleaseMetadataToken();
+
 async function listenOnLoopback() {
   const server = net.createServer();
   await new Promise((resolve, reject) => {
@@ -1896,13 +1898,12 @@ test("demo smoke script validates the bounded demo instance end to end", { skip:
       health: healthPort,
       tcp_health: tcpHealthPort,
     };
-    const releaseMetadataToken = consumeReleaseMetadataToken();
-    if (releaseMetadataToken) {
+    if (demoSmokeMetadataToken) {
       const nodePath = path.join(servicesRoot, "@node", "service.json");
       const nodeManifest = JSON.parse(await readFile(nodePath, "utf8"));
       await Promise.all([
-        resolveDemoSmokeAsset(echoManifest, "service-lasso/lasso-echoservice", releaseMetadataToken),
-        resolveDemoSmokeAsset(nodeManifest, "service-lasso/lasso-node", releaseMetadataToken),
+        resolveDemoSmokeAsset(echoManifest, "service-lasso/lasso-echoservice", demoSmokeMetadataToken),
+        resolveDemoSmokeAsset(nodeManifest, "service-lasso/lasso-node", demoSmokeMetadataToken),
       ]);
       await writeFile(nodePath, `${JSON.stringify(nodeManifest, null, 2)}\n`);
     }
