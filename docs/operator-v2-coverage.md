@@ -17,7 +17,7 @@ GA follow-up work: [`development/operator-v2-parity-plan.md`](development/operat
 | reconciliation context | `tests/durable-reconciliation-context-http.test.js` | `tests/core-client.test.js` | `internal/api/operator_context_http_test.go` | `verify-v2-clients.mjs`; mutable harness |
 | lifecycle availability | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_*_test.go` | mutable harness |
 | preview | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_mutations` tests | mutable harness |
-| execute | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_mutations` tests | mutable harness |
+| execute | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js`; `tests/operator-v2-non-confirming-execute.test.js` (#2078) | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_mutations` tests | mutable harness |
 | operation readback | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_*_test.go` | mutable harness |
 | cancel | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/real-core-durable-acceptance.test.js` | `internal/api/operator_*_test.go` | mutable harness |
 | v2 error envelope | `tests/operator-v2-contract.test.js`; `tests/operator-v2-routes.test.js` | `tests/core-client.test.js` | `internal/api/operator_*_test.go` | negative cases |
@@ -167,3 +167,12 @@ reload) require explicit `confirm: true`, including loopback callers. Omitted
 or false confirmation returns HTTP 409 `confirmation_required`. The pinned
 Service Admin follows Core confirmation projections; durable client mutations
 continue to use the existing operator/v2 preview and execute contract.
+
+### Non-confirming execute (#2078)
+
+A preview whose guarded policy needs no confirmation (`update_check`) reports
+`confirmation.required: false`. Execute it with `planId`, `idempotencyKey` and
+`expectedRevision`, and omit or null `confirmationId` and `confirmationResponse`.
+Core binds the request by recomputing the deterministic plan identifier for that
+service and revision. A plan for an action that requires confirmation never
+matches this path and is refused with `confirmation_required`.

@@ -626,14 +626,7 @@ export async function invokeMcpGuardedAction(input: {
     revision: authoritativePlan.revision ?? null,
   });
   const contextFingerprint = immutableContextFingerprint(plan, planFingerprint);
-  const safePlanFingerprint = fingerprint({
-    action: input.action,
-    targets: plan.targets,
-    effects: plan.effects,
-    executable: plan.executable,
-    skippedReason: plan.skippedReason,
-  });
-  const planId = `mcp-plan-${safePlanFingerprint.slice(0, 32)}`;
+  const planId = safeGuardedPlanId(input.action, plan);
   const parameterFingerprint = fingerprint(normalized);
   const liveTargetFingerprint = fingerprint(plan.targets);
   const semanticTargetFingerprint = fingerprint({
@@ -984,6 +977,30 @@ function normalizeSafeId(value: unknown, name: string, required: boolean): strin
     throw new McpGuardedActionError("invalid_request", `${name} must be a bounded Service Lasso identifier.`);
   }
   return value;
+}
+
+function safeGuardedPlanId(action: McpGuardedActionName, plan: McpGuardedActionPlan): string {
+  return `mcp-plan-${fingerprint({
+    action,
+    targets: plan.targets,
+    effects: plan.effects,
+    executable: plan.executable,
+    skippedReason: plan.skippedReason,
+  }).slice(0, 32)}`;
+}
+
+/**
+ * Recomputes the public plan identifier a guarded preview would issue now, without auditing,
+ * issuing confirmations or mutating state. Operator/v2 uses it to bind a non-confirming execute
+ * request (which carries no confirmation phrase) to its original server-issued preview (#2078).
+ */
+export async function currentMcpGuardedActionPlanId(
+  facade: McpGuardedActionFacade,
+  action: McpGuardedActionName,
+  parameters: McpGuardedActionInput,
+): Promise<string> {
+  const normalized = normalizeParameters(action, parameters);
+  return safeGuardedPlanId(action, normalizePlan(action, await facade.preflight(action, normalized)));
 }
 
 function normalizePlan(action: McpGuardedActionName, plan: McpGuardedActionPlan): McpGuardedActionPlan {
