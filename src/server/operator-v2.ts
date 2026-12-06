@@ -471,6 +471,9 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
   return actions[actionId] ?? null;
 }
 
+/** v2 actions whose guarded policy executes without a confirmation phrase (#2078). */
+export const operatorV2NonConfirmingActionIds: readonly string[] = ["update_check"];
+
 export function operatorV2ActionFromPhrase(phrase: string | null): string | null {
   if (!phrase || !phrase.startsWith("confirm ")) return null;
   const actionId = phrase.slice("confirm ".length).split(" ")[0];

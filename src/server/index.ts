@@ -53,6 +53,7 @@ import {
   operatorV2ActionFromPhrase,
   operatorV2ActionToGuarded,
   operatorV2Envelope,
+  operatorV2NonConfirmingActionIds,
 } from "./operator-v2.js";
 import type { DiscoveredService } from "../contracts/service.js";
 import { discoverServices } from "../runtime/discovery/discoverServices.js";
@@ -221,6 +222,7 @@ import type {
 import {
   readGuardedConfirmationParameters,
   guardedActionPolicy,
+  currentMcpGuardedActionPlanId,
   assertMcpGuardedActionAuthorization,
   invokeMcpGuardedAction,
   McpGuardedActionError,
@@ -5233,25 +5235,59 @@ async function routeRequestWithoutMutationCoordination(
         const body = await readJsonBody(request) as {
           planId?: unknown; idempotencyKey?: unknown; confirmationId?: unknown; confirmationResponse?: unknown; expectedRevision?: unknown;
         };
-        if (typeof body?.idempotencyKey !== "string" || typeof body?.confirmationResponse !== "string") {
-          throw new ApiError("invalid_request", 400, "idempotencyKey and confirmationResponse are required.");
+        if (typeof body?.idempotencyKey !== "string") {
+          throw new ApiError("invalid_request", 400, "idempotencyKey is required.");
         }
         const idempotencyKey = body.idempotencyKey as string;
-        const confirmationResponse = body.confirmationResponse as string;
-        const actionId = operatorV2ActionFromPhrase(confirmationResponse);
-        if (!actionId) throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
-        const action = operatorV2ActionToGuarded(actionId);
-        if (!action) throw new ApiError("invalid_request", 400, "Unsupported action.");
+        const confirming = body.confirmationResponse !== undefined && body.confirmationResponse !== null;
+        if (confirming && typeof body.confirmationResponse !== "string") {
+          throw new ApiError("invalid_request", 400, "confirmationResponse must be a string.");
+        }
+        if (!confirming && body.confirmationId !== undefined && body.confirmationId !== null) {
+          throw new ApiError("invalid_request", 400, "confirmationId requires a confirmationResponse.");
+        }
+        if (!confirming && (typeof body.planId !== "string" || body.planId.length === 0)) {
+          throw new ApiError("invalid_request", 400, "planId is required when no confirmation response is supplied.");
+        }
+        const confirmationResponse = confirming ? body.confirmationResponse as string : undefined;
         const revision = await buildServiceMutationDefinitionRevision(service);
+        if (confirming) {
+          if (!operatorV2ActionFromPhrase(confirmationResponse as string)) {
+            throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
+          }
+        }
         if (body.expectedRevision !== revision) {
           throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
         }
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
+        let actionId: string | null = confirming ? operatorV2ActionFromPhrase(confirmationResponse as string) : null;
+        if (!confirming) {
+          // #2078: a server-issued preview whose policy needs no confirmation (update_check) is bound
+          // to its original plan by recomputing the same deterministic planId for this service. Any
+          // action that requires confirmation never matches here, so guarded approval is preserved.
+          for (const candidate of operatorV2NonConfirmingActionIds) {
+            const guarded = operatorV2ActionToGuarded(candidate) as McpGuardedActionName | null;
+            if (!guarded || guardedActionPolicy(guarded).confirmationRequired) continue;
+            let currentPlanId: string;
+            try {
+              currentPlanId = await currentMcpGuardedActionPlanId(facade, guarded, { serviceId });
+            } catch {
+              continue;
+            }
+            if (currentPlanId === body.planId) { actionId = candidate; break; }
+          }
+          if (!actionId) {
+            throw new ApiError("confirmation_required", 409, "This plan requires a confirmation response, or the preview is stale.");
+          }
+        }
+        if (!actionId) throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
+        const action = operatorV2ActionToGuarded(actionId);
+        if (!action) throw new ApiError("invalid_request", 400, "Unsupported action.");
         try {
           const parameters = actionId === "setup_step_run"
             ? await readGuardedConfirmationParameters({ workspaceRoot: config.workspaceRoot, authorization,
               action: "setup_step_run", confirmationId: typeof body.confirmationId === "string" ? body.confirmationId : "",
-              confirmationPhrase: confirmationResponse })
+              confirmationPhrase: confirmationResponse ?? "" })
             : { serviceId };
           if (parameters.serviceId !== serviceId) throw new ApiError("revision_conflict", 409, "The original service binding changed.");
           const preflight = await preflightMcpGuardedActionExecution({
