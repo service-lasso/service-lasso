@@ -7,7 +7,7 @@ unlisted: true
 Governed plan for issue [#2066](https://github.com/service-lasso/service-lasso/issues/2066).
 Written 2026-12-05 (Australia/Melbourne) after the TUI/CLI/Core GA review.
 Current comparison: [service-lasso-tui `docs/parity-matrix.md`](https://github.com/service-lasso/service-lasso-tui/blob/develop/docs/parity-matrix.md)
-(TUI `2026.12.4-e107d21`, CLI `2026.12.4-5ecd827`, Core `2026.12.4-3362a42`).
+(TUI `2026.12.5-f1e17ad`, CLI `2026.12.5-dff18f1`, Core `2026.12.5-1f8a6d0`).
 
 A paste-ready prompt for a fresh coding-agent session lives beside this file:
 [`operator-v2-parity-session-prompt.md`](operator-v2-parity-session-prompt.md).
@@ -277,7 +277,8 @@ Evidence: [Core PR #2069](https://github.com/service-lasso/service-lasso/pull/20
       affected tests passed again on exact merged Core `dbbbf868`. The
       [merged full suite](https://github.com/service-lasso/service-lasso/actions/runs/47543923139)
       records the develop verification.
-- [ ] Close #2040.
+- [x] Close #2040. The exact develop full suite finished with 2,741 passes,
+      92 existing skips, and zero failures. [Issue closure and receipts](https://github.com/service-lasso/service-lasso/issues/2040#issuecomment-7442211654).
 
 ### 2.3 #2070 — v1 loopback lifecycle confirmation
 
@@ -428,11 +429,37 @@ For **each** of Core, CLI and TUI:
 5. If a Core release-verify rate limit happens, fix forward (#2064 should
    already have landed); do not ship by cancelling the verify step.
 
-- [ ] Core GA release published and Latest.
-- [ ] CLI GA release published and Latest; portable `--version` correct.
-- [ ] TUI GA release published and Latest; `--version` correct.
-- [ ] Parity matrix and this plan's checkboxes updated to the tags.
-- [ ] Close #2066 when the three releases exist and Phases 1–4 are done.
+- [x] Core GA [`2026.12.5-1f8a6d0`](https://github.com/service-lasso/service-lasso/releases/tag/2026.12.5-1f8a6d0)
+      is published and Latest at exact `main` `1f8a6d0638cd74a462edb52b550dcf6003a350f2`. The
+      [protected promotion](https://github.com/service-lasso/service-lasso/pull/2086)
+      and [stable publication](https://github.com/service-lasso/service-lasso/actions/runs/47560666533)
+      passed. Release asset hashes, provenance, lean and bundled version
+      output, and the bundled client pins were verified.
+- [x] CLI GA [`2026.12.5-dff18f1`](https://github.com/service-lasso/service-lasso-cli/releases/tag/2026.12.5-dff18f1)
+      is published and Latest. The native and installed portable `--version`
+      outputs match. [Release workflow](https://github.com/service-lasso/service-lasso-cli/actions/runs/47544223859).
+- [x] TUI GA [`2026.12.5-f1e17ad`](https://github.com/service-lasso/service-lasso-tui/releases/tag/2026.12.5-f1e17ad)
+      is published and Latest. Native `--version` reports the full revision.
+      [Release workflow](https://github.com/service-lasso/service-lasso-tui/actions/runs/47544680608).
+- [x] The [TUI parity matrix](https://github.com/service-lasso/service-lasso-tui/pull/203),
+      [CLI capability matrix](https://github.com/service-lasso/service-lasso-cli/pull/104),
+      and this plan record the verified release tags and remaining work.
+- [x] Close #2066 with the completed Phase 1–4 receipts and all three verified
+      immutable Latest releases. The final plan pull request closes the tracker.
+
+## Post-GA follow-ups (SL-16)
+
+- [x] Packaged Admin first-run acceptance: the pinned harness sent
+      `confirm: false` on v1 start, which #2070 correctly refuses. Fixed in
+      [lasso-serviceadmin #766](https://github.com/service-lasso/lasso-serviceadmin/pull/766)
+      and pinned by [Core #2091](https://github.com/service-lasso/service-lasso/pull/2091)
+      (#2090); green on Linux, macOS and Windows.
+- [x] #2078: non-confirming v2 `update_check` previews execute without a
+      confirmation phrase, bound to plan, service and revision
+      ([Core #2088](https://github.com/service-lasso/service-lasso/pull/2088)).
+- [ ] #2089: Core `operator-tools/` still stages the historical candidate
+      CLI/TUI; the GA releases need a stable receipt kind or the directory
+      retired in favour of the pinned `@cli`/`@tui` providers.
 
 ## Suggested PR order
 
