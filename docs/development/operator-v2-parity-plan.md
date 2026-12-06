@@ -447,6 +447,20 @@ For **each** of Core, CLI and TUI:
 - [x] Close #2066 with the completed Phase 1–4 receipts and all three verified
       immutable Latest releases. The final plan pull request closes the tracker.
 
+## Post-GA follow-ups (SL-16)
+
+- [x] Packaged Admin first-run acceptance: the pinned harness sent
+      `confirm: false` on v1 start, which #2070 correctly refuses. Fixed in
+      [lasso-serviceadmin #766](https://github.com/service-lasso/lasso-serviceadmin/pull/766)
+      and pinned by [Core #2091](https://github.com/service-lasso/service-lasso/pull/2091)
+      (#2090); green on Linux, macOS and Windows.
+- [x] #2078: non-confirming v2 `update_check` previews execute without a
+      confirmation phrase, bound to plan, service and revision
+      ([Core #2088](https://github.com/service-lasso/service-lasso/pull/2088)).
+- [ ] #2089: Core `operator-tools/` still stages the historical candidate
+      CLI/TUI; the GA releases need a stable receipt kind or the directory
+      retired in favour of the pinned `@cli`/`@tui` providers.
+
 ## Suggested PR order
 
 ```text
