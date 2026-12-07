@@ -457,9 +457,11 @@ For **each** of Core, CLI and TUI:
 - [x] #2078: non-confirming v2 `update_check` previews execute without a
       confirmation phrase, bound to plan, service and revision
       ([Core #2088](https://github.com/service-lasso/service-lasso/pull/2088)).
-- [ ] #2089: Core `operator-tools/` still stages the historical candidate
-      CLI/TUI; the GA releases need a stable receipt kind or the directory
-      retired in favour of the pinned `@cli`/`@tui` providers.
+- [x] #2089: ordinary Core archives/npm packages retain current immutable GA
+      CLI/TUI publications with a closed stable-ga v4 receipt matching the
+      pinned `@cli`/`@tui` providers, verified native/portable versions and real
+      consumer behavior ([Core #2093](https://github.com/service-lasso/service-lasso/pull/2093)).
+      Historical and protected v3 candidate contracts remain separate.
 
 ## Suggested PR order
 

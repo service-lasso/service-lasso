@@ -10,6 +10,8 @@ import { verifyRetainedOperatorTools } from "./operator-tool-packaging-lib.mjs";
 import { runConptyHelper } from "./operator-tui-conpty-runner.mjs";
 import { createOwnedUnavailableEndpoint } from "./operator-tui-conpty-endpoint.mjs";
 
+import { createGaProbeCatalog, verifyGaProbeCatalog, isolateGaProbeRegistries } from "./operator-tool-ga-probe.mjs";
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 if (process.platform !== "win32") {
   console.log(JSON.stringify({ ok: true, classification: "not_applicable" }));
@@ -23,6 +25,8 @@ const tuiRoot = path.join(tempRoot, "tui");
 const helperPath = path.join(repoRoot, "scripts", "verify-operator-tui-conpty.py");
 let extractedCoreArchive;
 let apiServer;
+let restoreRegistries;
+let catalogProof;
 let unavailableEndpoint;
 const previousLocalAdminToken = process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN;
 
@@ -56,16 +60,20 @@ try {
   const executable = files.find((file) => file === "service-lasso-tui.exe");
   if (!executable) throw new Error("Windows TUI archive did not contain its executable");
   const tuiExecutable = path.join(tuiRoot, executable);
+  const stableGa = tui.receiptKind === "stable-ga";
   const unavailableUrl = await ownedLoopbackUnavailableEndpoint();
   const unavailableToken = randomBytes(32).toString("base64url");
-  const safeProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "unavailable", apiUrl: unavailableUrl, apiToken: unavailableToken });
+  const safeProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "unavailable", stableGa, apiUrl: unavailableUrl, apiToken: unavailableToken });
   await closeUnavailableEndpoint();
   const connectedToken = randomBytes(32).toString("base64url");
   process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN = connectedToken;
+  restoreRegistries = isolateGaProbeRegistries(tempRoot);
+  const probeServicesRoot = stableGa ? await createGaProbeCatalog(tempRoot) : path.join(repoRoot, "services");
   const core = await import(pathToFileURL(path.join(coreRoot, "packages", "core", "index.js")).href);
-  apiServer = await core.startApiServer({ port: 0, servicesRoot: path.join(repoRoot, "services"), workspaceRoot: path.join(tempRoot, "workspace") });
-  const connectedProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "connected", apiUrl: apiServer.url, apiToken: connectedToken });
-  console.log(JSON.stringify({ ok: true, evidence: "direct-conpty", platform: "win32-amd64", safeStartup: safeProbe.startup, connectedDashboard: connectedProbe.startup, navigation: connectedProbe.navigation, exit: connectedProbe.exit, artifact: staged.artifactName }));
+  apiServer = await core.startApiServer({ port: 0, servicesRoot: probeServicesRoot, workspaceRoot: path.join(tempRoot, "workspace"), autostart: false, monitor: false, updateScheduler: false });
+  if (stableGa) catalogProof = await verifyGaProbeCatalog(apiServer.url, connectedToken);
+  const connectedProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "connected", stableGa, apiUrl: apiServer.url, apiToken: connectedToken });
+  console.log(JSON.stringify({ ok: true, evidence: "direct-conpty", platform: "win32-amd64", safeStartup: safeProbe.startup, connectedDashboard: connectedProbe.startup, navigation: connectedProbe.navigation, exit: connectedProbe.exit, artifact: staged.artifactName, ...(catalogProof ? { catalogProof } : {}) }));
 } catch (error) {
   primaryFailure = error;
   if (error?.conptyStage) console.error(`Windows ConPTY failure stage: ${error.conptyStage}`);
@@ -74,6 +82,7 @@ try {
   const cleanupFailures = [];
   for (const cleanup of [
     () => apiServer?.stop(),
+    () => restoreRegistries?.(),
     () => closeUnavailableEndpoint(),
     () => extractedCoreArchive?.cleanup(),
     () => rm(tempRoot, { recursive: true, force: true }),

@@ -1830,3 +1830,5 @@ immutable stable producer releases under SPEC-002 AC-4CG.2083.
 Development #2066 / TUI #191 adds confirmed durable operator/v2 runtime fleet
 actions and manifest-owned recovery doctor with actual redacted history, under
 SPEC-2066 FR-1 through FR-5. Each fleet action requires a fresh preview.
+
+Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.

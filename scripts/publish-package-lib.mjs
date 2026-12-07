@@ -320,6 +320,7 @@ export async function stagePublishedPackage({
       }
 
       await stageOperatorTools({
+        repoRoot,
         artifactRoot,
         releaseMetadataToken: metadataToken,
         ...testOnlyOperatorToolFixture,
@@ -328,7 +329,7 @@ export async function stagePublishedPackage({
       await verifyRetainedOperatorTools({ artifactRoot });
 
       const manifest = await writePublishScaffold({
-        repoRoot,
+          repoRoot,
         artifactRoot,
         version: resolvedVersion,
         operatorTools: true,
@@ -520,13 +521,26 @@ export async function verifyPublishedPackage({
         "const portable = retainedCli.assets.find(asset => asset.name === retainedCli.asset.name);",
         "if (!portable || portable.relativePath !== `operator-tools/service-lassoctl/${portable.name}`) throw new Error(\"retained portable CLI identity is invalid\");",
         "await copyFile(`${packagedRoot}/${portable.relativePath}`, cliArchive);",
+        "let cliPath;",
+        "if (retainedCli.receiptKind === \"stable-ga\") {",
+        "  const unpack = spawn(\"tar\", [\"-xzf\", cliArchive, \"-C\", toolRootPath], { cwd: toolRootPath, stdio: \"inherit\", shell: false });",
+        "  await new Promise((resolve, reject) => { unpack.on(\"error\", reject); unpack.on(\"close\", code => code === 0 ? resolve() : reject(new Error(\"portable CLI extraction failed\"))); });",
+        `  const dependencyInstall = ${JSON.stringify(getNpmCommand(["install", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--package-lock=false"]))};`,
+        "  const install = spawn(dependencyInstall.command, dependencyInstall.args, { cwd: toolRootPath, stdio: \"inherit\", shell: false });",
+        "  await new Promise((resolve, reject) => { install.on(\"error\", reject); install.on(\"close\", code => code === 0 ? resolve() : reject(new Error(\"portable CLI dependency install failed\"))); });",
+        "  cliPath = fileURLToPath(new URL(\"./operator-cli/dist/index.js\", import.meta.url));",
+        "  const version = await runCli([cliPath, \"--version\"]);",
+        "  if (version.code !== 0 || version.stdout.trim() !== retainedCli.version) throw new Error(\"portable GA CLI version differs\");",
+        "} else {",
         ...publishedConsumerNpmInstallSource(),
-        "const cliPath = fileURLToPath(new URL(\"./operator-cli/node_modules/@service-lasso/cli/dist/index.js\", import.meta.url));",
+        "  cliPath = fileURLToPath(new URL(\"./operator-cli/node_modules/@service-lasso/cli/dist/index.js\", import.meta.url));",
+        "}",
         "const success = await runCli([cliPath, \"--core-url\", api.url, \"instance\", \"status\", \"--json\"]);",
         "if (success.code !== 0 || JSON.parse(success.stdout).api?.version !== expectedVersion) throw new Error(`operator CLI JSON status failed: ${success.stderr}`);",
         "const unreachable = await runCli([cliPath, \"--core-url\", \"http://127.0.0.1:1\", \"instance\", \"status\", \"--json\"]);",
         "if (unreachable.code !== 1 || !unreachable.stderr.includes(\"core_unreachable\")) throw new Error(`operator CLI safe error failed: ${unreachable.stderr}`);",
-        "const confirmation = await runCli([cliPath, \"--core-url\", api.url, \"service\", \"start\", \"missing-service\", \"--json\"]);",
+        "const confirmationArgs = retainedCli.receiptKind === \"stable-ga\" ? [\"operator\", \"run\", \"missing-service\", \"service_start\"] : [\"service\", \"start\", \"missing-service\"];",
+        "const confirmation = await runCli([cliPath, \"--core-url\", api.url, ...confirmationArgs, \"--json\"]);",
         "if (confirmation.code !== 1 || !confirmation.stderr.includes(\"confirmation_required\")) throw new Error(`operator CLI confirmation guard failed: ${confirmation.stderr}`);",
         "console.log(JSON.stringify({ ok: true, url: api.url, version: health.api.version }));",
         "await api.stop();",

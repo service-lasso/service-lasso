@@ -35,3 +35,8 @@ console.log("[service-lasso] verified bundled release artifact");
 console.log(`- artifact: ${bundledVerified.artifactName}`);
 console.log(`- folder: ${bundledVerified.stagedRoot}`);
 console.log(`- archive: ${bundledVerified.stagedArchivePath}`);
+
+for (const tool of bundledVerified.stableOperatorVersions ?? []) {
+  console.log(`- bundled ${tool.command}: ${tool.version}`);
+  console.log(`  archive SHA256: ${tool.archiveSha256}; executable SHA256: ${tool.executableSha256}`);
+}

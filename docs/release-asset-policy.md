@@ -90,3 +90,24 @@ release owner must retain real current GNU/Linux and BSD/macOS producer
 fixtures/receipts, parser denial evidence, and the checksum-bound released
 CLI/TUI/Core journey for Windows, Linux, and macOS. That gate preserves the
 full three-OS release target while leaving unqualified TAR transfer fail-closed.
+
+## Stable bundled operator clients (#2089)
+
+Ordinary Core archives and npm payloads retain current reviewed GA clients under
+`operator-tools/manifest.json` (`service-lasso.operator-tools.v4`, `stable-ga`).
+The complete immutable upstream inventory includes native Windows, Linux and
+macOS archives, the Node22 portable CLI, each checksum manifest and service.json.
+Core's @cli/@tui provider tags and exposed platform digests must match this
+catalog before staging. All outer platform archives retain the same full client
+inventory; the build runner does not select binaries for other operating systems.
+
+After publishing new client releases, update the source catalog and both service
+pins together in a reviewed Core PR, then verify checksums, native/portable
+versions and real Core consumers. The portable CLI archive has its package at
+the archive root: extract it and install production dependencies with
+`npm install --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false`.
+An npm tarball install expecting a `package/` prefix is not this archive format.
+
+Historical mutable candidate receipts remain historical evidence. Protected
+scoped v3 qualification retains its existing immutable candidate admission and
+rejects stable-ga receipts; distribution does not grant qualification authority.
