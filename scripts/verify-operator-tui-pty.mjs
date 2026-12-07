@@ -38,6 +38,7 @@ try {
   const tui = operatorTools.tools.find((tool) => tool.command === "service-lasso-tui" && tool.status === "available");
   const asset = tui?.assets?.find((candidate) => candidate.platform === platform);
   if (!asset || !/^[A-Za-z0-9._-]+\.tar\.gz$/u.test(asset.name) || !/^[a-f0-9]{64}$/u.test(asset.sha256)) throw new Error(`missing exact ${platform} TUI archive in staged Core artifact`);
+  const stableGa = tui.receiptKind === "stable-ga";
   const archivePath = path.join(extractedCoreRoot, asset.relativePath);
   await mkdir(extractRoot, { recursive: true });
   await runCommand("tar", ["-xzf", archivePath, "-C", extractRoot]);
@@ -62,10 +63,12 @@ api_url = sys.argv[3]
 connected_token = sys.argv[4] if len(sys.argv) > 4 else "fixture-connected-token-value"
 unavailable_url = sys.argv[5] if len(sys.argv) > 5 else "http://127.0.0.1:1"
 unavailable_token = sys.argv[6] if len(sys.argv) > 6 else "fixture-unavailable-token-value"
+stable_ga = sys.argv[8] == "stable-ga"
 def run_case(name, connected):
     pid, fd = pty.fork()
     if pid == 0:
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", "")}
+        fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": sys.argv[7], "XDG_CONFIG_HOME": sys.argv[7], "XDG_STATE_HOME": sys.argv[7], "TERM": "xterm-256color"}
         env["SERVICE_LASSO_API_URL"] = api_url if connected else unavailable_url
         env["SERVICE_LASSO_API_TOKEN"] = connected_token if connected else unavailable_token
         os.execve(exe, [exe], env)
@@ -74,7 +77,7 @@ def run_case(name, connected):
     reaped = False
     primary_error = None
     buffer = b""
-    def read_until(needles, timeout):
+    def read_until(needles, timeout, alternatives=()):
         nonlocal buffer
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -83,18 +86,28 @@ def run_case(name, connected):
                 try: chunk = os.read(fd, 4096)
                 except OSError: break
                 buffer = (buffer + chunk)[-65536:]
-                if all(needle in buffer for needle in needles): return True
+                screen = __import__("re").sub(rb"\\x1b\\[[0-?]*[ -/]*[@-~]", b"", buffer)
+                if all(needle in screen for needle in needles) and (not alternatives or any(needle in screen for needle in alternatives)): return True
         return False
     try:
-        required = [b"Service Lasso TUI"]
-        required.append(b"Runtime identity:" if connected else b"Runtime API unavailable")
-        if not read_until(required, 20): raise RuntimeError(name + " startup state was not rendered")
+        required = [b"Service Lasso", b"operator/v2"] if stable_ga else [b"Service Lasso TUI"]
+        alternatives = ()
+        if stable_ga:
+            if connected: alternatives = (b"API CONNECTED", b"OBSERVED", b"LIVE")
+            else: required.append(b"runtime connection failed")
+        else: required.append(b"Runtime identity:" if connected else b"Runtime API unavailable")
+        if not read_until(required, 20, alternatives): raise RuntimeError(name + " startup state was not rendered")
         if connected and b"Runtime API unavailable" in buffer: raise RuntimeError("connected Core dashboard rendered an unavailable state")
         if connected:
-            os.write(fd, b"d")
-            time.sleep(0.3)
+            if not stable_ga:
+                os.write(fd, b"d")
+                time.sleep(0.3)
             os.write(fd, b"?")
-            if not read_until([b"d dashboard", b"esc back"], 10): raise RuntimeError(name + " keyboard navigation did not render help")
+            expected_help = [b"Keyboard help", b"Esc / ?"] if stable_ga else [b"d dashboard", b"esc back"]
+            if not read_until(expected_help, 10): raise RuntimeError(name + " keyboard navigation did not render help")
+        if connected and stable_ga:
+            os.write(fd, b"\\x1b")
+            time.sleep(0.3)
         os.write(fd, b"q")
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -103,7 +116,10 @@ def run_case(name, connected):
                 status = value
                 reaped = True
                 break
-            time.sleep(0.05)
+            ready, _, _ = select.select([fd], [], [], 0.05)
+            if ready:
+                try: os.read(fd, 65536)
+                except OSError: pass
         if status is None:
             raise RuntimeError(name + " q did not exit within the bounded terminal window")
         if not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0: raise RuntimeError(name + " did not exit cleanly")
@@ -136,7 +152,7 @@ run_case("safe_unavailable", False)
 run_case("connected_dashboard", True)
 print(json.dumps({"ok": True, "platform": sys.argv[2], "safeStartup": "unavailable", "connectedDashboard": "rendered", "navigation": "help", "exit": "q"}))
 `, "utf8");
-  const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, connectedToken, unavailableEndpoint.url, unavailableToken]);
+  const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, connectedToken, unavailableEndpoint.url, unavailableToken, tempRoot, stableGa ? "stable-ga" : "historical"]);
   const result = JSON.parse(probe.stdout.trim());
   if (!result?.ok) throw new Error("PTY probe did not report success");
   console.log(JSON.stringify({ ...result, evidence: "direct-pty", artifact: staged.artifactName }));

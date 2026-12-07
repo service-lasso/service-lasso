@@ -138,8 +138,8 @@ async function createContainedWindowsLaunch({ command, args, helperPath, env, la
   }
 }
 
-export async function runConptyHelper({ command = "python", helperPath, executable, mode, apiUrl, apiToken, envSource, timeoutMs = HELPER_TIMEOUT_MS, platform = process.platform, managedLauncherPath = WINDOWS_MANAGED_LAUNCHER, spawnProcess = spawn, containmentFactory = createConptyNativeContainment }) {
-  const args = [helperPath, "--executable", executable, "--mode", mode];
+export async function runConptyHelper({ command = "python", helperPath, executable, mode, apiUrl, apiToken, stableGa = false, envSource, timeoutMs = HELPER_TIMEOUT_MS, platform = process.platform, managedLauncherPath = WINDOWS_MANAGED_LAUNCHER, spawnProcess = spawn, containmentFactory = createConptyNativeContainment }) {
+  const args = [helperPath, "--executable", executable, "--mode", mode, ...(stableGa ? ["--stable-ga"] : [])];
   const env = conptyHelperEnvironment({ apiUrl, apiToken, source: envSource });
   let stdout = "";
   const launch = platform === "win32"

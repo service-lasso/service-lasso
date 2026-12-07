@@ -550,6 +550,7 @@ export async function verifyReleaseZipArchive({ archivePath, artifactName }) {
       verifiedEntrypoints,
       verifiedCorePackageFiles: RELEASE_CORE_PACKAGE_FILES,
       verifiedOperatorTools,
+      ...(process.platform === "win32" ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extractedRoot }) } : {}),
       cli,
     };
   } finally {
@@ -583,6 +584,7 @@ export async function verifyPlatformReleaseArchive({ archivePath, artifactName, 
       archivePath,
       platform,
       ...(await verifyRetainedOperatorTools({ artifactRoot: extracted.extractedRoot })),
+      ...(platform === process.platform ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }) } : {}),
     };
   } finally {
     await extracted.cleanup();
@@ -633,7 +635,7 @@ export async function stageReleaseArtifact({
   await runNpmCommand(["install", "--omit=dev"], {
     cwd: artifactRoot,
   });
-  await stageOperatorTools({ artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
+  await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
   await stagePtyHelpers({ artifactRoot, token: metadataToken });
 
   const manifest = await writeReleaseManifest({
@@ -699,7 +701,7 @@ export async function stageBundledReleaseArtifact({
     cwd: artifactRoot,
   });
 
-  await stageOperatorTools({ artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
+  await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
   await stagePtyHelpers({ artifactRoot, token: metadataToken });
 
   const bundledServices = await acquireBundledServices({
@@ -993,11 +995,21 @@ export async function verifyBundledStagedArtifact({
   }
 
   resetLifecycleState();
+  let stableOperatorVersions;
+  if (!scope && (await verifyRetainedOperatorTools({ artifactRoot: stagedRoot })).manifest.schemaVersion === "service-lasso.operator-tools.v4") {
+    const extracted = await extractPlatformReleaseArchive({
+      archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${process.platform}.${process.platform === "win32" ? "zip" : "tar.gz"}`),
+      artifactName, platform: process.platform,
+    });
+    try { stableOperatorVersions = await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }); }
+    finally { await extracted.cleanup(); }
+  }
   return {
     artifactName,
     stagedRoot,
     stagedArchivePath,
     manifest,
+    stableOperatorVersions,
   };
 }
 
@@ -1005,4 +1017,30 @@ export async function createTemporaryOutputRoot(
   prefix = "service-lasso-release-",
 ) {
   return mkdtemp(path.join(os.tmpdir(), prefix));
+}
+
+// This consumer runs the producer's published native executables after clean
+// outer-Core extraction, never a local source build or an installed host tool.
+export async function verifyStableOperatorVersions({ artifactRoot }) {
+  const { manifest } = await verifyRetainedOperatorTools({ artifactRoot });
+  if (manifest.schemaVersion !== "service-lasso.operator-tools.v4") return undefined;
+  const root = await mkdtemp(path.join(os.tmpdir(), "service-lasso-ga-tools-"));
+  const result = [];
+  try {
+    for (const tool of manifest.tools) {
+      const architecture = tool.command === "service-lasso-tui" && process.arch === "x64" ? "amd64" : process.arch;
+      const asset = tool.assets.find(row => row.platform === `${process.platform}-${architecture}`);
+      if (!asset) throw new Error("bundled stable GA native platform is unavailable");
+      const target = path.join(root, tool.command); await mkdir(target);
+      if (asset.name.endsWith(".zip")) await extractZipSafely(path.join(artifactRoot, asset.relativePath), target);
+      else await runCommand("tar", ["-xzf", path.join(artifactRoot, asset.relativePath), "-C", target]);
+      const executable = path.join(target, `${tool.command}${process.platform === "win32" ? ".exe" : ""}`);
+      const version = (await runCommand(executable, ["--version"], { cwd: target })).stdout.trim();
+      const expected = tool.command === "service-lasso-tui" ? `${tool.version} ${tool.targetCommit}` : tool.version;
+      if (version !== expected) throw new Error("bundled stable GA executable version differs from source pin");
+      result.push({ command: tool.command, platform: asset.platform, version, targetCommit: tool.targetCommit,
+        archiveSha256: asset.sha256, executableSha256: createHash("sha256").update(await readFile(executable)).digest("hex") });
+    }
+    return result;
+  } finally { await rm(root, { recursive: true, force: true }); }
 }

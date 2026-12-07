@@ -56,15 +56,16 @@ try {
   const executable = files.find((file) => file === "service-lasso-tui.exe");
   if (!executable) throw new Error("Windows TUI archive did not contain its executable");
   const tuiExecutable = path.join(tuiRoot, executable);
+  const stableGa = tui.receiptKind === "stable-ga";
   const unavailableUrl = await ownedLoopbackUnavailableEndpoint();
   const unavailableToken = randomBytes(32).toString("base64url");
-  const safeProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "unavailable", apiUrl: unavailableUrl, apiToken: unavailableToken });
+  const safeProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "unavailable", stableGa, apiUrl: unavailableUrl, apiToken: unavailableToken });
   await closeUnavailableEndpoint();
   const connectedToken = randomBytes(32).toString("base64url");
   process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN = connectedToken;
   const core = await import(pathToFileURL(path.join(coreRoot, "packages", "core", "index.js")).href);
   apiServer = await core.startApiServer({ port: 0, servicesRoot: path.join(repoRoot, "services"), workspaceRoot: path.join(tempRoot, "workspace") });
-  const connectedProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "connected", apiUrl: apiServer.url, apiToken: connectedToken });
+  const connectedProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "connected", stableGa, apiUrl: apiServer.url, apiToken: connectedToken });
   console.log(JSON.stringify({ ok: true, evidence: "direct-conpty", platform: "win32-amd64", safeStartup: safeProbe.startup, connectedDashboard: connectedProbe.startup, navigation: connectedProbe.navigation, exit: connectedProbe.exit, artifact: staged.artifactName }));
 } catch (error) {
   primaryFailure = error;
