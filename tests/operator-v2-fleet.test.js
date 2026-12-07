@@ -84,14 +84,15 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal(available.capabilities.find(row => row.id === 'runtime_start_all').availability.available, true);
     assert.equal(available.capabilities.find(row => row.id === 'runtime_stop_all').availability.available, false);
     assert.equal((await call(runtime, 'runtime/availability?unexpected=1')).status, 400);
-    assert.ok((await call(runtime, 'runtime/availability', undefined, { origin: 'https://attacker.invalid' })).status >= 400);
+    const hostileOrigin = await call(runtime, 'runtime/availability', undefined, { origin: 'https://attacker.invalid' });
+    assert.equal(hostileOrigin.status, 403); assert.equal(hostileOrigin.error.code, 'permission_denied');
     const rebound = await new Promise((resolve, reject) => {
       const request = httpRequest(`${runtime.url}/api/operator/v2/runtime/availability`, { headers: { host: 'attacker.invalid' } }, response => {
-        response.resume(); response.on('end', () => resolve(response.statusCode));
+        let text = ''; response.on('data', chunk => text += chunk); response.on('end', () => resolve({ status: response.statusCode, body: JSON.parse(text) }));
       });
       request.on('error', reject); request.end();
     });
-    assert.equal(rebound, 403);
+    assert.equal(rebound.status, 403); assert.equal(rebound.body.contractVersion, 'service-lasso-operator.v2'); assert.equal(rebound.body.error.code, 'permission_denied');
     const preview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: available.runtimeRevision });
     assert.equal(preview.scope, 'runtime'); assert.equal('serviceId' in preview, false);
     assert.deepEqual(preview.targets, ['z-dependency', 'a-dependent']); assert.equal(preview.confirmation.required, true);
@@ -220,6 +221,8 @@ test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries de
     const adminScopes = 'service-lasso:read service-lasso:logs:read service-lasso:lifecycle:write service-lasso:config:write service-lasso:update:write service-lasso:runtime:admin';
     const token = async (scope, actor = 'fleet-owner', client = 'fleet-client') => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: client, scope }).setProtectedHeader({ alg: 'RS256', kid: 'fleet-key' })
       .setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER).setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey) });
+    const badCredential = await call(runtime, 'runtime/availability', undefined, { authorization: 'Bearer invalid-credential' });
+    assert.equal(badCredential.status, 401); assert.equal(badCredential.error.code, 'authentication_required');
     const observer = await token('service-lasso:read');
     const operator = await token('service-lasso:read service-lasso:lifecycle:write');
     const admin = await token(adminScopes);

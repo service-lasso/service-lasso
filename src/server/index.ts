@@ -4921,7 +4921,7 @@ async function routeRequestWithoutMutationCoordination(
   if (url.pathname === "/api/operator/v2" || url.pathname.startsWith("/api/operator/v2/")) {
     const requestId = randomUUID();
     if ((request.method === "GET" || request.method === "POST") && url.pathname.startsWith("/api/operator/v2/operations/")) {
-      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
       if (!authorization) return;
       const parts = url.pathname.split("/").filter(Boolean);
       const operationId = decodeURIComponent(parts[4] ?? "");
@@ -5252,7 +5252,7 @@ async function routeRequestWithoutMutationCoordination(
           case "endpoints": rows = projectEndpoints(buildServiceNetwork(service, globalEnv, ports), lifecycle.running, lifecycle.runtime.ports); break;
           case "health-history": rows = projectHealth(await projectionSource(readServiceHealthHistory(service, { strict: true })), url.searchParams); break;
           default: {
-            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
             if (!authorization) return;
             const operations = (await createDurableOperationService(config).list({ authorization, limit: 100 })).operations;
             const kindQuery = new URLSearchParams(url.searchParams);
@@ -5283,7 +5283,7 @@ async function routeRequestWithoutMutationCoordination(
         return;
       }
       if (pathParts.length === 6 && pathParts[5] === "lifecycle-availability") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
         const revision = await buildServiceMutationDefinitionRevision(service);
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
@@ -5316,7 +5316,7 @@ async function routeRequestWithoutMutationCoordination(
         return;
       }
       if (pathParts.length === 6 && pathParts[5] === "preview") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
         const body = await readJsonBody(request) as { actionId?: unknown; definitionRevision?: unknown; expectedRevision?: unknown; input?: unknown };
         if (typeof body?.actionId !== "string") throw new ApiError("invalid_request", 400, "actionId is required.");
@@ -5394,7 +5394,7 @@ async function routeRequestWithoutMutationCoordination(
         }
       }
       if (pathParts.length === 6 && pathParts[5] === "execute") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
         const body = await readJsonBody(request) as {
           planId?: unknown; idempotencyKey?: unknown; confirmationId?: unknown; confirmationResponse?: unknown; expectedRevision?: unknown;
@@ -9043,11 +9043,14 @@ function operatorV2MappedError(error: unknown): { status: number; code: string; 
   case "confirmation_required": return { status: 409, code: "confirmation_required", retryability: "new_preview" };
   case "confirmation_expired": return { status: 409, code: "confirmation_expired", retryability: "new_preview" };
   case "binding_stale": return { status: 409, code: "binding_stale", retryability: "new_preview" };
+  case "mcp_host_not_allowed":
+  case "mcp_origin_not_allowed":
   case "permission_denied":
   case "forbidden":
   case "insufficient_profile":
   case "insufficient_scope":
   case "mcp_read_only_mode": return { status: 403, code: "permission_denied", retryability: "never" };
+  case "mcp_unauthorized":
   case "remote_auth_required":
   case "trusted_ingress_identity_missing":
   case "trusted_ingress_identity_mismatch":
