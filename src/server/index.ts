@@ -2222,6 +2222,21 @@ async function authorizeOperatorV2RuntimeRequest(
   return authorization;
 }
 
+async function authorizeOperatorV2RecoveryReadRequest(
+  request: IncomingMessage, response: ServerResponse, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig,
+): Promise<McpHttpAuthorization | null> {
+  assertMcpHostAllowed(request, config.mcpHttpIdentity);
+  assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+  if (!resolveMcpOAuthConfiguration(config.mcpHttpIdentity).enabled && auth.request.local && auth.actor.authenticated &&
+      (auth.actor.kind === "local-root" || auth.actor.kind === "local-token")) {
+    return authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+  }
+  assertMcpTransportEnabled(config.mcpHttpIdentity);
+  const authorization = await authorizeMcpHttpRequest(request, auth, config.mcpHttpIdentity);
+  assertMcpRateLimit(config.mcpRateLimiter, authorization, config.mcpHttpIdentity);
+  return authorization;
+}
+
 function assertOperatorV2DoctorPermission(auth: RuntimeAuthPolicyStatus, authorization: McpHttpAuthorization): void {
   if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
   if (authorization.actor.kind === "oauth") assertMcpScopes(authorization, ["service-lasso:read", "service-lasso:logs:read"]);
@@ -5148,18 +5163,18 @@ async function routeRequestWithoutMutationCoordination(
       if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
       if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "recovery") {
         validateProjectionQuery(url.searchParams);
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+        const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
         if (!authorization) return;
         assertOperatorV2DoctorPermission(auth, authorization);
         const revision = await buildServiceMutationDefinitionRevision(service);
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
         let availability: OperatorV2Availability;
         try {
-          await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action: "service_recovery_doctor" });
+          await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: authorization.actor.kind === "oauth" ? resolveMcpOperatingMode(config.mcpHttpIdentity) : "guarded", authorization, action: "service_recovery_doctor" });
           const plan = await facade.preflight("service_recovery_doctor", { serviceId });
           availability = { supported: true, available: plan.executable, reasonCode: plan.executable ? null : "not_configured" };
         } catch (error) {
-          const denied = error instanceof McpGuardedActionError && ["insufficient_scope", "insufficient_profile", "forbidden"].includes(error.code);
+          const denied = error instanceof McpGuardedActionError && ["insufficient_scope", "insufficient_profile", "forbidden", "mcp_read_only_mode"].includes(error.code);
           availability = { supported: true, available: false, reasonCode: denied ? "permission_denied" : "source_unavailable" };
         }
         const history = await projectionSource(readServiceRecoveryHistory(service, { strict: true }));
