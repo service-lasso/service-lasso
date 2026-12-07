@@ -136,8 +136,9 @@ test('TR-2 runtime disposal revokes every lease and releases its controller', ()
 
 test('TR-2 definition changes revoke prior approval and active input immediately', () => {
   const f = fixture();
+  const reader = f.owner.attach(identity);
   f.owner.reconcileDefinition('echo', 'definition-one');
-  const reader = f.owner.attach(identity), grant = f.enable(reader.leaseToken);
+  const grant = f.enable(reader.leaseToken);
   f.owner.reconcileDefinition('echo', 'definition-two');
   refusal(() => f.owner.input(identity, reader.leaseToken, grant.controllerToken, { dataBase64: 'ZQ==' }), 'permission_denied');
   const p = f.owner.preview(identity, reader.leaseToken);

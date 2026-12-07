@@ -26,6 +26,7 @@ interface Viewer {
   identity: OperatorTerminalIdentity;
   sessionId: string;
   expiresAt: number;
+  definitionRevision?: string;
   preview?: Preview;
   controller?: { hash: Buffer; expiresAt: number; reservation: string };
 }
@@ -70,27 +71,25 @@ export function operatorTerminalInput(input: unknown): Buffer {
  * Nothing in this owner is persisted or promoted into a durable operation. */
 export class OperatorTerminalLeases {
   private readonly viewers = new Map<string, Viewer>();
-  private readonly definitions = new Map<string, string>();
   constructor(private readonly terminal: TerminalBackend = backend, private readonly now: () => number = Date.now) {}
 
   dispose(): void {
     for (const viewer of this.viewers.values()) this.release(viewer);
     this.viewers.clear();
-    this.definitions.clear();
   }
   /** The HTTP boundary supplies the freshly inspected source revision before
    * every terminal call. A changed declaration cannot inherit old control. */
   reconcileDefinition(serviceId: string, revision: string): void {
-    const prior = this.definitions.get(serviceId);
-    if (prior !== undefined && prior !== revision) {
-      for (const viewer of this.viewers.values()) {
-        if (viewer.identity.serviceId !== serviceId) continue;
+    for (const viewer of this.viewers.values()) {
+      if (viewer.identity.serviceId !== serviceId) continue;
+      if (viewer.definitionRevision !== undefined && viewer.definitionRevision !== revision) {
         this.release(viewer);
         delete viewer.preview;
       }
+      viewer.definitionRevision = revision;
     }
-    this.definitions.set(serviceId, revision);
   }
+
   private current(identity: OperatorTerminalIdentity): Snapshot | null {
     return this.terminal.snapshot(identity.serviceId);
   }
