@@ -9066,6 +9066,7 @@ function operatorV2MappedError(error: unknown): { status: number; code: string; 
   case "idempotency_conflict": return { status: 409, code: "idempotency_conflict", retryability: "never" };
   case "idempotency_in_progress": return { status: 409, code: "idempotency_in_progress", retryability: "read_retry" };
   case "operation_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "mcp_rate_limited":
   case "operation_capacity":
   case "confirmation_capacity": return { status: 429, code: "limit_exceeded", retryability: "read_retry" };
   case "unsupported_capability": return { status: 422, code: "unsupported_capability", retryability: "never" };

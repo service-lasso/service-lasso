@@ -256,6 +256,14 @@ test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries de
     assert.equal(readOnlyRecovery.doctor.availability.reasonCode, 'permission_denied');
     assert.deepEqual(readOnlyRecovery.history.rows, []);
     assert.equal((await call(runtime, 'services/oauth-fleet/preview', { actionId: 'service_recovery_doctor', definitionRevision: readOnlyRecovery.definitionRevision, expectedRevision: readOnlyRecovery.definitionRevision }, admin)).status, 403);
+    env.SERVICE_LASSO_MCP_MODE = 'guarded';
+    env.SERVICE_LASSO_MCP_RATE_LIMIT_PER_ACTOR = '1';
+    const limitedReader = await token('service-lasso:read', 'rate-bound-actor', 'rate-bound-client');
+    await accepted(runtime, 'runtime/availability', undefined, limitedReader);
+    const limited = await call(runtime, 'runtime/availability', undefined, limitedReader);
+    assert.equal(limited.status, 429); assert.equal(limited.error.code, 'limit_exceeded');
+    assert.equal(limited.error.retryability, 'read_retry');
+    assert.match(limited.headers.get('retry-after'), /^[1-9][0-9]*$/);
     const audit = await readAuditEvents({ workspaceRoot: root.workspaceRoot });
     assert.ok(audit.events.some(row => row.action === 'mcp.action.denied'));
     assert.ok(!audit.events.some(row => row.action === 'mcp.operation.started'));
