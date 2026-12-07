@@ -6,6 +6,10 @@ on:
     paths:
       - ".github/workflows/terminal-e2e.yml"
       - "scripts/verify-terminal-attach.mjs"
+      - "scripts/verify-operator-v2-terminal.mjs"
+      - "src/server/operator-v2-terminal.ts"
+      - "tests/operator-v2-terminal.test.js"
+      - "tests/operator-v2-terminal-routes.test.js"
       - "src/runtime/execution/supervisor.ts"
       - "src/server/index.ts"
       - "src/contracts/service.ts"
@@ -21,6 +25,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - os: windows-latest
+            asset: service-lasso-pty-windows-amd64.exe
           - os: ubuntu-latest
             asset: service-lasso-pty-linux-amd64
           - os: macos-15-intel
@@ -45,7 +51,11 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify terminal lease and filesystem admission contracts
+        run: node --test --test-concurrency=1 tests/operator-v2-terminal.test.js tests/operator-v2-terminal-routes.test.js tests/terminal-hardening.test.js
+
       - name: Download the pinned PTY helper
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -63,3 +73,10 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SERVICE_LASSO_RELEASE_METADATA_TOKEN: ${{ github.token }}
         run: node scripts/verify-terminal-attach.mjs
+
+      - name: Verify read-only v2 terminal leases with native process ownership
+        env:
+          SERVICE_LASSO_PTY_HELPER: ${{ runner.temp }}/pty/${{ matrix.asset }}
+          GITHUB_TOKEN: ${{ github.token }}
+          SERVICE_LASSO_RELEASE_METADATA_TOKEN: ${{ github.token }}
+        run: node scripts/verify-operator-v2-terminal.mjs
