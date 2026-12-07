@@ -310,3 +310,25 @@ test('TR-1 actual captured process provenance refuses same-ID foreign runtime an
   refusal(() => f.owner.attach(identity), 'dependency_blocked');
   assert.deepEqual(f.writes, []);
 });
+
+
+test('TR-2 source replacement and repair require a fresh control approval', async () => {
+  const f = await routeFixture();
+  try {
+    const { rename, mkdir, writeFile, rm } = await import('node:fs/promises');
+    const original = path.join(f.servicesRoot, 'retained-original');
+    const reader = await f.route(), grant = f.enable(reader.leaseToken);
+    const request = { ...f.options.request, headers: { ...f.options.request.headers, 'x-service-lasso-terminal-viewer': reader.leaseToken, 'x-service-lasso-terminal-controller': grant.controllerToken } };
+    const input = { request, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/input'), readBody: async () => ({ dataBase64: 'ZQ==' }) };
+    await rename(f.serviceRoot, original); await mkdir(f.serviceRoot);
+    await writeFile(path.join(f.serviceRoot, 'service.json'), JSON.stringify(f.manifest));
+    await assert.rejects(f.route(input), error => error.code === 'binding_stale');
+    await rm(f.serviceRoot, { recursive: true }); await rename(original, f.serviceRoot);
+    await assert.rejects(f.route(input), error => error.code === 'permission_denied');
+    assert.deepEqual(f.writes, []);
+    const current = f.enable(reader.leaseToken);
+    const accepted = await f.route({ ...input, request: { ...request, headers: { ...request.headers, 'x-service-lasso-terminal-controller': current.controllerToken } } });
+    assert.equal(accepted.accepted, true); assert.equal(f.writes.length, 1);
+    assert.equal(f.writes[0].bytes.toString(), 'e');
+  } finally { await f.cleanup(); }
+});

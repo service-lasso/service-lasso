@@ -108,3 +108,7 @@ All lease and dispatcher work must match this actual process provenance as well
 as the viewer identity. A service-ID match alone grants no attachment to a child
 owned by another embedded API. Missing provenance admits no v2 lease; existing
 v1 ownership behavior stays available to its current callers.
+
+An authenticated source-admission failure immediately releases that service's
+pending input approvals and active v2 controller. Repairing or restoring the
+source permits fresh inspection but never resurrects the previous control grant.

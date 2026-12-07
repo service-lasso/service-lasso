@@ -90,6 +90,13 @@ export class OperatorTerminalLeases {
     for (const viewer of this.viewers.values()) this.release(viewer);
     this.viewers.clear();
   }
+  revokeControl(serviceId: string): void {
+    for (const viewer of this.viewers.values()) {
+      if (viewer.identity.serviceId !== serviceId) continue;
+      this.release(viewer);
+      delete viewer.preview;
+    }
+  }
   /** The HTTP boundary supplies the freshly inspected source revision before
    * every terminal call. A changed declaration cannot inherit old control. */
   reconcileDefinition(serviceId: string, revision: string): void {
@@ -308,6 +315,7 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
       leases.reconcileDefinition(identity.serviceId, revision);
       return manifest;
     } catch (error) {
+      leases.revokeControl(identity.serviceId);
       if (error instanceof ApiError) throw error;
       refused("source_unavailable", 503);
     }
