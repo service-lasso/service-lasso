@@ -29,11 +29,22 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
   await writeManifest(servicesRoot, '@read-provider', {
     id: '@read-provider', name: 'Read Provider', description: 'Provider projection fixture', version: '2.3.4', role: 'provider', provides: { 'read-fixture': '2.3.4' },
   });
+  const registryKeys = ['SERVICE_LASSO_INSTANCE_REGISTRY_PATH', 'SERVICE_LASSO_HOST_PORT_REGISTRY_PATH'];
+  const originalRegistryEnvironment = Object.fromEntries(registryKeys.map(key => [key, process.env[key]]));
+  process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = path.join(tempRoot, 'instances.json');
+  process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH = path.join(tempRoot, 'endpoint-allocations.json');
+  const restoreRegistryEnvironment = () => {
+    for (const [key, value] of Object.entries(originalRegistryEnvironment)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  };
   let runtime;
   const identityEnvironmentValues = { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment };
   try {
     runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: identityEnvironmentValues } });
   } catch (error) {
+    restoreRegistryEnvironment();
     await rm(tempRoot, { recursive: true, force: true });
     throw error;
   }
@@ -47,7 +58,7 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: confirmed }),
   });
   return { runtime, read, install, servicesRoot, identityEnvironment: identityEnvironmentValues,
-    cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
+    cleanup: async () => { await runtime.stop(); restoreRegistryEnvironment(); await rm(tempRoot, { recursive: true, force: true }); } };
 }
 
 test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/permission boundaries', async () => {
