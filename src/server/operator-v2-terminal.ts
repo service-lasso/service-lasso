@@ -146,7 +146,7 @@ export class OperatorTerminalLeases {
     if (!Number.isSafeInteger(after) || after < 0 || after > snapshot.sequence) refused("invalid_request", 400);
     const current = this.terminal.snapshot(identity.serviceId, after)!;
     return { serviceId: identity.serviceId, sessionId: viewer.sessionId, generation: identity.generation,
-      frames: current.frames, sequence: current.nextSequence, retainedStart: current.retainedStart,
+      frames: current.frames, sequence: current.nextSequence, latestSequence: current.sequence, retainedStart: current.retainedStart,
       gap: current.gap, closed: current.closed, rows: current.rows, cols: current.cols };
   }
   preview(identity: OperatorTerminalIdentity, token: string | null) {

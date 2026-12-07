@@ -2075,7 +2075,7 @@ export function readOperatorTerminalSnapshot(serviceId: string, after?: number) 
   return { sessionId: session.sessionId, available: inspection.available,
     rows: session.rows, cols: session.cols, readOnly: session.readOnly,
     sequence: session.sequence, frames, retainedStart,
-    nextSequence: frames.at(-1)?.sequence ?? after ?? 0,
+    nextSequence: frames.at(-1)?.sequence ?? (after === undefined ? 0 : Math.max(after, retainedStart - 1)),
     gap: after !== undefined && after < retainedStart - 1, closed: session.closed,
     legacyControlled: session.token !== null,
     expired: terminalExpiry(session) !== null, expiresAt: session.startedAt + session.maxSessionMs };

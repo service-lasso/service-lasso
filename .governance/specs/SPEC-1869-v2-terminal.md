@@ -54,7 +54,10 @@ base64url, stored only as hashes. Metadata never includes either token.
   leaseToken, readOnly:true, ISO expiresAt, rows and cols.
 - GET /output permits only optional `after`, a canonical safe nonnegative integer.
   It returns serviceId, sessionId, generation, frames with sequence/dataBase64Parts,
-  sequence (the continuation position), retainedStart, gap, closed, rows and cols.
+  sequence (the continuation position), latestSequence (the session end),
+  retainedStart, gap, closed, rows and cols. The caller drains a closed session
+  while sequence is below latestSequence. Empty retained gaps advance the
+  continuation to retainedStart minus one, so eviction cannot loop forever.
   Each frame preserves one native helper sequence and splits canonical base64
   into parts of at most 4096 characters. A page contains at most 16 frames and 64 KiB decoded bytes. A cursor ahead of
   the retained session is refused. Every read is session/lease-bound.

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { startApiServer } from '../dist/server/index.js';
 import { PTY_HELPER_RELEASE } from './pty-helper-release.mjs';
 import { OperatorTerminalLeases } from '../dist/server/operator-v2-terminal.js';
-import { attachTerminalSession, inspectTerminalSession, hasManagedProcess, readOperatorTerminalSnapshot } from '../dist/runtime/execution/supervisor.js';
+import { attachTerminalSession, inspectTerminalSession, hasManagedProcess, readOperatorTerminalSnapshot, readTerminalOutput } from '../dist/runtime/execution/supervisor.js';
 
 // This proof is deliberately an owned native integration. HTTP route admission
 // is covered independently; every displayed byte comes from the published Echo
@@ -96,6 +96,17 @@ try {
   leases.detach(identity, reader.leaseToken); reader = null;
   assert.equal(hasManagedProcess(serviceId), true); record('replacement-revocation-and-detach');
   await lifecycle('stop'); assert.equal(hasManagedProcess(serviceId), false); record('owned-process-shutdown');
+  const readOnlyManifest = JSON.parse(await readFile(path.join(serviceRoot, 'service.json'), 'utf8'));
+  readOnlyManifest.terminal.readOnly = true;
+  await writeFile(path.join(serviceRoot, 'service.json'), JSON.stringify(readOnlyManifest));
+  await lifecycle('start');
+  reader = leases.attach(identity);
+  assert.throws(() => leases.preview(identity, reader.leaseToken), error => error.code === 'permission_denied');
+  assert.throws(() => leases.input(identity, reader.leaseToken, control.controllerToken, { dataBase64: 'ZQ==' }), error => error.code === 'permission_denied');
+  leases.detach(identity, reader.leaseToken); reader = null;
+  await lifecycle('stop');
+  record('native-manifest-read-only-denial');
+
   await lifecycle('install', ringId); await lifecycle('config', ringId); await lifecycle('start', ringId);
   identity = { ...identity, serviceId: ringId };
   cursor = 0; raw = '';
@@ -103,17 +114,33 @@ try {
   await wait(() => leases.metadata(identity).sequence >= 10, 'ring output readiness');
   assert.deepEqual(readOperatorTerminalSnapshot(ringId).frames, []);
   const first = poll(); assert.equal(first.gap, true); assert.ok(first.retainedStart > 1);
-  await wait(() => { poll(); return raw.includes('RING_END'); }, 'bounded ring continuation');
-  assert.ok(Buffer.byteLength(raw) <= 262144);
+  assert.ok(Buffer.byteLength(raw) <= 65536);
   record('ring-gap-and-bounded-continuation');
   const ringPreview = leases.preview(identity, reader.leaseToken);
   const ringControl = leases.enable(identity, reader.leaseToken, { planId: ringPreview.planId, confirmationId: ringPreview.confirmation.id, confirmationResponse: ringPreview.confirmation.phraseKey });
   leases.input(identity, reader.leaseToken, ringControl.controllerToken, { dataBase64: 'cQ==' });
   await wait(() => !hasManagedProcess(ringId), 'ring clean exit');
-  poll(); assert.ok(raw.includes('FINAL_FRAME'));
+  let finalPage;
+  do { finalPage = poll(); assert.equal(finalPage.closed, true); } while (cursor < finalPage.latestSequence);
+  assert.ok(raw.includes('RING_END'));
+  assert.ok(raw.includes('FINAL_FRAME'));
   assert.equal(leases.output(identity, reader.leaseToken, cursor).closed, true);
   leases.detach(identity, reader.leaseToken); reader = null;
   record('ring-final-frame-and-clean-exit');
+  await lifecycle('start', ringId);
+  reader = leases.attach(identity);
+  await wait(() => leases.metadata(identity).sequence >= 10, 'second ring readiness');
+  const actualNow = Date.now;
+  try { Date.now = () => actualNow() + 16 * 60_000; readTerminalOutput(ringId, 0); }
+  finally { Date.now = actualNow; }
+  const emptyGap = leases.output(identity, reader.leaseToken, 0);
+  assert.equal(emptyGap.gap, true); assert.deepEqual(emptyGap.frames, []);
+  assert.equal(emptyGap.sequence, emptyGap.latestSequence);
+  assert.ok(emptyGap.sequence > 0);
+  leases.detach(identity, reader.leaseToken); reader = null;
+  await lifecycle('stop', ringId);
+  record('controlled-clock-real-empty-gap-advances');
+
 
 } finally {
   leases.dispose();

@@ -11,7 +11,7 @@ function fixture() {
   const writes = [], sizes = [];
   let reserved = null;
   const owner = new OperatorTerminalLeases({ snapshot: (id, after = 0) => id === 'echo' ? { ...state,
-    frames: state.frames.filter(row => row.sequence > after), nextSequence: state.sequence } : null,
+    frames: state.frames.filter(row => row.sequence > after), nextSequence: state.frames.filter(row => row.sequence > after).at(-1)?.sequence ?? Math.max(after, state.retainedStart - 1) } : null,
     input: (id, session, reservation, bytes) => { writes.push({ id, bytes: Buffer.from(bytes) }); return { ok: true, byteLength: bytes.length }; },
     reserve: (id, session, owner) => { if (reserved || state.legacyControlled) return false; reserved = owner; return true; },
     release: (id, session, owner) => { if (reserved === owner) reserved = null; },
@@ -155,4 +155,26 @@ test('TR-1 finite capacity releases expired readers while preserving active cont
   f.advance(15 * 60_000 + 1);
   const reader = f.owner.attach(identity);
   assert.ok(reader.leaseToken);
+});
+
+
+test('TR-4 closed multi-page output exposes both continuation and latest positions', () => {
+  const f = fixture(), reader = f.owner.attach(identity);
+  f.state.closed = true; f.state.available = false;
+  f.state.sequence = 100; f.state.frames = [{ sequence: 1, dataBase64Parts: ['aGk='] }];
+  const page = f.owner.output(identity, reader.leaseToken, 0);
+  assert.equal(page.closed, true);
+  assert.equal(page.latestSequence, 100);
+  assert.equal(page.sequence, 1);
+});
+
+
+test('TR-4 an empty retained gap advances to the latest cursor once', () => {
+  const f = fixture(), reader = f.owner.attach(identity);
+  Object.assign(f.state, { sequence: 100, retainedStart: 101, frames: [], gap: true });
+  const page = f.owner.output(identity, reader.leaseToken, 0);
+  assert.deepEqual(page.frames, []);
+  assert.equal(page.sequence, 100);
+  assert.equal(page.latestSequence, 100);
+  assert.equal(page.gap, true);
 });
