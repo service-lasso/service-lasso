@@ -1828,3 +1828,6 @@ Development #2083 extends exact pinned @cli and @tui updates to existing
 immutable stable producer releases under SPEC-002 AC-4CG.2083.
 
 Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.
+
+Core #1869 adds read-only operator/v2 managed terminal leases with explicit
+confirmed short-lived input authority, bounded output and real native proof.
