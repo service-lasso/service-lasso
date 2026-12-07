@@ -60,9 +60,9 @@ export function operatorTerminalCursor(query: URLSearchParams): number {
 }
 export function operatorTerminalInput(input: unknown): Buffer {
   const { dataBase64 } = operatorTerminalBody(input, ["dataBase64"]);
-  if (typeof dataBase64 !== "string" || dataBase64.length > 87_384 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(dataBase64)) refused("invalid_request", 400);
+  if (typeof dataBase64 !== "string" || dataBase64.length > 64_000 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(dataBase64)) refused("invalid_request", 400);
   const bytes = Buffer.from(dataBase64, "base64");
-  if (bytes.length === 0 || bytes.length > 65_536 || bytes.toString("base64") !== dataBase64) refused("invalid_request", 400);
+  if (bytes.length === 0 || bytes.length > 48_000 || bytes.toString("base64") !== dataBase64) refused("invalid_request", 400);
   return bytes;
 }
 
@@ -101,7 +101,7 @@ export class OperatorTerminalLeases {
     this.prune();
     if (!token || !/^[A-Za-z0-9_-]{43}$/u.test(token)) refused("authentication_required", 401);
     const viewer = this.viewers.get(digest(token).toString("hex"));
-    if (!viewer || Object.keys(identity).some(key => identity[key as keyof OperatorTerminalIdentity] !== viewer.identity[key as keyof OperatorTerminalIdentity])) refused("permission_denied", 403);
+    if (!viewer || identity.actorId !== viewer.identity.actorId || identity.clientId !== viewer.identity.clientId || identity.serviceId !== viewer.identity.serviceId || identity.generation !== viewer.identity.generation) refused("permission_denied", 403);
     const snapshot = this.current(identity);
     if (!snapshot || snapshot.expired || snapshot.sessionId !== viewer.sessionId) refused("binding_stale", 409);
     return { viewer, snapshot };
@@ -111,7 +111,7 @@ export class OperatorTerminalLeases {
     const snapshot = this.current(identity);
     return { serviceId: identity.serviceId, sessionId: snapshot?.sessionId ?? null, generation: identity.generation,
       availability: { supported: snapshot !== null, available: snapshot?.available === true && !snapshot.expired,
-        reasonCode: snapshot?.available && !snapshot.expired ? null : "not_running" },
+        reasonCode: snapshot?.available && !snapshot.expired ? null : snapshot ? "dependency_blocked" : "unsupported_capability" },
       rows: snapshot?.rows ?? 24, cols: snapshot?.cols ?? 80, sequence: snapshot?.sequence ?? 0,
       closed: snapshot?.closed ?? true, readOnly: true,
       inputAllowed: snapshot?.available === true && !snapshot.readOnly && !snapshot.expired };

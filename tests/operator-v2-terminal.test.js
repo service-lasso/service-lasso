@@ -6,7 +6,7 @@ const identity = { actorId: 'owner', clientId: 'tui', serviceId: 'echo', generat
 function fixture() {
   let now = Date.now();
   let state = { sessionId: 'session-one', available: true, rows: 24, cols: 80, readOnly: false,
-    sequence: 2, retainedStart: 1, nextSequence: 2, frames: [{ sequence: 1, dataBase64: 'aGk=' }, { sequence: 2, dataBase64: 'Cg==' }],
+    sequence: 2, retainedStart: 1, nextSequence: 2, frames: [{ sequence: 1, dataBase64Parts: ['aGk='] }, { sequence: 2, dataBase64Parts: ['Cg=='] }],
     gap: false, legacyControlled: false, closed: false, expired: false, expiresAt: now + 8 * 60 * 60_000 };
   const writes = [], sizes = [];
   let reserved = null;
@@ -96,8 +96,8 @@ test('TR-3 closed request and cursor grammars reject coercion, unsafe limits and
   for (const input of [null, [], { unknown: true }]) refusal(() => operatorTerminalBody(input, []), 'invalid_request');
   for (const query of ['after=1x', 'after=-1', 'after=01', 'after=9007199254740992', 'after=1&after=2', 'after=0&other=1']) refusal(() => operatorTerminalCursor(new URLSearchParams(query)), 'invalid_request');
   assert.equal(operatorTerminalCursor(new URLSearchParams('after=0')), 0);
-  for (const dataBase64 of ['', 'ZQ', 'Zh==', 'ZQ==\n', 'Z===', Buffer.alloc(65_537).toString('base64')]) refusal(() => operatorTerminalInput({ dataBase64 }), 'invalid_request');
-  assert.equal(operatorTerminalInput({ dataBase64: Buffer.alloc(65_536).toString('base64') }).length, 65_536);
+  for (const dataBase64 of ['', 'ZQ', 'Zh==', 'ZQ==\n', 'Z===', Buffer.alloc(48_001).toString('base64')]) refusal(() => operatorTerminalInput({ dataBase64 }), 'invalid_request');
+  assert.equal(operatorTerminalInput({ dataBase64: Buffer.alloc(48_000).toString('base64') }).length, 48_000);
   const f = fixture(), reader = f.owner.attach(identity);
   refusal(() => f.owner.output(identity, reader.leaseToken, 3), 'invalid_request');
 });
@@ -111,7 +111,7 @@ test('TR-1 closed metadata and refusals omit backend private values and lease cr
   catch (error) { assert.doesNotMatch(error.message, /PRIVATE|terminal-plan|terminal-confirm/); }
 });
 
-test('TR-2 legacy controller blocks a new grant and disposal releases reservations', () => {
+test('TR-2 legacy controller blocks a new grant and detach releases reservations', () => {
   const f = fixture(), reader = f.owner.attach(identity);
   f.state.legacyControlled = true;
   refusal(() => f.owner.preview(identity, reader.leaseToken), 'dependency_blocked');
@@ -121,4 +121,14 @@ test('TR-2 legacy controller blocks a new grant and disposal releases reservatio
   const next = f.owner.attach(identity);
   assert.ok(f.enable(next.leaseToken).controllerToken);
   refusal(() => f.owner.input(identity, reader.leaseToken, grant.controllerToken, { dataBase64: 'ZQ==' }), 'permission_denied');
+});
+
+
+test('TR-2 runtime disposal revokes every lease and releases its controller', () => {
+  const f = fixture(), reader = f.owner.attach(identity);
+  f.enable(reader.leaseToken);
+  f.owner.dispose();
+  refusal(() => f.owner.output(identity, reader.leaseToken, 0), 'permission_denied');
+  const next = f.owner.attach(identity);
+  assert.ok(f.enable(next.leaseToken).controllerToken);
 });

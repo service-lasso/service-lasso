@@ -17,7 +17,7 @@ legacy terminal bearer. Explicit input can never override a manifest readOnly.
 
 TR-3. Reject unknown fields, noncanonical base64, invalid or unsafe cursors,
 wrong credentials, changed actors/sessions/generations and remote peers before
-stdin or resize. Input is bounded to 64 KiB. Audit only event/count metadata;
+stdin or resize. Input is bounded to 48,000 decoded bytes. Audit only event/count metadata;
 never terminal data, lease secrets, confirmation phrases or raw errors. Leases,
 output and transient approvals never enter durable operation or profile storage.
 
@@ -51,9 +51,10 @@ base64url, stored only as hashes. Metadata never includes either token.
 - POST /attach accepts exactly `{}`. It returns serviceId, sessionId, generation,
   leaseToken, readOnly:true, ISO expiresAt, rows and cols.
 - GET /output permits only optional `after`, a canonical safe nonnegative integer.
-  It returns serviceId, sessionId, generation, frames with sequence/dataBase64,
+  It returns serviceId, sessionId, generation, frames with sequence/dataBase64Parts,
   sequence (the continuation position), retainedStart, gap, closed, rows and cols.
-  A page contains at most 16 frames and 64 KiB decoded bytes. A cursor ahead of
+  Each frame preserves one native helper sequence and splits canonical base64
+  into parts of at most 4096 characters. A page contains at most 16 frames and 64 KiB decoded bytes. A cursor ahead of
   the retained session is refused. Every read is session/lease-bound.
 - POST /input/preview accepts exactly `{}` and returns serviceId/sessionId/
   generation, actionId terminal_input_enable, planId, finite effects,
@@ -63,7 +64,7 @@ base64url, stored only as hashes. Metadata never includes either token.
   The one-use match returns serviceId/sessionId/generation, controllerToken,
   readOnly:false and ISO expiresAt. It is capped by the reader expiry and five
   minutes. Exclusivity includes the legacy v1 writable attachment.
-- POST /input accepts exactly dataBase64, canonical padded base64 of 1..65536
+- POST /input accepts exactly dataBase64, canonical padded base64 of 1..48000
   bytes. Return serviceId/accepted:true/byteLength. POST /resize accepts exactly
   integer rows/cols, each 1..1000, and returns serviceId/resized:true/rows/cols.
 - POST /input/disable and /detach accept exactly `{}` and return respectively

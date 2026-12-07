@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { startApiServer } from '../dist/server/index.js';
+import { PTY_HELPER_RELEASE } from './pty-helper-release.mjs';
+import { OperatorTerminalLeases } from '../dist/server/operator-v2-terminal.js';
+import { attachTerminalSession, inspectTerminalSession, hasManagedProcess } from '../dist/runtime/execution/supervisor.js';
+
+// This proof is deliberately an owned native integration. HTTP route admission
+// is covered independently; every displayed byte comes from the published Echo
+// binary running under the pinned native PTY helper.
+const helperPath = process.env.SERVICE_LASSO_PTY_HELPER;
+assert.ok(helperPath, 'An explicit published native PTY helper is required for this proof.');
+const helperPin = PTY_HELPER_RELEASE.assets.find(asset => asset.platform === `${process.platform}-${process.arch}`);
+assert.ok(helperPin, 'The native proof platform must have a pinned helper.');
+const helperSha256 = createHash('sha256').update(await readFile(helperPath)).digest('hex');
+assert.equal(helperSha256, helperPin.sha256, 'Published helper checksum differs.');
+const root = await mkdtemp(path.join(os.tmpdir(), 'service-lasso-v2-terminal-'));
+const serviceId = 'echo-v2-terminal';
+const servicesRoot = path.join(root, 'services');
+const serviceRoot = path.join(servicesRoot, serviceId);
+await mkdir(serviceRoot, { recursive: true });
+const prior = new Map(['SERVICE_LASSO_INSTANCE_REGISTRY_PATH', 'SERVICE_LASSO_HOST_PORT_REGISTRY_PATH'].map(key => [key, process.env[key]]));
+process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = path.join(root, 'instances.json');
+process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH = path.join(root, 'ports.json');
+const source = { type: 'github-release', repo: 'service-lasso/lasso-echoservice', tag: '2026.10.28-75d046b' };
+const assets = {
+  linux: { assetName: 'echo-service-linux.tar.gz', archiveType: 'tar.gz', args: ['-tui'], command: './echo-service', sha256: '1ef3c0e61e7450d3eadfbbb62e87ecd50693b964b82e304fae014ce93425b078' },
+  darwin: { assetName: 'echo-service-darwin.tar.gz', archiveType: 'tar.gz', args: ['-tui'], command: './echo-service', sha256: '26a1434df861ca1de0a403f2d74dfda70d9b685cc1cce089716f534828230cd1' },
+  win32: { assetName: 'echo-service-win32.zip', archiveType: 'zip', args: ['-tui'], command: './echo-service.exe', sha256: '866a633a0d2c6e95a095a72db39f5b86504f4ae48fe925452def03a7c3a48481' },
+};
+await writeFile(path.join(serviceRoot, 'service.json'), JSON.stringify({ id: serviceId, name: 'Echo terminal native proof', description: 'Owned published native terminal acceptance fixture.', version: '0.1.0', enabled: true, autostart: false,
+  terminal: { enabled: true, rows: 32, cols: 120 }, args: ['-tui'],
+  env: { ECHO_PORT: '0', ECHO_HTTP_HEALTH_PORT: '0', ECHO_TCP_PORT: '0', ECHO_FASTCGI_PORT: '0', ECHO_LOG_PATH: '${SERVICE_ROOT}/runtime/echo.log', ECHO_STATE_PATH: '${SERVICE_ROOT}/runtime/state.json', ECHO_DB_PATH: '${SERVICE_ROOT}/runtime/echo.sqlite' },
+  artifact: { kind: 'archive', source, platforms: assets }, healthchecks: [{ id: 'process-health', type: 'process' }],
+}));
+const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(root, 'workspace'), noAutostart: true });
+const leases = new OperatorTerminalLeases();
+const identity = { actorId: 'native-proof', clientId: 'native-proof', serviceId, generation: runtime.generationId };
+const checks = [];
+let raw = '', cursor = 0;
+const record = (name, detail = {}) => { checks.push({ name, pass: true, ...detail }); console.log(JSON.stringify(checks.at(-1))); };
+async function lifecycle(action) {
+  const response = await fetch(`${runtime.url}/api/services/${serviceId}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+  assert.equal(response.status, 200, `${action} failed`);
+  const result = await response.json(); assert.notEqual(result.result?.ok, false, `${action} did not succeed`);
+}
+async function wait(predicate, label) {
+  const deadline = Date.now() + 25_000;
+  while (Date.now() < deadline) { if (await predicate()) return; await new Promise(resolve => setTimeout(resolve, 100)); }
+  throw new Error(`Native terminal checkpoint failed: ${label}`);
+}
+let reader;
+function poll() {
+  const page = leases.output(identity, reader.leaseToken, cursor);
+  for (const frame of page.frames) raw += Buffer.from(frame.dataBase64Parts.join(''), 'base64').toString('utf8');
+  cursor = page.sequence;
+  assert.ok(page.frames.every(frame => frame.dataBase64Parts.every(part => part.length <= 4096)));
+  assert.ok(page.frames.length <= 16); assert.ok(page.frames.reduce((sum, frame) => sum + Buffer.from(frame.dataBase64Parts.join(''), 'base64').length, 0) <= 65_536);
+  return page;
+}
+try {
+  await lifecycle('install'); await lifecycle('config'); await lifecycle('start');
+  reader = leases.attach(identity);
+  await wait(() => { poll(); return raw.includes('Echo Service TUI') && raw.includes('recent events'); }, 'published dashboard');
+  record('published-dashboard');
+  assert.throws(() => leases.input(identity, reader.leaseToken, null, { dataBase64: 'ZQ==' }), error => error.code === 'permission_denied');
+  assert.throws(() => leases.resize(identity, reader.leaseToken, null, { rows: 24, cols: 80 }), error => error.code === 'permission_denied');
+  record('read-only-denial');
+  const preview = leases.preview(identity, reader.leaseToken);
+  const control = leases.enable(identity, reader.leaseToken, { planId: preview.planId, confirmationId: preview.confirmation.id, confirmationResponse: preview.confirmation.phraseKey });
+  assert.equal(attachTerminalSession(serviceId).code, 'controlled');
+  record('exclusive-confirmed-control');
+  leases.input(identity, reader.leaseToken, control.controllerToken, { dataBase64: 'ZQ==' });
+  await wait(() => { poll(); return raw.includes('tui-echo'); }, 'real e event'); record('real-input-event');
+  leases.resize(identity, reader.leaseToken, control.controllerToken, { rows: 24, cols: 80 });
+  assert.equal(inspectTerminalSession(serviceId).cols, 80); record('resize-80x24');
+  leases.resize(identity, reader.leaseToken, control.controllerToken, { rows: 32, cols: 120 });
+  assert.equal(inspectTerminalSession(serviceId).cols, 120); record('resize-120x32');
+  leases.input(identity, reader.leaseToken, control.controllerToken, { dataBase64: 'cQ==' });
+  await wait(() => !hasManagedProcess(serviceId), 'clean q exit');
+  const final = poll(); assert.equal(final.closed, true); record('closed-final-output');
+  const priorReader = reader;
+  await lifecycle('start');
+  assert.throws(() => leases.output(identity, priorReader.leaseToken, 0), error => error.code === 'permission_denied');
+  reader = leases.attach(identity); assert.notEqual(reader.sessionId, control.sessionId);
+  assert.throws(() => leases.input(identity, reader.leaseToken, control.controllerToken, { dataBase64: 'ZQ==' }), error => error.code === 'permission_denied');
+  leases.detach(identity, reader.leaseToken); reader = null;
+  assert.equal(hasManagedProcess(serviceId), true); record('replacement-revocation-and-detach');
+  await lifecycle('stop'); assert.equal(hasManagedProcess(serviceId), false); record('owned-process-shutdown');
+} finally {
+  leases.dispose();
+  await runtime.stop();
+  for (const [key, value] of prior) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+  const receipt = { helperSha256, source: source.tag, platform: process.platform, checks, terminalOutputSha256: createHash('sha256').update(raw).digest('hex'), outputBytes: Buffer.byteLength(raw) };
+  await writeFile(path.join(root, 'receipt.json'), JSON.stringify(receipt, null, 2));
+  console.log(JSON.stringify({ evidenceRoot: root, checks: checks.length }));
+}

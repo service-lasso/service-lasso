@@ -2056,24 +2056,27 @@ export function releaseOperatorTerminalController(serviceId: string, sessionId: 
 
 /** Closed snapshot used by authenticated operator leases. The session ID changes
  * on every managed terminal start, including restarts under the same service. */
-export function readOperatorTerminalSnapshot(serviceId: string, after = 0) {
+export function readOperatorTerminalSnapshot(serviceId: string, after?: number) {
   const inspection = inspectTerminalSession(serviceId);
   const session = terminalSessions.get(serviceId);
   if (!session) return null;
   let bytes = 0;
-  const frames: Array<{ sequence: number; dataBase64: string }> = [];
-  for (const chunk of session.chunks) {
-    if (chunk.sequence <= after) continue;
+  const frames: Array<{ sequence: number; dataBase64Parts: string[] }> = [];
+  for (const chunk of after === undefined ? [] : session.chunks) {
+    if (chunk.sequence <= after!) continue;
     if (frames.length >= 16 || bytes + chunk.data.byteLength > 64 * 1024) break;
-    frames.push({ sequence: chunk.sequence, dataBase64: chunk.data.toString("base64") });
+    const encoded = chunk.data.toString("base64");
+    const dataBase64Parts: string[] = [];
+    for (let offset = 0; offset < encoded.length; offset += 4096) dataBase64Parts.push(encoded.slice(offset, offset + 4096));
+    frames.push({ sequence: chunk.sequence, dataBase64Parts });
     bytes += chunk.data.byteLength;
   }
   const retainedStart = session.chunks[0]?.sequence ?? session.sequence + 1;
   return { sessionId: session.sessionId, available: inspection.available,
     rows: session.rows, cols: session.cols, readOnly: session.readOnly,
     sequence: session.sequence, frames, retainedStart,
-    nextSequence: frames.at(-1)?.sequence ?? after,
-    gap: after < retainedStart - 1, closed: session.closed,
+    nextSequence: frames.at(-1)?.sequence ?? after ?? 0,
+    gap: after !== undefined && after < retainedStart - 1, closed: session.closed,
     legacyControlled: session.token !== null,
     expired: terminalExpiry(session) !== null, expiresAt: session.startedAt + session.maxSessionMs };
 }
