@@ -74,7 +74,7 @@ export function buildOperatorV2FleetOperation(input: McpOperationPublicRecord) {
 export function projectOperatorV2Recovery(history: ServiceRecoveryHistoryState) {
   return history.events.slice(-100).reverse().map(event => {
     const hasSteps = event.kind === "doctor" || event.kind === "hook";
-    return { kind: event.kind, at: event.at, status: event.kind === "monitor" ? "observed" : event.ok ? "succeeded" : "failed",
+    return { kind: event.kind, at: new Date(event.at).toISOString(), status: event.kind === "monitor" ? "observed" : event.ok ? "succeeded" : "failed",
       phase: event.kind === "hook" ? (["preRestart", "postRestart", "preUpgrade", "postUpgrade", "rollback", "onFailure"].includes(event.phase) ? event.phase : "hook") : null,
       stepCount: hasSteps ? event.steps.length : 0,
       failedSteps: hasSteps ? event.steps.filter(step => !step.ok).length : 0,

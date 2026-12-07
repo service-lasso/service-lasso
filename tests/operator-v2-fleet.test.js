@@ -64,7 +64,10 @@ test('fleet and recovery public DTOs admit finite inputs and omit private histor
   }
   const rows = projectOperatorV2Recovery({ events: [{ kind: 'doctor', at: '2026-12-07T00:00:00Z', ok: false, blocked: true,
     steps: [{ ok: false, command: 'DOCTOR_PRIVATE_CANARY', stdout: '/private/token', stderr: 'secret=password' }] }] });
-  assert.deepEqual(rows, [{ kind: 'doctor', at: '2026-12-07T00:00:00Z', status: 'failed', phase: null, stepCount: 1, failedSteps: 1, blocked: true }]);
+  assert.deepEqual(rows, [{ kind: 'doctor', at: '2026-12-07T00:00:00.000Z', status: 'failed', phase: null, stepCount: 1, failedSteps: 1, blocked: true }]);
+  const commented = projectOperatorV2Recovery({ events: [{ kind: 'restart', at: '2026-12-07 (DOCTOR_PRIVATE_CANARY)', ok: true }] });
+  assert.equal(commented[0].at, '2026-12-07T00:00:00.000Z');
+  assert.doesNotMatch(JSON.stringify(commented), /DOCTOR_PRIVATE_CANARY/);
 });
 
 test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses stale approval and replays durable operations', async () => {
