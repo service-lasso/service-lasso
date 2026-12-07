@@ -147,6 +147,8 @@ interface StoredOperation {
    * Older records without it may be read for recovery, but never replayed.
    */
   requestFingerprint: string | null;
+  /** Only new v2 fleet claims retain their reviewed dependency order. */
+  targetOrder?: "dependency";
   pendingTerminal: PendingTerminal | null;
 }
 
@@ -281,6 +283,7 @@ export class McpOperationService {
     action: McpGuardedActionName;
     targetIds: string[];
     cancellationSupported: boolean;
+    preserveTargetOrder?: boolean;
     guardedExecutionId?: string | null;
     /** Validated action-and-parameters fingerprint for an HTTP claim. */
     requestFingerprint?: string | null;
@@ -316,7 +319,7 @@ export class McpOperationService {
     }
     const operationId = `mcp-operation-${randomUUID()}`;
     const correlationId = `mcp-operation-correlation-${randomUUID()}`;
-    const targetIds = normalizeTargets(input.targetIds, input.action.startsWith("runtime_"));
+    const targetIds = normalizeTargets(input.targetIds, input.preserveTargetOrder === true);
     const record: StoredOperation = {
       operationId,
       actorId: storedIdentity(authorization.actor.actorId, "actor"),
@@ -332,6 +335,7 @@ export class McpOperationService {
       completedAt: null,
       expiresAt: new Date(createdAt.getTime() + this.retentionMs).toISOString(),
       targetIds,
+      ...(input.preserveTargetOrder ? { targetOrder: "dependency" as const } : {}),
       correlationId,
       cancellationSupported: input.cancellationSupported,
       outcome: null,
@@ -640,7 +644,7 @@ export class McpOperationService {
     let lastProgressPersistedAt = Date.now();
     try {
       response = await execute(controller.signal, async (update) => {
-        const normalizedTargets = update.targetIds ? normalizeTargets(update.targetIds, initial.action.startsWith("runtime_")) : null;
+        const normalizedTargets = update.targetIds ? normalizeTargets(update.targetIds, initial.targetOrder === "dependency") : null;
         const targetsChanged = normalizedTargets !== null && !sameTargets(normalizedTargets, initial.targetIds);
         if (!targetsChanged && Date.now() - lastProgressPersistedAt < 5_000) return;
         await this.updateRecord(initial.operationId, (record) => {
@@ -655,7 +659,7 @@ export class McpOperationService {
         if (normalizedTargets) initial.targetIds = normalizedTargets;
         lastProgressPersistedAt = Date.now();
       }, initial.correlationId);
-      const completedTargets = normalizeTargets(response?.preflight.targets ?? initial.targetIds, initial.action.startsWith("runtime_"));
+      const completedTargets = normalizeTargets(response?.preflight.targets ?? initial.targetIds, initial.targetOrder === "dependency");
       if (!sameTargets(completedTargets, initial.targetIds)) {
         await this.updateRecord(initial.operationId, (record) => {
           record.targetIds = completedTargets;
@@ -1184,6 +1188,7 @@ function parseStoredOperation(raw: unknown): StoredOperation {
     new Set(record.targetIds).size !== record.targetIds.length ||
     typeof record.correlationId !== "string" || !/^mcp-operation-correlation-[0-9a-f-]{36}$/u.test(record.correlationId) ||
     typeof record.cancellationSupported !== "boolean" ||
+    !(record.targetOrder === undefined || record.targetOrder === "dependency" && (record.action === "runtime_start_all" || record.action === "runtime_stop_all")) ||
     !(record.outcome === null || (typeof record.outcome === "string" && ["succeeded", "failed", "cancelled", "skipped", "unknown_after_crash"].includes(record.outcome))) ||
     typeof record.runnerPid !== "number" || !Number.isSafeInteger(record.runnerPid) || record.runnerPid <= 0 ||
     typeof record.runnerInstanceId !== "string" || !/^[0-9a-f-]{36}$/u.test(record.runnerInstanceId) ||

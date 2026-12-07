@@ -9,8 +9,12 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
 import { getLifecycleState, resetLifecycleState } from '../dist/runtime/lifecycle/store.js';
 import { readAuditEvents } from '../dist/runtime/audit/store.js';
-import { operatorV2FleetBody, projectOperatorV2Recovery } from '../dist/server/operator-v2-fleet.js';
-import { makeTempServicesRoot, writeExecutableFixtureService } from './test-helpers.js';
+import { operatorV2FleetBody, projectOperatorV2Recovery, buildOperatorV2FleetOperation } from '../dist/server/operator-v2-fleet.js';
+import { makeTempServicesRoot, writeExecutableFixtureService, ensureTestSecretsBrokerReady } from './test-helpers.js';
+import { writeLocalOperatorAuthState, acknowledgeLocalOperatorFirstRun } from '../dist/runtime/auth/local-auth-store.js';
+import { requestLocalTuiSession } from '../dist/runtime/auth/local-tui-session.js';
+import { readPrivateJson, writePrivateJson } from '../dist/runtime/security/private-json.js';
+import { guardedActionStatePath } from '../dist/runtime/operator/mcp-guarded-actions.js';
 
 const remoteViewer = { 'x-service-lasso-internal-proxy': 'serviceadmin', 'x-service-lasso-proxy': 'serviceadmin',
   'x-service-lasso-trusted-ingress': 'serviceadmin-loopback', 'x-service-lasso-client-address': '192.0.2.1',
@@ -113,6 +117,8 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal(getLifecycleState('z-dependency').running, true); assert.equal(getLifecycleState('a-dependent').running, true);
     const replay = await accepted(runtime, 'runtime/execute', request);
     assert.equal(replay.operation.operationId, started.operationId);
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, expectedRevision: 'changed-revision' })).error.code, 'idempotency_conflict');
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, actionId: 'runtime_stop_all' })).error.code, 'idempotency_conflict');
     assert.equal((await accepted(runtime, `operations/${started.operationId}/cancel`, {})).status, 'too_late');
     const stopAvailable = await accepted(runtime, 'runtime/availability');
     const stopPreview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_stop_all', expectedRevision: stopAvailable.runtimeRevision });
@@ -169,9 +175,107 @@ test('FR-4 real confirmed doctor has durable redacted history and survives recon
     assert.equal((await accepted(runtime, `operations/${acceptance.operation.operationId}`)).operation.status, 'succeeded');
     assert.equal((await accepted(runtime, 'services/recovery-fixture/execute', request)).operation.operationId, acceptance.operation.operationId);
     assert.equal((await call(runtime, 'services/recovery-fixture/execute', { ...request, idempotencyKey: 'doctor-old-preview-new-key' })).status, 409);
+    await writeFile(path.join(serviceRoot, '.state/recovery.json'), JSON.stringify({ serviceId: 'recovery-fixture', updatedAt: '2026-12-07T00:00:00Z', events: 'invalid' }));
+    assert.equal((await call(runtime, 'services/recovery-fixture/recovery')).status, 503);
     await writeFile(path.join(serviceRoot, '.state/recovery.json'), '{broken');
     assert.equal((await call(runtime, 'services/recovery-fixture/recovery')).status, 503);
   } finally {
     await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
   }
+});
+
+
+test('FR-2 runtime crash readback has an explicit scope and preserves empty and ordered targets', () => {
+  const input = { operationId: 'mcp-operation-test', action: 'runtime_stop_all', targetIds: [], status: 'unknown_after_crash',
+    phase: 'unknown_after_crash', outcome: 'unknown_after_crash', correlationId: 'correlation', createdAt: 'at', updatedAt: 'at', expiresAt: 'later', cancellationSupported: false };
+  assert.deepEqual(buildOperatorV2FleetOperation(input), { scope: 'runtime', operationId: input.operationId, actionId: input.action,
+    targets: [], status: input.status, phase: input.phase, outcome: input.outcome, correlationId: input.correlationId,
+    createdAt: input.createdAt, updatedAt: input.updatedAt, expiresAt: input.expiresAt, cancellationSupported: false });
+  assert.deepEqual(buildOperatorV2FleetOperation({ ...input, targetIds: ['z-parent', 'a-child'] }).targets, ['z-parent', 'a-child']);
+  const service = buildOperatorV2FleetOperation({ ...input, action: 'service_stop', targetIds: ['service'] });
+  assert.equal(service.serviceId, 'service'); assert.equal('scope' in service, false);
+});
+
+test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries deny side effects', async () => {
+  resetLifecycleState();
+  const root = await makeTempServicesRoot('v2-fleet-oauth-');
+  const restore = isolateRegistries(root.tempRoot);
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwk = { ...await exportJWK(publicKey), kid: 'fleet-key', alg: 'RS256', use: 'sig' };
+  const jwks = createServer((_request, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ keys: [jwk] })); });
+  jwks.listen(0, '127.0.0.1'); await once(jwks, 'listening');
+  let runtime;
+  try {
+    await writeExecutableFixtureService(root.servicesRoot, 'oauth-fleet', { autostart: false,
+      doctor: { enabled: true, steps: [{ name: 'Check', command: process.execPath, args: ['-e', 'process.exit(0)'] }] } });
+    const env = { SERVICE_LASSO_MCP_MODE: 'guarded', SERVICE_LASSO_MCP_OAUTH_ISSUER: 'https://fleet.example',
+      SERVICE_LASSO_MCP_OAUTH_JWKS_URI: `http://127.0.0.1:${jwks.address().port}/jwks`, SERVICE_LASSO_MCP_RESOURCE_URI: 'https://fleet.example/api/mcp', SERVICE_LASSO_MCP_OAUTH_AUDIENCE: 'fleet-fixture' };
+    runtime = await startApiServer({ port: 0, ...root, autostart: false, mcpHttpIdentity: { env } });
+    const adminScopes = 'service-lasso:read service-lasso:logs:read service-lasso:lifecycle:write service-lasso:config:write service-lasso:update:write service-lasso:runtime:admin';
+    const token = async (scope, actor = 'fleet-owner', client = 'fleet-client') => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: client, scope }).setProtectedHeader({ alg: 'RS256', kid: 'fleet-key' })
+      .setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER).setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey) });
+    const observer = await token('service-lasso:read');
+    const operator = await token('service-lasso:read service-lasso:lifecycle:write');
+    const admin = await token(adminScopes);
+    const denied = await accepted(runtime, 'runtime/availability', undefined, observer);
+    assert.ok(denied.capabilities.every(row => row.availability.reasonCode === 'permission_denied'));
+    assert.equal((await call(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: denied.runtimeRevision }, observer)).status, 403);
+    assert.ok((await accepted(runtime, 'runtime/availability', undefined, operator)).capabilities.every(row => row.availability.reasonCode === 'permission_denied'));
+    assert.equal((await call(runtime, 'services/oauth-fleet/recovery', undefined, operator)).status, 403);
+    const availability = await accepted(runtime, 'runtime/availability', undefined, admin);
+    assert.equal(availability.capabilities[0].availability.available, true);
+    const preview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: availability.runtimeRevision }, admin);
+    const request = execution(preview, 'oauth-fleet-key');
+    assert.equal((await call(runtime, 'runtime/execute', request, await token(adminScopes, 'another-actor'))).status, 409);
+    assert.equal((await call(runtime, 'runtime/execute', request, await token(adminScopes, 'fleet-owner', 'another-client'))).status, 409);
+    const statePath = guardedActionStatePath(root.workspaceRoot);
+    const state = await readPrivateJson(root.workspaceRoot, statePath);
+    state.confirmations.find(row => row.id === request.confirmationId).expiresAt = '2000-01-01T00:00:00.000Z';
+    await writePrivateJson(root.workspaceRoot, statePath, state);
+    assert.equal((await call(runtime, 'runtime/execute', request, admin)).status, 409);
+    assert.equal(getLifecycleState('oauth-fleet').running, false);
+    const spoofed = await accepted(runtime, 'runtime/availability', undefined, { ...observer, 'x-service-lasso-admin-token': 'spoofed-admin' });
+    assert.ok(spoofed.capabilities.every(row => row.availability.reasonCode === 'permission_denied'));
+    assert.equal((await call(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: spoofed.runtimeRevision }, { ...observer, 'x-service-lasso-admin-token': 'spoofed-admin' })).status, 403);
+    const audit = await readAuditEvents({ workspaceRoot: root.workspaceRoot });
+    assert.ok(audit.events.some(row => row.action === 'mcp.action.denied'));
+    assert.ok(!audit.events.some(row => row.action === 'mcp.operation.started'));
+  } finally {
+    await runtime?.stop(); const closed = once(jwks, 'close'); jwks.close(); jwks.closeAllConnections?.(); await closed;
+    restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+  }
+});
+
+
+test('FR-1 automatic OS-private local session admits confirmed fleet work and rejects forwarded reuse', { skip: process.platform !== 'linux' }, async () => {
+  resetLifecycleState();
+  const root = await makeTempServicesRoot('v2-fleet-private-session-');
+  const restore = isolateRegistries(root.tempRoot);
+  let runtime;
+  try {
+    await writeExecutableFixtureService(root.servicesRoot, 'private-session-service', { autostart: false });
+    runtime = await startApiServer({ port: 0, ...root, autostart: false });
+    const binding = { workspaceRoot: root.workspaceRoot, servicesRoot: root.servicesRoot, generationId: runtime.generationId, origin: new URL(runtime.url).origin };
+    await assert.rejects(requestLocalTuiSession(binding));
+    await ensureTestSecretsBrokerReady(root.workspaceRoot);
+    await writeLocalOperatorAuthState(root.workspaceRoot, { token: 'fixture-owner-token-never-transferred', password: 'fixture-owner-password', credentialsAcknowledged: false });
+    await assert.rejects(requestLocalTuiSession(binding));
+    await acknowledgeLocalOperatorFirstRun(root.workspaceRoot);
+    const token = await requestLocalTuiSession(binding);
+    assert.notEqual(token, 'fixture-owner-token-never-transferred');
+    const headers = { authorization: `Bearer ${token}` };
+    const availability = await accepted(runtime, 'runtime/availability', undefined, headers);
+    assert.equal(availability.capabilities[0].availability.available, true);
+    const preview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: availability.runtimeRevision }, headers);
+    const denied = await call(runtime, 'runtime/execute', execution(preview, 'private-session-start'), { ...headers, forwarded: 'for=192.0.2.1' });
+    assert.ok(denied.status >= 400);
+    assert.equal(getLifecycleState('private-session-service').running, false);
+    const acceptance = await accepted(runtime, 'runtime/execute', execution(preview, 'private-session-start'), headers);
+    assert.equal((await waitOperation(runtime, acceptance.operation.operationId, headers)).status, 'succeeded');
+    const stopAvailability = await accepted(runtime, 'runtime/availability', undefined, headers);
+    const stopPreview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_stop_all', expectedRevision: stopAvailability.runtimeRevision }, headers);
+    const stopped = await accepted(runtime, 'runtime/execute', execution(stopPreview, 'private-session-stop'), headers);
+    assert.equal((await waitOperation(runtime, stopped.operation.operationId, headers)).status, 'succeeded');
+    assert.equal(getLifecycleState('private-session-service').running, false);
+  } finally { await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true }); }
 });

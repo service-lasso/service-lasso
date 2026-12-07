@@ -43,13 +43,11 @@ import { createOperatorNotificationsResponse } from "./routes/operator-notificat
 import {
   buildOperatorV2Detail,
   buildOperatorV2Discovery,
-  buildOperatorV2Cancel,
   buildOperatorV2LifecycleAvailabilityFromActions,
   buildOperatorV2LifecycleAvailabilityReady,
   buildOperatorV2Operation,
   buildOperatorV2Preview,
   operatorV2Effects,
-  buildOperatorV2Readback,
   buildOperatorV2ServicesPage,
   operatorV2ActionFromPhrase,
   operatorV2ActionToGuarded,
@@ -5132,7 +5130,7 @@ async function routeRequestWithoutMutationCoordination(
       if (Object.keys(binding.parameters).length) throw new ApiError("binding_stale", 409, "The runtime preview parameters are invalid.");
       const parameters = { execute: true, idempotencyKey: body.idempotencyKey, confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse };
       const preflight = await preflightMcpGuardedActionExecution({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action, parameters, hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }) });
-      const submission = await operationService.submit({ authorization, action, targetIds: binding.targets,
+      const submission = await operationService.submit({ authorization, action, targetIds: binding.targets, preserveTargetOrder: true,
         cancellationSupported: false, guardedExecutionId: preflight.guardedExecutionId, requestFingerprint,
         alwaysAccept: true, deduplicateByGuardedExecution: true,
         execute: async (signal, reportProgress, correlationId) => invokeMcpGuardedAction({ workspaceRoot: config.workspaceRoot,
@@ -5164,13 +5162,13 @@ async function routeRequestWithoutMutationCoordination(
           const denied = error instanceof McpGuardedActionError && ["insufficient_scope", "insufficient_profile", "forbidden"].includes(error.code);
           availability = { supported: true, available: false, reasonCode: denied ? "permission_denied" : "source_unavailable" };
         }
-        const history = await projectionSource(readServiceRecoveryHistory(service));
+        const history = await projectionSource(readServiceRecoveryHistory(service, { strict: true }));
         writeJson(response, 200, operatorV2Envelope({ serviceId, definitionRevision: revision,
           generation: config.runtimeGenerationId ?? "generation-1", modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
           doctor: { id: "service_recovery_doctor", availability, requiredProfile: "operator",
             requiredScopes: ["service-lasso:read", "service-lasso:logs:read", "service-lasso:lifecycle:write"], confirmationPolicy: "required",
             bindingRequirements: ["definition_revision", "runtime_generation", "artifact_revision"], expectedRevision: availability.available ? revision : null },
-          history: projectionPage(projectOperatorV2Recovery(history), url.searchParams, projectionBinding) }, requestId));
+          history: { ...projectionPage(projectOperatorV2Recovery(history), url.searchParams, projectionBinding), truncated: history.events.length > 100 } }, requestId));
         return;
       }
       if (request.method === "GET" && pathParts.length === 6 &&

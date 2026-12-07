@@ -75,9 +75,9 @@ export function projectOperatorV2Recovery(history: ServiceRecoveryHistoryState) 
   return history.events.slice(-100).reverse().map(event => {
     const hasSteps = event.kind === "doctor" || event.kind === "hook";
     return { kind: event.kind, at: event.at, status: event.kind === "monitor" ? "observed" : event.ok ? "succeeded" : "failed",
-      phase: event.kind === "hook" ? (event.phase === "preStart" || event.phase === "postStart" || event.phase === "preStop" || event.phase === "postStop" ? event.phase : "hook") : null,
-      stepCount: hasSteps ? Math.min(event.steps.length, 100) : 0,
-      failedSteps: hasSteps ? Math.min(event.steps.filter(step => !step.ok).length, 100) : 0,
+      phase: event.kind === "hook" ? (["preRestart", "postRestart", "preUpgrade", "postUpgrade", "rollback", "onFailure"].includes(event.phase) ? event.phase : "hook") : null,
+      stepCount: hasSteps ? event.steps.length : 0,
+      failedSteps: hasSteps ? event.steps.filter(step => !step.ok).length : 0,
       blocked: hasSteps ? event.blocked : false };
   });
 }
