@@ -9270,7 +9270,13 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
       // service-lasso-durable-reconciliation-context.v1 error contract (503 reconciliation_context_unavailable).
       if ((pathname === "/api/operator/v2" || pathname.startsWith("/api/operator/v2/"))
         && pathname !== "/api/operator/v2/reconciliation-context") {
-        if (!response.writableEnded) writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
+        if (!response.writableEnded) {
+          if (error instanceof McpHttpPolicyError) {
+            if (error.wwwAuthenticate) response.setHeader("www-authenticate", error.wwwAuthenticate);
+            if (error.retryAfterSeconds) response.setHeader("retry-after", String(error.retryAfterSeconds));
+          }
+          writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
+        }
         return;
       }
       const body = toApiErrorBody(error);

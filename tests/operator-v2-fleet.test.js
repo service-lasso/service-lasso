@@ -36,7 +36,7 @@ async function call(runtime, suffix, body, headers = {}) {
   assert.doesNotMatch(text, /DOCTOR_PRIVATE_CANARY|fixture-doctor\.mjs|stdout|stderr|command|serviceRoot/);
   const envelope = JSON.parse(text);
   assert.equal(envelope.contractVersion, 'service-lasso-operator.v2', text);
-  return { status: response.status, data: envelope.data, error: envelope.error };
+  return { status: response.status, data: envelope.data, error: envelope.error, headers: response.headers };
 }
 async function accepted(runtime, suffix, body, headers) {
   const result = await call(runtime, suffix, body, headers);
@@ -223,6 +223,7 @@ test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries de
       .setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER).setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey) });
     const badCredential = await call(runtime, 'runtime/availability', undefined, { authorization: 'Bearer invalid-credential' });
     assert.equal(badCredential.status, 401); assert.equal(badCredential.error.code, 'authentication_required');
+    assert.match(badCredential.headers.get('www-authenticate'), /^Bearer /);
     const observer = await token('service-lasso:read');
     const operator = await token('service-lasso:read service-lasso:lifecycle:write');
     const admin = await token(adminScopes);
