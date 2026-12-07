@@ -39,7 +39,7 @@ await writeFile(path.join(serviceRoot, 'service.json'), JSON.stringify({ id: ser
 const ringId = 'terminal-ring-proof';
 const ringRoot = path.join(servicesRoot, ringId);
 await mkdir(ringRoot);
-await writeFile(path.join(ringRoot, 'ring.mjs'), `process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write('x'.repeat(400000)+'RING_END');process.stdin.on('data',bytes=>{if(bytes.includes(113)){process.stdout.write('FINAL_FRAME');process.exit(0)}});`);
+await writeFile(path.join(ringRoot, 'ring.mjs'), `process.stdin.setRawMode(true);process.stdin.resume();const ready=new Promise(resolve=>process.stdout.write('x'.repeat(400000)+'RING_END',resolve));process.stdin.on('data',bytes=>{if(bytes.includes(113))ready.then(()=>process.stdout.write('FINAL_FRAME',()=>process.exit(0)))});`);
 await writeFile(path.join(ringRoot, 'service.json'), JSON.stringify({ id: ringId, name: 'Terminal ring proof', description: 'Owned bounded native stream fixture.', version: '0.1.0', enabled: true, autostart: false,
   executable: process.execPath, args: [path.join(ringRoot, 'ring.mjs')], terminal: { enabled: true } }));
 const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(root, 'workspace'), noAutostart: true });
@@ -118,7 +118,7 @@ try {
   identity = { ...identity, serviceId: ringId };
   cursor = 0; raw = '';
   reader = leases.attach(identity);
-  await wait(() => leases.metadata(identity).sequence >= 10, 'ring output readiness');
+  await wait(() => readOperatorTerminalSnapshot(ringId).retainedStart > 1, 'actual ring eviction readiness');
   assert.deepEqual(readOperatorTerminalSnapshot(ringId).frames, []);
   const first = poll(); assert.equal(first.gap, true); assert.ok(first.retainedStart > 1);
   assert.ok(Buffer.byteLength(raw) <= 65536);
@@ -136,7 +136,7 @@ try {
   record('ring-final-frame-and-clean-exit');
   await lifecycle('start', ringId);
   reader = leases.attach(identity);
-  await wait(() => leases.metadata(identity).sequence >= 10, 'second ring readiness');
+  await wait(() => Buffer.from(readTerminalOutput(ringId, 0).data, 'base64').includes(Buffer.from('RING_END')), 'complete second ring output');
   const actualNow = Date.now;
   try { Date.now = () => actualNow() + 16 * 60_000; readTerminalOutput(ringId, 0); }
   finally { Date.now = actualNow; }
