@@ -1,0 +1,177 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile, writeFile, rm, appendFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { once } from 'node:events';
+import { createServer, request as httpRequest } from 'node:http';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { startApiServer } from '../dist/server/index.js';
+import { getLifecycleState, resetLifecycleState } from '../dist/runtime/lifecycle/store.js';
+import { readAuditEvents } from '../dist/runtime/audit/store.js';
+import { operatorV2FleetBody, projectOperatorV2Recovery } from '../dist/server/operator-v2-fleet.js';
+import { makeTempServicesRoot, writeExecutableFixtureService } from './test-helpers.js';
+
+const remoteViewer = { 'x-service-lasso-internal-proxy': 'serviceadmin', 'x-service-lasso-proxy': 'serviceadmin',
+  'x-service-lasso-trusted-ingress': 'serviceadmin-loopback', 'x-service-lasso-client-address': '192.0.2.1',
+  'x-service-lasso-zitadel-user-id': 'fleet-viewer', 'x-service-lasso-zitadel-roles': 'viewer' };
+
+function isolateRegistries(root) {
+  const old = {};
+  for (const [key, name] of [['SERVICE_LASSO_INSTANCE_REGISTRY_PATH', 'instances.json'], ['SERVICE_LASSO_HOST_PORT_REGISTRY_PATH', 'ports.json']]) {
+    old[key] = process.env[key]; process.env[key] = path.join(root, name);
+  }
+  return () => { for (const [key, value] of Object.entries(old)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } };
+}
+
+async function call(runtime, suffix, body, headers = {}) {
+  const response = await fetch(`${runtime.url}/api/operator/v2/${suffix}`, {
+    ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }), headers: { 'content-type': 'application/json', ...headers },
+  });
+  const text = await response.text();
+  assert.doesNotMatch(text, /DOCTOR_PRIVATE_CANARY|fixture-doctor\.mjs|stdout|stderr|command|serviceRoot/);
+  const envelope = JSON.parse(text);
+  assert.equal(envelope.contractVersion, 'service-lasso-operator.v2', text);
+  return { status: response.status, data: envelope.data, error: envelope.error };
+}
+async function accepted(runtime, suffix, body, headers) {
+  const result = await call(runtime, suffix, body, headers);
+  assert.equal(result.status, 200, JSON.stringify(result)); return result.data;
+}
+async function waitOperation(runtime, id, headers) {
+  for (let count = 0; count < 150; count++) {
+    const { operation } = await accepted(runtime, `operations/${id}`, undefined, headers);
+    if (['succeeded', 'failed', 'skipped', 'cancelled', 'unknown_after_crash'].includes(operation.status)) return operation;
+    await delay(100);
+  }
+  assert.fail('durable fleet operation did not reach a terminal state');
+}
+function execution(preview, idempotencyKey) {
+  return { actionId: preview.actionId, planId: preview.planId, expectedRevision: preview.expectedRevision, idempotencyKey,
+    confirmationId: preview.confirmation.id, confirmationResponse: preview.confirmation.phraseKey };
+}
+
+// FR-1/2 closes every public mutation input and FR-4 excludes arbitrary history fields.
+test('fleet and recovery public DTOs admit finite inputs and omit private history', () => {
+  const valid = { actionId: 'runtime_start_all', expectedRevision: 'runtime-123' };
+  assert.deepEqual(operatorV2FleetBody(valid, false), valid);
+  for (const body of [{ ...valid, serviceId: 'fake' }, { ...valid, actionId: 'restartAll' }, { actionId: 'runtime_start_all' }, null, []]) {
+    assert.throws(() => operatorV2FleetBody(body, false), /required|invalid/);
+  }
+  const rows = projectOperatorV2Recovery({ events: [{ kind: 'doctor', at: '2026-12-07T00:00:00Z', ok: false, blocked: true,
+    steps: [{ ok: false, command: 'DOCTOR_PRIVATE_CANARY', stdout: '/private/token', stderr: 'secret=password' }] }] });
+  assert.deepEqual(rows, [{ kind: 'doctor', at: '2026-12-07T00:00:00Z', status: 'failed', phase: null, stepCount: 1, failedSteps: 1, blocked: true }]);
+});
+
+test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses stale approval and replays durable operations', async () => {
+  resetLifecycleState();
+  const root = await makeTempServicesRoot('v2-fleet-real-');
+  const restore = isolateRegistries(root.tempRoot);
+  const orderFile = path.join(root.tempRoot, 'observed-order.txt');
+  let runtime;
+  try {
+    // IDs deliberately sort opposite the dependency order.
+    for (const [id, dependencies] of [['z-dependency', []], ['a-dependent', ['z-dependency']]]) {
+      const { serviceRoot } = await writeExecutableFixtureService(root.servicesRoot, id, { depend_on: dependencies, autostart: false });
+      await writeFile(path.join(serviceRoot, 'runtime/fixture-service.mjs'), `import {appendFileSync} from 'node:fs';\nappendFileSync(${JSON.stringify(orderFile)}, 'start:${id}\\n');\nconst timer=setInterval(()=>{},1000);\nfunction stop(){appendFileSync(${JSON.stringify(orderFile)},'stop:${id}\\n');clearInterval(timer);process.exit(0)}\nprocess.on('SIGTERM',stop);process.on('SIGINT',stop);\n`);
+    }
+    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'fleet-generation-one', autostart: false });
+    const available = await accepted(runtime, 'runtime/availability');
+    assert.equal(available.capabilities.find(row => row.id === 'runtime_start_all').availability.available, true);
+    assert.equal(available.capabilities.find(row => row.id === 'runtime_stop_all').availability.available, false);
+    assert.equal((await call(runtime, 'runtime/availability?unexpected=1')).status, 400);
+    assert.ok((await call(runtime, 'runtime/availability', undefined, { origin: 'https://attacker.invalid' })).status >= 400);
+    const rebound = await new Promise((resolve, reject) => {
+      const request = httpRequest(`${runtime.url}/api/operator/v2/runtime/availability`, { headers: { host: 'attacker.invalid' } }, response => {
+        response.resume(); response.on('end', () => resolve(response.statusCode));
+      });
+      request.on('error', reject); request.end();
+    });
+    assert.equal(rebound, 403);
+    const preview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: available.runtimeRevision });
+    assert.equal(preview.scope, 'runtime'); assert.equal('serviceId' in preview, false);
+    assert.deepEqual(preview.targets, ['z-dependency', 'a-dependent']); assert.equal(preview.confirmation.required, true);
+    const request = execution(preview, 'fleet-first-start');
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, confirmationResponse: null })).status, 400);
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, confirmationResponse: 'confirm runtime-start-all wrong' })).status, 409);
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, planId: 'mcp-plan-wrong' })).status, 409);
+    assert.equal(getLifecycleState('z-dependency').running, false);
+    const staleScript = path.join(root.servicesRoot, 'a-dependent/runtime/fixture-service.mjs');
+    const original = await readFile(staleScript, 'utf8');
+    await appendFile(staleScript, '\n// changed after preview\n');
+    assert.equal((await call(runtime, 'runtime/execute', request)).status, 409);
+    assert.equal(getLifecycleState('a-dependent').running, false);
+    await writeFile(staleScript, original);
+    const acceptedStart = await accepted(runtime, 'runtime/execute', request);
+    assert.equal(acceptedStart.kind, 'accepted'); assert.equal(acceptedStart.operation.scope, 'runtime');
+    assert.equal('serviceId' in acceptedStart.operation, false);
+    assert.deepEqual(acceptedStart.operation.targets, ['z-dependency', 'a-dependent']);
+    const started = await waitOperation(runtime, acceptedStart.operation.operationId);
+    assert.equal(started.status, 'succeeded'); assert.equal(started.cancellationSupported, false);
+    for (let i = 0; i < 20 && !(await readFile(orderFile, 'utf8')).includes('start:a-dependent'); i++) await delay(50);
+    assert.deepEqual((await readFile(orderFile, 'utf8')).trim().split('\n'), ['start:z-dependency', 'start:a-dependent']);
+    assert.equal(getLifecycleState('z-dependency').running, true); assert.equal(getLifecycleState('a-dependent').running, true);
+    const replay = await accepted(runtime, 'runtime/execute', request);
+    assert.equal(replay.operation.operationId, started.operationId);
+    assert.equal((await accepted(runtime, `operations/${started.operationId}/cancel`, {})).status, 'too_late');
+    const stopAvailable = await accepted(runtime, 'runtime/availability');
+    const stopPreview = await accepted(runtime, 'runtime/preview', { actionId: 'runtime_stop_all', expectedRevision: stopAvailable.runtimeRevision });
+    assert.deepEqual(stopPreview.targets, ['a-dependent', 'z-dependency']);
+    const stoppedAcceptance = await accepted(runtime, 'runtime/execute', execution(stopPreview, 'fleet-first-stop'));
+    const stopped = await waitOperation(runtime, stoppedAcceptance.operation.operationId);
+    assert.equal(stopped.status, 'succeeded'); assert.deepEqual(stopped.targets, ['a-dependent', 'z-dependency']);
+    assert.equal(getLifecycleState('z-dependency').running, false); assert.equal(getLifecycleState('a-dependent').running, false);
+    if (process.platform !== 'win32') assert.deepEqual((await readFile(orderFile, 'utf8')).trim().split('\n'), ['start:z-dependency', 'start:a-dependent', 'stop:a-dependent', 'stop:z-dependency']);
+    await runtime.stop();
+    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'fleet-generation-two', autostart: false });
+    const readback = await accepted(runtime, `operations/${stopped.operationId}`);
+    assert.equal(readback.operation.status, 'succeeded'); assert.deepEqual(readback.operation.targets, stopped.targets);
+    assert.equal((await accepted(runtime, 'runtime/execute', request)).operation.operationId, started.operationId);
+    assert.equal((await call(runtime, 'runtime/execute', { ...request, idempotencyKey: 'old-preview-new-key' })).status, 409);
+    assert.equal((await call(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: available.runtimeRevision })).status, 409);
+    const denied = await call(runtime, 'runtime/availability', undefined, remoteViewer);
+    assert.ok(denied.status >= 400 || denied.data.capabilities.every(row => row.availability.available === false));
+    const audit = await readAuditEvents({ workspaceRoot: root.workspaceRoot });
+    assert.ok(audit.events.some(row => row.action === 'mcp.operation.succeeded'));
+  } finally {
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('FR-4 real confirmed doctor has durable redacted history and survives reconnect', async () => {
+  resetLifecycleState();
+  const root = await makeTempServicesRoot('v2-recovery-real-');
+  const restore = isolateRegistries(root.tempRoot);
+  let runtime;
+  try {
+    const { serviceRoot } = await writeExecutableFixtureService(root.servicesRoot, 'recovery-fixture', { autostart: false,
+      doctor: { enabled: true, steps: [{ name: 'Check', command: process.execPath, args: ['runtime/fixture-doctor.mjs'] }] } });
+    const countFile = path.join(root.tempRoot, 'doctor-count');
+    await writeFile(path.join(serviceRoot, 'runtime/fixture-doctor.mjs'), `import {appendFileSync} from 'node:fs';appendFileSync(${JSON.stringify(countFile)},'ran\\n');console.log('DOCTOR_PRIVATE_CANARY');`);
+    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'doctor-one', autostart: false });
+    const recovery = await accepted(runtime, 'services/recovery-fixture/recovery');
+    assert.equal(recovery.doctor.availability.available, true); assert.deepEqual(recovery.history.rows, []);
+    const preview = await accepted(runtime, 'services/recovery-fixture/preview', { actionId: 'service_recovery_doctor', definitionRevision: recovery.definitionRevision, expectedRevision: recovery.doctor.expectedRevision });
+    const { actionId: _, ...request } = execution(preview, 'doctor-one-run');
+    assert.equal((await call(runtime, 'services/recovery-fixture/execute', { ...request, confirmationResponse: 'confirm service-recovery-doctor wrong' })).status, 409);
+    const acceptance = await accepted(runtime, 'services/recovery-fixture/execute', request);
+    assert.equal((await waitOperation(runtime, acceptance.operation.operationId)).status, 'succeeded');
+    assert.equal((await readFile(countFile, 'utf8')), 'ran\n');
+    const observed = await accepted(runtime, 'services/recovery-fixture/recovery');
+    assert.equal(observed.history.rows[0].kind, 'doctor'); assert.equal(observed.history.rows[0].stepCount, 1);
+    const replay = await accepted(runtime, 'services/recovery-fixture/execute', request);
+    assert.equal(replay.operation.operationId, acceptance.operation.operationId);
+    assert.equal((await readFile(countFile, 'utf8')), 'ran\n');
+    assert.ok((await call(runtime, 'services/recovery-fixture/recovery', undefined, remoteViewer)).status >= 400);
+    await runtime.stop();
+    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'doctor-two', autostart: false });
+    assert.equal((await accepted(runtime, 'services/recovery-fixture/recovery')).history.rows[0].status, 'succeeded');
+    assert.equal((await accepted(runtime, `operations/${acceptance.operation.operationId}`)).operation.status, 'succeeded');
+    assert.equal((await accepted(runtime, 'services/recovery-fixture/execute', request)).operation.operationId, acceptance.operation.operationId);
+    assert.equal((await call(runtime, 'services/recovery-fixture/execute', { ...request, idempotencyKey: 'doctor-old-preview-new-key' })).status, 409);
+    await writeFile(path.join(serviceRoot, '.state/recovery.json'), '{broken');
+    assert.equal((await call(runtime, 'services/recovery-fixture/recovery')).status, 503);
+  } finally {
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+  }
+});

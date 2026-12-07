@@ -18,6 +18,7 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "update_install",
   "runtime_start_all",
   "runtime_stop_all",
+  "service_recovery_doctor",
 ] as const;
 
 export type McpGuardedActionName = typeof MCP_GUARDED_ACTION_NAMES[number];
@@ -143,6 +144,8 @@ interface StoredConfirmation {
   targetFingerprint: string;
   parameterFingerprint: string;
   parameters?: McpGuardedActionParameters;
+  planId?: string;
+  targets?: string[];
   planFingerprint: string;
   liveTargetFingerprint: string;
   semanticTargetFingerprint: string;
@@ -195,6 +198,7 @@ const STATE_LOCK_TIMEOUT_MS = 15_000;
 const STATE_LOCK_STALE_MS = 60_000;
 
 const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
+  service_recovery_doctor: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_start: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_stop: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_restart: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
@@ -655,6 +659,8 @@ export async function invokeMcpGuardedAction(input: {
             semanticTargetFingerprint,
             parameterFingerprint,
             parameters: normalized,
+            planId,
+            targets: plan.targets,
             planFingerprint,
             contextFingerprint,
             correlationId,
@@ -1046,6 +1052,8 @@ async function issueConfirmation(input: {
   semanticTargetFingerprint: string;
   parameterFingerprint: string;
   parameters: McpGuardedActionParameters;
+  planId: string;
+  targets: string[];
   planFingerprint: string;
   contextFingerprint: string;
   correlationId: string;
@@ -1066,6 +1074,8 @@ async function issueConfirmation(input: {
     semanticTargetFingerprint: input.semanticTargetFingerprint,
     parameterFingerprint: input.parameterFingerprint,
     parameters: input.parameters,
+    planId: input.planId,
+    targets: [...input.targets],
     planFingerprint: input.planFingerprint,
     contextFingerprint: input.contextFingerprint,
     phraseHash: fingerprint(phrase),
@@ -1383,6 +1393,33 @@ export async function readGuardedConfirmationParameters(input: {
   });
 }
 
+/** Read the original public preview identity without replacing guarded claim
+ * validation. Current context, actor and policy are rechecked by execution. */
+export async function readGuardedConfirmationPlan(input: {
+  workspaceRoot: string;
+  authorization: McpHttpAuthorization;
+  action: McpGuardedActionName;
+  confirmationId: string;
+  confirmationPhrase: string;
+  planId: string;
+}): Promise<{ parameters: McpGuardedActionParameters; targets: string[] }> {
+  return await withStateLock(guardedActionStatePath(input.workspaceRoot), async () => {
+    const state = await readState(input.workspaceRoot, guardedActionStatePath(input.workspaceRoot));
+    const record = state.confirmations.find(entry => entry.id === input.confirmationId);
+    if (!record || record.action !== input.action || record.actorId !== input.authorization.actor.actorId ||
+        record.clientId !== input.authorization.actor.clientId || record.phraseHash !== fingerprint(input.confirmationPhrase) ||
+        record.planId !== input.planId || !record.parameters || !record.targets || record.status === "expired" ||
+        record.status === "pending" && Date.parse(record.expiresAt) <= Date.now()) {
+      throw new McpGuardedActionError("confirmation_not_found", "The original guarded preview binding is unavailable.");
+    }
+    const parameters = normalizeParameters(input.action, record.parameters);
+    if (fingerprint(parameters) !== record.parameterFingerprint || fingerprint(record.targets) !== record.liveTargetFingerprint) {
+      throw new McpGuardedActionError("confirmation_parameter_mismatch", "The original guarded preview binding is invalid.");
+    }
+    return { parameters, targets: [...record.targets] };
+  });
+}
+
 function isStoredConfirmation(value: unknown): value is StoredConfirmation {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Partial<StoredConfirmation>;
@@ -1402,7 +1439,9 @@ function isStoredConfirmation(value: unknown): value is StoredConfirmation {
     typeof record.issuedAt === "string" &&
     typeof record.expiresAt === "string" &&
     ["pending", "claimed", "completed", "expired"].includes(record.status ?? "") &&
-    typeof record.correlationId === "string"
+    typeof record.correlationId === "string" &&
+    (record.planId === undefined || /^mcp-plan-[a-f0-9]{32}$/u.test(record.planId)) &&
+    (record.targets === undefined || Array.isArray(record.targets) && record.targets.length <= 100 && record.targets.every(target => typeof target === "string" && /^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u.test(target)))
   );
 }
 

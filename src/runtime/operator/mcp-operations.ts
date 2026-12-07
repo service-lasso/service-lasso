@@ -253,6 +253,29 @@ export class McpOperationService {
     });
   }
 
+  /** Exact-request readback for an already accepted HTTP operation. This never
+   * executes work or upgrades a changed request into the original claim. */
+  async findGuardedExecutionClaim(input: {
+    authorization: McpHttpAuthorization | undefined;
+    guardedExecutionId: string;
+    action: McpGuardedActionName;
+    requestFingerprint: string;
+  }): Promise<McpOperationPayload | null> {
+    const authorization = requiredAuthorization(input.authorization);
+    const executionId = normalizeGuardedExecutionId(input.guardedExecutionId);
+    const requestFingerprint = normalizeRequestFingerprint(input.requestFingerprint);
+    const actorId = storedIdentity(authorization.actor.actorId, "actor");
+    const clientId = storedIdentity(authorization.actor.clientId, "client");
+    const operationId = await withStateLock(this.workspaceRoot, async () => {
+      const state = await readState(this.workspaceRoot, { fresh: true });
+      const record = state.operations.find(operation => operation.actorId === actorId && operation.clientId === clientId && operation.guardedExecutionId === executionId);
+      if (!record) return null;
+      if (record.action !== input.action || record.requestFingerprint !== requestFingerprint) throw new McpOperationError("idempotency_conflict", "The idempotency key is bound to a different accepted request.");
+      return record.operationId;
+    });
+    return operationId ? this.get(operationId, authorization) : null;
+  }
+
   async submit(input: {
     authorization: McpHttpAuthorization | undefined;
     action: McpGuardedActionName;
@@ -293,7 +316,7 @@ export class McpOperationService {
     }
     const operationId = `mcp-operation-${randomUUID()}`;
     const correlationId = `mcp-operation-correlation-${randomUUID()}`;
-    const targetIds = normalizeTargets(input.targetIds);
+    const targetIds = normalizeTargets(input.targetIds, input.action.startsWith("runtime_"));
     const record: StoredOperation = {
       operationId,
       actorId: storedIdentity(authorization.actor.actorId, "actor"),
@@ -617,7 +640,7 @@ export class McpOperationService {
     let lastProgressPersistedAt = Date.now();
     try {
       response = await execute(controller.signal, async (update) => {
-        const normalizedTargets = update.targetIds ? normalizeTargets(update.targetIds) : null;
+        const normalizedTargets = update.targetIds ? normalizeTargets(update.targetIds, initial.action.startsWith("runtime_")) : null;
         const targetsChanged = normalizedTargets !== null && !sameTargets(normalizedTargets, initial.targetIds);
         if (!targetsChanged && Date.now() - lastProgressPersistedAt < 5_000) return;
         await this.updateRecord(initial.operationId, (record) => {
@@ -632,7 +655,7 @@ export class McpOperationService {
         if (normalizedTargets) initial.targetIds = normalizedTargets;
         lastProgressPersistedAt = Date.now();
       }, initial.correlationId);
-      const completedTargets = normalizeTargets(response?.preflight.targets ?? initial.targetIds);
+      const completedTargets = normalizeTargets(response?.preflight.targets ?? initial.targetIds, initial.action.startsWith("runtime_"));
       if (!sameTargets(completedTargets, initial.targetIds)) {
         await this.updateRecord(initial.operationId, (record) => {
           record.targetIds = completedTargets;
@@ -893,6 +916,7 @@ export function isDurableMcpAction(action: McpGuardedActionName): boolean {
     "update_install",
     "runtime_start_all",
     "runtime_stop_all",
+    "service_recovery_doctor",
   ]).has(action);
 }
 
@@ -931,11 +955,12 @@ function normalizeOperationId(value: string): string {
   return normalized;
 }
 
-function normalizeTargets(values: string[]): string[] {
+function normalizeTargets(values: string[], preserveOrder = false): string[] {
   if (values.some((value) => !SAFE_TARGET_PATTERN.test(value))) {
     throw new McpOperationError("invalid_request", "Durable operation targets must be allowlisted Service Lasso ids.");
   }
-  const targets = [...new Set(values)].sort();
+  const targets = [...new Set(values)];
+  if (!preserveOrder) targets.sort();
   if (targets.length > 100) throw new McpOperationError("invalid_request", "Durable operation target count exceeds the limit.");
   return targets;
 }
@@ -1148,7 +1173,7 @@ function parseStoredOperation(raw: unknown): StoredOperation {
     typeof record.actorId !== "string" || !record.actorId || record.actorId.length > 200 ||
     typeof record.clientId !== "string" || !record.clientId || record.clientId.length > 200 ||
     typeof record.action !== "string" ||
-    !["service_start", "service_stop", "service_restart", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all"].includes(record.action) ||
+    !["service_start", "service_stop", "service_restart", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all", "service_recovery_doctor"].includes(record.action) ||
     typeof record.status !== "string" || !["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "skipped", "unknown_after_crash"].includes(record.status) ||
     typeof record.phase !== "string" || !/^[a-z][a-z0-9_]{0,63}$/u.test(record.phase) ||
     typeof record.progress !== "number" || !Number.isInteger(record.progress) || record.progress < 0 || record.progress > 100 ||
