@@ -138,6 +138,14 @@ test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP invento
     assert.ok(accepted.body.data.rows.some(row => row.kind === 'tool' && row.name === 'service_lasso_list_services'));
     assert.deepEqual(accepted.body.data.rows.slice(0, 3).map(row => row.kind), ['status', 'tool', 'tool']);
     assert.equal((await context.read('mcp', { ...observer, origin: 'https://untrusted.invalid' })).status, 403);
+    await context.cleanup();
+    context = undefined;
+    context = await fixture('guarded', { ...env, SERVICE_LASSO_MCP_RATE_LIMIT_PER_ACTOR: '1' });
+    assert.equal((await context.read('mcp', observer)).status, 200);
+    const limited = await context.read('mcp', observer);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.body.error.code, 'limit_exceeded');
+    assert.ok(Number(limited.headers.get('retry-after')) > 0);
   } finally {
     if (context) await context.cleanup();
     jwks.close();
