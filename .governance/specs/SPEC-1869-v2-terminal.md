@@ -31,3 +31,48 @@ and expired grants, final output, generation revocation and owned clean shutdown
 Unit tests cover controlled clock, ring eviction, cursor and secret redaction.
 Existing v1 and protected qualification remain valid. TUI rendering owns bounded
 local cells and prevents remote terminal controls affecting the host terminal.
+
+## HTTP wire and admission
+
+The service prefix is `/api/operator/v2/services/:id/terminal`.
+All successful bodies use the normal operator/v2 envelope. The server validates
+real immediate loopback peer, permitted Host/Origin and an authenticated trusted
+actor/client. Read paths require workspace:read and service:diagnose; OAuth also
+requires service-lasso:read and service-lasso:logs:read. Input preview/enable,
+input and resize additionally require service:start, operator profile and
+service-lasso:lifecycle:write. No JSON body chooses actor, service or generation.
+
+The viewer header is `x-service-lasso-terminal-viewer`; input and resize require
+both it and `x-service-lasso-terminal-controller`. Tokens are opaque 43-character
+base64url, stored only as hashes. Metadata never includes either token.
+
+- GET prefix has no query. It returns serviceId, nullable sessionId, generation,
+  availability, rows, cols, sequence, closed, readOnly:true and inputAllowed.
+- POST /attach accepts exactly `{}`. It returns serviceId, sessionId, generation,
+  leaseToken, readOnly:true, ISO expiresAt, rows and cols.
+- GET /output permits only optional `after`, a canonical safe nonnegative integer.
+  It returns serviceId, sessionId, generation, frames with sequence/dataBase64,
+  sequence (the continuation position), retainedStart, gap, closed, rows and cols.
+  A page contains at most 16 frames and 64 KiB decoded bytes. A cursor ahead of
+  the retained session is refused. Every read is session/lease-bound.
+- POST /input/preview accepts exactly `{}` and returns serviceId/sessionId/
+  generation, actionId terminal_input_enable, planId, finite effects,
+  ISO expiresAt and confirmation required/id/phraseKey/expiresAt. Approval lasts
+  at most 60 seconds. One new preview replaces the reader's prior preview.
+- POST /input/enable accepts exactly planId/confirmationId/confirmationResponse.
+  The one-use match returns serviceId/sessionId/generation, controllerToken,
+  readOnly:false and ISO expiresAt. It is capped by the reader expiry and five
+  minutes. Exclusivity includes the legacy v1 writable attachment.
+- POST /input accepts exactly dataBase64, canonical padded base64 of 1..65536
+  bytes. Return serviceId/accepted:true/byteLength. POST /resize accepts exactly
+  integer rows/cols, each 1..1000, and returns serviceId/resized:true/rows/cols.
+- POST /input/disable and /detach accept exactly `{}` and return respectively
+  serviceId/readOnly:true or serviceId/detached:true. Both immediately release
+  that reader's control reservation. Detach does not stop the managed process.
+
+All success status codes are 200. Typed refusals follow the current v2 finite
+error envelope: invalid_request 400, authentication_required 401,
+permission_denied 403, binding_stale or confirmation_required 409,
+dependency_blocked 422, limit_exceeded 429. Viewer capacity is 256 per runtime.
+No controller or approval enters durable state. Close/restart revokes input;
+unchanged closed session permits final output until its reader/session expiry.

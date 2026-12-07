@@ -1,0 +1,203 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { readOperatorTerminalSnapshot, reserveOperatorTerminalController, releaseOperatorTerminalController, resizeOperatorTerminal, writeOperatorTerminalInput } from "../runtime/execution/supervisor.js";
+import { ApiError } from "./errors.js";
+
+export const OPERATOR_TERMINAL_VIEWER_HEADER = "x-service-lasso-terminal-viewer";
+export const OPERATOR_TERMINAL_CONTROLLER_HEADER = "x-service-lasso-terminal-controller";
+const VIEWER_LIFETIME_MS = 15 * 60_000;
+const CONTROL_LIFETIME_MS = 5 * 60_000;
+const PREVIEW_LIFETIME_MS = 60_000;
+const MAX_LEASES = 256;
+
+type Snapshot = NonNullable<ReturnType<typeof readOperatorTerminalSnapshot>>;
+export interface OperatorTerminalIdentity {
+  actorId: string;
+  clientId: string;
+  serviceId: string;
+  generation: string;
+}
+interface Preview {
+  planId: string;
+  confirmationId: string;
+  phraseHash: Buffer;
+  expiresAt: number;
+}
+interface Viewer {
+  identity: OperatorTerminalIdentity;
+  sessionId: string;
+  expiresAt: number;
+  preview?: Preview;
+  controller?: { hash: Buffer; expiresAt: number; reservation: string };
+}
+interface TerminalBackend {
+  snapshot: typeof readOperatorTerminalSnapshot;
+  input: typeof writeOperatorTerminalInput;
+  resize: typeof resizeOperatorTerminal;
+  reserve: typeof reserveOperatorTerminalController;
+  release: typeof releaseOperatorTerminalController;
+}
+const backend: TerminalBackend = { snapshot: readOperatorTerminalSnapshot, input: writeOperatorTerminalInput, resize: resizeOperatorTerminal, reserve: reserveOperatorTerminalController, release: releaseOperatorTerminalController };
+const digest = (value: string) => createHash("sha256").update(value).digest();
+const secret = () => randomBytes(32).toString("base64url");
+const iso = (value: number) => new Date(value).toISOString();
+function equal(left: Buffer, right: Buffer): boolean {
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+function refused(code: string, status: number): never {
+  throw new ApiError(code, status, "The managed terminal request was refused.");
+}
+export function operatorTerminalBody(input: unknown, fields: string[]): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) refused("invalid_request", 400);
+  const body = input as Record<string, unknown>;
+  if (Object.keys(body).length !== fields.length || Object.keys(body).some(key => !fields.includes(key))) refused("invalid_request", 400);
+  return body;
+}
+export function operatorTerminalCursor(query: URLSearchParams): number {
+  if ([...query.keys()].some(key => key !== "after") || query.getAll("after").length > 1) refused("invalid_request", 400);
+  const text = query.get("after") ?? "0";
+  if (!/^(0|[1-9][0-9]{0,15})$/u.test(text) || !Number.isSafeInteger(Number(text))) refused("invalid_request", 400);
+  return Number(text);
+}
+export function operatorTerminalInput(input: unknown): Buffer {
+  const { dataBase64 } = operatorTerminalBody(input, ["dataBase64"]);
+  if (typeof dataBase64 !== "string" || dataBase64.length > 87_384 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/u.test(dataBase64)) refused("invalid_request", 400);
+  const bytes = Buffer.from(dataBase64, "base64");
+  if (bytes.length === 0 || bytes.length > 65_536 || bytes.toString("base64") !== dataBase64) refused("invalid_request", 400);
+  return bytes;
+}
+
+/** One runtime owns transient terminal grants. Only credential hashes are held.
+ * Nothing in this owner is persisted or promoted into a durable operation. */
+export class OperatorTerminalLeases {
+  private readonly viewers = new Map<string, Viewer>();
+  constructor(private readonly terminal: TerminalBackend = backend, private readonly now: () => number = Date.now) {}
+
+  dispose(): void {
+    for (const viewer of this.viewers.values()) this.release(viewer);
+    this.viewers.clear();
+  }
+  private current(identity: OperatorTerminalIdentity): Snapshot | null {
+    return this.terminal.snapshot(identity.serviceId);
+  }
+  private prune(): void {
+    const now = this.now();
+    for (const [key, viewer] of this.viewers) {
+      const current = this.current(viewer.identity);
+      if (viewer.expiresAt <= now || !current || current.expired || current.sessionId !== viewer.sessionId) {
+        this.release(viewer);
+        this.viewers.delete(key);
+      }
+      else {
+        if (viewer.controller && viewer.controller.expiresAt <= now) this.release(viewer);
+        if (viewer.preview && viewer.preview.expiresAt <= now) delete viewer.preview;
+      }
+    }
+  }
+  private release(viewer: Viewer): void {
+    if (viewer.controller) this.terminal.release(viewer.identity.serviceId, viewer.sessionId, viewer.controller.reservation);
+    delete viewer.controller;
+  }
+  private viewer(identity: OperatorTerminalIdentity, token: string | null): { viewer: Viewer; snapshot: Snapshot } {
+    this.prune();
+    if (!token || !/^[A-Za-z0-9_-]{43}$/u.test(token)) refused("authentication_required", 401);
+    const viewer = this.viewers.get(digest(token).toString("hex"));
+    if (!viewer || Object.keys(identity).some(key => identity[key as keyof OperatorTerminalIdentity] !== viewer.identity[key as keyof OperatorTerminalIdentity])) refused("permission_denied", 403);
+    const snapshot = this.current(identity);
+    if (!snapshot || snapshot.expired || snapshot.sessionId !== viewer.sessionId) refused("binding_stale", 409);
+    return { viewer, snapshot };
+  }
+  metadata(identity: OperatorTerminalIdentity) {
+    this.prune();
+    const snapshot = this.current(identity);
+    return { serviceId: identity.serviceId, sessionId: snapshot?.sessionId ?? null, generation: identity.generation,
+      availability: { supported: snapshot !== null, available: snapshot?.available === true && !snapshot.expired,
+        reasonCode: snapshot?.available && !snapshot.expired ? null : "not_running" },
+      rows: snapshot?.rows ?? 24, cols: snapshot?.cols ?? 80, sequence: snapshot?.sequence ?? 0,
+      closed: snapshot?.closed ?? true, readOnly: true,
+      inputAllowed: snapshot?.available === true && !snapshot.readOnly && !snapshot.expired };
+  }
+  attach(identity: OperatorTerminalIdentity) {
+    this.prune();
+    const snapshot = this.current(identity);
+    if (!snapshot?.available || snapshot.expired || snapshot.closed) refused("dependency_blocked", 422);
+    if (this.viewers.size >= MAX_LEASES) refused("limit_exceeded", 429);
+    const leaseToken = secret();
+    const expiresAt = Math.min(this.now() + VIEWER_LIFETIME_MS, snapshot.expiresAt);
+    this.viewers.set(digest(leaseToken).toString("hex"), { identity: { ...identity }, sessionId: snapshot.sessionId, expiresAt });
+    return { serviceId: identity.serviceId, sessionId: snapshot.sessionId, generation: identity.generation,
+      leaseToken, readOnly: true, expiresAt: iso(expiresAt), rows: snapshot.rows, cols: snapshot.cols };
+  }
+  output(identity: OperatorTerminalIdentity, token: string | null, after: number) {
+    const { viewer, snapshot } = this.viewer(identity, token);
+    if (!Number.isSafeInteger(after) || after < 0 || after > snapshot.sequence) refused("invalid_request", 400);
+    const current = this.terminal.snapshot(identity.serviceId, after)!;
+    return { serviceId: identity.serviceId, sessionId: viewer.sessionId, generation: identity.generation,
+      frames: current.frames, sequence: current.nextSequence, retainedStart: current.retainedStart,
+      gap: current.gap, closed: current.closed, rows: current.rows, cols: current.cols };
+  }
+  preview(identity: OperatorTerminalIdentity, token: string | null) {
+    const { viewer, snapshot } = this.viewer(identity, token);
+    if (!snapshot.available || snapshot.closed || snapshot.readOnly) refused("permission_denied", 403);
+    if (snapshot.legacyControlled || this.hasController(snapshot.sessionId)) refused("dependency_blocked", 422);
+    const planId = `terminal-plan-${secret()}`;
+    const confirmationId = `terminal-confirm-${secret()}`;
+    const phraseKey = `ENABLE TERMINAL INPUT ${randomBytes(8).toString("hex")}`;
+    const expiresAt = Math.min(this.now() + PREVIEW_LIFETIME_MS, viewer.expiresAt);
+    viewer.preview = { planId, confirmationId, phraseHash: digest(phraseKey), expiresAt };
+    return { serviceId: identity.serviceId, sessionId: snapshot.sessionId, generation: identity.generation,
+      actionId: "terminal_input_enable", planId, effects: ["enable_terminal_input"], expiresAt: iso(expiresAt),
+      confirmation: { required: true, id: confirmationId, phraseKey, expiresAt: iso(expiresAt) } };
+  }
+  enable(identity: OperatorTerminalIdentity, token: string | null, input: unknown) {
+    const { planId, confirmationId, confirmationResponse } = operatorTerminalBody(input, ["planId", "confirmationId", "confirmationResponse"]);
+    const { viewer, snapshot } = this.viewer(identity, token);
+    if (typeof planId !== "string" || typeof confirmationId !== "string" || typeof confirmationResponse !== "string" || confirmationResponse.length > 128) refused("invalid_request", 400);
+    const preview = viewer.preview;
+    if (!preview || preview.expiresAt <= this.now() || preview.planId !== planId || preview.confirmationId !== confirmationId || !equal(preview.phraseHash, digest(confirmationResponse))) refused("confirmation_required", 409);
+    if (!snapshot.available || snapshot.closed || snapshot.readOnly) refused("permission_denied", 403);
+    if (snapshot.legacyControlled || this.hasController(snapshot.sessionId)) refused("dependency_blocked", 422);
+    const reservation = secret();
+    const expiresAt = Math.min(this.now() + CONTROL_LIFETIME_MS, viewer.expiresAt);
+    if (!this.terminal.reserve(identity.serviceId, snapshot.sessionId, reservation, expiresAt)) refused("dependency_blocked", 422);
+    delete viewer.preview;
+    const controllerToken = secret();
+    viewer.controller = { hash: digest(controllerToken), expiresAt, reservation };
+    return { serviceId: identity.serviceId, sessionId: snapshot.sessionId, generation: identity.generation,
+      controllerToken, readOnly: false, expiresAt: iso(expiresAt) };
+  }
+  private hasController(sessionId: string): boolean {
+    return [...this.viewers.values()].some(viewer => viewer.sessionId === sessionId && viewer.controller !== undefined);
+  }
+  private controller(identity: OperatorTerminalIdentity, viewerToken: string | null, controllerToken: string | null) {
+    const result = this.viewer(identity, viewerToken);
+    if (!controllerToken || !/^[A-Za-z0-9_-]{43}$/u.test(controllerToken) || !result.viewer.controller || !equal(result.viewer.controller.hash, digest(controllerToken))) refused("permission_denied", 403);
+    if (!result.snapshot.available || result.snapshot.closed || result.snapshot.readOnly) refused("permission_denied", 403);
+    return result;
+  }
+  input(identity: OperatorTerminalIdentity, viewerToken: string | null, controllerToken: string | null, input: unknown) {
+    const bytes = operatorTerminalInput(input);
+    const { viewer } = this.controller(identity, viewerToken, controllerToken);
+    const result = this.terminal.input(identity.serviceId, viewer.sessionId, viewer.controller!.reservation, bytes);
+    if (!result.ok) refused(result.code === "read_only" ? "permission_denied" : "dependency_blocked", result.code === "read_only" ? 403 : 422);
+    return { serviceId: identity.serviceId, accepted: true, byteLength: result.byteLength };
+  }
+  resize(identity: OperatorTerminalIdentity, viewerToken: string | null, controllerToken: string | null, input: unknown) {
+    const { rows, cols } = operatorTerminalBody(input, ["rows", "cols"]);
+    if (typeof rows !== "number" || typeof cols !== "number" || !Number.isInteger(rows) || !Number.isInteger(cols) || rows < 1 || rows > 1000 || cols < 1 || cols > 1000) refused("invalid_request", 400);
+    const { viewer } = this.controller(identity, viewerToken, controllerToken);
+    if (!this.terminal.resize(identity.serviceId, viewer.sessionId, viewer.controller!.reservation, rows, cols).ok) refused("dependency_blocked", 422);
+    return { serviceId: identity.serviceId, resized: true, rows, cols };
+  }
+  disable(identity: OperatorTerminalIdentity, token: string | null) {
+    const { viewer } = this.viewer(identity, token);
+    this.release(viewer);
+    delete viewer.preview;
+    return { serviceId: identity.serviceId, readOnly: true };
+  }
+  detach(identity: OperatorTerminalIdentity, token: string | null) {
+    const { viewer } = this.viewer(identity, token);
+    this.release(viewer);
+    this.viewers.delete(digest(token!).toString("hex"));
+    return { serviceId: identity.serviceId, detached: true };
+  }
+}
