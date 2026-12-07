@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { rm } from 'node:fs/promises';
+import { startApiServer } from '../dist/server/index.js';
+import { getLifecycleState, setLifecycleState } from '../dist/runtime/lifecycle/store.js';
+import { makeTempServicesRoot, writeManifest } from './test-helpers.js';
+
+const paths = ['security', 'mcp', 'network', 'installed', 'routes'];
+const privateMarker = 'PRIVATE_ADMIN_ROUTE_SENTINEL';
+const trustedRemote = {
+  'x-service-lasso-internal-proxy': 'serviceadmin',
+  'x-service-lasso-proxy': 'serviceadmin',
+  'x-service-lasso-trusted-ingress': 'serviceadmin-loopback',
+  'x-service-lasso-client-address': '192.0.2.44',
+  'x-service-lasso-zitadel-user-id': privateMarker,
+  'x-service-lasso-zitadel-roles': 'viewer',
+};
+
+async function fixture(mode = 'read-only') {
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('service-lasso-admin-v2-');
+  await writeManifest(servicesRoot, 'admin-read-app', {
+    id: 'admin-read-app', name: 'Read App', version: '4.5.6', executable: process.execPath,
+    env: { PRIVATE_TOKEN: privateMarker },
+    endpoints: [{ id: 'web', kind: 'network', label: 'HTTP service', protocol: 'http', port: { default: 18387, strategy: 'fixed' }, exposure: 'public' }],
+  });
+  await writeManifest(servicesRoot, '@read-provider', {
+    id: '@read-provider', name: 'Read Provider', version: '2.3.4', role: 'provider', provides: ['read-fixture'],
+  });
+  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode } } });
+  const read = async (suffix, headers = {}) => {
+    const response = await fetch(`${runtime.url}/api/operator/v2/${suffix}`, { headers });
+    const text = await response.text();
+    assert.doesNotMatch(text, /PRIVATE_ADMIN_ROUTE_SENTINEL|192\.0\.2\.44|"bind"\s*:|"env"\s*:|"actorId"\s*:|"startUrl"\s*:/);
+    return { status: response.status, body: JSON.parse(text), headers: response.headers };
+  };
+  return { runtime, read, cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
+}
+
+test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/permission boundaries', async () => {
+  const { read, cleanup } = await fixture();
+  try {
+    const pages = {};
+    for (const name of paths) {
+      const result = await read(name);
+      assert.equal(result.status, 200, name);
+      assert.equal(result.body.contractVersion, 'service-lasso-operator.v2');
+      pages[name] = result.body.data;
+      assert.ok(pages[name].rows.length > 0, name);
+      assert.ok(pages[name].snapshotId);
+      assert.ok(pages[name].sourceRevision);
+      for (const query of ['?limit=0', '?limit=26', '?limit=1&limit=2', '?unknown=1', '?cursor=invalid']) {
+        assert.equal((await read(name + query)).status, 400, `${name}${query}`);
+      }
+    }
+    assert.ok(pages.security.rows.some(row => row.kind === 'group'));
+    assert.ok(pages.mcp.rows.some(row => row.kind === 'tool' && row.name === 'service_lasso_list_services'));
+    assert.equal(pages.network.rows.find(row => row.serviceId === 'admin-read-app').allocated, false);
+    const installed = pages.installed.rows.find(row => row.serviceId === 'admin-read-app');
+    assert.equal(installed.installed, false);
+    assert.equal(installed.declaredVersion, '4.5.6');
+    const route = pages.routes.rows.find(row => row.serviceId === 'admin-read-app');
+    assert.equal(route.provider, 'traefik');
+    assert.equal(route.intentOnly, true);
+    assert.equal(route.runtimeRunning, false);
+
+    const provider = getLifecycleState('@read-provider');
+    setLifecycleState('@read-provider', { ...provider, installed: true, configured: true });
+    const providerReadback = (await read('installed')).body.data.rows.find(row => row.serviceId === '@read-provider');
+    assert.equal(providerReadback.installed, true);
+    assert.equal(providerReadback.running, false);
+
+    const first = (await read('security?limit=1')).body.data;
+    assert.ok(first.nextCursor);
+    const continuation = await read('security?limit=1&cursor=' + first.nextCursor);
+    assert.equal(continuation.status, 200);
+    assert.equal(continuation.body.data.snapshotId, first.snapshotId);
+    assert.notDeepEqual(continuation.body.data.rows, first.rows);
+    assert.equal((await read('security?limit=1&cursor=' + first.nextCursor, trustedRemote)).status, 409);
+    assert.equal((await read('network?limit=1&cursor=' + first.nextCursor)).status, 409);
+    const denied = { ...trustedRemote, 'x-service-lasso-zitadel-roles': 'service-identity' };
+    for (const name of paths) {
+      assert.equal((await read(name, denied)).status, 403, name);
+      assert.equal((await read(name, { ...trustedRemote, 'x-service-lasso-zitadel-user-id': '' })).status, 401, name);
+    }
+    assert.equal((await read('mcp', { origin: 'https://untrusted.invalid' })).status, 403);
+    assert.equal((await read('mcp', { host: 'untrusted.invalid' })).status, 403);
+  } finally { await cleanup(); }
+});
+
+test('AP-3 actual disabled MCP remains observable with zero advertised capability rows', async () => {
+  const { read, cleanup } = await fixture('disabled');
+  try {
+    const result = await read('mcp');
+    assert.equal(result.status, 200);
+    assert.deepEqual(result.body.data.rows, [{ kind: 'status', rowId: 'mcp-status', mode: 'disabled', enabled: false, guardedToolsAvailable: false, durableOperationsAvailable: false }]);
+  } finally { await cleanup(); }
+});
