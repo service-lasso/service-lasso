@@ -23,7 +23,7 @@ const service = {
 
 test('AP-2 security projects actual effective grants and excludes identities and provider locations', () => {
   const auth = resolveRuntimeRequestAuth({ socket: { remoteAddress: '127.0.0.1' }, headers: {} }, {
-    bindHost: '127.0.0.1', env: {}, localTokenConfigured: true,
+    bindHost: '127.0.0.1', env: { SERVICE_LASSO_ZITADEL_ENABLED: 'true' }, localTokenConfigured: true,
     identityProviders: [{ id: privateMarker, label: privateMarker, kind: 'zitadel', startUrl: `https://${privateMarker}.invalid` }],
   });
   const rows = projectAdminSecurity(auth);
@@ -36,6 +36,7 @@ test('AP-2 security projects actual effective grants and excludes identities and
   assert.equal(actor.permissions.includes('*'), false);
   assert.ok(rows.some(row => row.kind === 'group' && row.groupId === 'viewer'));
   assert.ok(rows.some(row => row.kind === 'permission' && row.permissionId === 'service:start'));
+  assert.ok(rows.some(row => row.kind === 'provider' && row.providerKind === 'zitadel'));
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|127\.0\.0\.1|startUrl|actorId|clientAddress/);
   const viewer = projectAdminSecurity({ ...auth, actor: { authenticated: true, kind: 'zitadel', actorId: privateMarker, roles: [privateMarker], permissions: ['workspace:read', privateMarker] } });
   assert.deepEqual(viewer.find(row => row.kind === 'current_actor').permissions, ['workspace:read']);
@@ -98,8 +99,8 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
       { id: 'automatic', kind: 'network', protocol: 'http', port: { strategy: 'automatic' } },
       { id: `legacy/${privateMarker}`, kind: 'url', url: 'ftp://example.invalid/data' },
       { id: 'x'.repeat(500), kind: 'url', url: 'https://example.invalid/' },
-      { id: 'token=first-private', kind: 'url', url: 'https://example.invalid/' },
-      { id: 'token=second-private', kind: 'url', url: 'https://example.invalid/' },
+      { id: 'password=first-private', kind: 'url', url: 'https://example.invalid/' },
+      { id: 'password=second-private', kind: 'url', url: 'https://example.invalid/' },
     ] },
   };
   const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
