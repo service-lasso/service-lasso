@@ -1,5 +1,8 @@
 # Backlog
 
+- #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..7.
+  Five real closed Admin read projections; telemetry remains Core #1973.
+
 - #2066 / TUI #191 in_progress: SPEC-2066 FR-1..5. Operator/v2 fleet availability/preview/execute and durable redacted recovery. Core delivery follows #2089.
 
 - #2065 in_progress: AC-P2065-1..4 in operator-v2-selected/PROJECTION-AMENDMENT.md. Real read projections, metadata CAS and real Core HTTP product proof.
