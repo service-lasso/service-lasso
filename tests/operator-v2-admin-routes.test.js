@@ -143,6 +143,10 @@ test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP invento
     assert.equal((await context.read(continuation, observer)).status, 200);
     assert.equal((await context.read(continuation, await token('service-lasso:read', 'different-actor'))).status, 409);
     assert.equal((await context.read(continuation, await token('service-lasso:read', 'admin-read-observer', 'different-client'))).status, 409);
+    const scopedFirst = (await context.read('mcp?limit=1', await token('service-lasso:read service-lasso:logs:read'))).body.data;
+    const scopedContinuation = 'mcp?limit=1&cursor=' + scopedFirst.nextCursor;
+    assert.equal((await context.read(scopedContinuation, await token('service-lasso:logs:read service-lasso:read service-lasso:read'))).status, 200);
+    assert.equal((await context.read(scopedContinuation, observer)).status, 409);
     assert.equal((await context.read('mcp', { ...observer, origin: 'https://untrusted.invalid' })).status, 403);
     await context.cleanup();
     context = undefined;
