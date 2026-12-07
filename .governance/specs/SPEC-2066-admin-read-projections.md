@@ -56,5 +56,15 @@ authentication/permissions, every populated projection, strict queries, paging
 and stale bindings. Existing v2 product E2E must exercise real rows. Final source
 review, required CI and exact postmerge readback precede completion.
 
+AP-8. The normal v2 test entrypoint assigns owned workspace, instance-registry
+and host-port-registry paths before spawning tests. Explicit inputs follow the
+existing isolated runner's all-three, absolute, distinct path policy and cannot
+alias the normal workspace or host registry defaults. Preserve the complete
+current v2 file roster, concurrency one, visible TAP, coverage option and actual
+Node close exit/signal. Keep full `npm test` and qualification workflow semantics.
+New Admin fixtures independently scope their registry paths and restore the
+caller environment after their server stops. Prove input boundaries, inherited
+output and actual child exit/signal using owned fixtures.
+
 Shared route and plan writes follow terminal delivery. TUI screen acceptance is
 tracked by separate screen PRs. This Core change provides their data contracts.
