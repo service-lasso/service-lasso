@@ -28,6 +28,9 @@ other URL protocols or unnegotiated port zero have nullable protocol/port. Keep
 colon-bearing endpoint IDs; otherwise unrepresentable IDs use bounded stable
 opaque source ordinals in a service-scoped namespace. Exclude resolved URLs, bind
 addresses, portmapping strings and variable values.
+Endpoint display IDs and labels share the existing route metadata privacy
+predicate. A hidden source identity also hides generated proxy name derivatives.
+Opaque identifiers contain source ordinals and scope, with no hash of hidden text.
 
 AP-5. Installed rows expose the current discovered declaration and actual
 installed/configured/running state, role, bounded declared version and separate
