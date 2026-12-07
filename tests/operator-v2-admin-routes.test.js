@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
 import { getLifecycleState, setLifecycleState } from '../dist/runtime/lifecycle/store.js';
 import { makeTempServicesRoot, writeManifest } from './test-helpers.js';
@@ -16,7 +19,7 @@ const trustedRemote = {
   'x-service-lasso-zitadel-roles': 'viewer',
 };
 
-async function fixture(mode = 'read-only') {
+async function fixture(mode = 'read-only', identityEnvironment = {}) {
   const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('service-lasso-admin-v2-');
   await writeManifest(servicesRoot, 'admin-read-app', {
     id: 'admin-read-app', name: 'Read App', version: '4.5.6', executable: process.execPath,
@@ -26,7 +29,7 @@ async function fixture(mode = 'read-only') {
   await writeManifest(servicesRoot, '@read-provider', {
     id: '@read-provider', name: 'Read Provider', version: '2.3.4', role: 'provider', provides: ['read-fixture'],
   });
-  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode } } });
+  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment } } });
   const read = async (suffix, headers = {}) => {
     const response = await fetch(`${runtime.url}/api/operator/v2/${suffix}`, { headers });
     const text = await response.text();
@@ -94,4 +97,39 @@ test('AP-3 actual disabled MCP remains observable with zero advertised capabilit
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.data.rows, [{ kind: 'status', rowId: 'mcp-status', mode: 'disabled', enabled: false, guardedToolsAvailable: false, durableOperationsAvailable: false }]);
   } finally { await cleanup(); }
+});
+
+test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP inventory admission', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const key = { ...await exportJWK(publicKey), kid: 'admin-read-key', alg: 'RS256', use: 'sig' };
+  const jwks = createServer((_request, response) => {
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify({ keys: [key] }));
+  });
+  jwks.listen(0, '127.0.0.1');
+  await once(jwks, 'listening');
+  const env = { SERVICE_LASSO_MCP_OAUTH_ISSUER: 'https://admin-read.example',
+    SERVICE_LASSO_MCP_OAUTH_JWKS_URI: `http://127.0.0.1:${jwks.address().port}/jwks`,
+    SERVICE_LASSO_MCP_RESOURCE_URI: 'https://admin-read.example/api/mcp', SERVICE_LASSO_MCP_OAUTH_AUDIENCE: 'admin-read-fixture' };
+  let context;
+  try {
+    context = await fixture('guarded', env);
+    const token = async scope => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: 'admin-read-client', scope })
+      .setProtectedHeader({ alg: 'RS256', kid: 'admin-read-key' }).setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER)
+      .setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject('admin-read-observer').setIssuedAt().setExpirationTime('5m').sign(privateKey) });
+    assert.equal((await context.read('mcp')).status, 401);
+    assert.equal((await context.read('mcp', await token('service-lasso:logs:read'))).status, 403);
+    const observer = await token('service-lasso:read');
+    assert.equal((await context.read('mcp', { ...observer, ...trustedRemote, 'x-service-lasso-zitadel-roles': 'service-identity' })).status, 403);
+    const accepted = await context.read('mcp', observer);
+    assert.equal(accepted.status, 200);
+    assert.equal(accepted.body.data.rows[0].mode, 'guarded');
+    assert.ok(accepted.body.data.rows.some(row => row.kind === 'tool' && row.name === 'service_lasso_list_services'));
+    assert.deepEqual(accepted.body.data.rows.slice(0, 3).map(row => row.kind), ['status', 'tool', 'tool']);
+    assert.equal((await context.read('mcp', { ...observer, origin: 'https://untrusted.invalid' })).status, 403);
+  } finally {
+    if (context) await context.cleanup();
+    jwks.close();
+    await once(jwks, 'close');
+  }
 });
