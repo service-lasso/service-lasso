@@ -147,3 +147,19 @@ test('AP-6 generated proxy names cannot reintroduce a redacted source identity',
   assert.match(rows[0].traefik.routerName, /^~projection-app-router:/);
   assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|confidential|private_key|private-key/);
 });
+
+test('AP-4 endpoint identity and labels follow the existing route metadata privacy predicate', () => {
+  const hidden = { ...service, manifest: { ...service.manifest,
+    endpoints: [
+      service.manifest.endpoints[0],
+      { id: 'private_key_CONFIDENTIAL', label: 'private_key_CONFIDENTIAL_LABEL', kind: 'network', protocol: 'http', port: { default: 18446 } },
+      { id: 'public-api', label: 'Public API', kind: 'network', protocol: 'http', port: { default: 18447 } },
+    ] } };
+  const rows = projectAdminNetwork(buildServiceNetwork(hidden), getLifecycleState(hidden.manifest.id));
+  assert.equal(rows[0].endpointId, 'http');
+  assert.equal(rows[1].endpointId, '~projection-app:1');
+  assert.equal(rows[1].label, 'Endpoint');
+  assert.equal(rows[2].endpointId, 'public-api');
+  assert.equal(rows[2].label, 'Public API');
+  assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|private_key|private-key/);
+});
