@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { startApiServer } from '../dist/server/index.js';
@@ -43,7 +43,8 @@ await writeFile(path.join(ringRoot, 'ring.mjs'), `process.stdin.setRawMode(true)
 await writeFile(path.join(ringRoot, 'service.json'), JSON.stringify({ id: ringId, name: 'Terminal ring proof', description: 'Owned bounded native stream fixture.', version: '0.1.0', enabled: true, autostart: false,
   executable: process.execPath, args: [path.join(ringRoot, 'ring.mjs')], terminal: { enabled: true } }));
 const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(root, 'workspace'), noAutostart: true });
-const leases = new OperatorTerminalLeases();
+const ownership = { workspaceRoot: await realpath(path.join(root, "workspace")), canonicalServicesRoot: await realpath(servicesRoot), generation: runtime.generationId };
+const leases = new OperatorTerminalLeases(undefined, Date.now, ownership);
 let identity = { actorId: 'native-proof', clientId: 'native-proof', serviceId, generation: runtime.generationId };
 const checks = [];
 let raw = '', cursor = 0;
@@ -70,6 +71,12 @@ function poll() {
 try {
   await lifecycle('install'); await lifecycle('config'); await lifecycle('start');
   reader = leases.attach(identity);
+  for (const foreignOwnership of [{ ...ownership, workspaceRoot: path.join(root, 'foreign-workspace') }, { ...ownership, generation: 'foreign-runtime' }]) {
+    const foreign = new OperatorTerminalLeases(undefined, Date.now, foreignOwnership);
+    assert.throws(() => foreign.attach({ ...identity, generation: foreignOwnership.generation }), error => error.code === 'dependency_blocked');
+  }
+  assert.throws(() => new OperatorTerminalLeases().attach(identity), error => error.code === 'dependency_blocked');
+  record('native-process-owner-provenance-denial');
   await wait(() => { poll(); return raw.includes('Echo Service TUI') && raw.includes('recent events'); }, 'published dashboard');
   record('published-dashboard');
   assert.throws(() => leases.input(identity, reader.leaseToken, null, { dataBase64: 'ZQ==' }), error => error.code === 'permission_denied');

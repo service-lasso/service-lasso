@@ -100,3 +100,11 @@ the source revision so same-path root replacement revokes prior approvals and
 controllers. An explicitly disabled terminal refuses output; a configured stopped
 terminal still permits its unchanged session's final output, and detach remains
 available for cleanup.
+
+The native session captures its proven runtime generation, canonical workspace,
+canonical service root and directory identity before spawning the helper. Each
+v2 owner is initialized for its API runtime's matching canonical roots/generation.
+All lease and dispatcher work must match this actual process provenance as well
+as the viewer identity. A service-ID match alone grants no attachment to a child
+owned by another embedded API. Missing provenance admits no v2 lease; existing
+v1 ownership behavior stays available to its current callers.

@@ -1837,7 +1837,15 @@ interface TerminalChunk {
   data: Buffer;
 }
 
+interface TerminalOwner {
+  workspaceRoot: string;
+  serviceRoot: string;
+  serviceRootIdentity: string;
+  generation: string;
+}
+
 interface TerminalSession {
+  owner: TerminalOwner | null;
   sessionId: string;
   rows: number;
   cols: number;
@@ -1905,8 +1913,9 @@ async function resolvePtyHelper(): Promise<string | null> {
   return binary;
 }
 
-function ensureTerminalSession(serviceId: string, config: ServiceTerminalConfig): TerminalSession {
+function ensureTerminalSession(serviceId: string, config: ServiceTerminalConfig, owner: TerminalOwner | null): TerminalSession {
   const session: TerminalSession = {
+    owner,
     sessionId: randomBytes(24).toString("base64url"),
     rows: config.rows,
     cols: config.cols,
@@ -2072,7 +2081,7 @@ export function readOperatorTerminalSnapshot(serviceId: string, after?: number) 
     bytes += chunk.data.byteLength;
   }
   const retainedStart = session.chunks[0]?.sequence ?? session.sequence + 1;
-  return { sessionId: session.sessionId, available: inspection.available,
+  return { owner: session.owner ? { ...session.owner } : null, sessionId: session.sessionId, available: inspection.available,
     rows: session.rows, cols: session.cols, readOnly: session.readOnly,
     sequence: session.sequence, frames, retainedStart,
     nextSequence: frames.at(-1)?.sequence ?? (after === undefined ? 0 : Math.max(after, retainedStart - 1)),
@@ -2192,9 +2201,9 @@ export function resizeOperatorTerminal(serviceId: string, sessionId: string, res
   return resizeTerminalSession(serviceId, rows, cols);
 }
 
-function attachTerminalCapture(record: ManagedProcessRecord, config: ServiceTerminalConfig): void {
+function attachTerminalCapture(record: ManagedProcessRecord, config: ServiceTerminalConfig, owner: TerminalOwner | null): void {
   const serviceId = record.service.manifest.id;
-  const session = ensureTerminalSession(serviceId, config);
+  const session = ensureTerminalSession(serviceId, config, owner);
   const stream = record.child.stdout;
   let buffer = "";
   const consume = (line: string): void => {
@@ -3014,6 +3023,19 @@ export async function startManagedProcess(
   const { paths: logPaths, streams: logStreams } =
     await prepareRuntimeLogStreams(service.serviceRoot, startedAt);
   const terminalConfig = serviceTerminalConfig(service);
+  let terminalOwner: TerminalOwner | null = null;
+  if (terminalConfig && workspaceRoot && runtimeGenerationId) {
+    // Provenance is captured before the native helper starts. Unproven embedded
+    // callers retain their legacy attachment behavior and receive no v2 grant.
+    try {
+      const serviceRoot = await realpath(service.serviceRoot);
+      const directory = await lstat(serviceRoot);
+      if (directory.isDirectory() && !directory.isSymbolicLink()) terminalOwner = {
+        workspaceRoot: await realpath(workspaceRoot), serviceRoot,
+        serviceRootIdentity: `${directory.dev}:${directory.ino}`, generation: runtimeGenerationId,
+      };
+    } catch { /* The v2 route fails closed when owner provenance is unavailable. */ }
+  }
   const terminalHelper = terminalConfig ? (await resolvePtyHelper()) ?? "" : "";
   if (terminalConfig && !terminalHelper) {
     await closeRuntimeLogStreams(logStreams);
@@ -3206,7 +3228,7 @@ export async function startManagedProcess(
   observeFixtureStartupPath("enrollment", "managed", serviceId);
   observeFixtureRecord(record);
   if (terminalConfig) {
-    attachTerminalCapture(record, terminalConfig);
+    attachTerminalCapture(record, terminalConfig, terminalOwner);
   } else {
     attachRuntimeLogCapture(record);
   }

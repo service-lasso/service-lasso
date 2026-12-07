@@ -24,6 +24,11 @@ export interface OperatorTerminalIdentity {
   serviceId: string;
   generation: string;
 }
+export interface OperatorTerminalRuntimeOwnership {
+  workspaceRoot: string;
+  canonicalServicesRoot: string;
+  generation: string;
+}
 interface Preview {
   planId: string;
   confirmationId: string;
@@ -79,7 +84,7 @@ export function operatorTerminalInput(input: unknown): Buffer {
  * Nothing in this owner is persisted or promoted into a durable operation. */
 export class OperatorTerminalLeases {
   private readonly viewers = new Map<string, Viewer>();
-  constructor(private readonly terminal: TerminalBackend = backend, private readonly now: () => number = Date.now) {}
+  constructor(private readonly terminal: TerminalBackend = backend, private readonly now: () => number = Date.now, private readonly ownership: OperatorTerminalRuntimeOwnership | null = null) {}
 
   dispose(): void {
     for (const viewer of this.viewers.values()) this.release(viewer);
@@ -99,7 +104,11 @@ export class OperatorTerminalLeases {
   }
 
   private current(identity: OperatorTerminalIdentity): Snapshot | null {
-    return this.terminal.snapshot(identity.serviceId);
+    const snapshot = this.terminal.snapshot(identity.serviceId);
+    if (!snapshot || !this.ownership || !snapshot.owner || identity.generation !== this.ownership.generation ||
+        snapshot.owner.generation !== this.ownership.generation || snapshot.owner.workspaceRoot !== this.ownership.workspaceRoot ||
+        snapshot.owner.serviceRoot !== path.join(this.ownership.canonicalServicesRoot, identity.serviceId)) return null;
+    return snapshot;
   }
   private prune(): void {
     const now = this.now();
@@ -127,6 +136,12 @@ export class OperatorTerminalLeases {
     const snapshot = this.current(identity);
     if (!snapshot || snapshot.expired || snapshot.sessionId !== viewer.sessionId) refused("binding_stale", 409);
     return { viewer, snapshot };
+  }
+  assertServiceRoot(identity: OperatorTerminalIdentity, root: string, rootIdentity: string): void {
+    const anySession = this.terminal.snapshot(identity.serviceId);
+    if (!anySession) return;
+    const snapshot = this.current(identity);
+    if (!snapshot?.owner || snapshot.owner.serviceRoot !== root || snapshot.owner.serviceRootIdentity !== rootIdentity) refused("binding_stale", 409);
   }
   metadata(identity: OperatorTerminalIdentity) {
     this.prune();
@@ -287,6 +302,7 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
       } finally { await handle.close(); }
       if (manifest.id !== identity.serviceId) refused("binding_stale", 409);
       const revision = createHash("sha256").update(JSON.stringify({ root: admittedRoot, directory: `${directory.dev}:${directory.ino}`, manifest })).digest("hex");
+      leases.assertServiceRoot(identity, admittedRoot, `${directory.dev}:${directory.ino}`);
       sourceRevision = revision;
       leases.reconcileDefinition(identity.serviceId, revision);
       return manifest;

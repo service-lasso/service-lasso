@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { OperatorTerminalLeases, operatorTerminalBody, operatorTerminalCursor, operatorTerminalInput } from '../dist/server/operator-v2-terminal.js';
 
 const identity = { actorId: 'owner', clientId: 'tui', serviceId: 'echo', generation: 'runtime-one' };
-function fixture() {
+function fixture(ownership = { workspaceRoot: "/owned/workspace", canonicalServicesRoot: "/owned/services", generation: identity.generation }) {
   let now = Date.now();
-  let state = { sessionId: 'session-one', available: true, rows: 24, cols: 80, readOnly: false,
+  let state = { owner: { workspaceRoot: ownership.workspaceRoot, serviceRoot: ownership.canonicalServicesRoot + '/echo', serviceRootIdentity: 'controlled-root', generation: ownership.generation }, sessionId: 'session-one', available: true, rows: 24, cols: 80, readOnly: false,
     sequence: 2, retainedStart: 1, nextSequence: 2, frames: [{ sequence: 1, dataBase64Parts: ['aGk='] }, { sequence: 2, dataBase64Parts: ['Cg=='] }],
     gap: false, legacyControlled: false, closed: false, expired: false, expiresAt: now + 8 * 60 * 60_000 };
   const writes = [], sizes = [];
@@ -16,7 +16,7 @@ function fixture() {
     reserve: (id, session, owner) => { if (reserved || state.legacyControlled) return false; reserved = owner; return true; },
     release: (id, session, owner) => { if (reserved === owner) reserved = null; },
     resize: (id, session, reservation, rows, cols) => { sizes.push({ id, rows, cols }); return { ok: true, byteLength: 0 }; },
-  }, () => now);
+  }, () => now, ownership);
   return { owner, writes, sizes, state, advance: ms => { now += ms; }, enable(token) {
     const preview = owner.preview(identity, token);
     return owner.enable(identity, token, { planId: preview.planId, confirmationId: preview.confirmation.id, confirmationResponse: preview.confirmation.phraseKey });
@@ -180,7 +180,7 @@ test('TR-4 an empty retained gap advances to the latest cursor once', () => {
 });
 
 async function routeFixture() {
-  const { mkdtemp, mkdir, realpath, writeFile, rm } = await import('node:fs/promises');
+  const { mkdtemp, mkdir, lstat, realpath, writeFile, rm } = await import('node:fs/promises');
   const { default: os } = await import('node:os');
   const { default: path } = await import('node:path');
   const { dispatchOperatorTerminalRoute } = await import('../dist/server/operator-v2-terminal.js');
@@ -192,7 +192,9 @@ async function routeFixture() {
   const manifestPath = path.join(serviceRoot, 'service.json');
   const save = () => writeFile(manifestPath, JSON.stringify(manifest));
   await save();
-  const f = fixture(), audits = [], bodyOptions = [];
+  const f = fixture({ workspaceRoot: path.join(root, "workspace"), canonicalServicesRoot: servicesRoot, generation: identity.generation }), audits = [], bodyOptions = [];
+  const directory = await lstat(serviceRoot);
+  f.state.owner.serviceRootIdentity = `${directory.dev}:${directory.ino}`;
   const options = { request: { method: 'POST', socket: { remoteAddress: '127.0.0.1' }, rawHeaders: ['host', '127.0.0.1', 'content-type', 'application/json'], headers: { host: '127.0.0.1', 'content-type': 'application/json' } },
     url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/attach'),
     service: { manifest, serviceRoot, manifestPath }, canonicalServicesRoot: servicesRoot, identity, identityOptions: {}, leases: f.owner, inputAllowed: true,
@@ -286,4 +288,22 @@ test('TR-3 a redirected service child is refused before reading its declaration'
     await assert.rejects(f.route(), error => error.code === 'binding_stale');
     assert.deepEqual(f.writes, []); assert.deepEqual(f.audits, []);
   } finally { await f.cleanup(); }
+});
+
+
+test('TR-1 actual captured process provenance refuses same-ID foreign runtime and workspace', () => {
+  const f = fixture();
+  const reader = f.owner.attach(identity);
+  f.state.owner.workspaceRoot = '/other/workspace';
+  refusal(() => f.owner.output(identity, reader.leaseToken, 0), 'permission_denied');
+  refusal(() => f.owner.attach(identity), 'dependency_blocked');
+  f.state.owner.workspaceRoot = '/owned/workspace';
+  f.state.owner.generation = 'foreign-generation';
+  refusal(() => f.owner.attach(identity), 'dependency_blocked');
+  f.state.owner.generation = identity.generation;
+  f.state.owner.serviceRoot = '/other/services/echo';
+  refusal(() => f.owner.attach(identity), 'dependency_blocked');
+  f.state.owner = null;
+  refusal(() => f.owner.attach(identity), 'dependency_blocked');
+  assert.deepEqual(f.writes, []);
 });
