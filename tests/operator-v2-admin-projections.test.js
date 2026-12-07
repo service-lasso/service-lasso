@@ -142,7 +142,7 @@ test('AP-6 generated proxy names cannot reintroduce a redacted source identity',
   const hidden = { ...service, manifest: { ...service.manifest,
     endpoints: [{ id: 'private_key_CONFIDENTIAL', label: 'Private endpoint', kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
   const rows = projectAdminRoutes(buildEffectiveRouteMetadata(hidden), false);
-  assert.equal(rows[0].endpointId, 'redacted-endpoint');
+  assert.equal(rows[0].endpointId, '~projection-app:0');
   assert.equal(rows[0].intentOnly, true);
   assert.match(rows[0].traefik.routerName, /^~projection-app-router:/);
   assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|confidential|private_key|private-key/);

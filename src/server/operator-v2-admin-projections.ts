@@ -123,8 +123,8 @@ export function projectAdminInstalled(service: DiscoveredService, lifecycle: Ser
 export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean) {
   return payload.routes.map((route, index) => {
     const serviceId = identifier(route.serviceId);
-    const endpointId = endpointIdentifier(route.endpoint.id, serviceId, index);
     const hiddenIdentity = route.serviceId === "redacted-service-id" || route.endpoint.id === "redacted-endpoint";
+    const endpointId = hiddenIdentity ? `~${serviceId}:${index}` : endpointIdentifier(route.endpoint.id, serviceId, index);
     return { rowId: `${serviceId}:${endpointId}:${index}`, serviceId, endpointId,
       label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
       provider: member(route.provider, ["service-lasso-runtime", "traefik", "unsupported", "unavailable"]),
