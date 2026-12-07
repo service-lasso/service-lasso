@@ -7,7 +7,9 @@ import { createServer, request as httpRequest } from 'node:http';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
 import { getLifecycleState, resetLifecycleState } from '../dist/runtime/lifecycle/store.js';
-import { makeTempServicesRoot } from './test-helpers.js';
+import { makeTempServicesRoot, ensureTestSecretsBrokerReady } from './test-helpers.js';
+import { writeLocalOperatorAuthState, acknowledgeLocalOperatorFirstRun } from '../dist/runtime/auth/local-auth-store.js';
+import { requestLocalTuiSession } from '../dist/runtime/auth/local-tui-session.js';
 
 function isolate(root) {
   const previous = new Map();
@@ -117,4 +119,26 @@ test('TR-1/3 real OAuth terminal admission preserves read-only, actor privilege,
     await runtime?.stop(); const closed = once(jwks, 'close'); jwks.close(); jwks.closeAllConnections?.(); await closed;
     f.restore(); resetLifecycleState(); await rm(f.tempRoot, { recursive: true, force: true });
   }
+});
+
+
+test('TR-1 Linux OS-private session discovers the same checkout terminal without transferring the admin token', { skip: process.platform !== 'linux' }, async () => {
+  const f = await fixture(); let runtime;
+  try {
+    runtime = await startApiServer({ port: 0, servicesRoot: f.servicesRoot, workspaceRoot: f.workspaceRoot, autostart: false });
+    const binding = { workspaceRoot: f.workspaceRoot, servicesRoot: f.servicesRoot, generationId: runtime.generationId, origin: new URL(runtime.url).origin };
+    await assert.rejects(requestLocalTuiSession(binding));
+    await ensureTestSecretsBrokerReady(f.workspaceRoot);
+    await writeLocalOperatorAuthState(f.workspaceRoot, { token: 'fixture-admin-token-not-transferred', password: 'fixture-password', credentialsAcknowledged: false });
+    await assert.rejects(requestLocalTuiSession(binding));
+    await acknowledgeLocalOperatorFirstRun(f.workspaceRoot);
+    const token = await requestLocalTuiSession(binding);
+    assert.notEqual(token, 'fixture-admin-token-not-transferred');
+    const headers = { authorization: `Bearer ${token}` };
+    const metadata = await call(runtime, '', { headers });
+    assert.equal(metadata.status, 200); assert.equal(metadata.data.serviceId, f.manifest.id);
+    const forwarded = await call(runtime, '', { headers: { ...headers, forwarded: 'for=192.0.2.1' } });
+    assert.equal(forwarded.status, 403); assert.equal(forwarded.error.code, 'permission_denied');
+    await assert.rejects(requestLocalTuiSession({ ...binding, generationId: 'wrong-generation' }));
+  } finally { await runtime?.stop(); f.restore(); await rm(f.tempRoot, { recursive: true, force: true }); }
 });

@@ -5160,9 +5160,6 @@ async function routeRequestWithoutMutationCoordination(
     if ((request.method === "GET" || request.method === "POST" || request.method === "PATCH") && url.pathname.startsWith("/api/operator/v2/services/")) {
       const pathParts = url.pathname.split("/").filter(Boolean);
       const serviceId = decodeURIComponent(pathParts[4] ?? "");
-      const runtimeModel = await loadRuntimeModel(config.servicesRoot);
-      const service = runtimeModel.registry.getById(serviceId);
-      if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
       if (pathParts.length >= 6 && pathParts[5] === "terminal") {
         if (!auth.request.local || !isLoopbackAddress(request.socket.remoteAddress)) throw new ApiError("permission_denied", 403, "Terminal attachment requires a local client.");
         const operation = pathParts.slice(6).join("/");
@@ -5181,6 +5178,11 @@ async function routeRequestWithoutMutationCoordination(
         if (control && !inputAllowed) throw new ApiError("permission_denied", 403, "Terminal input permission is required.");
         const terminal = await config.operatorTerminalRuntime;
         if (!terminal) throw new ApiError("source_unavailable", 503, "The terminal runtime identity is unavailable.");
+        let terminalModel: Awaited<ReturnType<typeof loadRuntimeModel>>;
+        try { terminalModel = await loadRuntimeModel(config.servicesRoot); }
+        catch { terminal.leases.revokeControl(serviceId); throw new ApiError("source_unavailable", 503, "The terminal declaration is unavailable."); }
+        const service = terminalModel.registry.getById(serviceId);
+        if (!service) { terminal.leases.revokeControl(serviceId); throw new ApiError("source_unavailable", 503, "The terminal declaration is unavailable."); }
         const value = await dispatchOperatorTerminalRoute({
           request, url, service, leases: terminal.leases, canonicalServicesRoot: terminal.canonicalServicesRoot,
           identity: { serviceId, actorId: authorization.actor.actorId, clientId: authorization.actor.clientId,
@@ -5198,6 +5200,9 @@ async function routeRequestWithoutMutationCoordination(
         writeJson(response, 200, operatorV2Envelope(value, requestId));
         return;
       }
+      const runtimeModel = await loadRuntimeModel(config.servicesRoot);
+      const service = runtimeModel.registry.getById(serviceId);
+      if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
       if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "recovery") {
         validateProjectionQuery(url.searchParams);
         const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
