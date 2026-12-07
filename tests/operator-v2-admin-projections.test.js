@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from '../dist/server/operator-v2-admin-projections.js';
+import { resolveRuntimeRequestAuth } from '../dist/runtime/auth/request-policy.js';
+import { getLifecycleState } from '../dist/runtime/lifecycle/store.js';
+import { buildServiceNetwork } from '../dist/runtime/operator/network.js';
+import { buildEffectiveRouteMetadata } from '../dist/runtime/operator/endpoints.js';
+import { getServiceLassoMcpCapabilities } from '../dist/runtime/operator/mcp.js';
+import { ServiceRegistry } from '../dist/runtime/manager/ServiceRegistry.js';
+import { DependencyGraph } from '../dist/runtime/manager/DependencyGraph.js';
+
+const privateMarker = 'PRIVATE_PROJECTION_SENTINEL';
+const service = {
+  serviceRoot: '/private/service', manifestPath: '/private/service/service.json',
+  manifest: { id: 'projection-app', name: 'Projection App', version: '1.2.3', role: 'service',
+    env: { TOKEN: privateMarker }, ports: { http: 18445 },
+    endpoints: [
+      { id: 'http', kind: 'network', label: 'Web API', protocol: 'http', bind: '127.0.0.1', port: { default: 18445, strategy: 'fixed' }, exposure: 'public' },
+      { id: 'remote', kind: 'url', label: 'Remote', url: `https://user:${privateMarker}@example.invalid/private/${privateMarker}?token=${privateMarker}#${privateMarker}` },
+      { id: 'volume', kind: 'mount', label: 'Data volume', target: `/private/${privateMarker}` },
+    ] },
+};
+
+test('AP-2 security projects actual effective grants and excludes identities and provider locations', () => {
+  const auth = resolveRuntimeRequestAuth({ socket: { remoteAddress: '127.0.0.1' }, headers: {} }, {
+    bindHost: '127.0.0.1', env: {}, localTokenConfigured: true,
+    identityProviders: [{ id: privateMarker, label: privateMarker, kind: 'zitadel', startUrl: `https://${privateMarker}.invalid` }],
+  });
+  const rows = projectAdminSecurity(auth);
+  const policy = rows.find(row => row.kind === 'policy');
+  assert.equal(policy.localTokenConfigured, true);
+  assert.equal(policy.remoteAuthRequired, false);
+  const actor = rows.find(row => row.kind === 'current_actor');
+  assert.equal(actor.actorKind, 'local-root');
+  assert.ok(actor.permissions.includes('security:manage'));
+  assert.equal(actor.permissions.includes('*'), false);
+  assert.ok(rows.some(row => row.kind === 'group' && row.groupId === 'viewer'));
+  assert.ok(rows.some(row => row.kind === 'permission' && row.permissionId === 'service:start'));
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|127\.0\.0\.1|startUrl|actorId|clientAddress/);
+  const viewer = projectAdminSecurity({ ...auth, actor: { authenticated: true, kind: 'zitadel', actorId: privateMarker, roles: [privateMarker], permissions: ['workspace:read', privateMarker] } });
+  assert.deepEqual(viewer.find(row => row.kind === 'current_actor').permissions, ['workspace:read']);
+  assert.doesNotMatch(JSON.stringify(viewer), /PRIVATE_PROJECTION_SENTINEL/);
+});
+
+test('AP-3 MCP projects the existing capability inventory and real disabled status', () => {
+  const registry = new ServiceRegistry([service]);
+  const context = { version: 'test', servicesRoot: '/private', workspaceRoot: '/private/workspace', discovered: [service], registry, graph: new DependencyGraph(registry), sharedGlobalEnv: { TOKEN: privateMarker } };
+  const capabilities = getServiceLassoMcpCapabilities(context, { operatingMode: 'read-only' });
+  const rows = projectAdminMcp('read-only', capabilities);
+  assert.ok(rows.some(row => row.kind === 'tool' && row.name === 'service_lasso_list_services'));
+  assert.ok(rows.some(row => row.kind === 'resource' && row.name === 'Service inventory'));
+  assert.equal(rows[0].guardedToolsAvailable, false);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|uri|schema|\/private|description/);
+  assert.deepEqual(projectAdminMcp('disabled', null), [{ kind: 'status', rowId: 'mcp-status', mode: 'disabled', enabled: false, guardedToolsAvailable: false, durableOperationsAvailable: false }]);
+  assert.throws(() => projectAdminMcp('guarded', capabilities), error => error.code === 'source_unavailable');
+});
+
+test('AP-4 network projects actual allocation while retaining declared and non-network endpoints safely', () => {
+  const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
+  lifecycle.running = true;
+  lifecycle.runtime.ports = { http: 18445 };
+  const rows = projectAdminNetwork(buildServiceNetwork(service), lifecycle);
+  assert.equal(rows.find(row => row.endpointId === 'http').allocated, true);
+  assert.equal(rows.find(row => row.endpointId === 'http').port, 18445);
+  assert.equal(rows.find(row => row.endpointId === 'remote').allocated, false);
+  assert.equal(rows.find(row => row.endpointId === 'volume').protocol, null);
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|example\.invalid|127\.0\.0\.1|\/private|"url"\s*:|"bind"\s*:/);
+  lifecycle.running = false;
+  assert.equal(projectAdminNetwork(buildServiceNetwork(service), lifecycle)[0].allocated, false);
+  assert.throws(() => projectAdminNetwork({ ...buildServiceNetwork(service), serviceId: '../foreign' }, lifecycle), error => error.code === 'source_unavailable');
+});
+
+test('AP-5 installed distinguishes actual installation from a discovered declaration and provider readiness', () => {
+  const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
+  const declaration = projectAdminInstalled(service, lifecycle);
+  assert.equal(declaration.installed, false);
+  assert.equal(declaration.declaredVersion, '1.2.3');
+  lifecycle.installed = true;
+  lifecycle.configured = true;
+  const provider = projectAdminInstalled({ ...service, manifest: { ...service.manifest, role: 'provider' } }, lifecycle);
+  assert.equal(provider.role, 'provider');
+  assert.equal(provider.installed, true);
+  assert.equal(provider.running, false);
+  assert.doesNotMatch(JSON.stringify(provider), /PRIVATE_PROJECTION_SENTINEL|\/private|manifestPath|env/);
+});
+
+test('AP-6 routes describe generated proxy intent without exposing host, path or credentials', () => {
+  const rows = projectAdminRoutes(buildEffectiveRouteMetadata(service), false);
+  const proxy = rows.find(row => row.endpointId === 'http');
+  assert.equal(proxy.provider, 'traefik');
+  assert.equal(proxy.intentOnly, true);
+  assert.equal(proxy.runtimeRunning, false);
+  assert.equal(proxy.traefik.tls, 'enabled');
+  assert.ok(proxy.traefik.routerName);
+  assert.equal(rows.find(row => row.endpointId === 'volume').provider, 'unsupported');
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|example\.invalid|127\.0\.0\.1|\/private|"host"\s*:|"path"\s*:|"rule"\s*:|"bind"\s*:/);
+});
