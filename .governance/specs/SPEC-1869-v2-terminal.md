@@ -91,3 +91,12 @@ are bounded request-count metadata. After awaited audit, reload only the service
 manifest and canonical service root, reconcile its source hash and check the
 current terminal declaration before the synchronous managed-session reservation
 check and pipe write. A source edit during audit cannot inherit old control.
+
+Fresh declaration reads must remain under the canonical services root admitted
+by Core and the exact direct-child service ID. Reject redirected/special roots or
+manifest files, compare the opened manifest identity with its pathname and check
+the service directory again after reading. Include held directory identity in
+the source revision so same-path root replacement revokes prior approvals and
+controllers. An explicitly disabled terminal refuses output; a configured stopped
+terminal still permits its unchanged session's final output, and detach remains
+available for cleanup.

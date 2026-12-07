@@ -180,21 +180,24 @@ test('TR-4 an empty retained gap advances to the latest cursor once', () => {
 });
 
 async function routeFixture() {
-  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { mkdtemp, mkdir, realpath, writeFile, rm } = await import('node:fs/promises');
   const { default: os } = await import('node:os');
   const { default: path } = await import('node:path');
   const { dispatchOperatorTerminalRoute } = await import('../dist/server/operator-v2-terminal.js');
-  const root = await mkdtemp(path.join(os.tmpdir(), 'operator-terminal-route-'));
+  const root = await realpath(await mkdtemp(path.join(os.tmpdir(), 'operator-terminal-route-')));
   const manifest = { id: 'echo', name: 'Terminal route fixture', description: 'Owned terminal dispatcher inputs.', version: '0.1.0', enabled: true, executable: process.execPath, terminal: { enabled: true } };
-  const manifestPath = path.join(root, 'service.json');
+  const servicesRoot = path.join(root, 'services');
+  const serviceRoot = path.join(servicesRoot, 'echo');
+  await mkdir(serviceRoot, { recursive: true });
+  const manifestPath = path.join(serviceRoot, 'service.json');
   const save = () => writeFile(manifestPath, JSON.stringify(manifest));
   await save();
   const f = fixture(), audits = [], bodyOptions = [];
   const options = { request: { method: 'POST', socket: { remoteAddress: '127.0.0.1' }, rawHeaders: ['host', '127.0.0.1', 'content-type', 'application/json'], headers: { host: '127.0.0.1', 'content-type': 'application/json' } },
     url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/attach'),
-    service: { manifest, serviceRoot: root, manifestPath }, identity, identityOptions: {}, leases: f.owner, inputAllowed: true,
+    service: { manifest, serviceRoot, manifestPath }, canonicalServicesRoot: servicesRoot, identity, identityOptions: {}, leases: f.owner, inputAllowed: true,
     readBody: async value => { bodyOptions.push(value); return {}; }, audit: async (action, metadata) => { audits.push({ action, metadata }); } };
-  return { ...f, manifest, save, audits, bodyOptions, options,
+  return { ...f, root, servicesRoot, serviceRoot, manifest, save, audits, bodyOptions, options,
     route: override => dispatchOperatorTerminalRoute({ ...options, ...override }), cleanup: () => rm(root, { recursive: true, force: true }) };
 }
 
@@ -236,5 +239,51 @@ test('TR-2 source edits during audit revoke control before the synchronous pipe 
     await assert.rejects(f.route({ request, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/input'), readBody: async () => ({ dataBase64: 'ZQ==' }), audit: async () => { f.manifest.terminal.readOnly = true; await f.save(); } }), error => error.code === 'permission_denied');
     assert.deepEqual(f.writes, []);
     assert.deepEqual(f.owner.output(identity, reader.leaseToken, 0).frames.length, 2);
+  } finally { await f.cleanup(); }
+});
+
+
+test('TR-1 disabled declarations refuse output while configured closed sessions still drain', async () => {
+  const f = await routeFixture();
+  try {
+    const reader = await f.route();
+    const request = { ...f.options.request, method: 'GET', headers: { ...f.options.request.headers, 'x-service-lasso-terminal-viewer': reader.leaseToken } };
+    const url = new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/output?after=0');
+    f.state.closed = true; f.state.available = false;
+    assert.equal((await f.route({ request, url })).frames.length, 2);
+    f.manifest.terminal.enabled = false; await f.save();
+    await assert.rejects(f.route({ request, url }), error => error.code === 'unsupported_capability');
+    const detached = await f.route({ request: { ...request, method: 'POST' }, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/detach') });
+    assert.equal(detached.detached, true);
+  } finally { await f.cleanup(); }
+});
+
+test('TR-3 a service-root replacement during audit cannot authorize the original process', async () => {
+  const f = await routeFixture();
+  try {
+    const { rename, mkdir, writeFile } = await import('node:fs/promises');
+    const { default: path } = await import('node:path');
+    const reader = await f.route();
+    await f.route({ request: { ...f.options.request, method: 'GET' }, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal') });
+    const grant = f.enable(reader.leaseToken);
+    const request = { ...f.options.request, headers: { ...f.options.request.headers, 'x-service-lasso-terminal-viewer': reader.leaseToken, 'x-service-lasso-terminal-controller': grant.controllerToken } };
+    await assert.rejects(f.route({ request, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/input'), readBody: async () => ({ dataBase64: 'ZQ==' }), audit: async () => {
+      await rename(f.serviceRoot, path.join(f.servicesRoot, 'retained-original'));
+      await mkdir(f.serviceRoot); await writeFile(path.join(f.serviceRoot, 'service.json'), JSON.stringify(f.manifest));
+    } }), error => ['permission_denied', 'binding_stale'].includes(error.code));
+    assert.deepEqual(f.writes, []);
+  } finally { await f.cleanup(); }
+});
+
+test('TR-3 a redirected service child is refused before reading its declaration', async () => {
+  const f = await routeFixture();
+  try {
+    const { rename, symlink } = await import('node:fs/promises');
+    const { default: path } = await import('node:path');
+    const original = path.join(f.root, 'retained-root');
+    await rename(f.serviceRoot, original);
+    await symlink(original, f.serviceRoot, process.platform === 'win32' ? 'junction' : 'dir');
+    await assert.rejects(f.route(), error => error.code === 'binding_stale');
+    assert.deepEqual(f.writes, []); assert.deepEqual(f.audits, []);
   } finally { await f.cleanup(); }
 });

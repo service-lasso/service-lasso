@@ -1,8 +1,9 @@
 import type { IncomingMessage } from "node:http";
-import { realpath } from "node:fs/promises";
+import { lstat, open, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
 import path from "node:path";
 import type { DiscoveredService } from "../contracts/service.js";
-import { loadServiceManifest } from "../runtime/discovery/loadManifest.js";
+import { validateServiceManifest } from "../runtime/discovery/validateManifest.js";
 import { isLoopbackAddress } from "../runtime/auth/request-policy.js";
 import { assertMcpHostAllowed, assertMcpOriginAllowed, type McpHttpIdentityOptions } from "../runtime/operator/mcp-auth.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -231,6 +232,7 @@ interface OperatorTerminalRoute {
   request: IncomingMessage;
   url: URL;
   service: DiscoveredService;
+  canonicalServicesRoot: string;
   identity: OperatorTerminalIdentity;
   identityOptions: McpHttpIdentityOptions;
   leases: OperatorTerminalLeases;
@@ -262,12 +264,30 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
   const operation = segments.slice(6).join("/");
   const viewerToken = terminalHeader(request, OPERATOR_TERMINAL_VIEWER_HEADER);
   const controllerToken = terminalHeader(request, OPERATOR_TERMINAL_CONTROLLER_HEADER);
+  let sourceRevision = "";
   const source = async () => {
     try {
-      const root = await realpath(service.serviceRoot);
-      const manifest = await loadServiceManifest(path.join(root, "service.json"));
+      const admittedRoot = path.join(options.canonicalServicesRoot, identity.serviceId);
+      if (path.dirname(admittedRoot) !== options.canonicalServicesRoot || path.basename(service.serviceRoot) !== identity.serviceId || await realpath(path.dirname(service.serviceRoot)) !== options.canonicalServicesRoot) refused("binding_stale", 409);
+      const directory = await lstat(admittedRoot);
+      if (!directory.isDirectory() || directory.isSymbolicLink() || await realpath(admittedRoot) !== admittedRoot || await realpath(options.canonicalServicesRoot) !== options.canonicalServicesRoot) refused("binding_stale", 409);
+      const manifestPath = path.join(admittedRoot, "service.json");
+      const before = await lstat(manifestPath);
+      if (!before.isFile() || before.isSymbolicLink()) refused("binding_stale", 409);
+      const handle = await open(manifestPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      let manifest;
+      try {
+        const held = await handle.stat();
+        if (!held.isFile() || held.dev !== before.dev || held.ino !== before.ino) refused("binding_stale", 409);
+        manifest = validateServiceManifest(JSON.parse(await handle.readFile("utf8")), manifestPath);
+        const after = await lstat(manifestPath);
+        const currentDirectory = await lstat(admittedRoot);
+        if (!after.isFile() || after.isSymbolicLink() || after.dev !== held.dev || after.ino !== held.ino ||
+            currentDirectory.dev !== directory.dev || currentDirectory.ino !== directory.ino || currentDirectory.isSymbolicLink() || await realpath(admittedRoot) !== admittedRoot) refused("binding_stale", 409);
+      } finally { await handle.close(); }
       if (manifest.id !== identity.serviceId) refused("binding_stale", 409);
-      const revision = createHash("sha256").update(JSON.stringify({ root, manifest })).digest("hex");
+      const revision = createHash("sha256").update(JSON.stringify({ root: admittedRoot, directory: `${directory.dev}:${directory.ino}`, manifest })).digest("hex");
+      sourceRevision = revision;
       leases.reconcileDefinition(identity.serviceId, revision);
       return manifest;
     } catch (error) {
@@ -293,7 +313,10 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
         reasonCode: available ? null : configured ? "dependency_blocked" : "unsupported_capability" },
         inputAllowed: options.inputAllowed && configured && manifest.terminal?.readOnly !== true && metadata.inputAllowed };
     }
-    if (operation === "output") return leases.output(identity, viewerToken, operatorTerminalCursor(url.searchParams));
+    if (operation === "output") {
+      if (manifest.terminal?.enabled !== true) refused("unsupported_capability", 422);
+      return leases.output(identity, viewerToken, operatorTerminalCursor(url.searchParams));
+    }
     refused("invalid_request", 400);
   }
   if (request.method !== "POST" || url.searchParams.size || !["attach", "input/preview", "input/enable", "input", "resize", "input/disable", "detach"].includes(operation)) refused("invalid_request", 400);
@@ -313,7 +336,9 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
     if (manifest.terminal?.enabled !== true) refused("unsupported_capability", 422);
     await options.audit("attach_requested", {});
     await configuredSource(false);
-    return leases.attach(identity);
+    const attachment = leases.attach(identity);
+    leases.reconcileDefinition(identity.serviceId, sourceRevision);
+    return attachment;
   }
   if (operation === "input/preview") return leases.preview(identity, viewerToken);
   if (operation === "input/enable") {
