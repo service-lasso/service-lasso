@@ -60,15 +60,16 @@ try {
 import fcntl, json, os, pty, select, signal, struct, sys, termios, time
 exe = sys.argv[1]
 api_url = sys.argv[3]
-connected_token = sys.argv[4] if len(sys.argv) > 4 else "fixture-connected-token-value"
-unavailable_url = sys.argv[5] if len(sys.argv) > 5 else "http://127.0.0.1:1"
-unavailable_token = sys.argv[6] if len(sys.argv) > 6 else "fixture-unavailable-token-value"
-stable_ga = sys.argv[8] == "stable-ga"
+connected_token = os.environ.get("SERVICE_LASSO_PTY_CONNECTED_TOKEN", "fixture-connected-token-value")
+unavailable_url = sys.argv[4] if len(sys.argv) > 4 else "http://127.0.0.1:1"
+unavailable_token = os.environ.get("SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN", "fixture-unavailable-token-value")
+probe_home = sys.argv[5] if len(sys.argv) > 5 else os.getcwd()
+stable_ga = len(sys.argv) > 6 and sys.argv[6] == "stable-ga"
 def run_case(name, connected):
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
-        env = {"PATH": os.environ.get("PATH", ""), "HOME": sys.argv[7], "XDG_CONFIG_HOME": sys.argv[7], "XDG_STATE_HOME": sys.argv[7], "TERM": "xterm-256color"}
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": probe_home, "XDG_CONFIG_HOME": probe_home, "XDG_STATE_HOME": probe_home, "TERM": "xterm-256color"}
         env["SERVICE_LASSO_API_URL"] = api_url if connected else unavailable_url
         env["SERVICE_LASSO_API_TOKEN"] = connected_token if connected else unavailable_token
         os.execve(exe, [exe], env)
@@ -93,7 +94,7 @@ def run_case(name, connected):
         required = [b"Service Lasso", b"operator/v2"] if stable_ga else [b"Service Lasso TUI"]
         alternatives = ()
         if stable_ga:
-            if connected: alternatives = (b"API CONNECTED", b"OBSERVED", b"LIVE")
+            if connected: alternatives = (b"API CONNECTED",)
             else: required.append(b"runtime connection failed")
         else: required.append(b"Runtime identity:" if connected else b"Runtime API unavailable")
         if not read_until(required, 20, alternatives): raise RuntimeError(name + " startup state was not rendered")
@@ -152,7 +153,7 @@ run_case("safe_unavailable", False)
 run_case("connected_dashboard", True)
 print(json.dumps({"ok": True, "platform": sys.argv[2], "safeStartup": "unavailable", "connectedDashboard": "rendered", "navigation": "help", "exit": "q"}))
 `, "utf8");
-  const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, connectedToken, unavailableEndpoint.url, unavailableToken, tempRoot, stableGa ? "stable-ga" : "historical"]);
+  const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, unavailableEndpoint.url, tempRoot, stableGa ? "stable-ga" : "historical"], { env: { PATH: process.env.PATH, SERVICE_LASSO_PTY_CONNECTED_TOKEN: connectedToken, SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN: unavailableToken } });
   const result = JSON.parse(probe.stdout.trim());
   if (!result?.ok) throw new Error("PTY probe did not report success");
   console.log(JSON.stringify({ ...result, evidence: "direct-pty", artifact: staged.artifactName }));
