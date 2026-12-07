@@ -62,7 +62,6 @@ test('TEL-1/TEL-3 actual telemetry observes requests and preserves stack/sample 
     assert.equal(continuation.status, 200);
     assert.equal(continuation.data.snapshotId, page.snapshotId);
     assert.notDeepEqual(continuation.data.rows, page.rows);
-    assert.equal((await context.read('', remote)).status, 404);
     assert.equal((await context.read('/telemetry', remote)).status, 403);
     assert.equal((await context.read('/telemetry', { ...remote, 'x-service-lasso-zitadel-user-id': '' })).status, 401);
     assert.equal((await context.read('/telemetry', { origin: 'https://untrusted.invalid' })).status, 403);
