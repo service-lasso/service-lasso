@@ -15,10 +15,12 @@ const remote = {
 async function fixture(identity = {}) {
   const roots = await makeTempServicesRoot('operator-v2-telemetry-');
   await writeManifest(roots.servicesRoot, '@telemetry-provider', {
-    id: '@telemetry-provider', name: 'Telemetry provider', role: 'provider', version: '1.2.3',
+    id: '@telemetry-provider', name: 'Telemetry provider', description: 'Owned telemetry read fixture', role: 'provider', version: '1.2.3',
     provides: { telemetry: '1.2.3' }, env: { PRIVATE_TOKEN: 'PRIVATE_TELEMETRY_VALUE' },
   });
-  const runtime = await startApiServer({ ...roots, port: 0, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: 'read-only', ...identity } } });
+  let runtime;
+  try { runtime = await startApiServer({ ...roots, port: 0, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: 'read-only', ...identity } } }); }
+  catch (error) { await rm(roots.tempRoot, { recursive: true, force: true }); throw error; }
   const read = async (suffix = '/telemetry', headers = {}) => {
     const response = await fetch(runtime.url + '/api/operator/v2' + suffix, { headers });
     const raw = await response.text();
