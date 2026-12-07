@@ -203,7 +203,8 @@ not 100% and is not claimed.
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
-- Phase 4 client consumption/decoder and terminal row proofs remain tracked in #2066.
+- Follow-on TUI #190 screen adoption, Core #1973 telemetry and Core #1543 safe
+  removal remain tracked in the operator parity plan.
 
 ## Passive HTTP check samples (#1973 graph slice)
 
