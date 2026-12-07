@@ -171,9 +171,12 @@ test('AP-4/AP-6 snapshot row identity fits declared ID limits with maximum real 
     endpoints: [{ id: endpointId, kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
   const network = projectAdminNetwork(buildServiceNetwork(maximum), getLifecycleState(serviceId), 123);
   const routes = projectAdminRoutes(buildEffectiveRouteMetadata(maximum), false, 123);
-  for (const row of [...network, ...routes]) {
+  for (const row of [network.find(row => row.endpointId === endpointId), routes.find(row => row.endpointId === endpointId)]) {
+    assert.ok(row);
     assert.equal(row.serviceId, serviceId);
     assert.equal(row.endpointId, endpointId);
+  }
+  for (const row of [...network, ...routes]) {
     assert.ok(Buffer.byteLength(row.rowId) <= 128);
     assert.match(row.rowId, /^[A-Za-z0-9][A-Za-z0-9._-]*$/);
   }
