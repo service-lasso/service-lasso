@@ -98,6 +98,8 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
       { id: 'automatic', kind: 'network', protocol: 'http', port: { strategy: 'automatic' } },
       { id: `legacy/${privateMarker}`, kind: 'url', url: 'ftp://example.invalid/data' },
       { id: 'x'.repeat(500), kind: 'url', url: 'https://example.invalid/' },
+      { id: 'token=first-private', kind: 'url', url: 'https://example.invalid/' },
+      { id: 'token=second-private', kind: 'url', url: 'https://example.invalid/' },
     ] },
   };
   const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
@@ -106,16 +108,17 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
   assert.equal(rows.find(row => row.endpointId === 'api:external').protocol, null);
   assert.equal(rows.find(row => row.endpointId === 'automatic').port, null);
   const opaque = rows.filter(row => row.endpointId.startsWith('~'));
-  assert.equal(opaque.length, 2);
+  assert.equal(opaque.length, 4);
   assert.notEqual(opaque[0].endpointId, opaque[1].endpointId);
   assert.equal(new Set(rows.map(row => row.rowId)).size, rows.length);
-  assert.ok(opaque.every(row => row.endpointId.length === 65));
+  assert.ok(opaque.every(row => row.endpointId.startsWith('~projection-app:') && row.endpointId.length < 40));
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL/);
   const routes = projectAdminRoutes(buildEffectiveRouteMetadata(legacy), false);
   assert.equal(routes.find(row => row.endpointId === 'http').provider, 'traefik');
   assert.equal(routes.find(row => row.endpointId === 'api:external').protocol, null);
   assert.equal(routes.find(row => row.endpointId === 'automatic').port, null);
-  assert.equal(routes.filter(row => row.endpointId.startsWith('~')).length, 2);
+  assert.ok(routes.filter(row => row.endpointId.startsWith('~')).length >= 2);
+  assert.equal(new Set(routes.map(row => row.rowId)).size, routes.length);
   assert.doesNotMatch(JSON.stringify(routes), /PRIVATE_PROJECTION_SENTINEL/);
 });
 

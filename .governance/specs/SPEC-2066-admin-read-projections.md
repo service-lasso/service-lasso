@@ -18,14 +18,15 @@ claims, provider URLs, network addresses, paths, credentials and secret values.
 AP-3. MCP reports actual configured disabled/read-only/guarded status. Capability
 rows derive from the existing enabled MCP capability inventory and contain only
 kind and bounded inventory name. Disabled transport has a status row. Capability
-inventory denotes advertised support rather than observed network clients.
+inventory denotes advertised public support. Per-actor mutation permission is
+resolved separately by guarded action availability and confirmed execution.
 
 AP-4. Network rows derive from actual service network metadata and lifecycle
 allocated ports. Expose bounded service/endpoint labels, finite kind, protocol,
 exposure/source, valid port and allocation availability. Valid declarations with
 other URL protocols or unnegotiated port zero have nullable protocol/port. Keep
 colon-bearing endpoint IDs; otherwise unrepresentable IDs use bounded stable
-opaque identifiers in a distinct namespace. Exclude resolved URLs, bind
+opaque source ordinals in a service-scoped namespace. Exclude resolved URLs, bind
 addresses, portmapping strings and variable values.
 
 AP-5. Installed rows expose the current discovered declaration and actual

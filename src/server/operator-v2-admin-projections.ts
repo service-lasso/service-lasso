@@ -1,5 +1,4 @@
 import type { DiscoveredService } from "../contracts/service.js";
-import { createHash } from "node:crypto";
 import { builtInAccessGroupTemplates, serviceLassoPermissionCatalogue } from "../platform/security-model.js";
 import type { RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import type { ServiceLifecycleState } from "../runtime/lifecycle/types.js";
@@ -36,9 +35,9 @@ const endpointKinds = ["network", "url", "mount", "device", "health"] as const;
 const endpointSources = ["manifest.endpoints", "manifest.ports", "manifest.urls", "manifest.portmapping", "healthcheck"] as const;
 const exposures = ["local", "lan", "public"] as const;
 
-function endpointIdentifier(value: string, maxBytes = 128): string {
+function endpointIdentifier(value: string, scope: string, ordinal: number, maxBytes = 128): string {
   if (Buffer.byteLength(value) <= maxBytes && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) return value;
-  return "~" + createHash("sha256").update(value).digest("hex");
+  return `~${scope}:${ordinal}`;
 }
 
 function protocol(value: string | undefined) {
@@ -98,7 +97,7 @@ export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: S
         endpointPort ??= url.port ? Number(url.port) : endpointProtocol === "https" ? 443 : endpointProtocol === "http" ? 80 : undefined;
       } catch { /* Unresolved declarations retain unknown protocol and port. */ }
     }
-    const endpointId = endpointIdentifier(endpoint.id);
+    const endpointId = endpointIdentifier(endpoint.id, serviceId, index);
     const allocationId = endpoint.kind === "network" ? endpoint.id : endpoint.target;
     const allocated = lifecycle.running && port(endpointPort) !== null && allocationId !== undefined &&
       networks.get(allocationId)?.port === endpointPort && lifecycle.runtime.ports[allocationId] === endpointPort;
@@ -122,10 +121,10 @@ export function projectAdminInstalled(service: DiscoveredService, lifecycle: Ser
 }
 
 export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean) {
-  return payload.routes.map(route => {
+  return payload.routes.map((route, index) => {
     const serviceId = identifier(route.serviceId);
-    const endpointId = endpointIdentifier(route.endpoint.id);
-    return { rowId: `${serviceId}:${endpointId}`, serviceId, endpointId,
+    const endpointId = endpointIdentifier(route.endpoint.id, serviceId, index);
+    return { rowId: `${serviceId}:${endpointId}:${index}`, serviceId, endpointId,
       label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
       provider: member(route.provider, ["service-lasso-runtime", "traefik", "unsupported", "unavailable"]),
       configSource: member(route.configSource, ["service-manifest", "runtime-default", "generated-config", "unavailable", "invalid"]),
@@ -133,7 +132,8 @@ export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary
       protocol: protocol(route.target.protocol),
       port: port(route.target.port), exposure: member(route.exposure, exposures), runtimeRunning: running,
       intentOnly: route.traefik !== undefined,
-      traefik: route.traefik ? { routerName: endpointIdentifier(route.traefik.routerName, 300), serviceName: endpointIdentifier(route.traefik.serviceName, 300),
+      traefik: route.traefik ? { routerName: endpointIdentifier(route.traefik.routerName, `${serviceId}-router`, index, 300),
+        serviceName: endpointIdentifier(route.traefik.serviceName, `${serviceId}-backend`, index, 300),
         tls: member(route.traefik.tls, ["enabled", "disabled"]), entryPoints: route.traefik.entryPoints.map(value => identifier(value)) } : null };
   });
 }
