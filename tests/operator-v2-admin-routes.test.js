@@ -5,7 +5,6 @@ import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
-import { getLifecycleState, setLifecycleState } from '../dist/runtime/lifecycle/store.js';
 import { makeTempServicesRoot, writeManifest } from './test-helpers.js';
 
 const paths = ['security', 'mcp', 'network', 'installed', 'routes'];
@@ -42,11 +41,14 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
     assert.doesNotMatch(text, /PRIVATE_ADMIN_ROUTE_SENTINEL|192\.0\.2\.44|"bind"\s*:|"env"\s*:|"actorId"\s*:|"startUrl"\s*:/);
     return { status: response.status, body: JSON.parse(text), headers: response.headers };
   };
-  return { runtime, read, cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
+  const install = async confirmed => fetch(`${runtime.url}/api/services/%40read-provider/install`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: confirmed }),
+  });
+  return { runtime, read, install, cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
 }
 
 test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/permission boundaries', async () => {
-  const { read, cleanup } = await fixture();
+  const { read, install, cleanup } = await fixture();
   try {
     const pages = {};
     for (const name of paths) {
@@ -72,11 +74,14 @@ test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/perm
     assert.equal(route.intentOnly, true);
     assert.equal(route.runtimeRunning, false);
 
-    const provider = getLifecycleState('@read-provider');
-    setLifecycleState('@read-provider', { ...provider, installed: true, configured: true });
+    assert.equal((await install(false)).status, 403);
+    assert.equal((await read('installed')).body.data.rows.find(row => row.serviceId === '@read-provider').installed, false);
+    assert.equal((await install(true)).status, 200);
     const providerReadback = (await read('installed')).body.data.rows.find(row => row.serviceId === '@read-provider');
     assert.equal(providerReadback.installed, true);
     assert.equal(providerReadback.running, false);
+    assert.equal(providerReadback.declaredVersion, '2.3.4');
+    assert.equal(providerReadback.installedVersion, null);
 
     const first = (await read('security?limit=1')).body.data;
     assert.ok(first.nextCursor);
