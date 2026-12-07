@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import path from 'node:path';
 import { OperatorTerminalLeases, operatorTerminalBody, operatorTerminalCursor, operatorTerminalInput } from '../dist/server/operator-v2-terminal.js';
 
 const identity = { actorId: 'owner', clientId: 'tui', serviceId: 'echo', generation: 'runtime-one' };
-function fixture(ownership = { workspaceRoot: "/owned/workspace", canonicalServicesRoot: "/owned/services", generation: identity.generation }) {
+function fixture(ownership = { workspaceRoot: path.resolve("owned-workspace"), canonicalServicesRoot: path.resolve("owned-services"), generation: identity.generation }) {
   let now = Date.now();
-  let state = { owner: { workspaceRoot: ownership.workspaceRoot, serviceRoot: ownership.canonicalServicesRoot + '/echo', serviceRootIdentity: 'controlled-root', generation: ownership.generation }, sessionId: 'session-one', available: true, rows: 24, cols: 80, readOnly: false,
+  let state = { owner: { workspaceRoot: ownership.workspaceRoot, serviceRoot: path.join(ownership.canonicalServicesRoot, 'echo'), serviceRootIdentity: 'controlled-root', generation: ownership.generation }, sessionId: 'session-one', available: true, rows: 24, cols: 80, readOnly: false,
     sequence: 2, retainedStart: 1, nextSequence: 2, frames: [{ sequence: 1, dataBase64Parts: ['aGk='] }, { sequence: 2, dataBase64Parts: ['Cg=='] }],
     gap: false, legacyControlled: false, closed: false, expired: false, expiresAt: now + 8 * 60 * 60_000 };
   const writes = [], sizes = [];
@@ -294,10 +295,11 @@ test('TR-3 a redirected service child is refused before reading its declaration'
 test('TR-1 actual captured process provenance refuses same-ID foreign runtime and workspace', () => {
   const f = fixture();
   const reader = f.owner.attach(identity);
+  const ownWorkspace = f.state.owner.workspaceRoot;
   f.state.owner.workspaceRoot = '/other/workspace';
   refusal(() => f.owner.output(identity, reader.leaseToken, 0), 'permission_denied');
   refusal(() => f.owner.attach(identity), 'dependency_blocked');
-  f.state.owner.workspaceRoot = '/owned/workspace';
+  f.state.owner.workspaceRoot = ownWorkspace;
   f.state.owner.generation = 'foreign-generation';
   refusal(() => f.owner.attach(identity), 'dependency_blocked');
   f.state.owner.generation = identity.generation;
