@@ -198,7 +198,7 @@ async function routeFixture() {
   f.state.owner.serviceRootIdentity = `${directory.dev}:${directory.ino}`;
   const options = { request: { method: 'POST', socket: { remoteAddress: '127.0.0.1' }, rawHeaders: ['host', '127.0.0.1', 'content-type', 'application/json'], headers: { host: '127.0.0.1', 'content-type': 'application/json' } },
     url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/attach'),
-    service: { manifest, serviceRoot, manifestPath }, canonicalServicesRoot: servicesRoot, identity, identityOptions: {}, leases: f.owner, inputAllowed: true,
+    service: { manifest, serviceRoot, manifestPath }, canonicalServicesRoot: servicesRoot, identity, identityOptions: {}, leases: f.owner, inputAllowed: true, requestLocal: true,
     readBody: async value => { bodyOptions.push(value); return {}; }, audit: async (action, metadata) => { audits.push({ action, metadata }); } };
   return { ...f, root, servicesRoot, serviceRoot, manifest, save, audits, bodyOptions, options,
     route: override => dispatchOperatorTerminalRoute({ ...options, ...override }), cleanup: () => rm(root, { recursive: true, force: true }) };
@@ -222,6 +222,7 @@ test('TR-3 dispatcher requires immediate loopback and bounded strict JSON before
   const f = await routeFixture();
   try {
     await assert.rejects(f.route({ request: { ...f.options.request, socket: { remoteAddress: '192.0.2.4' } } }), error => error.code === 'permission_denied');
+    await assert.rejects(f.route({ requestLocal: false }), error => error.code === 'permission_denied');
     await assert.rejects(f.route({ url: new URL(f.options.url + '?unknown=1') }), error => error.code === 'invalid_request');
     const reader = await f.route(); assert.ok(reader.leaseToken);
     assert.deepEqual(f.bodyOptions, [{ maxBytes: 65536, rejectDuplicateKeys: true }]);

@@ -252,6 +252,7 @@ interface OperatorTerminalRoute {
   identityOptions: McpHttpIdentityOptions;
   leases: OperatorTerminalLeases;
   inputAllowed: boolean;
+  requestLocal: boolean;
   readBody: (options: { maxBytes: number; rejectDuplicateKeys: boolean }) => Promise<unknown>;
   audit: (action: string, metadata: { byteLength?: number; rows?: number; cols?: number }) => Promise<void>;
 }
@@ -270,7 +271,7 @@ function terminalHeader(request: IncomingMessage, name: string): string | null {
  * Transport and current declaration are rechecked here before transient grants. */
 export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRoute): Promise<unknown> {
   const { request, url, service, identity, leases } = options;
-  if (!isLoopbackAddress(request.socket.remoteAddress)) refused("permission_denied", 403);
+  if (!options.requestLocal || !isLoopbackAddress(request.socket.remoteAddress)) refused("permission_denied", 403);
   assertMcpHostAllowed(request, options.identityOptions);
   assertMcpOriginAllowed(request, options.identityOptions);
   if (identity.serviceId !== service.manifest.id) refused("binding_stale", 409);

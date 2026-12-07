@@ -38,7 +38,7 @@ local cells and prevents remote terminal controls affecting the host terminal.
 
 The service prefix is `/api/operator/v2/services/:id/terminal`.
 All successful bodies use the normal operator/v2 envelope. The server validates
-real immediate loopback peer, permitted Host/Origin and an authenticated trusted
+real immediate loopback peer and trusted request-local policy, permitted Host/Origin and an authenticated trusted
 actor/client. Read paths require workspace:read and service:diagnose; OAuth also
 requires service-lasso:read and service-lasso:logs:read. Input preview/enable,
 input and resize additionally require service:start, operator profile and
