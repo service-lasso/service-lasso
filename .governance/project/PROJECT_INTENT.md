@@ -1826,3 +1826,5 @@ GitHub API quotas while retaining real released artifact and demo coverage.
 
 Development #2083 extends exact pinned @cli and @tui updates to existing
 immutable stable producer releases under SPEC-002 AC-4CG.2083.
+
+Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.

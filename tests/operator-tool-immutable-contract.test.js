@@ -7,7 +7,7 @@ import path from "node:path";
 import { createProtectedCliFixture, fixtureTar } from "./fixtures/protected-operator-cli.mjs";
 import { createOperatorToolReleaseResponseFixture } from "./fixtures/operator-tool-release-response.mjs";
 import { verifyProtectedCliBytes } from "../scripts/operator-tool-cli-contract.mjs";
-import { assertProtectedOperatorTools, CURRENT_CLI_RELEASE, CURRENT_TUI_RELEASE, stageOperatorTools, validateRetainedOperatorToolBytes, verifyRetainedOperatorTools } from "../scripts/operator-tool-packaging-lib.mjs";
+import { assertProtectedOperatorTools, HISTORICAL_CLI_RELEASE as CURRENT_CLI_RELEASE, HISTORICAL_TUI_RELEASE as CURRENT_TUI_RELEASE, stageOperatorTools, validateRetainedOperatorToolBytes, verifyRetainedOperatorTools } from "../scripts/operator-tool-packaging-lib.mjs";
 const hash = bytes => createHash("sha256").update(bytes).digest("hex");
 const encode = value => Buffer.from(JSON.stringify(value));
 function rebound(fixture) {

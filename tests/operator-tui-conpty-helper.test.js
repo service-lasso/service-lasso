@@ -401,7 +401,7 @@ test("Windows ConPTY probe holds a controlled unavailable endpoint and continues
   assert.match(source, /import \{ createOwnedUnavailableEndpoint \} from "\.\/operator-tui-conpty-endpoint\.mjs"/u);
   assert.match(endpoint, /createServer\(\(_request, response\) => response\.destroy\(\)\)/u);
   assert.match(endpoint, /server\.listen\(0, "127\.0\.0\.1"/u);
-  assert.match(source, /runConptyHelper\(\{ helperPath, executable: tuiExecutable, mode: "unavailable", apiUrl: unavailableUrl, apiToken: unavailableToken \}\)/u);
+  assert.match(source, /runConptyHelper\(\{ helperPath, executable: tuiExecutable, mode: "unavailable", stableGa, apiUrl: unavailableUrl, apiToken: unavailableToken \}\)/u);
   assert.match(source, /\(\) => apiServer\?\.stop\(\)/u);
   assert.match(source, /\(\) => rm\(tempRoot, \{ recursive: true, force: true \}\)/u);
   assert.match(source, /cleanupFailures\.length && !primaryFailure/u);

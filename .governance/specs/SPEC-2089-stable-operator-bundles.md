@@ -1,0 +1,42 @@
+# SPEC-2089 — Stable operator tool distribution
+
+Status: Active. Owner: Core #2089. Mode: Development.
+
+## Intent and decision
+
+Distribute the reviewed immutable GA clients already pinned by @cli/@tui instead
+of historical candidate clients. Keep retained historical and scoped protected
+v3 contracts independently readable and unchanged. A new closed stable-ga
+receipt is distribution authority only; it never qualifies protected candidates.
+
+## Requirements
+
+- GA-2089-1: Ordinary Core archive/npm staging uses source-owned exact immutable
+  non-draft, non-prerelease publication pins: repository, tag, full source commit,
+  release ID and complete asset IDs, sizes and SHA-256. Verify the Git tag and
+  public release readback before accepting bytes; never acquire source builds.
+- GA-2089-2: Retain every platform archive, the CLI Node22 portable archive,
+  SHA256SUMS.txt and service.json. Verify downloaded and retained byte digests,
+  exact checksum inventory, canonical regular contained paths and closed receipt.
+  Stable provider tag and local platform archive/digest must match Core services.
+- GA-2089-3: Actual clean Core archive consumers prove bundled native CLI/TUI
+  --version, exact TUI full source SHA, portable CLI version, connected CLI read,
+  safe unreachable error and explicit confirmation denial, and attached TUI
+  unavailable/connected/help/quit. Keep native OS coverage and security guards.
+- GA-2089-4: Historical mutable receipts remain historical; stable receipts are
+  rejected by requireProtected and v3 qualification. No confirmation/auth, token
+  custody, candidate qualification or publication policy is weakened.
+
+## Pin update procedure
+
+Publish CLI/TUI through their existing stable workflows first. In one reviewed
+Core pin update, refresh service @cli/@tui tags/assets/digests and the immutable
+stable publication catalog from the same downloaded releases. Reverify checksum
+manifests, service manifests, tag targets, native/portable versions and bundled
+consumer proofs. Pin mismatch fails staging before download.
+
+## Proof
+
+Targeted stable receipt/adversarial tests, existing historical/protected suites,
+ordinary release/npm consumer checks and actual extracted Linux bundled clients;
+required CI and native Linux/macOS/Windows terminal lanes remain applicable.
