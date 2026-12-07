@@ -1,3 +1,4 @@
+import { captureDemoSmokeInputs } from "./demo-smoke-inputs.mjs";
 import path from "node:path";
 import { spawn } from "node:child_process";
 import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -137,4 +138,17 @@ export async function prepareCanonicalDemoOptions(options, seedOptions = {}) {
     ...options,
     servicesRoot,
   };
+}
+
+
+export async function prepareCanonicalDemoSmokeOptions(options) {
+  const requestedRoot = path.resolve(options.servicesRoot ?? demoSourceServicesRoot);
+  const canonical = sameResolvedPath(requestedRoot, demoSourceServicesRoot) || sameResolvedPath(requestedRoot, canonicalDemoServicesRoot);
+  let smokeInputs;
+  if (!canonical) {
+    const expected = Object.fromEntries(await Promise.all(["echo-service", "@node"].map(async id => [id, JSON.parse(await gitText(["show", `HEAD:services/${id}/service.json`]))])));
+    smokeInputs = await captureDemoSmokeInputs(requestedRoot, expected);
+  }
+  // Every deletion still operates on the admitted committed demo declarations.
+  return { ...await prepareCanonicalDemoOptions(options, { replace: true }), ...(smokeInputs ? { smokeInputs } : {}) };
 }

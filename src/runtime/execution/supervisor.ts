@@ -1837,7 +1837,16 @@ interface TerminalChunk {
   data: Buffer;
 }
 
+interface TerminalOwner {
+  workspaceRoot: string;
+  serviceRoot: string;
+  serviceRootIdentity: string;
+  generation: string;
+}
+
 interface TerminalSession {
+  owner: TerminalOwner | null;
+  sessionId: string;
   rows: number;
   cols: number;
   childPid: number | null;
@@ -1852,6 +1861,7 @@ interface TerminalSession {
   startedAt: number;
   lastActivityAt: number;
   token: string | null;
+  operatorController: { owner: string; expiresAt: number } | null;
   expiredReason: string | null;
 }
 
@@ -1903,27 +1913,10 @@ async function resolvePtyHelper(): Promise<string | null> {
   return binary;
 }
 
-function ensureTerminalSession(serviceId: string, config: ServiceTerminalConfig): TerminalSession {
-  const existing = terminalSessions.get(serviceId);
-  if (existing) {
-    existing.rows = config.rows;
-    existing.cols = config.cols;
-    existing.closed = false;
-    existing.error = null;
-    existing.chunks = [];
-    existing.bytes = 0;
-    existing.sequence = 0;
-    existing.childPid = null;
-    existing.readOnly = config.readOnly;
-    existing.idleTimeoutMs = config.idleTimeoutMs;
-    existing.maxSessionMs = config.maxSessionMs;
-    existing.startedAt = Date.now();
-    existing.lastActivityAt = Date.now();
-    existing.token = null;
-    existing.expiredReason = null;
-    return existing;
-  }
+function ensureTerminalSession(serviceId: string, config: ServiceTerminalConfig, owner: TerminalOwner | null): TerminalSession {
   const session: TerminalSession = {
+    owner,
+    sessionId: randomBytes(24).toString("base64url"),
     rows: config.rows,
     cols: config.cols,
     childPid: null,
@@ -1938,24 +1931,24 @@ function ensureTerminalSession(serviceId: string, config: ServiceTerminalConfig)
     startedAt: Date.now(),
     lastActivityAt: Date.now(),
     token: null,
+    operatorController: null,
     expiredReason: null,
   };
   terminalSessions.set(serviceId, session);
   return session;
 }
 
-function pushTerminalData(serviceId: string, data: Buffer): void {
+function pushTerminalData(serviceId: string, expected: TerminalSession, data: Buffer): void {
   const session = terminalSessions.get(serviceId);
-  if (!session || session.closed) {
+  if (!session || session !== expected || session.closed) {
     return;
   }
   session.sequence += 1;
   session.lastActivityAt = Date.now();
-  session.chunks.push({ sequence: session.sequence, data });
+  session.chunks.push({ sequence: session.sequence, data: Buffer.from(data) });
   session.bytes += data.byteLength;
   while (session.bytes > TERMINAL_BUFFER_LIMIT_BYTES && session.chunks.length > 1) {
-    const removed = session.chunks.shift()!;
-    session.bytes -= removed.data.byteLength;
+    session.bytes -= session.chunks.shift()!.data.byteLength;
   }
 }
 
@@ -2001,7 +1994,8 @@ export function attachTerminalSession(serviceId: string): ManagedTerminalAttachR
   if (terminalExpiry(session)) {
     return { ok: false, code: "expired", message: "This terminal session has expired; restart the service to attach again." };
   }
-  if (session.token) {
+  if (session.operatorController && session.operatorController.expiresAt <= Date.now()) session.operatorController = null;
+  if (session.token || session.operatorController) {
     return { ok: false, code: "controlled", message: "A terminal session is already attached." };
   }
   session.token = randomBytes(32).toString("base64url");
@@ -2054,6 +2048,46 @@ export function inspectTerminalSession(serviceId: string): ManagedTerminalInspec
     readOnly: session?.readOnly ?? false,
     reason,
   };
+}
+
+/** Reserve the shared process input controller across v1/v2 attachments. */
+export function reserveOperatorTerminalController(serviceId: string, sessionId: string, owner: string, expiresAt: number): boolean {
+  const session = terminalSessions.get(serviceId);
+  if (session?.operatorController && session.operatorController.expiresAt <= Date.now()) session.operatorController = null;
+  if (!session || session.sessionId !== sessionId || session.closed || terminalExpiry(session) || session.readOnly || session.token || session.operatorController || expiresAt <= Date.now()) return false;
+  session.operatorController = { owner, expiresAt };
+  return true;
+}
+export function releaseOperatorTerminalController(serviceId: string, sessionId: string, owner: string): void {
+  const session = terminalSessions.get(serviceId);
+  if (session?.sessionId === sessionId && session.operatorController?.owner === owner) session.operatorController = null;
+}
+
+/** Closed snapshot used by authenticated operator leases. The session ID changes
+ * on every managed terminal start, including restarts under the same service. */
+export function readOperatorTerminalSnapshot(serviceId: string, after?: number) {
+  const inspection = inspectTerminalSession(serviceId);
+  const session = terminalSessions.get(serviceId);
+  if (!session) return null;
+  let bytes = 0;
+  const frames: Array<{ sequence: number; dataBase64Parts: string[] }> = [];
+  for (const chunk of after === undefined ? [] : session.chunks) {
+    if (chunk.sequence <= after!) continue;
+    if (frames.length >= 16 || bytes + chunk.data.byteLength > 64 * 1024) break;
+    const encoded = chunk.data.toString("base64");
+    const dataBase64Parts: string[] = [];
+    for (let offset = 0; offset < encoded.length; offset += 4096) dataBase64Parts.push(encoded.slice(offset, offset + 4096));
+    frames.push({ sequence: chunk.sequence, dataBase64Parts });
+    bytes += chunk.data.byteLength;
+  }
+  const retainedStart = session.chunks[0]?.sequence ?? session.sequence + 1;
+  return { owner: session.owner ? { ...session.owner } : null, sessionId: session.sessionId, available: inspection.available,
+    rows: session.rows, cols: session.cols, readOnly: session.readOnly,
+    sequence: session.sequence, frames, retainedStart,
+    nextSequence: frames.at(-1)?.sequence ?? (after === undefined ? 0 : Math.max(after, retainedStart - 1)),
+    gap: after !== undefined && after < retainedStart - 1, closed: session.closed,
+    legacyControlled: session.token !== null,
+    expired: terminalExpiry(session) !== null, expiresAt: session.startedAt + session.maxSessionMs };
 }
 
 export interface ManagedTerminalOutput {
@@ -2151,12 +2185,29 @@ export function resizeTerminalSession(serviceId: string, rows: number, cols: num
   return writeTerminalFrame(serviceId, { t: "resize", rows, cols }, 0);
 }
 
-function attachTerminalCapture(record: ManagedProcessRecord, config: ServiceTerminalConfig): void {
+function operatorTerminalControlCurrent(serviceId: string, sessionId: string, reservation: string): boolean {
+  const session = terminalSessions.get(serviceId);
+  return Boolean(session && session.sessionId === sessionId && !session.closed && !session.readOnly &&
+    !terminalExpiry(session) && session.operatorController?.owner === reservation && session.operatorController.expiresAt > Date.now());
+}
+
+export function writeOperatorTerminalInput(serviceId: string, sessionId: string, reservation: string, data: Buffer): ManagedTerminalWriteResult {
+  if (!operatorTerminalControlCurrent(serviceId, sessionId, reservation)) return { ok: false, code: "controlled", message: "Terminal control binding changed." };
+  return writeTerminalInput(serviceId, data);
+}
+
+export function resizeOperatorTerminal(serviceId: string, sessionId: string, reservation: string, rows: number, cols: number): ManagedTerminalWriteResult {
+  if (!operatorTerminalControlCurrent(serviceId, sessionId, reservation)) return { ok: false, code: "controlled", message: "Terminal control binding changed." };
+  return resizeTerminalSession(serviceId, rows, cols);
+}
+
+function attachTerminalCapture(record: ManagedProcessRecord, config: ServiceTerminalConfig, owner: TerminalOwner | null): void {
   const serviceId = record.service.manifest.id;
-  const session = ensureTerminalSession(serviceId, config);
+  const session = ensureTerminalSession(serviceId, config, owner);
   const stream = record.child.stdout;
   let buffer = "";
   const consume = (line: string): void => {
+    if (terminalSessions.get(serviceId) !== session) return;
     let frame: unknown;
     try {
       frame = JSON.parse(line);
@@ -2169,7 +2220,8 @@ function attachTerminalCapture(record: ManagedProcessRecord, config: ServiceTerm
     const value = frame as { t?: unknown; pid?: unknown; b?: unknown; message?: unknown };
     if (value.t === "data" && typeof value.b === "string") {
       const data = Buffer.from(value.b, "base64");
-      pushTerminalData(serviceId, data);
+      if (data.byteLength > 32 * 1024) { session.error = "PTY output frame exceeds its bound."; return; }
+      pushTerminalData(serviceId, session, data);
       if (!record.logStreams.stdout.destroyed) {
         record.logStreams.stdout.write(data);
       }
@@ -2971,6 +3023,19 @@ export async function startManagedProcess(
   const { paths: logPaths, streams: logStreams } =
     await prepareRuntimeLogStreams(service.serviceRoot, startedAt);
   const terminalConfig = serviceTerminalConfig(service);
+  let terminalOwner: TerminalOwner | null = null;
+  if (terminalConfig && workspaceRoot && runtimeGenerationId) {
+    // Provenance is captured before the native helper starts. Unproven embedded
+    // callers retain their legacy attachment behavior and receive no v2 grant.
+    try {
+      const serviceRoot = await realpath(service.serviceRoot);
+      const directory = await lstat(serviceRoot);
+      if (directory.isDirectory() && !directory.isSymbolicLink()) terminalOwner = {
+        workspaceRoot: await realpath(workspaceRoot), serviceRoot,
+        serviceRootIdentity: `${directory.dev}:${directory.ino}`, generation: runtimeGenerationId,
+      };
+    } catch { /* The v2 route fails closed when owner provenance is unavailable. */ }
+  }
   const terminalHelper = terminalConfig ? (await resolvePtyHelper()) ?? "" : "";
   if (terminalConfig && !terminalHelper) {
     await closeRuntimeLogStreams(logStreams);
@@ -3163,7 +3228,7 @@ export async function startManagedProcess(
   observeFixtureStartupPath("enrollment", "managed", serviceId);
   observeFixtureRecord(record);
   if (terminalConfig) {
-    attachTerminalCapture(record, terminalConfig);
+    attachTerminalCapture(record, terminalConfig, terminalOwner);
   } else {
     attachRuntimeLogCapture(record);
   }

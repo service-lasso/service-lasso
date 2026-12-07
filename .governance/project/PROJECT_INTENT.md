@@ -1832,3 +1832,6 @@ actions and manifest-owned recovery doctor with actual redacted history, under
 SPEC-2066 FR-1 through FR-5. Each fleet action requires a fresh preview.
 
 Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.
+
+Core #1869 adds read-only operator/v2 managed terminal leases with explicit
+confirmed short-lived input authority, bounded output and real native proof.

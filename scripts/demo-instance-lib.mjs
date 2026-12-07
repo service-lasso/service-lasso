@@ -1,3 +1,5 @@
+import { assertDemoSmokeActionResult } from "./demo-smoke-diagnostic.mjs";
+import { applyDemoSmokeInputs } from "./demo-smoke-inputs.mjs";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -1448,10 +1450,7 @@ async function waitFor(check, timeoutMs = 2_000, intervalMs = 50) {
 
 async function postServiceAction(apiUrl, serviceId, action) {
   const result = await getJson(`${apiUrl}/api/services/${encodeURIComponent(serviceId)}/${action}`, "POST", 30_000, { confirm: true });
-  assertCondition(
-    result.status === 200,
-    `Expected ${serviceId} ${action} to return 200, got ${result.status}: ${JSON.stringify(result.body)}`,
-  );
+  assertDemoSmokeActionResult(result, serviceId, action);
   return result.body;
 }
 
@@ -1523,6 +1522,7 @@ export async function runDemoSmoke(options = {}) {
   const preserve = options.preserve === true;
 
   await resetDemoInstance({ servicesRoot, workspaceRoot });
+  if (options.smokeInputs) await applyDemoSmokeInputs(servicesRoot, options.smokeInputs);
   await seedInitializedSecretsBrokerFixture(path.join(servicesRoot, "@secretsbroker"));
 
   const runtime = await startDemoRuntime({ servicesRoot, workspaceRoot, port, skipBootstrap: true });
