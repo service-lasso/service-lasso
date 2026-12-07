@@ -75,13 +75,48 @@ test('AP-5 installed distinguishes actual installation from a discovered declara
   const declaration = projectAdminInstalled(service, lifecycle);
   assert.equal(declaration.installed, false);
   assert.equal(declaration.declaredVersion, '1.2.3');
+  assert.equal(declaration.installedVersion, null);
   lifecycle.installed = true;
   lifecycle.configured = true;
+  lifecycle.installArtifacts.artifact = { sourceType: 'github-release', tag: '2026.12.7-abcdef0', assetUrl: `https://${privateMarker}.invalid`, extractedPath: `/private/${privateMarker}` };
   const provider = projectAdminInstalled({ ...service, manifest: { ...service.manifest, role: 'provider' } }, lifecycle);
   assert.equal(provider.role, 'provider');
   assert.equal(provider.installed, true);
+  assert.equal(provider.installedVersion, '2026.12.7-abcdef0');
   assert.equal(provider.running, false);
   assert.doesNotMatch(JSON.stringify(provider), /PRIVATE_PROJECTION_SENTINEL|\/private|manifestPath|env/);
+  lifecycle.installArtifacts.artifact.sourceType = null;
+  assert.equal(projectAdminInstalled(service, lifecycle).installedVersion, null);
+});
+
+test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', () => {
+  const legacy = {
+    ...service,
+    manifest: { ...service.manifest, ports: { http: 18445, automatic: 0 }, endpoints: [
+      ...service.manifest.endpoints,
+      { id: 'api:external', kind: 'url', url: 'mailto:operator@example.invalid' },
+      { id: 'automatic', kind: 'network', protocol: 'http', port: { strategy: 'automatic' } },
+      { id: `legacy/${privateMarker}`, kind: 'url', url: 'ftp://example.invalid/data' },
+      { id: 'x'.repeat(500), kind: 'url', url: 'https://example.invalid/' },
+    ] },
+  };
+  const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
+  const rows = projectAdminNetwork(buildServiceNetwork(legacy), lifecycle);
+  assert.equal(rows.find(row => row.endpointId === 'http').port, 18445);
+  assert.equal(rows.find(row => row.endpointId === 'api:external').protocol, null);
+  assert.equal(rows.find(row => row.endpointId === 'automatic').port, null);
+  const opaque = rows.filter(row => row.endpointId.startsWith('~'));
+  assert.equal(opaque.length, 2);
+  assert.notEqual(opaque[0].endpointId, opaque[1].endpointId);
+  assert.equal(new Set(rows.map(row => row.rowId)).size, rows.length);
+  assert.ok(opaque.every(row => row.endpointId.length === 65));
+  assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL/);
+  const routes = projectAdminRoutes(buildEffectiveRouteMetadata(legacy), false);
+  assert.equal(routes.find(row => row.endpointId === 'http').provider, 'traefik');
+  assert.equal(routes.find(row => row.endpointId === 'api:external').protocol, null);
+  assert.equal(routes.find(row => row.endpointId === 'automatic').port, null);
+  assert.equal(routes.filter(row => row.endpointId.startsWith('~')).length, 2);
+  assert.doesNotMatch(JSON.stringify(routes), /PRIVATE_PROJECTION_SENTINEL/);
 });
 
 test('AP-6 routes describe generated proxy intent without exposing host, path or credentials', () => {

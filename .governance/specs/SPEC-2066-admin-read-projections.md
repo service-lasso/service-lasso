@@ -22,11 +22,15 @@ inventory denotes advertised support rather than observed network clients.
 
 AP-4. Network rows derive from actual service network metadata and lifecycle
 allocated ports. Expose bounded service/endpoint labels, finite kind, protocol,
-exposure/source, valid port and allocation availability. Exclude resolved URLs,
-bind addresses, portmapping strings and variable values.
+exposure/source, valid port and allocation availability. Valid declarations with
+other URL protocols or unnegotiated port zero have nullable protocol/port. Keep
+colon-bearing endpoint IDs; otherwise unrepresentable IDs use bounded stable
+opaque identifiers in a distinct namespace. Exclude resolved URLs, bind
+addresses, portmapping strings and variable values.
 
 AP-5. Installed rows expose the current discovered declaration and actual
-installed/configured/running state, role and bounded declared version. Keep
+installed/configured/running state, role, bounded declared version and separate
+materialized GitHub release tag when installation actually records one. Keep
 uninstalled declarations visible with their real state. Manifest presence cannot
 stand in for installed state.
 
