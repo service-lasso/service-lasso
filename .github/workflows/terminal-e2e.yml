@@ -9,6 +9,7 @@ on:
       - "scripts/verify-operator-v2-terminal.mjs"
       - "src/server/operator-v2-terminal.ts"
       - "tests/operator-v2-terminal.test.js"
+      - "tests/operator-v2-terminal-routes.test.js"
       - "src/runtime/execution/supervisor.ts"
       - "src/server/index.ts"
       - "src/contracts/service.ts"
@@ -51,7 +52,7 @@ jobs:
         run: npm run build
 
       - name: Verify terminal lease and filesystem admission contracts
-        run: node --test tests/operator-v2-terminal.test.js tests/terminal-hardening.test.js
+        run: node --test --test-concurrency=1 tests/operator-v2-terminal.test.js tests/operator-v2-terminal-routes.test.js tests/terminal-hardening.test.js
 
       - name: Download the pinned PTY helper
         shell: bash

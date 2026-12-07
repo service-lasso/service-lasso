@@ -209,3 +209,29 @@ A preview whose guarded policy needs no confirmation (`update_check`) reports
 Core binds the request by recomputing the deterministic plan identifier for that
 service and revision. A plan for an action that requires confirmation never
 matches this path and is refused with `confirmation_required`.
+
+
+## Service terminal contract (#1869)
+
+`/api/operator/v2/services/:id/terminal` exposes actual managed-session metadata,
+read-only viewer attachment, cursor output and detach. Input is a separate,
+short-lived exclusive grant obtained only by exact preview and confirmation.
+There is no durable terminal controller or reusable legacy grant. The viewer is
+bound to the authenticated actor/client, service, native session and runtime
+provenance. Final retained output remains readable for its unchanged closed
+session; output pages report continuation, latest sequence and retained gaps.
+
+`tests/operator-v2-terminal.test.js` covers ownership, expiry, confirmation,
+canonical source admission/replacement and bounded frames. Actual HTTP tests in
+`tests/operator-v2-terminal-routes.test.js` cover closed JSON/query grammar,
+OAuth scopes/profiles, Host/Origin, read-only mode, backoff and the acknowledged
+Linux OS-private session without admin-token transfer. Both are included in
+`npm run test:v2` and the native platform workflow.
+
+`scripts/verify-operator-v2-terminal.mjs` runs checksum-verified published Echo
+and the pinned PTY helper on Linux, macOS and Windows. It preserves direct owner
+and legacy proofs while exercising actual v2 HTTP e input, one-use confirmation,
+source-loss revocation, immediate disable/detach, native child-observed 80×24 and
+120×32 geometry, clean exit, final frames and retained-output gaps. These Core
+proofs do not claim TUI client adoption or interactive TUI coverage; #189 owns
+that separate delivery.
