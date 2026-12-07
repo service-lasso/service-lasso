@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { rm } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
@@ -50,7 +50,7 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
 }
 
 test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/permission boundaries', async () => {
-  const { read, install, cleanup } = await fixture();
+  const { runtime, read, install, cleanup } = await fixture();
   try {
     const pages = {};
     for (const name of paths) {
@@ -76,7 +76,9 @@ test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/perm
     assert.equal(route.intentOnly, true);
     assert.equal(route.runtimeRunning, false);
 
-    assert.equal((await install(false)).status, 403);
+    const unconfirmed = await install(false);
+    assert.equal(unconfirmed.status, 409);
+    assert.equal((await unconfirmed.json()).error, 'confirmation_required');
     assert.equal((await read('installed')).body.data.rows.find(row => row.serviceId === '@read-provider').installed, false);
     assert.equal((await install(true)).status, 200);
     const providerReadback = (await read('installed')).body.data.rows.find(row => row.serviceId === '@read-provider');
@@ -99,7 +101,15 @@ test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/perm
       assert.equal((await read(name, { ...trustedRemote, 'x-service-lasso-zitadel-user-id': '' })).status, 401, name);
     }
     assert.equal((await read('mcp', { origin: 'https://untrusted.invalid' })).status, 403);
-    assert.equal((await read('mcp', { host: 'untrusted.invalid' })).status, 403);
+    const hostileHostStatus = await new Promise((resolve, reject) => {
+      const request = httpRequest(`${runtime.url}/api/operator/v2/mcp`, { headers: { host: 'untrusted.invalid' } }, response => {
+        response.resume();
+        response.once('end', () => resolve(response.statusCode));
+      });
+      request.once('error', reject);
+      request.end();
+    });
+    assert.equal(hostileHostStatus, 403);
   } finally { await cleanup(); }
 });
 
