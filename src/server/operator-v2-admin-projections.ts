@@ -84,7 +84,7 @@ export function projectAdminMcp(mode: McpOperatingMode, capabilities: McpCapabil
   })];
 }
 
-export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: ServiceLifecycleState, serviceOrdinal = 0) {
+export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: ServiceLifecycleState, serviceOrdinal: number) {
   const serviceId = identifier(payload.serviceId);
   const networks = new Map(payload.endpoints.filter(endpoint => endpoint.kind === "network").map(endpoint => [endpoint.id, endpoint]));
   return payload.endpoints.map((endpoint, index) => {
@@ -120,7 +120,7 @@ export function projectAdminInstalled(service: DiscoveredService, lifecycle: Ser
     installed: lifecycle.installed, configured: lifecycle.configured, running: lifecycle.running };
 }
 
-export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean, serviceOrdinal = 0) {
+export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean, serviceOrdinal: number) {
   return payload.routes.map((route, index) => {
     const serviceId = identifier(route.serviceId);
     const hiddenIdentity = route.serviceId === "redacted-service-id" || route.endpoint.id === "redacted-endpoint";

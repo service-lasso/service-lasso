@@ -60,15 +60,15 @@ test('AP-4 network projects actual allocation while retaining declared and non-n
   const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
   lifecycle.running = true;
   lifecycle.runtime.ports = { http: 18445 };
-  const rows = projectAdminNetwork(buildServiceNetwork(service), lifecycle);
+  const rows = projectAdminNetwork(buildServiceNetwork(service), lifecycle, 0);
   assert.equal(rows.find(row => row.endpointId === 'http').allocated, true);
   assert.equal(rows.find(row => row.endpointId === 'http').port, 18445);
   assert.equal(rows.find(row => row.endpointId === 'remote').allocated, false);
   assert.equal(rows.find(row => row.endpointId === 'volume').protocol, null);
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|example\.invalid|127\.0\.0\.1|\/private|"url"\s*:|"bind"\s*:/);
   lifecycle.running = false;
-  assert.equal(projectAdminNetwork(buildServiceNetwork(service), lifecycle)[0].allocated, false);
-  assert.throws(() => projectAdminNetwork({ ...buildServiceNetwork(service), serviceId: '../foreign' }, lifecycle), error => error.code === 'source_unavailable');
+  assert.equal(projectAdminNetwork(buildServiceNetwork(service), lifecycle, 0)[0].allocated, false);
+  assert.throws(() => projectAdminNetwork({ ...buildServiceNetwork(service), serviceId: '../foreign' }, lifecycle, 0), error => error.code === 'source_unavailable');
 });
 
 test('AP-5 installed distinguishes actual installation from a discovered declaration and provider readiness', () => {
@@ -104,7 +104,7 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
     ] },
   };
   const lifecycle = structuredClone(getLifecycleState(service.manifest.id));
-  const rows = projectAdminNetwork(buildServiceNetwork(legacy), lifecycle);
+  const rows = projectAdminNetwork(buildServiceNetwork(legacy), lifecycle, 0);
   assert.equal(rows.find(row => row.endpointId === 'http').port, 18445);
   assert.equal(rows.find(row => row.endpointId === 'api:external').protocol, null);
   assert.equal(rows.find(row => row.endpointId === 'automatic').port, null);
@@ -114,7 +114,7 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
   assert.equal(new Set(rows.map(row => row.rowId)).size, rows.length);
   assert.ok(opaque.every(row => /^~\d+$/.test(row.endpointId) && row.serviceId === 'projection-app'));
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL/);
-  const routes = projectAdminRoutes(buildEffectiveRouteMetadata(legacy), false);
+  const routes = projectAdminRoutes(buildEffectiveRouteMetadata(legacy), false, 0);
   assert.equal(routes.find(row => row.endpointId === 'http').provider, 'traefik');
   assert.equal(routes.find(row => row.endpointId === 'api:external').protocol, null);
   assert.equal(routes.find(row => row.endpointId === 'automatic').port, null);
@@ -125,7 +125,7 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
 
 test('AP-6 routes describe generated proxy intent without exposing host, path or credentials', () => {
   const source = buildEffectiveRouteMetadata(service);
-  const rows = projectAdminRoutes(source, false);
+  const rows = projectAdminRoutes(source, false, 0);
   const proxy = rows.find(row => row.endpointId === 'http');
   assert.equal(proxy.provider, 'traefik');
   assert.equal(proxy.intentOnly, true);
@@ -141,7 +141,7 @@ test('AP-6 routes describe generated proxy intent without exposing host, path or
 test('AP-6 generated proxy names cannot reintroduce a redacted source identity', () => {
   const hidden = { ...service, manifest: { ...service.manifest,
     endpoints: [{ id: 'private_key_CONFIDENTIAL', label: 'Private endpoint', kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
-  const rows = projectAdminRoutes(buildEffectiveRouteMetadata(hidden), false);
+  const rows = projectAdminRoutes(buildEffectiveRouteMetadata(hidden), false, 0);
   assert.equal(rows[0].endpointId, '~0');
   assert.equal(rows[0].intentOnly, true);
   assert.equal(rows[0].traefik.routerName, '~0');
@@ -155,7 +155,7 @@ test('AP-4 endpoint identity and labels follow the existing route metadata priva
       { id: 'private_key_CONFIDENTIAL', label: 'private_key_CONFIDENTIAL_LABEL', kind: 'network', protocol: 'http', port: { default: 18446 } },
       { id: 'public-api', label: 'Public API', kind: 'network', protocol: 'http', port: { default: 18447 } },
     ] } };
-  const rows = projectAdminNetwork(buildServiceNetwork(hidden), getLifecycleState(hidden.manifest.id));
+  const rows = projectAdminNetwork(buildServiceNetwork(hidden), getLifecycleState(hidden.manifest.id), 0);
   assert.equal(rows[0].endpointId, 'http');
   assert.equal(rows[1].endpointId, '~1');
   assert.equal(rows[1].label, 'Endpoint');
