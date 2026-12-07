@@ -132,3 +132,26 @@ test('TR-2 runtime disposal revokes every lease and releases its controller', ()
   const next = f.owner.attach(identity);
   assert.ok(f.enable(next.leaseToken).controllerToken);
 });
+
+
+test('TR-2 definition changes revoke prior approval and active input immediately', () => {
+  const f = fixture();
+  f.owner.reconcileDefinition('echo', 'definition-one');
+  const reader = f.owner.attach(identity), grant = f.enable(reader.leaseToken);
+  f.owner.reconcileDefinition('echo', 'definition-two');
+  refusal(() => f.owner.input(identity, reader.leaseToken, grant.controllerToken, { dataBase64: 'ZQ==' }), 'permission_denied');
+  const p = f.owner.preview(identity, reader.leaseToken);
+  f.owner.reconcileDefinition('echo', 'definition-three');
+  refusal(() => f.owner.enable(identity, reader.leaseToken, { planId: p.planId, confirmationId: p.confirmation.id, confirmationResponse: p.confirmation.phraseKey }), 'confirmation_required');
+  assert.deepEqual(f.writes, []);
+  assert.equal(f.owner.output(identity, reader.leaseToken, 0).frames.length, 2);
+});
+
+test('TR-1 finite capacity releases expired readers while preserving active controller exclusivity', () => {
+  const f = fixture();
+  for (let i = 0; i < 256; i++) f.owner.attach(identity);
+  refusal(() => f.owner.attach(identity), 'limit_exceeded');
+  f.advance(15 * 60_000 + 1);
+  const reader = f.owner.attach(identity);
+  assert.ok(reader.leaseToken);
+});

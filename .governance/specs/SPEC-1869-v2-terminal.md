@@ -10,7 +10,9 @@ expire within fifteen minutes and the underlying session lifetime.
 
 TR-2. Input and process resize require an explicit separately previewed and
 confirmed controller grant. Bind its one-use approval to the exact reader, actor,
-client, service, terminal session and runtime generation. Controller authority
+client, service, terminal session and runtime generation. Reconcile the freshly
+inspected service definition before every HTTP terminal call; a changed source
+revision revokes its pending approvals and active controllers. Controller authority
 expires within five minutes, is exclusive and is revoked by disable, detach,
 expiry or a terminal generation change. A viewer never gains authority from a
 legacy terminal bearer. Explicit input can never override a manifest readOnly.
