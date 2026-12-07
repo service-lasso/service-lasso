@@ -2084,3 +2084,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 | ISS-2089 | in_progress | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | Exact immutable publication and provider equality; native/portable and Core-connected consumer evidence. |
 
 | ISS-1869 | in_progress | Operator v2 managed terminal | SPEC-1869 TR-1..5 | Read-only leases, confirmed input and native PTY proof for TUI #189. |
+
+| ISS-1973 | in_progress | Read-only operator telemetry | SPEC-1973 TEL-1..4 | Closed real exporter/API counters and preserved stack/sample authorities, actual authenticated route and product proof. |
