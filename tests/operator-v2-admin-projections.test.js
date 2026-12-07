@@ -112,7 +112,7 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
   assert.equal(opaque.length, 4);
   assert.notEqual(opaque[0].endpointId, opaque[1].endpointId);
   assert.equal(new Set(rows.map(row => row.rowId)).size, rows.length);
-  assert.ok(opaque.every(row => row.endpointId.startsWith('~projection-app:') && row.endpointId.length < 40));
+  assert.ok(opaque.every(row => /^~\d+$/.test(row.endpointId) && row.serviceId === 'projection-app'));
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL/);
   const routes = projectAdminRoutes(buildEffectiveRouteMetadata(legacy), false);
   assert.equal(routes.find(row => row.endpointId === 'http').provider, 'traefik');
@@ -142,9 +142,9 @@ test('AP-6 generated proxy names cannot reintroduce a redacted source identity',
   const hidden = { ...service, manifest: { ...service.manifest,
     endpoints: [{ id: 'private_key_CONFIDENTIAL', label: 'Private endpoint', kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
   const rows = projectAdminRoutes(buildEffectiveRouteMetadata(hidden), false);
-  assert.equal(rows[0].endpointId, '~projection-app:0');
+  assert.equal(rows[0].endpointId, '~0');
   assert.equal(rows[0].intentOnly, true);
-  assert.match(rows[0].traefik.routerName, /^~projection-app-router:/);
+  assert.equal(rows[0].traefik.routerName, '~0');
   assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|confidential|private_key|private-key/);
 });
 
@@ -157,9 +157,26 @@ test('AP-4 endpoint identity and labels follow the existing route metadata priva
     ] } };
   const rows = projectAdminNetwork(buildServiceNetwork(hidden), getLifecycleState(hidden.manifest.id));
   assert.equal(rows[0].endpointId, 'http');
-  assert.equal(rows[1].endpointId, '~projection-app:1');
+  assert.equal(rows[1].endpointId, '~1');
   assert.equal(rows[1].label, 'Endpoint');
   assert.equal(rows[2].endpointId, 'public-api');
   assert.equal(rows[2].label, 'Public API');
   assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|private_key|private-key/);
+});
+
+test('AP-4/AP-6 snapshot row identity fits declared ID limits with maximum real source IDs', () => {
+  const serviceId = 's'.repeat(128);
+  const endpointId = 'e'.repeat(128);
+  const maximum = { ...service, manifest: { ...service.manifest, id: serviceId,
+    endpoints: [{ id: endpointId, kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
+  const network = projectAdminNetwork(buildServiceNetwork(maximum), getLifecycleState(serviceId), 123);
+  const routes = projectAdminRoutes(buildEffectiveRouteMetadata(maximum), false, 123);
+  for (const row of [...network, ...routes]) {
+    assert.equal(row.serviceId, serviceId);
+    assert.equal(row.endpointId, endpointId);
+    assert.ok(Buffer.byteLength(row.rowId) <= 128);
+    assert.match(row.rowId, /^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+  }
+  assert.notEqual(network[0].rowId, projectAdminNetwork(buildServiceNetwork(maximum), getLifecycleState(serviceId), 124)[0].rowId);
+  assert.notEqual(routes[0].rowId, projectAdminRoutes(buildEffectiveRouteMetadata(maximum), false, 124)[0].rowId);
 });

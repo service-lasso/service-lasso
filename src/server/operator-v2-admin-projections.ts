@@ -35,9 +35,9 @@ const endpointKinds = ["network", "url", "mount", "device", "health"] as const;
 const endpointSources = ["manifest.endpoints", "manifest.ports", "manifest.urls", "manifest.portmapping", "healthcheck"] as const;
 const exposures = ["local", "lan", "public"] as const;
 
-function endpointIdentifier(value: string, scope: string, ordinal: number, maxBytes = 128): string {
+function endpointIdentifier(value: string, ordinal: number, maxBytes = 128): string {
   if (Buffer.byteLength(value) <= maxBytes && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) return value;
-  return `~${scope}:${ordinal}`;
+  return `~${ordinal}`;
 }
 
 function protocol(value: string | undefined) {
@@ -84,7 +84,7 @@ export function projectAdminMcp(mode: McpOperatingMode, capabilities: McpCapabil
   })];
 }
 
-export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: ServiceLifecycleState) {
+export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: ServiceLifecycleState, serviceOrdinal = 0) {
   const serviceId = identifier(payload.serviceId);
   const networks = new Map(payload.endpoints.filter(endpoint => endpoint.kind === "network").map(endpoint => [endpoint.id, endpoint]));
   return payload.endpoints.map((endpoint, index) => {
@@ -97,11 +97,11 @@ export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: S
         endpointPort ??= url.port ? Number(url.port) : endpointProtocol === "https" ? 443 : endpointProtocol === "http" ? 80 : undefined;
       } catch { /* Unresolved declarations retain unknown protocol and port. */ }
     }
-    const endpointId = endpointIdentifier(endpoint.id, serviceId, index);
+    const endpointId = endpointIdentifier(endpoint.id, index);
     const allocationId = endpoint.kind === "network" ? endpoint.id : endpoint.target;
     const allocated = lifecycle.running && port(endpointPort) !== null && allocationId !== undefined &&
       networks.get(allocationId)?.port === endpointPort && lifecycle.runtime.ports[allocationId] === endpointPort;
-    return { rowId: `${serviceId}:${endpointId}:${index}`, serviceId, endpointId,
+    return { rowId: `network-${serviceOrdinal}-${index}`, serviceId, endpointId,
       label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(endpoint.label, 128),
       kind: member(endpoint.kind, endpointKinds), protocol: protocol(endpointProtocol),
       port: port(endpointPort), exposure: member(endpoint.exposure ?? "local", exposures),
@@ -120,12 +120,12 @@ export function projectAdminInstalled(service: DiscoveredService, lifecycle: Ser
     installed: lifecycle.installed, configured: lifecycle.configured, running: lifecycle.running };
 }
 
-export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean) {
+export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary, running: boolean, serviceOrdinal = 0) {
   return payload.routes.map((route, index) => {
     const serviceId = identifier(route.serviceId);
     const hiddenIdentity = route.serviceId === "redacted-service-id" || route.endpoint.id === "redacted-endpoint";
-    const endpointId = hiddenIdentity ? `~${serviceId}:${index}` : endpointIdentifier(route.endpoint.id, serviceId, index);
-    return { rowId: `${serviceId}:${endpointId}:${index}`, serviceId, endpointId,
+    const endpointId = hiddenIdentity ? `~${index}` : endpointIdentifier(route.endpoint.id, index);
+    return { rowId: `route-${serviceOrdinal}-${index}`, serviceId, endpointId,
       label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
       provider: member(route.provider, ["service-lasso-runtime", "traefik", "unsupported", "unavailable"]),
       configSource: member(route.configSource, ["service-manifest", "runtime-default", "generated-config", "unavailable", "invalid"]),
@@ -133,8 +133,8 @@ export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary
       protocol: protocol(route.target.protocol),
       port: port(route.target.port), exposure: member(route.exposure, exposures), runtimeRunning: running,
       intentOnly: route.traefik !== undefined,
-      traefik: route.traefik ? { routerName: hiddenIdentity ? `~${serviceId}-router:${index}` : endpointIdentifier(route.traefik.routerName, `${serviceId}-router`, index, 300),
-        serviceName: hiddenIdentity ? `~${serviceId}-backend:${index}` : endpointIdentifier(route.traefik.serviceName, `${serviceId}-backend`, index, 300),
+      traefik: route.traefik ? { routerName: hiddenIdentity ? `~${index}` : endpointIdentifier(route.traefik.routerName, index, 300),
+        serviceName: hiddenIdentity ? `~${index}` : endpointIdentifier(route.traefik.serviceName, index, 300),
         tls: member(route.traefik.tls, ["enabled", "disabled"]), entryPoints: route.traefik.entryPoints.map(value => identifier(value)) } : null };
   });
 }

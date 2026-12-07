@@ -30,7 +30,10 @@ opaque source ordinals in a service-scoped namespace. Exclude resolved URLs, bin
 addresses, portmapping strings and variable values.
 Endpoint display IDs and labels share the existing route metadata privacy
 predicate. A hidden source identity also hides generated proxy name derivatives.
-Opaque identifiers contain source ordinals and scope, with no hash of hidden text.
+Opaque endpoint identifiers use `~<ordinal>` scoped by the row's explicit
+service ID. Snapshot row IDs use the view, service ordinal and endpoint ordinal,
+fit the existing 128-byte ID limit and identify observations. Generated resource
+names are bounded display metadata. No identity contains a hash of hidden text.
 
 AP-5. Installed rows expose the current discovered declaration and actual
 installed/configured/running state, role, bounded declared version and separate
