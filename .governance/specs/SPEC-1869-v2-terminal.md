@@ -121,3 +121,12 @@ input/resize. All proxy, forwarding and unrelated internal headers remain denied
 Native Linux HTTP proof must acquire the acknowledged private session and use it
 through actual attachment, output, confirmation and input; metadata alone is not
 proof of no-copy authentication for a live terminal.
+
+TR-5 required-suite regression: retain only explicitly selected Echo ports and
+canonical verified Echo/Node artifact URLs/checksums across committed reseeding.
+Custom manifests never supply new deletion declarations to ordinary demo reset.
+Default canonical smoke still refreshes committed inputs; absent/empty/partial
+custom roots still seed. Prove external sentinel preservation and symlink refusal.
+Keep real install/config/start/health/setup/shutdown assertions, require actual
+action success and running state, and report only closed failure phase/class/count
+metadata. Preserve the original hosted failure without asserting an unknown cause.
