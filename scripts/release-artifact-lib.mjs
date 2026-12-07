@@ -996,12 +996,16 @@ export async function verifyBundledStagedArtifact({
 
   resetLifecycleState();
   let stableOperatorVersions;
-  if (!scope && (await verifyRetainedOperatorTools({ artifactRoot: stagedRoot })).manifest.schemaVersion === "service-lasso.operator-tools.v4") {
+  if (!scope) {
+    if ((await verifyRetainedOperatorTools({ artifactRoot: stagedRoot })).manifest.schemaVersion !== "service-lasso.operator-tools.v4") throw new Error("ordinary bundled release requires stable GA operator receipt");
     const extracted = await extractPlatformReleaseArchive({
       archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${process.platform}.${process.platform === "win32" ? "zip" : "tar.gz"}`),
       artifactName, platform: process.platform,
     });
-    try { stableOperatorVersions = await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }); }
+    try {
+      stableOperatorVersions = await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot });
+      if (!Array.isArray(stableOperatorVersions) || stableOperatorVersions.length !== 2) throw new Error("bundled stable GA native version proof is incomplete");
+    }
     finally { await extracted.cleanup(); }
   }
   return {

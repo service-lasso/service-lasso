@@ -87,7 +87,7 @@ def run_case(name, connected):
                 try: chunk = os.read(fd, 4096)
                 except OSError: break
                 buffer = (buffer + chunk)[-65536:]
-                screen = __import__("re").sub(rb"\\x1b\\[[0-?]*[ -/]*[@-~]", b"", buffer)
+                screen = __import__("re").sub(bytes([27]) + __import__("re").escape(b"[") + rb"[0-?]*[ -/]*[@-~]", b"", buffer)
                 if all(needle in screen for needle in needles) and (not alternatives or any(needle in screen for needle in alternatives)): return True
         return False
     try:
@@ -107,7 +107,7 @@ def run_case(name, connected):
             expected_help = [b"Keyboard help", b"Esc / ?"] if stable_ga else [b"d dashboard", b"esc back"]
             if not read_until(expected_help, 10): raise RuntimeError(name + " keyboard navigation did not render help")
         if connected and stable_ga:
-            os.write(fd, b"\\x1b")
+            os.write(fd, bytes([27]))
             time.sleep(0.3)
         os.write(fd, b"q")
         deadline = time.monotonic() + 5
