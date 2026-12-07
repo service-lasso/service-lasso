@@ -124,13 +124,26 @@ test('AP-4/AP-6 supported legacy declarations keep usable neighbours visible', (
 });
 
 test('AP-6 routes describe generated proxy intent without exposing host, path or credentials', () => {
-  const rows = projectAdminRoutes(buildEffectiveRouteMetadata(service), false);
+  const source = buildEffectiveRouteMetadata(service);
+  const rows = projectAdminRoutes(source, false);
   const proxy = rows.find(row => row.endpointId === 'http');
   assert.equal(proxy.provider, 'traefik');
   assert.equal(proxy.intentOnly, true);
   assert.equal(proxy.runtimeRunning, false);
   assert.equal(proxy.traefik.tls, 'enabled');
   assert.ok(proxy.traefik.routerName);
+  assert.equal(proxy.traefik.routerName, source.routes.find(route => route.endpoint.id === 'http').traefik.routerName);
+  assert.equal(proxy.traefik.serviceName, source.routes.find(route => route.endpoint.id === 'http').traefik.serviceName);
   assert.equal(rows.find(row => row.endpointId === 'volume').provider, 'unsupported');
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_PROJECTION_SENTINEL|example\.invalid|127\.0\.0\.1|\/private|"host"\s*:|"path"\s*:|"rule"\s*:|"bind"\s*:/);
+});
+
+test('AP-6 generated proxy names cannot reintroduce a redacted source identity', () => {
+  const hidden = { ...service, manifest: { ...service.manifest,
+    endpoints: [{ id: 'private_key_CONFIDENTIAL', label: 'Private endpoint', kind: 'network', protocol: 'http', port: { default: 18445 }, exposure: 'public' }] } };
+  const rows = projectAdminRoutes(buildEffectiveRouteMetadata(hidden), false);
+  assert.equal(rows[0].endpointId, 'redacted-endpoint');
+  assert.equal(rows[0].intentOnly, true);
+  assert.match(rows[0].traefik.routerName, /^~projection-app-router:/);
+  assert.doesNotMatch(JSON.stringify(rows), /CONFIDENTIAL|confidential|private_key|private-key/);
 });

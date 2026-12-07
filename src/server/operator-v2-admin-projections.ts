@@ -124,6 +124,7 @@ export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary
   return payload.routes.map((route, index) => {
     const serviceId = identifier(route.serviceId);
     const endpointId = endpointIdentifier(route.endpoint.id, serviceId, index);
+    const hiddenIdentity = route.serviceId === "redacted-service-id" || route.endpoint.id === "redacted-endpoint";
     return { rowId: `${serviceId}:${endpointId}:${index}`, serviceId, endpointId,
       label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
       provider: member(route.provider, ["service-lasso-runtime", "traefik", "unsupported", "unavailable"]),
@@ -132,8 +133,8 @@ export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary
       protocol: protocol(route.target.protocol),
       port: port(route.target.port), exposure: member(route.exposure, exposures), runtimeRunning: running,
       intentOnly: route.traefik !== undefined,
-      traefik: route.traefik ? { routerName: endpointIdentifier(route.traefik.routerName, `${serviceId}-router`, index, 300),
-        serviceName: endpointIdentifier(route.traefik.serviceName, `${serviceId}-backend`, index, 300),
+      traefik: route.traefik ? { routerName: hiddenIdentity ? `~${serviceId}-router:${index}` : endpointIdentifier(route.traefik.routerName, `${serviceId}-router`, index, 300),
+        serviceName: hiddenIdentity ? `~${serviceId}-backend:${index}` : endpointIdentifier(route.traefik.serviceName, `${serviceId}-backend`, index, 300),
         tls: member(route.traefik.tls, ["enabled", "disabled"]), entryPoints: route.traefik.entryPoints.map(value => identifier(value)) } : null };
   });
 }
