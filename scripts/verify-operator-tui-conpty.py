@@ -74,7 +74,7 @@ def main():
         text = ""
         stage = "startup"
         if args.stable_ga:
-            expected = "API CONNECTED" if args.mode == "connected" else "runtime connection failed"
+            expected = "Bundle proof" if args.mode == "connected" else "runtime connection failed"
             startup_expected = ("Service Lasso", "operator/v2", expected)
         else:
             expected = "Runtime identity:" if args.mode == "connected" else "Runtime API unavailable"

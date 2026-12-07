@@ -7,6 +7,8 @@ import { extractPlatformReleaseArchive, runCommand, stageReleaseArtifact } from 
 import { verifyRetainedOperatorTools } from "./operator-tool-packaging-lib.mjs";
 import { createOwnedUnavailableEndpoint } from "./operator-tui-conpty-endpoint.mjs";
 
+import { createGaProbeCatalog, verifyGaProbeCatalog, isolateGaProbeRegistries } from "./operator-tool-ga-probe.mjs";
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 if (!process.platform.startsWith("linux") && process.platform !== "darwin") {
@@ -23,6 +25,8 @@ const extractRoot = path.join(tempRoot, "tui");
 let extractedCoreArchive;
 const pythonProbe = path.join(tempRoot, "tui-pty-probe.py");
 let apiServer;
+let restoreRegistries;
+let catalogProof;
 let unavailableEndpoint;
 const previousLocalAdminToken = process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN;
 let primaryFailure, primaryFailureRecorded = false;
@@ -49,12 +53,16 @@ try {
   const unavailableToken = randomBytes(32).toString("base64url");
   unavailableEndpoint = await createOwnedUnavailableEndpoint();
   process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN = connectedToken;
+  restoreRegistries = isolateGaProbeRegistries(tempRoot);
+  const probeServicesRoot = stableGa ? await createGaProbeCatalog(tempRoot) : path.join(repoRoot, "services");
   const stagedCore = await import(pathToFileURL(path.join(extractedCoreRoot, "packages", "core", "index.js")).href);
   apiServer = await stagedCore.startApiServer({
     port: 0,
-    servicesRoot: path.join(repoRoot, "services"),
+    servicesRoot: probeServicesRoot,
     workspaceRoot: path.join(tempRoot, "workspace"),
+    autostart: false, monitor: false, updateScheduler: false,
   });
+  if (stableGa) catalogProof = await verifyGaProbeCatalog(apiServer.url, connectedToken);
 
   await writeFile(pythonProbe, `
 import fcntl, json, os, pty, select, signal, struct, sys, termios, time
@@ -94,7 +102,7 @@ def run_case(name, connected):
         required = [b"Service Lasso", b"operator/v2"] if stable_ga else [b"Service Lasso TUI"]
         alternatives = ()
         if stable_ga:
-            if connected: alternatives = (b"API CONNECTED",)
+            if connected: required.append(b"Bundle proof")
             else: required.append(b"runtime connection failed")
         else: required.append(b"Runtime identity:" if connected else b"Runtime API unavailable")
         if not read_until(required, 20, alternatives): raise RuntimeError(name + " startup state was not rendered")
@@ -156,13 +164,14 @@ print(json.dumps({"ok": True, "platform": sys.argv[2], "safeStartup": "unavailab
   const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, unavailableEndpoint.url, tempRoot, stableGa ? "stable-ga" : "historical"], { env: { PATH: process.env.PATH, SERVICE_LASSO_PTY_CONNECTED_TOKEN: connectedToken, SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN: unavailableToken } });
   const result = JSON.parse(probe.stdout.trim());
   if (!result?.ok) throw new Error("PTY probe did not report success");
-  console.log(JSON.stringify({ ...result, evidence: "direct-pty", artifact: staged.artifactName }));
+  console.log(JSON.stringify({ ...result, evidence: "direct-pty", artifact: staged.artifactName, ...(catalogProof ? { catalogProof } : {}) }));
 } catch (original) {
   primaryFailureRecorded = true; primaryFailure = original; throw original;
 } finally {
   const failures = [];
   for (const cleanup of [
     () => apiServer?.stop(),
+    () => restoreRegistries?.(),
     () => unavailableEndpoint?.close(),
     () => extractedCoreArchive?.cleanup(),
     () => rm(tempRoot, { recursive: true, force: true }),
