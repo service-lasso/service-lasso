@@ -104,3 +104,39 @@ test('TEL-2 actual OAuth diagnostic scope and actor binding govern telemetry', a
     await context?.close(); jwks.close(); await once(jwks, 'close');
   }
 });
+
+test('TEL-1/TEL-2 configured exporter metadata reads send no collector request', async () => {
+  let collectorRequests = 0;
+  const collector = createServer((_request, response) => { collectorRequests++; response.end(); });
+  collector.listen(0, '127.0.0.1'); await once(collector, 'listening');
+  const names = ['SERVICE_LASSO_OTEL_ENABLED', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'OTEL_EXPORTER_OTLP_HEADERS',
+    'SERVICE_LASSO_OTEL_EXPORT_MODE', 'SERVICE_LASSO_OTEL_CONTINUOUS_EXPORT'];
+  const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  let context;
+  try {
+    Object.assign(process.env, { SERVICE_LASSO_OTEL_ENABLED: '1',
+      OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${collector.address().port}/PRIVATE_TELEMETRY_COLLECTOR`,
+      OTEL_EXPORTER_OTLP_HEADERS: 'authorization=PRIVATE_TELEMETRY_HEADER',
+      SERVICE_LASSO_OTEL_EXPORT_MODE: 'dry-run', SERVICE_LASSO_OTEL_CONTINUOUS_EXPORT: '0' });
+    context = await fixture();
+    for (let read = 0; read < 3; read++) {
+      const result = await context.read();
+      assert.equal(result.status, 200);
+      const exporter = result.data.rows.find(row => row.kind === 'exporter');
+      assert.equal(exporter.status, 'configured');
+      assert.equal(exporter.endpointConfigured, true);
+      assert.equal(exporter.headersConfigured, true);
+      assert.equal(exporter.exportMode, 'dry_run');
+      assert.equal(exporter.continuousStatus, 'disabled');
+      assert.equal(exporter.lastAttemptAt, null);
+    }
+    assert.equal(collectorRequests, 0);
+  } finally {
+    await context?.close();
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+    collector.close(); await once(collector, 'close');
+  }
+});
