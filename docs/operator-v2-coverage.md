@@ -90,6 +90,39 @@ validator accepts configured/resolved/unresolved/unavailable, while the approved
 plan and Core use set/unset/masked. The Phase 4 real-Core matrix must verify the
 updated client. No client compatibility PASS is inferred from Core route tests.
 
+## Fleet and recovery
+
+Core #2066 and TUI #191 add a runtime scope with its own revision and ordered
+preview targets. `GET /api/operator/v2/runtime/availability` reports actual
+start-all and stop-all preflights. POST `runtime/preview` accepts the action and
+its expected runtime revision. POST `runtime/execute` requires the exact public
+preview, confirmation and idempotency fields. New accepted fleet operations
+retain dependency order and return `scope: runtime` with no service ID.
+Existing MCP records keep their prior target ordering. Each accepted retry reads
+its original durable claim before requesting a new mutation. A changed request
+under the same key conflicts. Operations remain readable after Core restarts.
+New execution still requires the current definitions, executables, graph,
+allocation, runtime generation, trusted actor and explicit approval.
+
+`GET /api/operator/v2/services/:id/recovery` returns actual bounded recovery
+history and doctor availability. Diagnostic observers can read it in read-only
+mode. The confirmed `service_recovery_doctor` action uses the existing service
+preview and execute routes, diagnostic permission, operator lifecycle-write
+scope and exact declared executable bindings. Raw commands, output, credentials
+and paths are omitted. Unreadable or malformed history returns a source error.
+Doctor and fleet operations disclose cancellation as unsupported.
+
+| Contract | Core proof | Client integration |
+| --- | --- | --- |
+| Fleet availability, preview, execute | `tests/operator-v2-fleet.test.js` real dependent daemons and reverse shutdown | TUI #191 |
+| Exact durable retry and reconnect | `tests/operator-v2-fleet.test.js` persisted operation IDs and ordered targets | TUI #191 |
+| Transport and actor boundaries | `tests/operator-v2-fleet.test.js` OAuth roles, Host/Origin, expiry and private session | TUI #191 |
+| Recovery history and doctor | `tests/operator-v2-fleet.test.js` real success/failure, redaction and restart readback | TUI #191 |
+
+Fleet restart requires two separately previewed and confirmed stop/start
+operations. The second uses a fresh live preview. The Core contract is specified
+in `.governance/specs/SPEC-2066-v2-fleet-recovery.md`.
+
 ## Executable gates
 
 Core:

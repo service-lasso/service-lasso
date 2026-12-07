@@ -406,6 +406,7 @@ const operatorV2EffectsByAction: Record<string, string[]> = {
   service_start: ["start_runtime"],
   service_stop: ["stop_runtime"],
   service_restart: ["restart_runtime"],
+  service_recovery_doctor: ["run_recovery_doctor"],
   update_check: ["check_update"],
   update_download: ["download_update"],
   update_install: ["install_update"],
@@ -467,6 +468,7 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
     update_check: "update_check",
     update_download: "update_download",
     setup_step_run: "setup_step_run",
+    service_recovery_doctor: "service_recovery_doctor",
   };
   return actions[actionId] ?? null;
 }
@@ -486,6 +488,7 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "update-check": true,
     "update-download": true,
     "setup-step-run": true,
+    "service-recovery-doctor": true,
   } ? actionId.replaceAll("-", "_") : null;
 }
 

@@ -168,14 +168,26 @@ export function normalizeServiceRecoveryHistoryState(input: unknown, serviceId: 
   };
 }
 
-export async function readServiceRecoveryHistory(service: DiscoveredService): Promise<ServiceRecoveryHistoryState> {
+function validRecoveryHistorySource(input: unknown, serviceId: string): boolean {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return false;
+  const state = input as Partial<ServiceRecoveryHistoryState>;
+  return state.serviceId === serviceId && typeof state.updatedAt === "string" && Number.isFinite(Date.parse(state.updatedAt)) &&
+    Array.isArray(state.events) && state.events.every(event => {
+      if (!event || event.serviceId !== serviceId || typeof event.at !== "string" || !Number.isFinite(Date.parse(event.at))) return false;
+      if (event.kind === "monitor") return typeof event.action === "string" && typeof event.reason === "string";
+      if (!["doctor", "restart", "hook"].includes(event.kind) || typeof event.ok !== "boolean") return false;
+      if (event.kind === "restart") return true;
+      return typeof event.blocked === "boolean" && Array.isArray(event.steps) && event.steps.every(step => step && typeof step.ok === "boolean");
+    });
+}
+
+export async function readServiceRecoveryHistory(service: DiscoveredService, options: { strict?: boolean } = {}): Promise<ServiceRecoveryHistoryState> {
   const paths = getServiceStatePaths(service.serviceRoot);
 
   try {
-    return normalizeServiceRecoveryHistoryState(
-      JSON.parse(await readFile(paths.recovery, "utf8")) as unknown,
-      service.manifest.id,
-    );
+    const input = JSON.parse(await readFile(paths.recovery, "utf8")) as unknown;
+    if (options.strict && !validRecoveryHistorySource(input, service.manifest.id)) throw new Error("Invalid recovery history source.");
+    return normalizeServiceRecoveryHistoryState(input, service.manifest.id);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       return normalizeServiceRecoveryHistoryState(null, service.manifest.id);
