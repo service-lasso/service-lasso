@@ -125,9 +125,9 @@ test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP invento
   let context;
   try {
     context = await fixture('guarded', env);
-    const token = async scope => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: 'admin-read-client', scope })
+    const token = async (scope, actor = 'admin-read-observer', client = 'admin-read-client') => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: client, scope })
       .setProtectedHeader({ alg: 'RS256', kid: 'admin-read-key' }).setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER)
-      .setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject('admin-read-observer').setIssuedAt().setExpirationTime('5m').sign(privateKey) });
+      .setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey) });
     assert.equal((await context.read('mcp')).status, 401);
     assert.equal((await context.read('mcp', await token('service-lasso:logs:read'))).status, 403);
     const observer = await token('service-lasso:read');
@@ -137,6 +137,12 @@ test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP invento
     assert.equal(accepted.body.data.rows[0].mode, 'guarded');
     assert.ok(accepted.body.data.rows.some(row => row.kind === 'tool' && row.name === 'service_lasso_list_services'));
     assert.deepEqual(accepted.body.data.rows.slice(0, 3).map(row => row.kind), ['status', 'tool', 'tool']);
+    const first = (await context.read('mcp?limit=1', observer)).body.data;
+    assert.ok(first.nextCursor);
+    const continuation = 'mcp?limit=1&cursor=' + first.nextCursor;
+    assert.equal((await context.read(continuation, observer)).status, 200);
+    assert.equal((await context.read(continuation, await token('service-lasso:read', 'different-actor'))).status, 409);
+    assert.equal((await context.read(continuation, await token('service-lasso:read', 'admin-read-observer', 'different-client'))).status, 409);
     assert.equal((await context.read('mcp', { ...observer, origin: 'https://untrusted.invalid' })).status, 403);
     await context.cleanup();
     context = undefined;
