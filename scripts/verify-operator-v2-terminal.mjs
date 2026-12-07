@@ -171,9 +171,10 @@ try {
   httpPreview = await terminalHttp('/input/preview', {}, geometryId);
   httpControl = await terminalHttp('/input/enable', { planId: httpPreview.planId, confirmationId: httpPreview.confirmation.id, confirmationResponse: httpPreview.confirmation.phraseKey }, geometryId);
   for (const [cols, rows] of [[80, 24], [120, 32]]) {
+    const beforeResize = httpRaw.length;
     await terminalHttp('/resize', { cols, rows }, geometryId);
     await terminalHttp('/input', { dataBase64: 'Zw==' }, geometryId);
-    await wait(async () => { await httpPoll(geometryId); return httpRaw.includes(`GEOMETRY:${cols}x${rows};`); }, 'observed child geometry');
+    await wait(async () => { await httpPoll(geometryId); return httpRaw.slice(beforeResize).includes(`GEOMETRY:${cols}x${rows};`); }, 'observed child geometry');
   }
   await terminalHttp('/input', { dataBase64: 'cQ==' }, geometryId);
   await wait(() => !hasManagedProcess(geometryId), 'HTTP native clean exit');
