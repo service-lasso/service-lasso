@@ -52,7 +52,7 @@ import {
   prepareCanonicalDemoSmokeOptions,
 } from "../scripts/demo-canonical-root.mjs";
 import { applyDemoSmokeInputs } from "../scripts/demo-smoke-inputs.mjs";
-import { assertDemoSmokeActionResult, classifyDemoSmokeFailure } from "../scripts/demo-smoke-diagnostic.mjs";
+import { assertDemoSmokeActionResult, classifyDemoSmokeFailure, projectDemoSmokeReportLine } from "../scripts/demo-smoke-diagnostic.mjs";
 import {
   buildReachabilityTargets,
   canonicalRuntimePort,
@@ -1951,6 +1951,14 @@ test("demo smoke action evidence requires actual success and only publishes clos
   assert.deepEqual(classifyDemoSmokeFailure('PRIVATE_PATH_AND_TOKEN', 'PRIVATE_PATH_AND_TOKEN'), { schema: 'service-lasso.demo-smoke-failure.v1', stage: 'unknown' });
   const malicious = failure.replace('"classification":"listener_owner_unverifiable"', '"classification":"PRIVATE_PATH_AND_TOKEN"');
   assert.equal(JSON.stringify(classifyDemoSmokeFailure('smoke_subprocess', malicious)).includes('PRIVATE_PATH_AND_TOKEN'), false);
+  const prefix = '# service-lasso.demo-smoke-failure.v1 ';
+  const closed = classifyDemoSmokeFailure('smoke_subprocess', failure);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify(closed)), prefix + JSON.stringify(closed));
+  assert.equal(projectDemoSmokeReportLine(prefix + 'PRIVATE_PATH_AND_TOKEN'), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify(closed) + ' PRIVATE_PATH_AND_TOKEN'), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify({ ...closed, classification: 'PRIVATE_PATH_AND_TOKEN' })), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify({ ...closed, secret: 'PRIVATE_PATH_AND_TOKEN' })).includes('PRIVATE_PATH_AND_TOKEN'), false);
+
 });
 
 test("demo smoke script validates the bounded demo instance end to end", { skip: echoSmokeSkip }, async () => {

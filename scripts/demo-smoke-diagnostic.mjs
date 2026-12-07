@@ -37,3 +37,24 @@ export function classifyDemoSmokeFailure(stage, stderr = '') {
   return { ...result, service: parsed.service, action: parsed.action, status: parsed.status, ok: parsed.ok, running: parsed.running,
     phase: parsed.phase, classification: parsed.classification, checkedListeners: parsed.checkedListeners };
 }
+
+export function projectDemoSmokeReportLine(line) {
+  const prefix = '# service-lasso.demo-smoke-failure.v1 ';
+  if (!line.startsWith(prefix)) return null;
+  let parsed;
+  try { parsed = JSON.parse(line.slice(prefix.length)); } catch { return null; }
+  if (parsed?.schema !== 'service-lasso.demo-smoke-failure.v1' || !['source_preparation','release_metadata','smoke_subprocess','smoke_assertions','unknown'].includes(parsed.stage)) return null;
+  const projected = classifyDemoSmokeFailure(parsed.stage, `Demo smoke action refused: ${JSON.stringify(parsed)}`);
+  const actionKeys = ['service','action','status','ok','running','phase','classification','checkedListeners'];
+  if (actionKeys.some(key => Object.hasOwn(parsed, key)) && !actionKeys.every(key => Object.hasOwn(projected, key))) return null;
+  return prefix + JSON.stringify(projected);
+}
+
+if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFileURL((await import('node:path')).resolve(process.argv[1])).href) {
+  if (process.argv[2] !== '--report') throw new Error('Expected bounded test report mode.');
+  const { createInterface } = await import('node:readline');
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    if (/^(not ok |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )/u.test(line)) console.log(line);
+    else { const projected = projectDemoSmokeReportLine(line); if (projected) console.log(projected); }
+  }
+}
