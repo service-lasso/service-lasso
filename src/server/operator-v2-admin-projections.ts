@@ -2,7 +2,7 @@ import type { DiscoveredService } from "../contracts/service.js";
 import { builtInAccessGroupTemplates, serviceLassoPermissionCatalogue } from "../platform/security-model.js";
 import type { RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import type { ServiceLifecycleState } from "../runtime/lifecycle/types.js";
-import type { EffectiveServiceRouteMetadataSummary } from "../runtime/operator/endpoints.js";
+import { isSafeRouteMetadataText, type EffectiveServiceRouteMetadataSummary } from "../runtime/operator/endpoints.js";
 import type { getServiceLassoMcpCapabilities } from "../runtime/operator/mcp.js";
 import type { McpOperatingMode } from "../runtime/operator/mcp-auth.js";
 import type { ServiceNetworkPayload } from "../runtime/operator/network.js";
@@ -36,7 +36,7 @@ const endpointSources = ["manifest.endpoints", "manifest.ports", "manifest.urls"
 const exposures = ["local", "lan", "public"] as const;
 
 function endpointIdentifier(value: string, ordinal: number, maxBytes = 128): string {
-  if (Buffer.byteLength(value) <= maxBytes && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) return value;
+  if (Buffer.byteLength(value) <= maxBytes && isSafeRouteMetadataText(value) && /^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(value)) return value;
   return `~${ordinal}`;
 }
 
@@ -102,7 +102,7 @@ export function projectAdminNetwork(payload: ServiceNetworkPayload, lifecycle: S
     const allocated = lifecycle.running && port(endpointPort) !== null && allocationId !== undefined &&
       networks.get(allocationId)?.port === endpointPort && lifecycle.runtime.ports[allocationId] === endpointPort;
     return { rowId: `network-${serviceOrdinal}-${index}`, serviceId, endpointId,
-      label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(endpoint.label, 128),
+      label: endpointId.startsWith("~") || !isSafeRouteMetadataText(endpoint.label) ? "Endpoint" : publicProjectionText(endpoint.label, 128),
       kind: member(endpoint.kind, endpointKinds), protocol: protocol(endpointProtocol),
       port: port(endpointPort), exposure: member(endpoint.exposure ?? "local", exposures),
       source: member(endpoint.source, endpointSources), allocated,
@@ -126,7 +126,7 @@ export function projectAdminRoutes(payload: EffectiveServiceRouteMetadataSummary
     const hiddenIdentity = route.serviceId === "redacted-service-id" || route.endpoint.id === "redacted-endpoint";
     const endpointId = hiddenIdentity ? `~${index}` : endpointIdentifier(route.endpoint.id, index);
     return { rowId: `route-${serviceOrdinal}-${index}`, serviceId, endpointId,
-      label: endpointId.startsWith("~") ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
+      label: endpointId.startsWith("~") || !isSafeRouteMetadataText(route.endpoint.label) ? "Endpoint" : publicProjectionText(route.endpoint.label, 128), kind: member(route.endpoint.kind, ["network", "url", "mount", "device"]),
       provider: member(route.provider, ["service-lasso-runtime", "traefik", "unsupported", "unavailable"]),
       configSource: member(route.configSource, ["service-manifest", "runtime-default", "generated-config", "unavailable", "invalid"]),
       state: member(route.state, ["active", "pending", "degraded", "invalid", "unavailable", "unknown"]),
