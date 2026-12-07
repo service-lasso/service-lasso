@@ -22,14 +22,20 @@ const trustedRemote = {
 async function fixture(mode = 'read-only', identityEnvironment = {}) {
   const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('service-lasso-admin-v2-');
   await writeManifest(servicesRoot, 'admin-read-app', {
-    id: 'admin-read-app', name: 'Read App', version: '4.5.6', executable: process.execPath,
+    id: 'admin-read-app', name: 'Read App', description: 'Admin projection fixture', version: '4.5.6', executable: process.execPath,
     env: { PRIVATE_TOKEN: privateMarker },
     endpoints: [{ id: 'web', kind: 'network', label: 'HTTP service', protocol: 'http', port: { default: 18387, strategy: 'fixed' }, exposure: 'public' }],
   });
   await writeManifest(servicesRoot, '@read-provider', {
-    id: '@read-provider', name: 'Read Provider', version: '2.3.4', role: 'provider', provides: ['read-fixture'],
+    id: '@read-provider', name: 'Read Provider', description: 'Provider projection fixture', version: '2.3.4', role: 'provider', provides: { 'read-fixture': '2.3.4' },
   });
-  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment } } });
+  let runtime;
+  try {
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment } } });
+  } catch (error) {
+    await rm(tempRoot, { recursive: true, force: true });
+    throw error;
+  }
   const read = async (suffix, headers = {}) => {
     const response = await fetch(`${runtime.url}/api/operator/v2/${suffix}`, { headers });
     const text = await response.text();
