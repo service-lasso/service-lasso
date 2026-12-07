@@ -20,8 +20,8 @@ rows derive from the existing enabled MCP capability inventory and contain only
 kind and bounded inventory name. Disabled transport has a status row. Capability
 inventory denotes advertised public support. Per-actor mutation permission is
 resolved separately by guarded action availability and confirmed execution.
-Enabled MCP snapshots additionally bind the authenticated actor, client, profile
-and canonical unique scope set. These binding fields stay private.
+Enabled MCP snapshots additionally bind effective transport mode, authenticated
+actor, client, profile and canonical unique scope set. These fields stay private.
 
 AP-4. Network rows derive from actual service network metadata and lifecycle
 allocated ports. Expose bounded service/endpoint labels, finite kind, protocol,

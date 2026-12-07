@@ -29,8 +29,9 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
     id: '@read-provider', name: 'Read Provider', description: 'Provider projection fixture', version: '2.3.4', role: 'provider', provides: { 'read-fixture': '2.3.4' },
   });
   let runtime;
+  const identityEnvironmentValues = { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment };
   try {
-    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: { SERVICE_LASSO_MCP_MODE: mode, ...identityEnvironment } } });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env: identityEnvironmentValues } });
   } catch (error) {
     await rm(tempRoot, { recursive: true, force: true });
     throw error;
@@ -44,7 +45,8 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
   const install = async confirmed => fetch(`${runtime.url}/api/services/%40read-provider/install`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: confirmed }),
   });
-  return { runtime, read, install, cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
+  return { runtime, read, install, identityEnvironment: identityEnvironmentValues,
+    cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
 }
 
 test('AP-1..7 actual HTTP exposes real populated sources and keeps snapshot/permission boundaries', async () => {
@@ -147,6 +149,13 @@ test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP invento
     const scopedContinuation = 'mcp?limit=1&cursor=' + scopedFirst.nextCursor;
     assert.equal((await context.read(scopedContinuation, await token('service-lasso:logs:read service-lasso:read service-lasso:read'))).status, 200);
     assert.equal((await context.read(scopedContinuation, observer)).status, 409);
+    context.identityEnvironment.SERVICE_LASSO_MCP_MODE = 'read-only';
+    assert.equal((await context.read(continuation, observer)).status, 409);
+    const readOnly = await context.read('mcp', observer);
+    assert.equal(readOnly.status, 200);
+    assert.equal(readOnly.body.data.rows[0].mode, 'read-only');
+    assert.equal(readOnly.body.data.rows[0].guardedToolsAvailable, false);
+    assert.equal(readOnly.body.data.rows.some(row => row.name === 'service_lasso_start_service'), false);
     assert.equal((await context.read('mcp', { ...observer, origin: 'https://untrusted.invalid' })).status, 403);
     await context.cleanup();
     context = undefined;
