@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, writeFile, rm, appendFile } from 'node:fs/promises';
+import { readFile, writeFile, rm, appendFile, mkdtemp, mkdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
@@ -208,7 +209,12 @@ test('FR-2 runtime crash readback has an explicit scope and preserves empty and 
 
 test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries deny side effects', async () => {
   resetLifecycleState();
-  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-fleet-oauth-');
+  // Keep the OAuth fixture's filesystem identity independent of auth fixture data.
+  const tempRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), 'v2-fleet-oauth-')));
+  const servicesRoot = path.join(tempRoot, 'services');
+  const workspaceRoot = path.join(tempRoot, 'workspace');
+  await mkdir(servicesRoot);
+  await mkdir(workspaceRoot);
   const restore = isolateRegistries(tempRoot);
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = { ...await exportJWK(publicKey), kid: 'fleet-key', alg: 'RS256', use: 'sig' };
