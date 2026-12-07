@@ -169,6 +169,16 @@ GO=/path/to/go node scripts/verify-v2-clients.mjs
 GO=/path/to/go node scripts/verify-v2-mutable-clients.mjs
 ```
 
+`test:v2` and `test:v2:coverage` create owned per-run workspace and registry
+state and print the retained state directory as a TAP comment. Explicit
+`SERVICE_LASSO_WORKSPACE_ROOT`, `SERVICE_LASSO_INSTANCE_REGISTRY_PATH` and
+`SERVICE_LASSO_HOST_PORT_REGISTRY_PATH` overrides travel together as three
+absolute, distinct paths. They require fresh registry leaves and an absent or
+empty workspace. The wrapper validates canonical paths against normal runtime
+defaults and preserves preexisting workspace/registry data by refusing it.
+Each invocation keeps the complete nine-file v2 roster and concurrency one.
+Node TAP, coverage output and actual close exit/signal pass through.
+
 CLI:
 
 ```sh

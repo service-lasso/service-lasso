@@ -58,8 +58,9 @@ review, required CI and exact postmerge readback precede completion.
 
 AP-8. The normal v2 test entrypoint assigns owned workspace, instance-registry
 and host-port-registry paths before spawning tests. Explicit inputs follow the
-existing isolated runner's all-three, absolute, distinct path policy and cannot
-alias the normal workspace or host registry defaults. Preserve the complete
+existing isolated runner's all-three, absolute, distinct path policy, require
+absent registry leaves and an absent/empty workspace, and cannot alias normal
+runtime defaults. Preserve existing workspace/registry bytes. Preserve the complete
 current v2 file roster, concurrency one, visible TAP, coverage option and actual
 Node close exit/signal. Keep full `npm test` and qualification workflow semantics.
 New Admin fixtures independently scope their registry paths and restore the
