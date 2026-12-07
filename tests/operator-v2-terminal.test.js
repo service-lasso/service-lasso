@@ -130,8 +130,7 @@ test('TR-2 runtime disposal revokes every lease and releases its controller', ()
   f.enable(reader.leaseToken);
   f.owner.dispose();
   refusal(() => f.owner.output(identity, reader.leaseToken, 0), 'permission_denied');
-  const next = f.owner.attach(identity);
-  assert.ok(f.enable(next.leaseToken).controllerToken);
+  refusal(() => f.owner.attach(identity), 'dependency_blocked');
 });
 
 

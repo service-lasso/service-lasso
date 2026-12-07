@@ -84,9 +84,11 @@ export function operatorTerminalInput(input: unknown): Buffer {
  * Nothing in this owner is persisted or promoted into a durable operation. */
 export class OperatorTerminalLeases {
   private readonly viewers = new Map<string, Viewer>();
+  private disposed = false;
   constructor(private readonly terminal: TerminalBackend = backend, private readonly now: () => number = Date.now, private readonly ownership: OperatorTerminalRuntimeOwnership | null = null) {}
 
   dispose(): void {
+    this.disposed = true;
     for (const viewer of this.viewers.values()) this.release(viewer);
     this.viewers.clear();
   }
@@ -112,7 +114,7 @@ export class OperatorTerminalLeases {
 
   private current(identity: OperatorTerminalIdentity): Snapshot | null {
     const snapshot = this.terminal.snapshot(identity.serviceId);
-    if (!snapshot || !this.ownership || !snapshot.owner || identity.generation !== this.ownership.generation ||
+    if (this.disposed || !snapshot || !this.ownership || !snapshot.owner || identity.generation !== this.ownership.generation ||
         snapshot.owner.generation !== this.ownership.generation || snapshot.owner.workspaceRoot !== this.ownership.workspaceRoot ||
         snapshot.owner.serviceRoot !== path.join(this.ownership.canonicalServicesRoot, identity.serviceId)) return null;
     return snapshot;
@@ -192,7 +194,7 @@ export class OperatorTerminalLeases {
       actionId: "terminal_input_enable", planId, effects: ["enable_terminal_input"], expiresAt: iso(expiresAt),
       confirmation: { required: true, id: confirmationId, phraseKey, expiresAt: iso(expiresAt) } };
   }
-  enable(identity: OperatorTerminalIdentity, token: string | null, input: unknown) {
+  assertEnable(identity: OperatorTerminalIdentity, token: string | null, input: unknown) {
     const { planId, confirmationId, confirmationResponse } = operatorTerminalBody(input, ["planId", "confirmationId", "confirmationResponse"]);
     const { viewer, snapshot } = this.viewer(identity, token);
     if (typeof planId !== "string" || typeof confirmationId !== "string" || typeof confirmationResponse !== "string" || confirmationResponse.length > 128) refused("invalid_request", 400);
@@ -200,6 +202,10 @@ export class OperatorTerminalLeases {
     if (!preview || preview.expiresAt <= this.now() || preview.planId !== planId || preview.confirmationId !== confirmationId || !equal(preview.phraseHash, digest(confirmationResponse))) refused("confirmation_required", 409);
     if (!snapshot.available || snapshot.closed || snapshot.readOnly) refused("permission_denied", 403);
     if (snapshot.legacyControlled || this.hasController(snapshot.sessionId)) refused("dependency_blocked", 422);
+    return { viewer, snapshot };
+  }
+  enable(identity: OperatorTerminalIdentity, token: string | null, input: unknown) {
+    const { viewer, snapshot } = this.assertEnable(identity, token, input);
     const reservation = secret();
     const expiresAt = Math.min(this.now() + CONTROL_LIFETIME_MS, viewer.expiresAt);
     if (!this.terminal.reserve(identity.serviceId, snapshot.sessionId, reservation, expiresAt)) refused("dependency_blocked", 422);
@@ -367,7 +373,7 @@ export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRou
   }
   if (operation === "input/preview") return leases.preview(identity, viewerToken);
   if (operation === "input/enable") {
-    operatorTerminalBody(body, ["planId", "confirmationId", "confirmationResponse"]);
+    leases.assertEnable(identity, viewerToken, body);
     await options.audit("input_enable_requested", {});
     await configuredSource(true);
     return leases.enable(identity, viewerToken, body);

@@ -1,3 +1,4 @@
+import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
@@ -11,7 +12,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { cp, readFile } from "node:fs/promises";
+import { cp, readFile, realpath } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -127,7 +128,7 @@ import {
 } from "../runtime/operator/telemetry-scheduler.js";
 import { buildRuntimeLogShippingPreview, sendRuntimeLogShippingMockExport } from "../runtime/operator/log-shipping.js";
 import { buildServiceVariables, collectRuntimeGlobalEnv } from "../runtime/operator/variables.js";
-import { resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
+import { isLoopbackAddress, resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import {
   clearLocalAuthMaterialCache,
   ensureLocalOperatorAuth,
@@ -609,6 +610,7 @@ interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
   runtimeStartedMonotonic: number;
   operatorProjectionInstanceId: string;
+  operatorTerminalRuntime: Promise<{ leases: OperatorTerminalLeases; canonicalServicesRoot: string } | null>;
   bindHost: string;
   baselineServiceIds: ReadonlySet<string> | null;
   features: {
@@ -5161,6 +5163,41 @@ async function routeRequestWithoutMutationCoordination(
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const service = runtimeModel.registry.getById(serviceId);
       if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+      if (pathParts.length >= 6 && pathParts[5] === "terminal") {
+        if (!auth.request.local || !isLoopbackAddress(request.socket.remoteAddress)) throw new ApiError("permission_denied", 403, "Terminal attachment requires a local client.");
+        const operation = pathParts.slice(6).join("/");
+        const control = request.method === "POST" && ["input/preview", "input/enable", "input", "resize"].includes(operation);
+        const authorization = control
+          ? await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true)
+          : await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        const actor = permissionActorFromRuntimeAuth(auth);
+        if (!actorHasPermission(actor, "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
+        assertOperatorV2DoctorPermission(auth, authorization);
+        const inputAllowed = actorHasPermission(actor, "service:start") &&
+          ["operator", "maintainer", "administrator"].includes(authorization.actor.permissionProfile) &&
+          authorization.actor.scopes.includes("service-lasso:lifecycle:write") &&
+          (authorization.actor.kind !== "oauth" || resolveMcpOperatingMode(config.mcpHttpIdentity) === "guarded");
+        if (control && !inputAllowed) throw new ApiError("permission_denied", 403, "Terminal input permission is required.");
+        const terminal = await config.operatorTerminalRuntime;
+        if (!terminal) throw new ApiError("source_unavailable", 503, "The terminal runtime identity is unavailable.");
+        const value = await dispatchOperatorTerminalRoute({
+          request, url, service, leases: terminal.leases, canonicalServicesRoot: terminal.canonicalServicesRoot,
+          identity: { serviceId, actorId: authorization.actor.actorId, clientId: authorization.actor.clientId,
+            generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId },
+          identityOptions: config.mcpHttpIdentity ?? {}, requestLocal: auth.request.local, inputAllowed,
+          readBody: options => readJsonBody(request, options),
+          audit: async (action, metadata) => { await appendAuditEvent({
+            workspaceRoot: config.workspaceRoot, source: "runtime-api",
+            action: `service.terminal.v2.${action}`, actor: actor.id, subject: "service-terminal", serviceId,
+            method: request.method ?? "POST", routeTemplate: "/api/operator/v2/services/:serviceId/terminal",
+            outcome: "success", statusCode: 200, summary: "Authorized a bounded terminal request.", metadata,
+          }); },
+        });
+        response.setHeader("cache-control", "no-store");
+        writeJson(response, 200, operatorV2Envelope(value, requestId));
+        return;
+      }
       if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "recovery") {
         validateProjectionQuery(url.searchParams);
         const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
@@ -9049,6 +9086,7 @@ function operatorV2MappedError(error: unknown): { status: number; code: string; 
   case "forbidden":
   case "insufficient_profile":
   case "insufficient_scope":
+  case "mcp_insufficient_scope":
   case "mcp_read_only_mode": return { status: 403, code: "permission_denied", retryability: "never" };
   case "mcp_unauthorized":
   case "remote_auth_required":
@@ -9179,11 +9217,25 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
     (authorityId): ReconciliationContextInitialization => ({ ok: true, authorityId }),
     (error: unknown): ReconciliationContextInitialization => ({ ok: false, error }),
   );
+  const operatorProjectionInstanceId = randomUUID();
+  const operatorTerminalRuntime = Promise.all([
+    realpath(resolvedConfig.servicesRoot),
+    reconciliationContextIdentity.then(result => {
+      if (!result.ok) throw new Error("Terminal workspace identity is unavailable.");
+      return realpath(resolvedConfig.workspaceRoot);
+    }),
+  ]).then(([canonicalServicesRoot, workspaceRoot]) => ({
+    canonicalServicesRoot,
+    leases: new OperatorTerminalLeases(undefined, Date.now, {
+      workspaceRoot, canonicalServicesRoot, generation: options.runtimeGenerationId ?? operatorProjectionInstanceId,
+    }),
+  }), () => null);
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
     healthCheckSamples,
     runtimeStartedMonotonic: performance.now(),
-    operatorProjectionInstanceId: randomUUID(),
+    operatorProjectionInstanceId,
+    operatorTerminalRuntime,
     baselineServiceIds: options.baselineBootstrap
       ? new Set(options.baselineBootstrap.serviceIds ?? DEFAULT_BASELINE_SERVICE_IDS)
       : null,
@@ -9216,6 +9268,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   };
 
   const server: RuntimeApiServer = (existingServer ?? createServer()) as RuntimeApiServer;
+  server.once("close", () => { void operatorTerminalRuntime.then(terminal => terminal?.leases.dispose()); });
   server.on("request", (request, response) => {
     if (request.method === "GET" && request.url === RUNTIME_API_OWNERSHIP_PROBE_PATH) {
       const challenge = firstHeader(request.headers[RUNTIME_API_OWNERSHIP_CHALLENGE_HEADER]);
