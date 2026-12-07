@@ -1,3 +1,4 @@
+import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
@@ -4949,6 +4950,31 @@ async function routeRequestWithoutMutationCoordination(
       if (url.searchParams.getAll("metadata").length > 1 ||
           url.searchParams.has("metadata") && url.searchParams.get("metadata") !== "cas") throw new ApiError("invalid_request", 400, "Invalid discovery negotiation.");
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions, { metadataCas: url.searchParams.get("metadata") === "cas" }), requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/telemetry") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
+      const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+      if (!authorization) return;
+      assertOperatorV2DoctorPermission(auth, authorization);
+      validateProjectionQuery(url.searchParams);
+      const telemetry = await projectionSource(buildRuntimeTelemetrySnapshot(
+        config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
+      ));
+      const observedAt = new Date().toISOString();
+      const rows = projectOperatorTelemetry(telemetry, observedAt);
+      const binding = JSON.stringify({
+        workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot),
+        instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId,
+        actor: auth.actor, authenticatedActor: {
+          kind: authorization.actor.kind, actorId: authorization.actor.actorId, clientId: authorization.actor.clientId,
+          permissionProfile: authorization.actor.permissionProfile, scopes: [...new Set(authorization.actor.scopes)].sort(),
+        }, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor"),
+      });
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, binding), requestId));
       return;
     }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
