@@ -6,7 +6,7 @@ import path from 'node:path';
 import { startApiServer } from '../dist/server/index.js';
 import { PTY_HELPER_RELEASE } from './pty-helper-release.mjs';
 import { OperatorTerminalLeases } from '../dist/server/operator-v2-terminal.js';
-import { attachTerminalSession, inspectTerminalSession, hasManagedProcess } from '../dist/runtime/execution/supervisor.js';
+import { attachTerminalSession, inspectTerminalSession, hasManagedProcess, readOperatorTerminalSnapshot } from '../dist/runtime/execution/supervisor.js';
 
 // This proof is deliberately an owned native integration. HTTP route admission
 // is covered independently; every displayed byte comes from the published Echo
@@ -36,14 +36,20 @@ await writeFile(path.join(serviceRoot, 'service.json'), JSON.stringify({ id: ser
   env: { ECHO_PORT: '0', ECHO_HTTP_HEALTH_PORT: '0', ECHO_TCP_PORT: '0', ECHO_FASTCGI_PORT: '0', ECHO_LOG_PATH: '${SERVICE_ROOT}/runtime/echo.log', ECHO_STATE_PATH: '${SERVICE_ROOT}/runtime/state.json', ECHO_DB_PATH: '${SERVICE_ROOT}/runtime/echo.sqlite' },
   artifact: { kind: 'archive', source, platforms: assets }, healthchecks: [{ id: 'process-health', type: 'process' }],
 }));
+const ringId = 'terminal-ring-proof';
+const ringRoot = path.join(servicesRoot, ringId);
+await mkdir(ringRoot);
+await writeFile(path.join(ringRoot, 'ring.mjs'), `process.stdin.setRawMode(true);process.stdin.resume();process.stdout.write('x'.repeat(400000)+'RING_END');process.stdin.on('data',bytes=>{if(bytes.includes(113)){process.stdout.write('FINAL_FRAME');process.exit(0)}});`);
+await writeFile(path.join(ringRoot, 'service.json'), JSON.stringify({ id: ringId, name: 'Terminal ring proof', description: 'Owned bounded native stream fixture.', version: '0.1.0', enabled: true, autostart: false,
+  executable: process.execPath, args: [path.join(ringRoot, 'ring.mjs')], terminal: { enabled: true } }));
 const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot: path.join(root, 'workspace'), noAutostart: true });
 const leases = new OperatorTerminalLeases();
-const identity = { actorId: 'native-proof', clientId: 'native-proof', serviceId, generation: runtime.generationId };
+let identity = { actorId: 'native-proof', clientId: 'native-proof', serviceId, generation: runtime.generationId };
 const checks = [];
 let raw = '', cursor = 0;
 const record = (name, detail = {}) => { checks.push({ name, pass: true, ...detail }); console.log(JSON.stringify(checks.at(-1))); };
-async function lifecycle(action) {
-  const response = await fetch(`${runtime.url}/api/services/${serviceId}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+async function lifecycle(action, target = serviceId) {
+  const response = await fetch(`${runtime.url}/api/services/${target}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
   assert.equal(response.status, 200, `${action} failed`);
   const result = await response.json(); assert.notEqual(result.result?.ok, false, `${action} did not succeed`);
 }
@@ -90,6 +96,25 @@ try {
   leases.detach(identity, reader.leaseToken); reader = null;
   assert.equal(hasManagedProcess(serviceId), true); record('replacement-revocation-and-detach');
   await lifecycle('stop'); assert.equal(hasManagedProcess(serviceId), false); record('owned-process-shutdown');
+  await lifecycle('install', ringId); await lifecycle('config', ringId); await lifecycle('start', ringId);
+  identity = { ...identity, serviceId: ringId };
+  cursor = 0; raw = '';
+  reader = leases.attach(identity);
+  await wait(() => leases.metadata(identity).sequence >= 10, 'ring output readiness');
+  assert.deepEqual(readOperatorTerminalSnapshot(ringId).frames, []);
+  const first = poll(); assert.equal(first.gap, true); assert.ok(first.retainedStart > 1);
+  await wait(() => { poll(); return raw.includes('RING_END'); }, 'bounded ring continuation');
+  assert.ok(Buffer.byteLength(raw) <= 262144);
+  record('ring-gap-and-bounded-continuation');
+  const ringPreview = leases.preview(identity, reader.leaseToken);
+  const ringControl = leases.enable(identity, reader.leaseToken, { planId: ringPreview.planId, confirmationId: ringPreview.confirmation.id, confirmationResponse: ringPreview.confirmation.phraseKey });
+  leases.input(identity, reader.leaseToken, ringControl.controllerToken, { dataBase64: 'cQ==' });
+  await wait(() => !hasManagedProcess(ringId), 'ring clean exit');
+  poll(); assert.ok(raw.includes('FINAL_FRAME'));
+  assert.equal(leases.output(identity, reader.leaseToken, cursor).closed, true);
+  leases.detach(identity, reader.leaseToken); reader = null;
+  record('ring-final-frame-and-clean-exit');
+
 } finally {
   leases.dispose();
   await runtime.stop();
