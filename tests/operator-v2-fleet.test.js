@@ -72,17 +72,17 @@ test('fleet and recovery public DTOs admit finite inputs and omit private histor
 
 test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses stale approval and replays durable operations', async () => {
   resetLifecycleState();
-  const root = await makeTempServicesRoot('v2-fleet-real-');
-  const restore = isolateRegistries(root.tempRoot);
-  const orderFile = path.join(root.tempRoot, 'observed-order.txt');
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-fleet-real-');
+  const restore = isolateRegistries(tempRoot);
+  const orderFile = path.join(tempRoot, 'observed-order.txt');
   let runtime;
   try {
     // IDs deliberately sort opposite the dependency order.
     for (const [id, dependencies] of [['z-dependency', []], ['a-dependent', ['z-dependency']]]) {
-      const { serviceRoot } = await writeExecutableFixtureService(root.servicesRoot, id, { depend_on: dependencies, autostart: false });
+      const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, id, { depend_on: dependencies, autostart: false });
       await writeFile(path.join(serviceRoot, 'runtime/fixture-service.mjs'), `import {appendFileSync} from 'node:fs';\nappendFileSync(${JSON.stringify(orderFile)}, 'start:${id}\\n');\nconst timer=setInterval(()=>{},1000);\nfunction stop(){appendFileSync(${JSON.stringify(orderFile)},'stop:${id}\\n');clearInterval(timer);process.exit(0)}\nprocess.on('SIGTERM',stop);process.on('SIGINT',stop);\n`);
     }
-    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'fleet-generation-one', autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'fleet-generation-one', autostart: false });
     const available = await accepted(runtime, 'runtime/availability');
     assert.equal(available.capabilities.find(row => row.id === 'runtime_start_all').availability.available, true);
     assert.equal(available.capabilities.find(row => row.id === 'runtime_stop_all').availability.available, false);
@@ -104,7 +104,7 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal((await call(runtime, 'runtime/execute', { ...request, confirmationResponse: 'confirm runtime-start-all wrong' })).status, 409);
     assert.equal((await call(runtime, 'runtime/execute', { ...request, planId: 'mcp-plan-wrong' })).status, 409);
     assert.equal(getLifecycleState('z-dependency').running, false);
-    const staleScript = path.join(root.servicesRoot, 'a-dependent/runtime/fixture-service.mjs');
+    const staleScript = path.join(servicesRoot, 'a-dependent/runtime/fixture-service.mjs');
     const original = await readFile(staleScript, 'utf8');
     await appendFile(staleScript, '\n// changed after preview\n');
     assert.equal((await call(runtime, 'runtime/execute', request)).status, 409);
@@ -133,7 +133,7 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal(getLifecycleState('z-dependency').running, false); assert.equal(getLifecycleState('a-dependent').running, false);
     if (process.platform !== 'win32') assert.deepEqual((await readFile(orderFile, 'utf8')).trim().split('\n'), ['start:z-dependency', 'start:a-dependent', 'stop:a-dependent', 'stop:z-dependency']);
     await runtime.stop();
-    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'fleet-generation-two', autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'fleet-generation-two', autostart: false });
     const readback = await accepted(runtime, `operations/${stopped.operationId}`);
     assert.equal(readback.operation.status, 'succeeded'); assert.deepEqual(readback.operation.targets, stopped.targets);
     assert.equal((await accepted(runtime, 'runtime/execute', request)).operation.operationId, started.operationId);
@@ -141,24 +141,24 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal((await call(runtime, 'runtime/preview', { actionId: 'runtime_start_all', expectedRevision: available.runtimeRevision })).status, 409);
     const denied = await call(runtime, 'runtime/availability', undefined, remoteViewer);
     assert.ok(denied.status >= 400 || denied.data.capabilities.every(row => row.availability.available === false));
-    const audit = await readAuditEvents({ workspaceRoot: root.workspaceRoot });
+    const audit = await readAuditEvents({ workspaceRoot: workspaceRoot });
     assert.ok(audit.events.some(row => row.action === 'mcp.operation.succeeded'));
   } finally {
-    await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
 test('FR-4 real confirmed doctor has durable redacted history and survives reconnect', async () => {
   resetLifecycleState();
-  const root = await makeTempServicesRoot('v2-recovery-real-');
-  const restore = isolateRegistries(root.tempRoot);
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-recovery-real-');
+  const restore = isolateRegistries(tempRoot);
   let runtime;
   try {
-    const { serviceRoot } = await writeExecutableFixtureService(root.servicesRoot, 'recovery-fixture', { autostart: false,
+    const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, 'recovery-fixture', { autostart: false,
       doctor: { enabled: true, steps: [{ name: 'Check', command: process.execPath, args: ['runtime/fixture-doctor.mjs'] }] } });
-    const countFile = path.join(root.tempRoot, 'doctor-count');
+    const countFile = path.join(tempRoot, 'doctor-count');
     await writeFile(path.join(serviceRoot, 'runtime/fixture-doctor.mjs'), `import {appendFileSync} from 'node:fs';appendFileSync(${JSON.stringify(countFile)},'ran\\n');console.log('DOCTOR_PRIVATE_CANARY');`);
-    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'doctor-one', autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'doctor-one', autostart: false });
     const recovery = await accepted(runtime, 'services/recovery-fixture/recovery');
     assert.equal(recovery.doctor.availability.available, true); assert.deepEqual(recovery.history.rows, []);
     const preview = await accepted(runtime, 'services/recovery-fixture/preview', { actionId: 'service_recovery_doctor', definitionRevision: recovery.definitionRevision, expectedRevision: recovery.doctor.expectedRevision });
@@ -180,7 +180,7 @@ test('FR-4 real confirmed doctor has durable redacted history and survives recon
     assert.equal((await waitOperation(runtime, failed.operation.operationId)).status, 'failed');
     assert.equal((await accepted(runtime, 'services/recovery-fixture/recovery')).history.rows[0].status, 'failed');
     await runtime.stop();
-    runtime = await startApiServer({ port: 0, ...root, runtimeGenerationId: 'doctor-two', autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'doctor-two', autostart: false });
     assert.equal((await accepted(runtime, 'services/recovery-fixture/recovery')).history.rows[0].status, 'failed');
     assert.equal((await accepted(runtime, `operations/${acceptance.operation.operationId}`)).operation.status, 'succeeded');
     assert.equal((await accepted(runtime, 'services/recovery-fixture/execute', request)).operation.operationId, acceptance.operation.operationId);
@@ -190,7 +190,7 @@ test('FR-4 real confirmed doctor has durable redacted history and survives recon
     await writeFile(path.join(serviceRoot, '.state/recovery.json'), '{broken');
     assert.equal((await call(runtime, 'services/recovery-fixture/recovery')).status, 503);
   } finally {
-    await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
@@ -208,19 +208,19 @@ test('FR-2 runtime crash readback has an explicit scope and preserves empty and 
 
 test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries deny side effects', async () => {
   resetLifecycleState();
-  const root = await makeTempServicesRoot('v2-fleet-oauth-');
-  const restore = isolateRegistries(root.tempRoot);
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-fleet-oauth-');
+  const restore = isolateRegistries(tempRoot);
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = { ...await exportJWK(publicKey), kid: 'fleet-key', alg: 'RS256', use: 'sig' };
   const jwks = createServer((_request, response) => { response.setHeader('content-type', 'application/json'); response.end(JSON.stringify({ keys: [jwk] })); });
   jwks.listen(0, '127.0.0.1'); await once(jwks, 'listening');
   let runtime;
   try {
-    await writeExecutableFixtureService(root.servicesRoot, 'oauth-fleet', { autostart: false,
+    await writeExecutableFixtureService(servicesRoot, 'oauth-fleet', { autostart: false,
       doctor: { enabled: true, steps: [{ name: 'Check', command: process.execPath, args: ['-e', 'process.exit(0)'] }] } });
     const env = { SERVICE_LASSO_MCP_MODE: 'guarded', SERVICE_LASSO_MCP_OAUTH_ISSUER: 'https://fleet.example',
       SERVICE_LASSO_MCP_OAUTH_JWKS_URI: `http://127.0.0.1:${jwks.address().port}/jwks`, SERVICE_LASSO_MCP_RESOURCE_URI: 'https://fleet.example/api/mcp', SERVICE_LASSO_MCP_OAUTH_AUDIENCE: 'fleet-fixture' };
-    runtime = await startApiServer({ port: 0, ...root, autostart: false, mcpHttpIdentity: { env } });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false, mcpHttpIdentity: { env } });
     const adminScopes = 'service-lasso:read service-lasso:logs:read service-lasso:lifecycle:write service-lasso:config:write service-lasso:update:write service-lasso:runtime:admin';
     const token = async (scope, actor = 'fleet-owner', client = 'fleet-client') => ({ authorization: 'Bearer ' + await new SignJWT({ client_id: client, scope }).setProtectedHeader({ alg: 'RS256', kid: 'fleet-key' })
       .setIssuer(env.SERVICE_LASSO_MCP_OAUTH_ISSUER).setAudience(env.SERVICE_LASSO_MCP_OAUTH_AUDIENCE).setSubject(actor).setIssuedAt().setExpirationTime('5m').sign(privateKey) });
@@ -241,10 +241,10 @@ test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries de
     const request = execution(preview, 'oauth-fleet-key');
     assert.equal((await call(runtime, 'runtime/execute', request, await token(adminScopes, 'another-actor'))).status, 409);
     assert.equal((await call(runtime, 'runtime/execute', request, await token(adminScopes, 'fleet-owner', 'another-client'))).status, 409);
-    const statePath = guardedActionStatePath(root.workspaceRoot);
-    const state = await readPrivateJson(root.workspaceRoot, statePath);
+    const statePath = guardedActionStatePath(workspaceRoot);
+    const state = await readPrivateJson(workspaceRoot, statePath);
     state.confirmations.find(row => row.id === request.confirmationId).expiresAt = '2000-01-01T00:00:00.000Z';
-    await writePrivateJson(root.workspaceRoot, statePath, state);
+    await writePrivateJson(workspaceRoot, statePath, state);
     assert.equal((await call(runtime, 'runtime/execute', request, admin)).status, 409);
     assert.equal(getLifecycleState('oauth-fleet').running, false);
     const spoofed = await accepted(runtime, 'runtime/availability', undefined, { ...observer, 'x-service-lasso-admin-token': 'spoofed-admin' });
@@ -264,30 +264,30 @@ test('FR-1/2 OAuth profile, actor, client, confirmation and expiry boundaries de
     assert.equal(limited.status, 429); assert.equal(limited.error.code, 'limit_exceeded');
     assert.equal(limited.error.retryability, 'read_retry');
     assert.match(limited.headers.get('retry-after'), /^[1-9][0-9]*$/);
-    const audit = await readAuditEvents({ workspaceRoot: root.workspaceRoot });
+    const audit = await readAuditEvents({ workspaceRoot: workspaceRoot });
     assert.ok(audit.events.some(row => row.action === 'mcp.action.denied'));
     assert.ok(!audit.events.some(row => row.action === 'mcp.operation.started'));
   } finally {
     await runtime?.stop(); const closed = once(jwks, 'close'); jwks.close(); jwks.closeAllConnections?.(); await closed;
-    restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true });
+    restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
   }
 });
 
 
 test('FR-1 automatic OS-private local session admits confirmed fleet work and rejects forwarded reuse', { skip: process.platform !== 'linux' }, async () => {
   resetLifecycleState();
-  const root = await makeTempServicesRoot('v2-fleet-private-session-');
-  const restore = isolateRegistries(root.tempRoot);
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-fleet-private-session-');
+  const restore = isolateRegistries(tempRoot);
   let runtime;
   try {
-    await writeExecutableFixtureService(root.servicesRoot, 'private-session-service', { autostart: false });
-    runtime = await startApiServer({ port: 0, ...root, autostart: false });
-    const binding = { workspaceRoot: root.workspaceRoot, servicesRoot: root.servicesRoot, generationId: runtime.generationId, origin: new URL(runtime.url).origin };
+    await writeExecutableFixtureService(servicesRoot, 'private-session-service', { autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, autostart: false });
+    const binding = { workspaceRoot, servicesRoot, generationId: runtime.generationId, origin: new URL(runtime.url).origin };
     await assert.rejects(requestLocalTuiSession(binding));
-    await ensureTestSecretsBrokerReady(root.workspaceRoot);
-    await writeLocalOperatorAuthState(root.workspaceRoot, { token: 'fixture-owner-token-never-transferred', password: 'fixture-owner-password', credentialsAcknowledged: false });
+    await ensureTestSecretsBrokerReady(workspaceRoot);
+    await writeLocalOperatorAuthState(workspaceRoot, { token: 'fixture-owner-token-never-transferred', password: 'fixture-owner-password', credentialsAcknowledged: false });
     await assert.rejects(requestLocalTuiSession(binding));
-    await acknowledgeLocalOperatorFirstRun(root.workspaceRoot);
+    await acknowledgeLocalOperatorFirstRun(workspaceRoot);
     const token = await requestLocalTuiSession(binding);
     assert.notEqual(token, 'fixture-owner-token-never-transferred');
     const headers = { authorization: `Bearer ${token}` };
@@ -304,5 +304,5 @@ test('FR-1 automatic OS-private local session admits confirmed fleet work and re
     const stopped = await accepted(runtime, 'runtime/execute', execution(stopPreview, 'private-session-stop'), headers);
     assert.equal((await waitOperation(runtime, stopped.operation.operationId, headers)).status, 'succeeded');
     assert.equal(getLifecycleState('private-session-service').running, false);
-  } finally { await runtime?.stop(); restore(); resetLifecycleState(); await rm(root.tempRoot, { recursive: true, force: true }); }
+  } finally { await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true }); }
 });
