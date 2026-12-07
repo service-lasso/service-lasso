@@ -50,6 +50,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: Verify terminal lease and filesystem admission contracts
+        run: node --test tests/operator-v2-terminal.test.js tests/terminal-hardening.test.js
+
       - name: Download the pinned PTY helper
         shell: bash
         env:
