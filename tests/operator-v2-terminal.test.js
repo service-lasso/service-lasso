@@ -178,3 +178,63 @@ test('TR-4 an empty retained gap advances to the latest cursor once', () => {
   assert.equal(page.latestSequence, 100);
   assert.equal(page.gap, true);
 });
+
+async function routeFixture() {
+  const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
+  const { default: os } = await import('node:os');
+  const { default: path } = await import('node:path');
+  const { dispatchOperatorTerminalRoute } = await import('../dist/server/operator-v2-terminal.js');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'operator-terminal-route-'));
+  const manifest = { id: 'echo', name: 'Terminal route fixture', description: 'Owned terminal dispatcher inputs.', version: '0.1.0', enabled: true, executable: process.execPath, terminal: { enabled: true } };
+  const manifestPath = path.join(root, 'service.json');
+  const save = () => writeFile(manifestPath, JSON.stringify(manifest));
+  await save();
+  const f = fixture(), audits = [], bodyOptions = [];
+  const options = { request: { method: 'POST', socket: { remoteAddress: '127.0.0.1' }, rawHeaders: ['host', '127.0.0.1', 'content-type', 'application/json'], headers: { host: '127.0.0.1', 'content-type': 'application/json' } },
+    url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/attach'),
+    service: { manifest, serviceRoot: root, manifestPath }, identity, identityOptions: {}, leases: f.owner, inputAllowed: true,
+    readBody: async value => { bodyOptions.push(value); return {}; }, audit: async (action, metadata) => { audits.push({ action, metadata }); } };
+  return { ...f, manifest, save, audits, bodyOptions, options,
+    route: override => dispatchOperatorTerminalRoute({ ...options, ...override }), cleanup: () => rm(root, { recursive: true, force: true }) };
+}
+
+test('TR-1 route metadata uses the current declaration and authenticated input permission', async () => {
+  const f = await routeFixture();
+  try {
+    const options = { request: { ...f.options.request, method: 'GET' }, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal'), inputAllowed: false };
+    assert.equal((await f.route(options)).inputAllowed, false);
+    f.manifest.terminal.enabled = false; await f.save();
+    const metadata = await f.route(options);
+    assert.equal(metadata.availability.reasonCode, 'unsupported_capability');
+    assert.equal(metadata.availability.supported, false);
+    f.manifest.terminal.enabled = true; f.state.available = false; await f.save();
+    assert.equal((await f.route(options)).availability.reasonCode, 'dependency_blocked');
+  } finally { await f.cleanup(); }
+});
+
+test('TR-3 dispatcher requires immediate loopback and bounded strict JSON before lease changes', async () => {
+  const f = await routeFixture();
+  try {
+    await assert.rejects(f.route({ request: { ...f.options.request, socket: { remoteAddress: '192.0.2.4' } } }), error => error.code === 'permission_denied');
+    await assert.rejects(f.route({ url: new URL(f.options.url + '?unknown=1') }), error => error.code === 'invalid_request');
+    const reader = await f.route(); assert.ok(reader.leaseToken);
+    assert.deepEqual(f.bodyOptions, [{ maxBytes: 65536, rejectDuplicateKeys: true }]);
+    const { ApiError } = await import('../dist/server/errors.js');
+    await assert.rejects(f.route({ readBody: async () => { throw new ApiError('payload_too_large', 413, 'RAW PRIVATE INPUT'); } }), error => error.code === 'limit_exceeded' && error.statusCode === 400 && !error.message.includes('PRIVATE'));
+    assert.deepEqual(f.audits, [{ action: 'attach_requested', metadata: {} }]);
+  } finally { await f.cleanup(); }
+});
+
+test('TR-2 source edits during audit revoke control before the synchronous pipe write', async () => {
+  const f = await routeFixture();
+  try {
+    const reader = await f.route();
+    // Each actual route first reconciles its current manifest revision.
+    await f.route({ request: { ...f.options.request, method: 'GET' }, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal') });
+    const grant = f.enable(reader.leaseToken);
+    const request = { ...f.options.request, headers: { ...f.options.request.headers, 'x-service-lasso-terminal-viewer': reader.leaseToken, 'x-service-lasso-terminal-controller': grant.controllerToken }, rawHeaders: [...f.options.request.rawHeaders, 'x-service-lasso-terminal-viewer', reader.leaseToken, 'x-service-lasso-terminal-controller', grant.controllerToken] };
+    await assert.rejects(f.route({ request, url: new URL('http://127.0.0.1/api/operator/v2/services/echo/terminal/input'), readBody: async () => ({ dataBase64: 'ZQ==' }), audit: async () => { f.manifest.terminal.readOnly = true; await f.save(); } }), error => error.code === 'permission_denied');
+    assert.deepEqual(f.writes, []);
+    assert.deepEqual(f.owner.output(identity, reader.leaseToken, 0).frames.length, 2);
+  } finally { await f.cleanup(); }
+});

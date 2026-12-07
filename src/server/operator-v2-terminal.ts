@@ -1,3 +1,10 @@
+import type { IncomingMessage } from "node:http";
+import { realpath } from "node:fs/promises";
+import path from "node:path";
+import type { DiscoveredService } from "../contracts/service.js";
+import { loadServiceManifest } from "../runtime/discovery/loadManifest.js";
+import { isLoopbackAddress } from "../runtime/auth/request-policy.js";
+import { assertMcpHostAllowed, assertMcpOriginAllowed, type McpHttpIdentityOptions } from "../runtime/operator/mcp-auth.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readOperatorTerminalSnapshot, reserveOperatorTerminalController, releaseOperatorTerminalController, resizeOperatorTerminal, writeOperatorTerminalInput } from "../runtime/execution/supervisor.js";
 import { ApiError } from "./errors.js";
@@ -188,6 +195,9 @@ export class OperatorTerminalLeases {
     if (!result.snapshot.available || result.snapshot.closed || result.snapshot.readOnly) refused("permission_denied", 403);
     return result;
   }
+  assertController(identity: OperatorTerminalIdentity, viewerToken: string | null, controllerToken: string | null): void {
+    this.controller(identity, viewerToken, controllerToken);
+  }
   input(identity: OperatorTerminalIdentity, viewerToken: string | null, controllerToken: string | null, input: unknown) {
     const bytes = operatorTerminalInput(input);
     const { viewer } = this.controller(identity, viewerToken, controllerToken);
@@ -214,4 +224,119 @@ export class OperatorTerminalLeases {
     this.viewers.delete(digest(token!).toString("hex"));
     return { serviceId: identity.serviceId, detached: true };
   }
+}
+
+
+interface OperatorTerminalRoute {
+  request: IncomingMessage;
+  url: URL;
+  service: DiscoveredService;
+  identity: OperatorTerminalIdentity;
+  identityOptions: McpHttpIdentityOptions;
+  leases: OperatorTerminalLeases;
+  inputAllowed: boolean;
+  readBody: (options: { maxBytes: number; rejectDuplicateKeys: boolean }) => Promise<unknown>;
+  audit: (action: string, metadata: { byteLength?: number; rows?: number; cols?: number }) => Promise<void>;
+}
+
+function terminalHeader(request: IncomingMessage, name: string): string | null {
+  let count = 0;
+  for (let index = 0; index < request.rawHeaders.length; index += 2) {
+    if (request.rawHeaders[index]?.toLowerCase() === name) count += 1;
+  }
+  const value = request.headers[name];
+  if (count > 1 || Array.isArray(value)) refused("invalid_request", 400);
+  return value ?? null;
+}
+
+/** Dispatch only after Core has authenticated and authorized the trusted actor.
+ * Transport and current declaration are rechecked here before transient grants. */
+export async function dispatchOperatorTerminalRoute(options: OperatorTerminalRoute): Promise<unknown> {
+  const { request, url, service, identity, leases } = options;
+  if (!isLoopbackAddress(request.socket.remoteAddress)) refused("permission_denied", 403);
+  assertMcpHostAllowed(request, options.identityOptions);
+  assertMcpOriginAllowed(request, options.identityOptions);
+  if (identity.serviceId !== service.manifest.id) refused("binding_stale", 409);
+  const segments = url.pathname.split("/").filter(Boolean);
+  if (segments.length < 6 || segments[5] !== "terminal") refused("invalid_request", 400);
+  const operation = segments.slice(6).join("/");
+  const viewerToken = terminalHeader(request, OPERATOR_TERMINAL_VIEWER_HEADER);
+  const controllerToken = terminalHeader(request, OPERATOR_TERMINAL_CONTROLLER_HEADER);
+  const source = async () => {
+    try {
+      const root = await realpath(service.serviceRoot);
+      const manifest = await loadServiceManifest(path.join(root, "service.json"));
+      if (manifest.id !== identity.serviceId) refused("binding_stale", 409);
+      const revision = createHash("sha256").update(JSON.stringify({ root, manifest })).digest("hex");
+      leases.reconcileDefinition(identity.serviceId, revision);
+      return manifest;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      refused("source_unavailable", 503);
+    }
+  };
+  const configuredSource = async (input: boolean) => {
+    const manifest = await source();
+    if (manifest.terminal?.enabled !== true) refused(input ? "permission_denied" : "unsupported_capability", input ? 403 : 422);
+    if (input && (!options.inputAllowed || manifest.terminal.readOnly === true)) refused("permission_denied", 403);
+    return manifest;
+  };
+  if (request.method === "GET") {
+    if (request.headers["transfer-encoding"] || Number(request.headers["content-length"] ?? 0) !== 0) refused("invalid_request", 400);
+    const manifest = await source();
+    if (operation === "") {
+      if (url.searchParams.size) refused("invalid_request", 400);
+      const metadata = leases.metadata(identity);
+      const configured = manifest.terminal?.enabled === true;
+      const available = configured && metadata.availability.available;
+      return { ...metadata, availability: { supported: configured, available,
+        reasonCode: available ? null : configured ? "dependency_blocked" : "unsupported_capability" },
+        inputAllowed: options.inputAllowed && configured && manifest.terminal?.readOnly !== true && metadata.inputAllowed };
+    }
+    if (operation === "output") return leases.output(identity, viewerToken, operatorTerminalCursor(url.searchParams));
+    refused("invalid_request", 400);
+  }
+  if (request.method !== "POST" || url.searchParams.size || !["attach", "input/preview", "input/enable", "input", "resize", "input/disable", "detach"].includes(operation)) refused("invalid_request", 400);
+  const contentType = request.headers["content-type"];
+  if (typeof contentType !== "string" || contentType.split(";", 1)[0]!.trim().toLowerCase() !== "application/json") refused("invalid_request", 400);
+  let body: unknown;
+  try { body = await options.readBody({ maxBytes: 65_536, rejectDuplicateKeys: true }); }
+  catch (error) {
+    if (error instanceof ApiError && error.code === "payload_too_large") refused("limit_exceeded", 400);
+    throw error;
+  }
+  const manifest = await source();
+  const control = ["input/preview", "input/enable", "input", "resize"].includes(operation);
+  if (control && (!options.inputAllowed || manifest.terminal?.enabled !== true || manifest.terminal.readOnly === true)) refused("permission_denied", 403);
+  if (["attach", "input/preview", "input/disable", "detach"].includes(operation)) operatorTerminalBody(body, []);
+  if (operation === "attach") {
+    if (manifest.terminal?.enabled !== true) refused("unsupported_capability", 422);
+    await options.audit("attach_requested", {});
+    await configuredSource(false);
+    return leases.attach(identity);
+  }
+  if (operation === "input/preview") return leases.preview(identity, viewerToken);
+  if (operation === "input/enable") {
+    operatorTerminalBody(body, ["planId", "confirmationId", "confirmationResponse"]);
+    await options.audit("input_enable_requested", {});
+    await configuredSource(true);
+    return leases.enable(identity, viewerToken, body);
+  }
+  if (operation === "input") {
+    const bytes = operatorTerminalInput(body);
+    leases.assertController(identity, viewerToken, controllerToken);
+    await options.audit("input_requested", { byteLength: bytes.byteLength });
+    await configuredSource(true);
+    return leases.input(identity, viewerToken, controllerToken, body);
+  }
+  if (operation === "resize") {
+    const value = operatorTerminalBody(body, ["rows", "cols"]);
+    if (typeof value.rows !== "number" || typeof value.cols !== "number" || !Number.isInteger(value.rows) || !Number.isInteger(value.cols) || value.rows < 1 || value.rows > 1000 || value.cols < 1 || value.cols > 1000) refused("invalid_request", 400);
+    leases.assertController(identity, viewerToken, controllerToken);
+    await options.audit("resize_requested", { rows: value.rows, cols: value.cols });
+    await configuredSource(true);
+    return leases.resize(identity, viewerToken, controllerToken, body);
+  }
+  if (operation === "input/disable") return leases.disable(identity, viewerToken);
+  return leases.detach(identity, viewerToken);
 }

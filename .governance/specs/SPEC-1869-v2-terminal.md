@@ -82,3 +82,12 @@ permission_denied 403, binding_stale or confirmation_required 409,
 dependency_blocked 422, limit_exceeded 429. Viewer capacity is 256 per runtime.
 No controller or approval enters durable state. Close/restart revokes input;
 unchanged closed session permits final output until its reader/session expiry.
+
+The Core route dispatcher checks immediate loopback, Host/Origin and exact header
+cardinality in addition to its caller's authenticated role/scope checks. Every
+POST uses the existing duplicate-key rejecting JSON reader capped at 65536 bytes;
+its body-size refusal maps to finite 400 limit_exceeded. Input/resize audit records
+are bounded request-count metadata. After awaited audit, reload only the service
+manifest and canonical service root, reconcile its source hash and check the
+current terminal declaration before the synchronous managed-session reservation
+check and pipe write. A source edit during audit cannot inherit old control.
