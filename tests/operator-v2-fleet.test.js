@@ -116,7 +116,12 @@ test('FR-1..5 real Core starts and stops the dependency ordered fleet, refuses s
     assert.equal('serviceId' in acceptedStart.operation, false);
     assert.deepEqual(acceptedStart.operation.targets, ['z-dependency', 'a-dependent']);
     const started = await waitOperation(runtime, acceptedStart.operation.operationId);
-    assert.equal(started.status, 'succeeded'); assert.equal(started.cancellationSupported, false);
+    const startClassification = {
+      status: started.status,
+      phase: ['completed', 'failed', 'cancelled', 'skipped', 'replayed', 'interrupted', 'guarded_result_reconciled', 'unknown_after_crash'].includes(started.phase) ? started.phase : 'other',
+      outcome: ['succeeded', 'failed', 'cancelled', 'skipped', 'unknown_after_crash'].includes(started.outcome) ? started.outcome : 'other',
+    };
+    assert.equal(started.status, 'succeeded', JSON.stringify(startClassification)); assert.equal(started.cancellationSupported, false);
     for (let i = 0; i < 20 && !(await readFile(orderFile, 'utf8')).includes('start:a-dependent'); i++) await delay(50);
     assert.deepEqual((await readFile(orderFile, 'utf8')).trim().split('\n'), ['start:z-dependency', 'start:a-dependent']);
     assert.equal(getLifecycleState('z-dependency').running, true); assert.equal(getLifecycleState('a-dependent').running, true);
