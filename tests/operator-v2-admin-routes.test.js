@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rm } from 'node:fs/promises';
+import { rename, rm } from 'node:fs/promises';
+import path from 'node:path';
 import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -45,7 +46,7 @@ async function fixture(mode = 'read-only', identityEnvironment = {}) {
   const install = async confirmed => fetch(`${runtime.url}/api/services/%40read-provider/install`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: confirmed }),
   });
-  return { runtime, read, install, identityEnvironment: identityEnvironmentValues,
+  return { runtime, read, install, servicesRoot, identityEnvironment: identityEnvironmentValues,
     cleanup: async () => { await runtime.stop(); await rm(tempRoot, { recursive: true, force: true }); } };
 }
 
@@ -120,6 +121,29 @@ test('AP-3 actual disabled MCP remains observable with zero advertised capabilit
     assert.equal(result.status, 200);
     assert.deepEqual(result.body.data.rows, [{ kind: 'status', rowId: 'mcp-status', mode: 'disabled', enabled: false, guardedToolsAvailable: false, durableOperationsAvailable: false }]);
   } finally { await cleanup(); }
+});
+
+test('AP-1 actual missing source reports unavailable and genuine empty discovery remains empty', async () => {
+  const context = await fixture();
+  const heldRoot = context.servicesRoot + '.held';
+  try {
+    await rename(context.servicesRoot, heldRoot);
+    try {
+      for (const name of ['network', 'installed', 'routes', 'mcp']) {
+        const result = await context.read(name);
+        assert.equal(result.status, 503, name);
+        assert.equal(result.body.error.code, 'source_unavailable');
+      }
+      assert.equal((await context.read('security')).status, 200);
+    } finally { await rename(heldRoot, context.servicesRoot); }
+    await rm(path.join(context.servicesRoot, 'admin-read-app'), { recursive: true });
+    await rm(path.join(context.servicesRoot, '@read-provider'), { recursive: true });
+    for (const name of ['network', 'installed', 'routes']) {
+      const result = await context.read(name);
+      assert.equal(result.status, 200);
+      assert.deepEqual(result.body.data.rows, []);
+    }
+  } finally { await context.cleanup(); }
 });
 
 test('AP-1/AP-3 actual OAuth read scope and workspace profile govern MCP inventory admission', async () => {
