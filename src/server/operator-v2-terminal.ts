@@ -10,8 +10,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readOperatorTerminalSnapshot, reserveOperatorTerminalController, releaseOperatorTerminalController, resizeOperatorTerminal, writeOperatorTerminalInput } from "../runtime/execution/supervisor.js";
 import { ApiError } from "./errors.js";
 
-export const OPERATOR_TERMINAL_VIEWER_HEADER = "x-service-lasso-terminal-viewer";
-export const OPERATOR_TERMINAL_CONTROLLER_HEADER = "x-service-lasso-terminal-controller";
+import { OPERATOR_TERMINAL_VIEWER_HEADER, OPERATOR_TERMINAL_CONTROLLER_HEADER } from "../runtime/auth/operator-terminal-headers.js";
+export { OPERATOR_TERMINAL_VIEWER_HEADER, OPERATOR_TERMINAL_CONTROLLER_HEADER };
 const VIEWER_LIFETIME_MS = 15 * 60_000;
 const CONTROL_LIFETIME_MS = 5 * 60_000;
 const PREVIEW_LIFETIME_MS = 60_000;

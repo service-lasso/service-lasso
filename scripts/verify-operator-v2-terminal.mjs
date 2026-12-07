@@ -5,6 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { startApiServer } from '../dist/server/index.js';
 import { PTY_HELPER_RELEASE } from './pty-helper-release.mjs';
+import { ensureTestSecretsBrokerReady } from '../tests/test-helpers.js';
+import { writeLocalOperatorAuthState, acknowledgeLocalOperatorFirstRun } from '../dist/runtime/auth/local-auth-store.js';
+import { requestLocalTuiSession } from '../dist/runtime/auth/local-tui-session.js';
 import { OperatorTerminalLeases } from '../dist/server/operator-v2-terminal.js';
 import { attachTerminalSession, inspectTerminalSession, hasManagedProcess, readOperatorTerminalSnapshot, readTerminalOutput } from '../dist/runtime/execution/supervisor.js';
 
@@ -53,10 +56,11 @@ const ownership = { workspaceRoot: await realpath(path.join(root, "workspace")),
 const leases = new OperatorTerminalLeases(undefined, Date.now, ownership);
 let identity = { actorId: 'native-proof', clientId: 'native-proof', serviceId, generation: runtime.generationId };
 const checks = [];
+let nativeAuth = {};
 let raw = '', cursor = 0;
 const record = (name, detail = {}) => { checks.push({ name, pass: true, ...detail }); console.log(JSON.stringify(checks.at(-1))); };
 async function lifecycle(action, target = serviceId) {
-  const response = await fetch(`${runtime.url}/api/services/${target}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirm: true }) });
+  const response = await fetch(`${runtime.url}/api/services/${target}/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', ...nativeAuth }, body: JSON.stringify({ confirm: true }) });
   assert.equal(response.status, 200, `${action} failed`);
   const result = await response.json(); assert.notEqual(result.result?.ok, false, `${action} did not succeed`);
 }
@@ -120,6 +124,20 @@ try {
   await lifecycle('stop');
   record('native-manifest-read-only-denial');
 
+  // The controlled Broker bootstrap proves readiness/ack admission, not native
+  // encrypted Broker qualification. The actual terminal and OS-private socket
+  // paths below remain production code, with no admin-token transfer.
+  if (process.platform === 'linux') {
+    const binding = { workspaceRoot: path.join(root, 'workspace'), servicesRoot, generationId: runtime.generationId, origin: new URL(runtime.url).origin };
+    await assert.rejects(requestLocalTuiSession(binding));
+    await ensureTestSecretsBrokerReady(binding.workspaceRoot);
+    await writeLocalOperatorAuthState(binding.workspaceRoot, { token: 'native-fixture-admin-not-transferred', password: 'native-fixture-password', credentialsAcknowledged: false });
+    await assert.rejects(requestLocalTuiSession(binding));
+    await acknowledgeLocalOperatorFirstRun(binding.workspaceRoot);
+    const privateToken = await requestLocalTuiSession(binding);
+    assert.notEqual(privateToken, 'native-fixture-admin-not-transferred');
+    nativeAuth = { authorization: `Bearer ${privateToken}` };
+  }
   // Exercise the actual closed HTTP contract independently of the direct owner proof.
   readOnlyManifest.terminal.readOnly = false;
   await writeFile(path.join(serviceRoot, 'service.json'), JSON.stringify(readOnlyManifest));
@@ -127,9 +145,9 @@ try {
   let httpReader, httpControl, httpCursor = 0, httpRaw = '';
   async function terminalHttp(operation = '', body, target = serviceId, expected = 200, extra = {}) {
     const response = await fetch(`${runtime.url}/api/operator/v2/services/${target}/terminal${operation}`, {
-      method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json',
+      method: body === undefined ? 'GET' : 'POST', headers: { 'content-type': 'application/json', ...nativeAuth,
         ...(httpReader ? { 'x-service-lasso-terminal-viewer': httpReader.leaseToken } : {}),
-        ...(httpControl ? { 'x-service-lasso-terminal-controller': httpControl.controllerToken } : {}), ...extra },
+        ...(httpControl && ['/input', '/resize'].includes(operation) ? { 'x-service-lasso-terminal-controller': httpControl.controllerToken } : {}), ...extra },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     assert.equal(response.status, expected, 'Closed native HTTP contract returned an unexpected status.');
     const envelope = await response.json(); assert.equal(envelope.contractVersion, 'service-lasso-operator.v2');
@@ -143,6 +161,16 @@ try {
     httpCursor = page.sequence; return page;
   }
   httpReader = await terminalHttp('/attach', {});
+  if (process.platform === 'linux') {
+    for (const extra of [{ forwarded: 'for=127.0.0.1' }, { 'x-service-lasso-proxy': 'serviceadmin' }, { 'x-service-lasso-unrelated': 'no' }]) {
+      const refused = await terminalHttp('/output?after=0', undefined, serviceId, 403, extra);
+      assert.equal(refused.code, 'permission_denied');
+    }
+    assert.equal((await terminalHttp('/output?after=0', undefined, serviceId, 403, { authorization: 'Bearer invalid-fixture-session' })).code, 'permission_denied');
+    assert.equal((await terminalHttp('/output?after=0', undefined, serviceId, 403, { 'x-service-lasso-terminal-controller': 'extraneous-controller' })).code, 'permission_denied');
+    record('native-http-private-session-header-boundaries');
+  }
+
   await wait(async () => { await httpPoll(); return httpRaw.includes('Echo Service TUI'); }, 'HTTP published dashboard');
   assert.equal((await terminalHttp('/input', { dataBase64: 'ZQ==' }, serviceId, 403)).code, 'permission_denied');
   let httpPreview = await terminalHttp('/input/preview', {});

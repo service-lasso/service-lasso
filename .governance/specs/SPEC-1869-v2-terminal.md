@@ -112,3 +112,12 @@ v1 ownership behavior stays available to its current callers.
 An authenticated source-admission failure immediately releases that service's
 pending input approvals and active v2 controller. Repairing or restoring the
 source permits fresh inspection but never resurrects the previous control grant.
+
+The OS-private launcher bearer admits terminal viewer/controller transport headers
+only on their exact v2 terminal leaf and HTTP method. Decoded service IDs pass the
+normal portable service-ID validator. Viewer is admitted on GET output and POST
+preview/enable/disable/detach/input/resize; controller is admitted only on POST
+input/resize. All proxy, forwarding and unrelated internal headers remain denied.
+Native Linux HTTP proof must acquire the acknowledged private session and use it
+through actual attachment, output, confirmation and input; metadata alone is not
+proof of no-copy authentication for a live terminal.
