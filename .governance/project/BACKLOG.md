@@ -2078,3 +2078,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2080 — restore the native Broker secret-files CI lane on a supported Intel macOS runner (SPEC-007).
 
 - #2083 — stable release admission for pinned CLI and TUI updates (SPEC-002 AC-4CG.2083).
+
+| ISS-2089 | in_progress | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | Exact immutable publication and provider equality; native/portable and Core-connected consumer evidence. |
