@@ -1,5 +1,6 @@
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
+import { handleOperatorV2Register, projectOperatorV2RegistrationOperation } from "./operator-v2-register.js";
 import { buildConfigBackupsProjection, buildConfigDiffProjection, handleOperatorV2ConfigRestore, projectConfigDrift } from "./operator-v2-config-history.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
@@ -5287,6 +5288,15 @@ async function routeRequestWithoutMutationCoordination(
       if (!authorization) return;
       const parts = url.pathname.split("/").filter(Boolean);
       const operationId = decodeURIComponent(parts[4] ?? "");
+      if (request.method === "GET" && parts.length === 5 && /^sro_[a-f0-9]{32}$/.test(operationId)) {
+        const operation = await readRemoteServiceRegistrationOperation({
+          workspaceRoot: config.workspaceRoot,
+          actor: permissionActorFromRuntimeAuth(auth),
+          operationId,
+        });
+        writeJson(response, 200, operatorV2Envelope({ operation: projectOperatorV2RegistrationOperation(operation) }, requestId));
+        return;
+      }
       const operationService = createDurableOperationService(config);
       if (request.method === "POST" && parts.length === 6 && parts[5] === "cancel") {
         const current = await operationService.get(operationId, authorization);
@@ -5441,6 +5451,33 @@ async function routeRequestWithoutMutationCoordination(
           if (!actorHasPermission(actor, policy.permission)) throw new ApiError("permission_denied", 403, "Install permission is required.");
           if (confirmed) await enforcePermission({ workspaceRoot: config.workspaceRoot, actor, ...policy, confirmed,
             method: "POST", routeTemplate: "/api/operator/v2/catalog/:packageId/install/execute", subject: "catalog_install" });
+        },
+      });
+      writeJson(response, 200, operatorV2Envelope(data, requestId));
+      return;
+    }
+    if (url.pathname === "/api/operator/v2/register" || url.pathname.startsWith("/api/operator/v2/register/")) {
+      assertMcpHostAllowed(request, config.mcpHttpIdentity);
+      assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+      const context = { workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId };
+      response.setHeader("cache-control", "no-store");
+      const route = /^\/api\/operator\/v2\/register\/(availability|preview|execute)$/.exec(url.pathname);
+      if (!route || request.method !== (route[1] === "availability" ? "GET" : "POST") || url.searchParams.size) {
+        throw new ApiError("invalid_request", 400, "Invalid service registration route.");
+      }
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+      if (!authorization) return;
+      const actor = permissionActorFromRuntimeAuth(auth);
+      const policy = getDurableHttpMutationPolicy("service-registration");
+      const permitted = actorHasPermission(actor, policy.permission);
+      const data = await handleOperatorV2Register({ context, authorization, actor, permitted,
+        mode: route[1] as "availability" | "preview" | "execute",
+        body: request.method === "POST" ? await readJsonBody(request) : undefined,
+        enforceRegistration: async confirmed => {
+          if (!permitted) throw new ApiError("permission_denied", 403, "Registration permission is required.");
+          if (confirmed) await enforcePermission({ workspaceRoot: config.workspaceRoot, actor, ...policy, confirmed,
+            method: "POST", routeTemplate: "/api/operator/v2/register/execute", subject: "service_registration" });
         },
       });
       writeJson(response, 200, operatorV2Envelope(data, requestId));
