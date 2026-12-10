@@ -396,6 +396,42 @@ like catalog execute.
 Tests: `tests/operator-v2-register.test.js` and
 `tests/operator-v2-register-routes.test.js`, both part of `npm run test:v2`.
 
+## Config history and restore (#2123)
+
+These routes use the standard v2 envelope. They never return backup file
+content. Fields below are under `data` for successful responses.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:serviceId/config/backups?limit=&cursor=` | Authenticated workspace read | `serviceId`, `currentHash`, paged `revisions` with `revisionId`, `createdAt`, `actor`, `reason`, `previousHash`, `currentHash`, `validationStatus`, and `page.nextCursor` |
+| `GET /api/operator/v2/services/:serviceId/config/backups/:revisionId/diff` | Authenticated workspace read | `serviceId`, `revisionId`, `backupHash`, `currentHash`, `lines` (`context`, `added`, `removed`), `truncated` |
+| `GET /api/operator/v2/services/:serviceId/config/drift` | Authenticated workspace read | Closed `serviceId`, `checkedAt`, `configured`, `summary` and `files` projection without absolute host paths |
+| `POST /api/operator/v2/services/:serviceId/config/backups/:revisionId/restore/preview` | `{ expectedRevision }` | `planId`, `expectedRevision`, `revisionId`, `backupHash`, `currentHash`, `diffSummary`, and expiring `confirmation` |
+| `POST /api/operator/v2/services/:serviceId/config/backups/:revisionId/restore/execute` | `{ planId, expectedRevision, idempotencyKey, confirmationId, confirmationResponse }` | HTTP 200 with `{ kind: "accepted", operation }` |
+
+The list and diff routes are bounded: each revision text is at most 400 output
+lines and 4096 characters per line, and values for sensitive keys use the
+existing v2 redaction rules, showing the key with `[redacted]`. Revision IDs
+must be one of the service's actual backup IDs; unknown, malformed and traversal
+IDs return `404 not_found`. The drift projection reuses
+`buildServiceConfigDriftReport`, omits absolute paths and never resolves secret
+values.
+
+Preview and execute use the same guarded confirmation machinery as other v2
+executes and the v1 config-save sensitive policy: Core `service:configure`
+permission with a maintainer profile and `service-lasso:config:write` scope.
+Preview binds the service, revision ID, backup hash and current file hash into
+the plan. Execute re-reads the current file and backup; a changed current hash
+or backup hash returns `409 revision_conflict`. Restore writes the backup
+content through `saveServiceConfigDocument`, so the current file is itself
+backed up before replacement, and records the same style of config-save audit
+event. The durable operation is readable at
+`/api/operator/v2/operations/:operationId`; an exact authenticated retry returns
+the same operation. Tests cover list paging and non-disclosure, diff redaction
+and truncation, drift shape, restore success and new backup creation, wrong
+confirmation, stale hash, idempotent replay, closed request grammar and
+permission denial in `tests/operator-v2-config-history.test.js`.
+
 ## Remaining non-v2 gaps
 
 - macOS privileged native helper/ConPTY lanes.
