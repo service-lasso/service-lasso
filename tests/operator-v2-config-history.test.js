@@ -237,6 +237,97 @@ test('config restore preview and execute restore content, create a backup and re
   } finally { await f.close(); }
 });
 
+test('config restore refuses a wrong confirmation phrase without writing config or a backup', async () => {
+  const f = await fixture();
+  try {
+    const second = { ...f.manifest, description: 'Second configuration', env: { DEMO_TOKEN: 'SECOND_SECRET_VALUE' } };
+    const third = { ...f.manifest, description: 'Current configuration', env: { DEMO_TOKEN: 'THIRD_SECRET_VALUE' } };
+    await f.save(JSON.stringify(second, null, 2) + '\n', 'save-initial-to-second');
+    await f.save(JSON.stringify(third, null, 2) + '\n', 'save-second-to-current');
+    const listBefore = await f.request(v2 + '/backups');
+    const original = listBefore.body.data.revisions.find(revision => revision.reason === 'save-initial-to-second');
+    assert.ok(original);
+    const form = await f.request('/api/operator/v2/services/' + serviceId + '/config-form');
+    assert.equal(form.status, 200);
+    const preview = await f.request(v2 + '/backups/' + encodeURIComponent(original.revisionId) + '/restore/preview',
+      { method: 'POST', body: { expectedRevision: form.body.data.definitionRevision } });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    const plan = preview.body.data;
+    const manifestPath = path.join(f.servicesRoot, serviceId, 'service.json');
+    const beforeContent = await readFile(manifestPath, 'utf8');
+
+    const wrong = await f.request(v2 + '/backups/' + encodeURIComponent(original.revisionId) + '/restore/execute',
+      { method: 'POST', body: { planId: plan.planId, expectedRevision: plan.expectedRevision,
+        idempotencyKey: 'config-restore-wrong-phrase-2026', confirmationId: plan.confirmation.id,
+        confirmationResponse: plan.confirmation.phraseKey + '-wrong' } });
+    assert.notEqual(wrong.status, 200);
+    assert.equal(wrong.status, 409);
+    assert.equal(wrong.body.error.code, 'confirmation_required');
+
+    assert.equal(await readFile(manifestPath, 'utf8'), beforeContent);
+    const listAfter = await f.request(v2 + '/backups');
+    assert.equal(listAfter.body.data.revisions.length, listBefore.body.data.revisions.length);
+    assert.equal(listAfter.body.data.revisions.some(revision => revision.reason === 'restore ' + original.revisionId), false);
+  } finally { await f.close(); }
+});
+
+test('config restore preview and execute reject extra or missing body fields as invalid requests', async () => {
+  const f = await fixture();
+  try {
+    const second = { ...f.manifest, description: 'Second configuration', env: { DEMO_TOKEN: 'SECOND_SECRET_VALUE' } };
+    const third = { ...f.manifest, description: 'Current configuration', env: { DEMO_TOKEN: 'THIRD_SECRET_VALUE' } };
+    await f.save(JSON.stringify(second, null, 2) + '\n', 'save-initial-to-second');
+    await f.save(JSON.stringify(third, null, 2) + '\n', 'save-second-to-current');
+    const list = await f.request(v2 + '/backups');
+    const original = list.body.data.revisions.find(revision => revision.reason === 'save-initial-to-second');
+    assert.ok(original);
+    const form = await f.request('/api/operator/v2/services/' + serviceId + '/config-form');
+    assert.equal(form.status, 200);
+    const previewRoute = v2 + '/backups/' + encodeURIComponent(original.revisionId) + '/restore/preview';
+    const executeRoute = v2 + '/backups/' + encodeURIComponent(original.revisionId) + '/restore/execute';
+
+    const preview = await f.request(previewRoute, { method: 'POST', body: { expectedRevision: form.body.data.definitionRevision } });
+    assert.equal(preview.status, 200, JSON.stringify(preview.body));
+    const plan = preview.body.data;
+    const execution = { planId: plan.planId, expectedRevision: plan.expectedRevision, idempotencyKey: 'config-restore-body-2026',
+      confirmationId: plan.confirmation.id, confirmationResponse: plan.confirmation.phraseKey };
+
+    const extraPreview = await f.request(previewRoute,
+      { method: 'POST', body: { expectedRevision: form.body.data.definitionRevision, extra: 'x' } });
+    assert.equal(extraPreview.status, 400);
+    assert.equal(extraPreview.body.error.code, 'invalid_request');
+    const missingPreview = await f.request(previewRoute, { method: 'POST', body: {} });
+    assert.equal(missingPreview.status, 400);
+    assert.equal(missingPreview.body.error.code, 'invalid_request');
+    const extraExecute = await f.request(executeRoute, { method: 'POST', body: { ...execution, extra: 'x' } });
+    assert.equal(extraExecute.status, 400);
+    assert.equal(extraExecute.body.error.code, 'invalid_request');
+    const { confirmationResponse: _missing, ...missingExecute } = execution;
+    const missingExecuteResult = await f.request(executeRoute, { method: 'POST', body: missingExecute });
+    assert.equal(missingExecuteResult.status, 400);
+    assert.equal(missingExecuteResult.body.error.code, 'invalid_request');
+  } finally { await f.close(); }
+});
+
+test('config restore preview denies an actor without service:configure', async () => {
+  const f = await fixture();
+  try {
+    const second = { ...f.manifest, description: 'Second configuration', env: { DEMO_TOKEN: 'SECOND_SECRET_VALUE' } };
+    const third = { ...f.manifest, description: 'Current configuration', env: { DEMO_TOKEN: 'THIRD_SECRET_VALUE' } };
+    await f.save(JSON.stringify(second, null, 2) + '\n', 'save-initial-to-second');
+    await f.save(JSON.stringify(third, null, 2) + '\n', 'save-second-to-current');
+    const list = await f.request(v2 + '/backups');
+    const original = list.body.data.revisions.find(revision => revision.reason === 'save-initial-to-second');
+    assert.ok(original);
+    const form = await f.request('/api/operator/v2/services/' + serviceId + '/config-form');
+    assert.equal(form.status, 200);
+    const denied = await f.request(v2 + '/backups/' + encodeURIComponent(original.revisionId) + '/restore/preview',
+      { method: 'POST', body: { expectedRevision: form.body.data.definitionRevision }, headers: viewer });
+    assert.equal(denied.status, 403);
+    assert.equal(denied.body.error.code, 'permission_denied');
+  } finally { await f.close(); }
+});
+
 test('config restore refuses a stale current hash after preview', async () => {
   const f = await fixture();
   try {
