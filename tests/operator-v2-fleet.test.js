@@ -317,3 +317,84 @@ test('FR-1 automatic OS-private local session admits confirmed fleet work and re
     assert.equal(getLifecycleState('private-session-service').running, false);
   } finally { await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true }); }
 });
+
+test('#2100 service_reload is available only for a declared running action and executes as a confirmed durable operation', async () => {
+  resetLifecycleState();
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-reload-real-');
+  const restore = isolateRegistries(tempRoot);
+  const proofFile = path.join(tempRoot, 'reload-proof.txt');
+  let runtime;
+  try {
+    const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, 'reload-fixture', {
+      autostart: false,
+      actions: {
+        reload: {
+          mode: 'command',
+          command: process.execPath,
+          args: ['runtime/reload-action.mjs'],
+          requiredState: 'running',
+          requiresConfirmation: true,
+          timeoutSeconds: 5,
+        },
+      },
+    });
+    const reloadScript = path.join(serviceRoot, 'runtime/reload-action.mjs');
+    await writeFile(reloadScript, `import { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(proofFile)}, 'reload\\n');\n`);
+    await writeExecutableFixtureService(servicesRoot, 'plain-fixture', { autostart: false });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'reload-generation', autostart: false });
+
+    const stopped = await accepted(runtime, 'services/reload-fixture/lifecycle-availability');
+    assert.deepEqual(stopped.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
+    assert.equal(stopped.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, null);
+    const undeclared = await accepted(runtime, 'services/plain-fixture/lifecycle-availability');
+    assert.deepEqual(undeclared.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
+
+    const startPreview = await accepted(runtime, 'services/reload-fixture/preview', {
+      actionId: 'service_start', definitionRevision: stopped.definitionRevision, expectedRevision: stopped.definitionRevision,
+    });
+    const startAcceptance = await accepted(runtime, 'services/reload-fixture/execute', execution(startPreview, 'reload-fixture-start'));
+    assert.equal((await waitOperation(runtime, startAcceptance.operation.operationId)).status, 'succeeded');
+
+    const running = await accepted(runtime, 'services/reload-fixture/lifecycle-availability');
+    assert.deepEqual(running.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: true, reasonCode: null });
+    assert.equal(running.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, running.definitionRevision);
+    const preview = await accepted(runtime, 'services/reload-fixture/preview', {
+      actionId: 'service_reload', definitionRevision: running.definitionRevision, expectedRevision: running.definitionRevision,
+    });
+    assert.equal(preview.actionId, 'service_reload');
+    assert.equal(preview.confirmation.required, true);
+    assert.deepEqual(preview.effects, ['reload_runtime']);
+    const request = execution(preview, 'reload-fixture-success');
+    assert.equal((await call(runtime, 'services/reload-fixture/execute', {
+      planId: request.planId, idempotencyKey: 'reload-fixture-no-confirmation', expectedRevision: request.expectedRevision,
+      confirmationId: null, confirmationResponse: null,
+    })).status, 409);
+    assert.equal(await readFile(proofFile, 'utf8').catch(() => ''), '');
+    const acceptance = await accepted(runtime, 'services/reload-fixture/execute', request);
+    const completed = await waitOperation(runtime, acceptance.operation.operationId);
+    assert.equal(completed.status, 'succeeded');
+    assert.equal(completed.actionId, 'service_reload');
+    assert.equal(await readFile(proofFile, 'utf8'), 'reload\n');
+    assert.equal(getLifecycleState('reload-fixture').lastAction, 'reload');
+    assert.equal(getLifecycleState('reload-fixture').actionHistory.at(-1), 'reload');
+    const replay = await accepted(runtime, 'services/reload-fixture/execute', request);
+    assert.equal(replay.operation.operationId, acceptance.operation.operationId);
+    assert.equal(await readFile(proofFile, 'utf8'), 'reload\n');
+
+    await writeFile(reloadScript, 'process.exit(7);\n');
+    const failedPreview = await accepted(runtime, 'services/reload-fixture/preview', {
+      actionId: 'service_reload', definitionRevision: running.definitionRevision, expectedRevision: running.definitionRevision,
+    });
+    const failedAcceptance = await accepted(runtime, 'services/reload-fixture/execute', execution(failedPreview, 'reload-fixture-failure'));
+    const failed = await waitOperation(runtime, failedAcceptance.operation.operationId);
+    assert.equal(failed.status, 'failed');
+    assert.equal(failed.outcome, 'failed');
+    assert.equal(getLifecycleState('reload-fixture').lastAction, 'reload');
+    assert.equal(getLifecycleState('reload-fixture').actionHistory.filter(action => action === 'reload').length, 2);
+  } finally {
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
+  }
+});

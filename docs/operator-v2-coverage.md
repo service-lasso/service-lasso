@@ -226,6 +226,23 @@ Fleet restart requires two separately previewed and confirmed stop/start
 operations. The second uses a fresh live preview. The Core contract is specified
 in `.governance/specs/SPEC-2066-v2-fleet-recovery.md`.
 
+## Service reload (#2100)
+
+`service_reload` is a supported per-service v2 capability. Availability is true
+only when the service declares `actions.reload` and its lifecycle is currently
+running; otherwise it reports `supported: true`, `available: false` with the
+closed `dependency_blocked` reason (not declared or not running). It uses the
+same preview/execute plan, definition/allocation/generation revision binding,
+operator `service-lasso:lifecycle:write` scope, confirmation phrase and
+idempotency/durable-operation path as `service_restart`; the guarded
+confirmation policy remains required. Execution invokes the manifest-declared
+reload action through the existing `runServiceAction` path, records the durable
+operation outcome and updates lifecycle `lastAction`/`actionHistory` like v1.
+Unit action/availability mapping is covered by
+`tests/operator-v2-contract.test.js`; real HTTP availability, confirmed success
+and declared-action failure are covered by `tests/operator-v2-fleet.test.js`.
+Both run under `npm run test:v2`.
+
 ## Executable gates
 
 Core:
