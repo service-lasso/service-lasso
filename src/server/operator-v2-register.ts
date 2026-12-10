@@ -369,6 +369,9 @@ export async function handleOperatorV2Register(input: OperatorV2RegisterRouteDep
         await auditRegistrationOperation(context.workspaceRoot, input.actor, replay.operation);
         return { kind: "accepted" as const, operation: projectOperatorV2RegistrationOperation(replay.operation) };
       }
+      // Reconciling an interrupted registration writes the services root again,
+      // so it passes the same sensitive permission gate as a first execute.
+      await input.enforceRegistration(true);
       const reconciled = await (input.register ?? registerReleasedService)({
         workspaceRoot: context.workspaceRoot,
         servicesRoot: context.servicesRoot,
