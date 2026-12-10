@@ -84,6 +84,7 @@ test("AP-8 the v2 roster, serial scheduling and coverage flag preserve their nor
     "tests/operator-v2-permission-availability.test.js", "tests/operator-v2-fleet.test.js", "tests/operator-v2-terminal.test.js",
     "tests/operator-v2-terminal-routes.test.js", "tests/operator-v2-admin-projections.test.js", "tests/operator-v2-admin-routes.test.js",
     "tests/operator-v2-forms.test.js",
+    "tests/operator-v2-config-history.test.js",
     "tests/operator-v2-removal-routes.test.js",
     "tests/operator-v2-removal.test.js",
     "tests/operator-v2-instances.test.js",
