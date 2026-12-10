@@ -382,11 +382,14 @@ and CLI harnesses use).
 Do these in the same session only if Phases 1–4 are merged and there is
 time. Otherwise leave the issues open and ship Phase 6.
 
-- [ ] TUI **#188** themes and high contrast.
-- [ ] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes:
-      one PR per screen against the source-backed Core v2 projections.
-- [ ] Core **#1973** Read-only telemetry projection implemented on
-      `feature/1973-v2-telemetry`. The Core v2 product suite exercises
+- [x] TUI **#188** themes and high contrast landed in [TUI #209](https://github.com/service-lasso/service-lasso-tui/pull/209)
+      (Windows-safe permission and golden checks).
+- [x] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes
+      against the source-backed Core v2 projections landed in
+      [TUI #206](https://github.com/service-lasso/service-lasso-tui/pull/206) (five screens, accepted as one PR) and
+      [TUI #207](https://github.com/service-lasso/service-lasso-tui/pull/207) (Telemetry).
+- [x] Core **#1973** Read-only telemetry projection landed in
+      [Core #2097](https://github.com/service-lasso/service-lasso/pull/2097). The Core v2 product suite exercises
       `GET /api/operator/v2/telemetry` against the runtime producer with
       diagnostic authorization, redaction and passive dry-run reads.
 - [x] TUI **#191** / Core confirmed durable start-all, stop-all and recovery
@@ -401,18 +404,26 @@ time. Otherwise leave the issues open and ship Phase 6.
       The v2 contract defaults to read-only, with explicit preview/confirmation
       for input, native resize and retained final output. Real Linux, macOS and
       Windows ConPTY client acceptance passed before the reviewed merge.
-- [ ] TUI **#192** consumes the Core Phase 4 contracts specified in
+- [x] TUI **#192** consumes the Core Phase 4 contracts specified in
       [AC-P192](https://github.com/service-lasso/service-lasso/blob/develop/.governance/specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md).
       `/secrets-broker` pages provider, namespace and ref metadata with service
       references. `/catalog` pages approved packages and current installation
       state. Catalog installs use a checksummed, sensitively confirmed durable
       operation with status and installed readback. `/instances` pages the local
-      registry with safe loopback origins and lease status. TUI screen and picker
-      acceptance remains tracked in #192.
-- [ ] CLI / TUI **#1543** adopt the [Core retain-data removal contract](../operator-v2-coverage.md#durable-service-removal-1543).
+      registry with safe loopback origins and lease status. Core contracts landed
+      in [Core #2098](https://github.com/service-lasso/service-lasso/pull/2098); TUI screens and the loopback-only instance picker
+      (no credential copying) landed in [TUI #210](https://github.com/service-lasso/service-lasso-tui/pull/210).
+- [x] CLI / TUI **#1543** adopt the [Core retain-data removal contract](../operator-v2-coverage.md#durable-service-removal-1543).
       Read per-service availability, preview the detached registration and
       artifacts plus retained data, obtain explicit sensitive confirmation,
       submit the durable operation and verify readback and projection absence.
+      Core removal landed in [Core #2099](https://github.com/service-lasso/service-lasso/pull/2099); CLI `service remove` in
+      [CLI #107](https://github.com/service-lasso/service-lasso-cli/pull/107); TUI removal and reload in [TUI #211](https://github.com/service-lasso/service-lasso-tui/pull/211).
+      Known limitation: Windows returns `platform_unsupported` until
+      [Core #2102](https://github.com/service-lasso/service-lasso/issues/2102)
+      (removal that preserves folder permissions).
+- [x] Core **#2100** durable v2 service reload landed in [Core #2101](https://github.com/service-lasso/service-lasso/pull/2101),
+      with the cancel-coordination fix in [Core #2110](https://github.com/service-lasso/service-lasso/pull/2110).
 
 **Repos / issues:** TUI #188–#192; Core #1973, #1869, #1543.
 **Release:** a later promotion, not Phase 6.
