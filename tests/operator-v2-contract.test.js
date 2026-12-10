@@ -152,9 +152,10 @@ test('v2 ready lifecycle availability has eight capabilities and bindings', () =
     'service_reload',
   ]);
   assert.equal(value.capabilities[0].availability.available, true);
-  assert.equal(value.capabilities.at(-1).availability.supported, false);
+  assert.equal(value.capabilities.at(-1).availability.supported, true);
+  assert.equal(value.capabilities.at(-1).availability.available, true);
   assert.equal(value.mutationBindings[0].expectedRevision, 'definition-1');
-  assert.equal(value.mutationBindings.at(-1).expectedRevision, null);
+  assert.equal(value.mutationBindings.at(-1).expectedRevision, 'definition-1');
 });
 
 test('v2 preview and action mapping bind the guarded action', () => {
@@ -176,9 +177,12 @@ test('v2 preview and action mapping bind the guarded action', () => {
   assert.equal(preview.actionId, 'service_start');
   assert.equal(preview.confirmation.required, true);
   assert.equal(operatorV2ActionToGuarded('service_start'), 'service_start');
+  assert.equal(operatorV2ActionToGuarded('service_reload'), 'service_reload');
   assert.deepEqual(operatorV2Effects('service_start', ['start operator-v2-fixture']), ['start_runtime']);
+  assert.deepEqual(operatorV2Effects('service_reload', ['reload operator-v2-fixture']), ['reload_runtime']);
   assert.deepEqual(operatorV2Effects('service_install', ['install fixture']), ['install_runtime', 'materialize_config']);
   assert.equal(operatorV2ActionFromPhrase(preview.confirmation.phraseKey), 'service_start');
+  assert.equal(operatorV2ActionFromPhrase('confirm service-reload 0123456789abcdef0123456789abcdef'), 'service_reload');
   assert.equal(operatorV2ActionFromPhrase('confirm unknown 0123'), null);
 });
 
@@ -214,17 +218,34 @@ test('v2 availability reflects per-action preflight results', () => {
       start: { available: true, reasonCode: null },
       stop: { available: true, reasonCode: null },
       restart: { available: false, reasonCode: 'dependency_blocked' },
+      reload: { available: true, reasonCode: null },
       update_check: { available: true, reasonCode: null },
       update_download: { available: true, reasonCode: null },
     },
   );
   const install = value.capabilities.find((entry) => entry.id === 'service_install');
   const config = value.capabilities.find((entry) => entry.id === 'service_configure');
+  const reload = value.capabilities.find((entry) => entry.id === 'service_reload');
   assert.equal(install.availability.available, true);
   assert.equal(config.availability.available, false);
   assert.equal(config.availability.reasonCode, 'permission_denied');
+  assert.deepEqual(reload.availability, { supported: true, available: true, reasonCode: null });
   assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_install').expectedRevision, 'revision-real');
   assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_configure').expectedRevision, null);
+  assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_reload').expectedRevision, 'revision-real');
+});
+
+test('v2 reload availability stays closed when the declared action cannot run', () => {
+  const value = buildOperatorV2LifecycleAvailabilityFromActions(
+    'root', 'revision-real', 'generation-real', 'epoch-real',
+    { reload: { available: false, reasonCode: 'service_not_running' } },
+  );
+  assert.deepEqual(value.capabilities.find((entry) => entry.id === 'service_reload').availability, {
+    supported: true,
+    available: false,
+    reasonCode: 'dependency_blocked',
+  });
+  assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_reload').expectedRevision, null);
 });
 
 
