@@ -1,4 +1,5 @@
-import { access, cp, lstat, mkdtemp, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { access, cp, lstat, mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { extractZipSafely } from "../files/safe-zip.js";
@@ -22,7 +23,20 @@ export interface InstallServiceCatalogSelectionsOptions {
   githubApiBaseUrl?: string;
   actor?: string;
   request: ServiceCatalogInstallRequest;
+  /** Internal v2 binding; never populated from a public install request. */
+  pinnedArchive?: CatalogArchiveBinding;
 }
+
+export interface CatalogArchiveBinding {
+  packageId: string; version: string; assetName: string; sourceRepository: string; downloadUrl: string; sha256: string; serviceId: string; serviceVersion: string;
+}
+
+const catalogArchiveLimits = {
+  rejectUnsafeEntries: true,
+  maxEntries: 4_096,
+  maxExpandedBytes: 256 * 1024 * 1024,
+};
+const maxCatalogDownloadBytes = 64 * 1024 * 1024;
 
 interface ArchiveManifest {
   manifest: ServiceManifest;
@@ -151,12 +165,30 @@ async function readArchiveManifest(stagingRoot: string, archivePath: string): Pr
   };
 }
 
-async function downloadArchive(downloadUrl: string, archivePath: string): Promise<void> {
-  const response = await fetch(downloadUrl, { headers: githubHeaders() });
+async function downloadArchive(downloadUrl: string, archivePath: string, publicOnly = false): Promise<void> {
+  const response = await fetch(downloadUrl, { headers: publicOnly ? { "user-agent": "service-lasso-core-runtime" } : githubHeaders(), ...(publicOnly ? { signal: AbortSignal.timeout(30_000) } : {}) });
   if (!response.ok) {
     throw new Error(`Catalog archive download returned ${response.status} ${response.statusText}`.trim());
   }
-  await writeFile(archivePath, Buffer.from(await response.arrayBuffer()));
+  if (publicOnly) {
+    if (!response.body || Number(response.headers.get("content-length")) > maxCatalogDownloadBytes) {
+      await response.body?.cancel();
+      throw new Error("Catalog archive exceeds its size limit.");
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > maxCatalogDownloadBytes) throw new Error("Catalog archive exceeds its size limit.");
+        chunks.push(value);
+      }
+    } finally { await reader.cancel().catch(() => undefined); }
+    await writeFile(archivePath, Buffer.concat(chunks));
+  } else await writeFile(archivePath, Buffer.from(await response.arrayBuffer()));
 }
 
 async function recordCatalogInstallEvent(input: {
@@ -215,6 +247,7 @@ async function installOneSelection(
     const releases = await listServiceCatalogPackageReleases(selection.packageId, {
       catalogUrl: options.catalogUrl,
       githubApiBaseUrl: options.githubApiBaseUrl,
+      publicOnly: Boolean(options.pinnedArchive),
     });
     const selectedVersion = selection.version
       ? releases.versions.find((version) => version.tag === selection.version || version.version === selection.version)
@@ -223,6 +256,7 @@ async function installOneSelection(
       throw new Error(`No matching release version found for catalog package ${selection.packageId}.`);
     }
 
+    if (options.pinnedArchive && (!releases.package.approved || selectedVersion.draft || (selectedVersion.prerelease && !releases.package.defaultVersionPolicy.allowPrerelease))) throw new Error("Catalog release is not approved for installation.");
     const selectedAsset = selection.assetName
       ? selectedVersion.assets.find((asset) => asset.name === selection.assetName)
       : selectedVersion.selectedAsset;
@@ -230,19 +264,24 @@ async function installOneSelection(
       throw new Error(`No downloadable archive asset found for catalog package ${selection.packageId}.`);
     }
 
+    const pinned = options.pinnedArchive;
+    if (pinned && (pinned.packageId !== selection.packageId || pinned.version !== selectedVersion.version || pinned.assetName !== selectedAsset.name || !selectedAsset.selected || pinned.sourceRepository !== `${releases.package.repository.owner}/${releases.package.repository.name}` || pinned.downloadUrl !== selectedAsset.downloadUrl)) throw new Error("Catalog archive binding changed.");
+    if (pinned && (path.basename(selectedAsset.name) !== selectedAsset.name || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$/i.test(selectedAsset.name))) throw new Error("Unsafe catalog archive name.");
     tempRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-catalog-install-"));
     const archivePath = path.join(tempRoot, selectedAsset.name);
     const stagingRoot = path.join(tempRoot, "staging");
     progress.push("downloading");
-    await downloadArchive(selectedAsset.downloadUrl, archivePath);
+    await downloadArchive(selectedAsset.downloadUrl, archivePath, Boolean(pinned));
 
+    if (pinned && createHash("sha256").update(await readFile(archivePath)).digest("hex") !== pinned.sha256) throw new Error("Catalog archive checksum changed.");
     progress.push("validating");
-    await extractZipSafely(archivePath, stagingRoot);
+    await extractZipSafely(archivePath, stagingRoot, undefined, pinned ? catalogArchiveLimits : undefined);
     const archive = await readArchiveManifest(stagingRoot, archivePath);
     if (typeof archive.manifest.version !== "string" || archive.manifest.version.trim() === "") {
       throw new Error(`Catalog archive for ${selection.packageId} must include a non-empty service version.`);
     }
 
+    if (pinned && (archive.manifest.id !== pinned.serviceId || archive.manifest.version !== pinned.serviceVersion)) throw new Error("Catalog archive manifest changed.");
     const serviceRoot = resolveDirectServiceRoot(options.servicesRoot, archive.manifest.id);
     await assertSafeInstallDestination(options.servicesRoot, serviceRoot);
     const conflictPath = await pathExists(path.join(serviceRoot, "service.json"))
@@ -269,7 +308,17 @@ async function installOneSelection(
 
     progress.push("copying");
     await mkdir(options.servicesRoot, { recursive: true });
-    await cp(archive.contentRoot, serviceRoot, { recursive: true, errorOnExist: true, force: false });
+    if (pinned) {
+      await assertSafeInstallDestination(options.servicesRoot, serviceRoot);
+      const publication = await mkdtemp(path.join(path.dirname(path.resolve(options.servicesRoot)), ".catalog-install-"));
+      try {
+        for (const entry of await readdir(archive.contentRoot)) await cp(path.join(archive.contentRoot, entry), path.join(publication, entry), { recursive: true, errorOnExist: true, force: false });
+        await assertSafeInstallDestination(options.servicesRoot, serviceRoot);
+        if (await lstatIfPresent(serviceRoot)) throw new Error("Catalog destination already exists.");
+        // The v2 caller holds workspace mutation coordination through publication.
+        await rename(publication, serviceRoot);
+      } finally { await rm(publication, { recursive: true, force: true }); }
+    } else await cp(archive.contentRoot, serviceRoot, { recursive: true, errorOnExist: true, force: false });
 
     progress.push("registered");
     const discovered = await discoverServices(options.servicesRoot);
@@ -303,7 +352,7 @@ async function installOneSelection(
       progress,
       targetPath: null,
       conflict: null,
-      reason: error instanceof Error ? error.message : "Catalog service install failed.",
+      reason: options.pinnedArchive ? "Catalog service install failed validation or publication." : error instanceof Error ? error.message : "Catalog service install failed.",
     };
   } finally {
     if (tempRoot) {
@@ -342,4 +391,25 @@ export async function installServiceCatalogSelections(
       },
     },
   };
+}
+
+/** Resolve and inspect the actual release archive before issuing confirmation. */
+export async function inspectCatalogArchive(packageId: string, options: { catalogUrl?: string; githubApiBaseUrl?: string; version?: string; assetName?: string } = {}): Promise<CatalogArchiveBinding> {
+  const releases = await listServiceCatalogPackageReleases(packageId, { ...options, publicOnly: true });
+  const release = options.version ? releases.versions.find(item => item.version === options.version) : releases.defaultVersion;
+  if (!releases.package.approved || !release || release.draft || (release.prerelease && !releases.package.defaultVersionPolicy.allowPrerelease)) throw new Error("Catalog release is unavailable.");
+  const asset = options.assetName ? release.assets.find(item => item.name === options.assetName && item.selected) : release.selectedAsset;
+  if (!asset?.downloadUrl || !/^[A-Za-z0-9][A-Za-z0-9._-]*\.zip$/i.test(asset.name)) throw new Error("Catalog archive is unavailable.");
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-catalog-preview-"));
+  try {
+    const archivePath = path.join(tempRoot, asset.name);
+    await downloadArchive(asset.downloadUrl, archivePath, true);
+    const sha256 = createHash("sha256").update(await readFile(archivePath)).digest("hex");
+    const staging = path.join(tempRoot, "staging");
+    await extractZipSafely(archivePath, staging, undefined, catalogArchiveLimits);
+    const archive = await readArchiveManifest(staging, archivePath);
+    resolveDirectServiceRoot(tempRoot, archive.manifest.id);
+    if (!archive.manifest.version) throw new Error("Catalog service version is required.");
+    return { packageId, sourceRepository: `${releases.package.repository.owner}/${releases.package.repository.name}`, version: release.version, assetName: asset.name, downloadUrl: asset.downloadUrl, sha256, serviceId: archive.manifest.id, serviceVersion: archive.manifest.version };
+  } finally { await rm(tempRoot, { recursive: true, force: true }); }
 }
