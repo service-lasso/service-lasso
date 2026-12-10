@@ -1840,3 +1840,9 @@ each closed page. Core #1973 owns telemetry.
 
 Core #1869 adds read-only operator/v2 managed terminal leases with explicit
 confirmed short-lived input authority, bounded output and real native proof.
+
+## Core #1543 operator v2 service removal
+
+[SPEC-1543](../specs/SPEC-1543-operator-v2-service-removal.md) defines the
+retain-data Core contract for removing a stopped service from active discovery.
+CLI and TUI adopt the contract separately through the operator v2 parity plan.

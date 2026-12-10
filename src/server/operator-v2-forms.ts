@@ -80,11 +80,16 @@ export function buildOperatorV2UpdateForm(service: DiscoveredService, definition
     checkStatus: state.lastCheck?.status ?? "not_checked", availability: unsupported(), expectedRevision: null };
 }
 
-export function buildOperatorV2RemovalForm(service: DiscoveredService, definitionRevision: string, generation: string) {
+export function operatorV2RemovalCategories(available: boolean) {
+  return ["runtime_artifacts", "config", "userdata", "backups", "logs", "private_recovery"].map(code => ({
+    code, disposition: code === "runtime_artifacts" ? available ? "eligible_remove" : "unknown" : "retain",
+  }));
+}
+
+export function buildOperatorV2RemovalForm(service: DiscoveredService, definitionRevision: string, generation: string,
+  expectedRevision: string | null, availability: OperatorV2Availability) {
   return { serviceId: service.manifest.id, definitionRevision, generation,
-    categories: ["runtime_artifacts", "config", "userdata", "backups", "logs", "private_recovery"].map(code => ({
-      code, disposition: code === "runtime_artifacts" ? "unknown" : "retain",
-    })), availability: unsupported(), expectedRevision: null };
+    categories: operatorV2RemovalCategories(availability.available), availability, expectedRevision };
 }
 
 // The legacy reader normalizes unavailable state to an empty record. The typed

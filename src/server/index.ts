@@ -1,9 +1,10 @@
+import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, operatorV2RemovalCategories, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
 import { startLocalTuiSessionServer, verifyLocalTuiSession } from "../runtime/auth/local-tui-session.js";
 import { validateServiceId } from "../runtime/discovery/validateManifest.js";
@@ -13,7 +14,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { cp, readFile, realpath } from "node:fs/promises";
+import { cp, lstat, readFile, realpath } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -3762,6 +3763,14 @@ function createMcpGuardedActionFacade(
     executionOptions: McpGuardedActionExecutionOptions = {},
   ): Promise<McpGuardedActionFacadeResult> => {
       executionOptions.signal?.throwIfAborted();
+      // An operation queued against an older model must never recreate a
+      // detached registration through an install, setup, or state write.
+      for (const id of approvedPlan.targets) {
+        const candidate = runtimeModel.registry.getById(id);
+        if (!candidate || !(await lstat(candidate.manifestPath)).isFile()) {
+          throw new ApiError("guarded_plan_changed", 409, "A guarded mutation target disappeared.");
+        }
+      }
       const currentPlan = await preflight(action, parameters);
       if (JSON.stringify(currentPlan) !== JSON.stringify(approvedPlan)) {
         throw new ApiError("guarded_plan_changed", 409, "The authoritative guarded action plan changed before execution.");
@@ -4542,23 +4551,34 @@ async function routeWorkflowFacadeRequest(
 const API_TELEMETRY_BUFFER_LIMIT = 50;
 const BROKER_TELEMETRY_TIMEOUT_MS = 800;
 const runtimeMutationQueues = new Map<string, Promise<void>>();
-const runtimeMutationContext = new AsyncLocalStorage<string>();
+const runtimeMutationContext = new AsyncLocalStorage<{ key: string; users: number; release: () => void }>();
 
 async function withRuntimeMutationCoordination<T>(workspaceRoot: string, work: () => Promise<T>): Promise<T> {
-  const coordinationKey = path.resolve(workspaceRoot);
-  if (runtimeMutationContext.getStore() === coordinationKey) return await work();
+  const key = path.resolve(workspaceRoot);
+  const inherited = runtimeMutationContext.getStore();
+  if (inherited?.key === key && inherited.users > 0) {
+    inherited.users += 1;
+    try { return await work(); }
+    finally {
+      inherited.users -= 1;
+      if (inherited.users === 0) inherited.release();
+    }
+  }
 
-  const previous = runtimeMutationQueues.get(coordinationKey) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const queued = previous.catch(() => undefined).then(() => gate);
-  runtimeMutationQueues.set(coordinationKey, queued);
-  await previous.catch(() => undefined);
-  try {
-    return await runtimeMutationContext.run(coordinationKey, work);
-  } finally {
-    release();
-    if (runtimeMutationQueues.get(coordinationKey) === queued) runtimeMutationQueues.delete(coordinationKey);
+  const previous = runtimeMutationQueues.get(key) ?? Promise.resolve();
+  let unlock!: () => void;
+  const gate = new Promise<void>(resolve => { unlock = resolve; });
+  const queued = previous.then(() => gate);
+  runtimeMutationQueues.set(key, queued);
+  await previous;
+  const owner = { key, users: 1, release: () => {
+    unlock();
+    if (runtimeMutationQueues.get(key) === queued) runtimeMutationQueues.delete(key);
+  } };
+  try { return await runtimeMutationContext.run(owner, work); }
+  finally {
+    owner.users -= 1;
+    if (owner.users === 0) owner.release();
   }
 }
 
@@ -4738,6 +4758,137 @@ function createDurableOperationService(config: ApiRouteConfig): McpOperationServ
       };
     },
   });
+}
+
+async function operatorV2ServiceRemovalInspection(config: ApiRouteConfig, serviceId: string) {
+  const model = await loadRuntimeModel(config.servicesRoot);
+  const service = model.registry.getById(serviceId);
+  if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+  const definitionRevision = await buildServiceMutationDefinitionRevision(service);
+  const generation = config.runtimeGenerationId ?? config.operatorProjectionInstanceId;
+  if (config.runtimeShutdownSlot?.stopping) {
+    return { reasonCode: "source_unavailable" as const, revision: null, definitionRevision, generation };
+  }
+  const inspection = await inspectServiceRemoval({
+    servicesRoot: config.servicesRoot, workspaceRoot: config.workspaceRoot, service, definitionRevision, generation,
+    allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+    dependents: model.graph.getServiceDependencies(serviceId).dependents,
+  });
+  return { ...inspection, definitionRevision, generation };
+}
+
+async function assertOperatorV2RemovalPermission(
+  request: IncomingMessage, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig, authorization: McpHttpAuthorization,
+): Promise<void> {
+  assertMcpHostAllowed(request, config.mcpHttpIdentity);
+  assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+  const actor = permissionActorFromRuntimeAuth(auth);
+  const { permission } = getDurableHttpMutationPolicy("service-registration");
+  if (!actorHasPermission(actor, "workspace:read") || !actorHasPermission(actor, permission)) {
+    throw new ApiError("permission_denied", 403, "Service removal permission is required.");
+  }
+  await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot,
+    operatingMode: "guarded", authorization, action: SERVICE_REMOVAL_ACTION });
+}
+
+async function submitOperatorV2Removal(input: {
+  request: IncomingMessage;
+  auth: RuntimeAuthPolicyStatus;
+  authorization: McpHttpAuthorization;
+  config: ApiRouteConfig;
+  serviceId: string;
+  requestBody: Record<string, unknown>;
+  executing: boolean;
+}) {
+  const { request, auth, authorization, config, serviceId, requestBody, executing } = input;
+  const action = SERVICE_REMOVAL_ACTION;
+  await assertOperatorV2RemovalPermission(request, auth, config, authorization);
+  try { validateServiceId(serviceId, "operator selection"); }
+  catch { throw new ApiError("invalid_request", 400, "Invalid service selection."); }
+  const { permission, sensitive } = getDurableHttpMutationPolicy("service-registration");
+  if (executing) {
+    await enforcePermission({
+      workspaceRoot: config.workspaceRoot, actor: permissionActorFromRuntimeAuth(auth), permission, sensitive,
+      confirmed: requestBody.confirm === true, method: "POST", serviceId,
+      routeTemplate: "/api/operator/v2/services/:id/execute", subject: action,
+    });
+  }
+  const fields = executing
+    ? ["actionId", "confirm", "confirmationId", "confirmationResponse", "expectedRevision", "idempotencyKey", "planId"]
+    : ["actionId", "definitionRevision", "expectedRevision"];
+  if (request.method !== "POST" || requestBody.actionId !== action || Object.keys(requestBody).length !== fields.length ||
+      fields.some(key => key !== "confirm" && (typeof requestBody[key] !== "string" || requestBody[key] === ""))) {
+    throw new ApiError("invalid_request", 400, "Service removal request fields are invalid.");
+  }
+  const body = requestBody as Record<string, string>;
+  const parameters = { serviceId };
+  const operationService = createDurableOperationService(config);
+  const requestFingerprint = operatorV2MutationRequestFingerprint(body, authorization, {
+    workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot), serviceId,
+  });
+  if (executing) {
+    const existing = await operationService.findGuardedExecutionClaim({ authorization, action, requestFingerprint,
+      guardedExecutionId: guardedActionExecutionId(authorization.actor.actorId, authorization.actor.clientId, body.idempotencyKey) });
+    if (existing) return { kind: "accepted", operation: buildOperatorV2Operation(existing.operation) };
+  }
+
+  const inspect = () => operatorV2ServiceRemovalInspection(config, serviceId);
+  const initial = await inspect();
+  if (initial.reasonCode === "source_unavailable") throw new ApiError("source_unavailable", 503, "The service removal source is unavailable.");
+  if (initial.reasonCode === "platform_unsupported") throw new ApiError("unsupported_capability", 422, "Private service custody is unavailable on this platform.");
+  if (!initial.revision) throw new ApiError("dependency_blocked", 422, "The service is not eligible for removal.");
+  if (body.expectedRevision !== initial.revision || !executing && body.definitionRevision !== initial.definitionRevision) {
+    throw new ApiError("revision_conflict", 409, "The service removal revision is stale.");
+  }
+  const facade: McpGuardedActionFacade = {
+    preflight: async () => {
+      const current = await inspect();
+      return { action, targets: [serviceId], effects: [...serviceRemovalEffects],
+        executable: current.revision !== null, skippedReason: current.reasonCode,
+        revision: current.revision ?? undefined };
+    },
+    snapshot: async () => {
+      const state = getLifecycleState(serviceId);
+      return [{ serviceId, installed: state.installed, configured: state.configured, running: state.running }];
+    },
+    execute: async (_action, _parameters, approved) => {
+      if (approved.revision !== body.expectedRevision) throw new ApiError("binding_stale", 409, "The removal revision changed.");
+      await detachServiceForRemoval({ workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+        serviceId, expectedRevision: body.expectedRevision, inspect });
+      return { ok: true, status: "succeeded", targets: [serviceId], effects: [...serviceRemovalEffects],
+        summary: "Removed the service from active discovery and retained its original tree.",
+        resultingState: [{ serviceId, installed: false, configured: false, running: false }] };
+    },
+  };
+  const guarded = { workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action } as const;
+  if (!executing) {
+    const preview = await invokeMcpGuardedAction({ ...guarded, parameters: { ...parameters, execute: false } });
+    if (!preview.preflight.executable || (await inspect()).revision !== body.expectedRevision) {
+      throw new ApiError("revision_conflict", 409, "The service removal revision is stale.");
+    }
+    return { ...buildOperatorV2Preview({ serviceId, actionId: action, definitionRevision: initial.definitionRevision,
+      expectedRevision: initial.revision, generation: initial.generation, modelEpoch: initial.generation,
+      planId: preview.preflight.planId, targets: preview.preflight.targets, effects: [...serviceRemovalEffects],
+      confirmationId: preview.confirmation.id, confirmationPhrase: preview.confirmation.confirmationPhrase ?? null,
+      confirmationExpiresAt: preview.confirmation.expiresAt, expiresAt: preview.confirmation.expiresAt! }),
+      categories: operatorV2RemovalCategories(true) };
+  }
+  const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
+    confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse, planId: body.planId });
+  if (binding.parameters.serviceId !== serviceId) throw new ApiError("binding_stale", 409, "The original service binding changed.");
+  const execution = { ...parameters, execute: true, idempotencyKey: body.idempotencyKey,
+    confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse };
+  const preflight = await preflightMcpGuardedActionExecution({ ...guarded, parameters: execution,
+    hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }) });
+  const submission = await operationService.submit({ authorization, action, targetIds: [serviceId],
+    guardedExecutionId: preflight.guardedExecutionId, requestFingerprint, cancellationSupported: false,
+    alwaysAccept: true, deduplicateByGuardedExecution: true,
+    execute: (signal, reportProgress, correlationId) => runtimeMutationContext.exit(() =>
+      withRuntimeMutationCoordination(config.workspaceRoot, () =>
+        invokeMcpGuardedAction({ ...guarded, parameters: execution, signal, reportProgress, correlationId }))),
+  });
+  if (submission.kind !== "accepted") throw new ApiError("invalid_request", 400, "Durable removal submission was not accepted.");
+  return { kind: "accepted", operation: buildOperatorV2Operation(submission.payload.operation) };
 }
 
 async function routeRequestWithoutMutationCoordination(
@@ -5245,6 +5396,23 @@ async function routeRequestWithoutMutationCoordination(
         writeJson(response, 200, operatorV2Envelope(value, requestId));
         return;
       }
+      let serviceExecuteBody: Awaited<ReturnType<typeof readJsonBody>>;
+      let serviceExecuteAuthorization: McpHttpAuthorization | null = null;
+      if (pathParts.length === 6 && pathParts[5] === "execute" && request.method === "POST") {
+        serviceExecuteAuthorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+        if (!serviceExecuteAuthorization) return;
+        serviceExecuteBody = await readJsonBody(request);
+        const body = serviceExecuteBody as Record<string, unknown> | null;
+        if (body?.actionId === SERVICE_REMOVAL_ACTION ||
+            typeof body?.confirmationResponse === "string" && body.confirmationResponse.startsWith("confirm service-remove-retain-data ")) {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Removal queries are not supported.");
+          const value = await submitOperatorV2Removal({ request, auth, authorization: serviceExecuteAuthorization, config,
+            serviceId, requestBody: body, executing: true });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+      }
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const service = runtimeModel.registry.getById(serviceId);
       if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
@@ -5281,7 +5449,6 @@ async function routeRequestWithoutMutationCoordination(
         }
         if ([...url.searchParams.keys()].length) throw new ApiError("invalid_request", 400, "Form queries are not supported.");
         const revision = await buildServiceMutationDefinitionRevision(service);
-        const generation = config.runtimeGenerationId ?? "generation-1";
         let form;
         switch (pathParts[5]) {
           case "config-form": form = buildOperatorV2ConfigForm(service, revision, config.runtimeGenerationId ?? "operator-v2-epoch-1"); break;
@@ -5313,7 +5480,29 @@ async function routeRequestWithoutMutationCoordination(
           }
           case "action-form": form = buildOperatorV2ActionForm(service, revision); break;
           case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readOperatorV2UpdateState(service)); break;
-          default: form = buildOperatorV2RemovalForm(service, revision, generation);
+          default: {
+            let availability: OperatorV2Availability = { supported: true, available: false, reasonCode: "permission_denied" };
+            let expectedRevision: string | null = null;
+            let removalGeneration = config.runtimeGenerationId ?? config.operatorProjectionInstanceId;
+            let removalDefinitionRevision = revision;
+            try {
+              const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+              if (authorization) {
+                await assertOperatorV2RemovalPermission(request, auth, config, authorization);
+                const inspection = await operatorV2ServiceRemovalInspection(config, serviceId);
+                expectedRevision = inspection.revision;
+                removalGeneration = inspection.generation;
+                removalDefinitionRevision = inspection.definitionRevision;
+                availability = { supported: true, available: expectedRevision !== null, reasonCode: inspection.reasonCode };
+              }
+            } catch (error) {
+              if (!(error instanceof McpHttpPolicyError || error instanceof McpGuardedActionError ||
+                    error instanceof ApiError && error.code === "permission_denied")) throw error;
+            }
+            response.setHeader("cache-control", "no-store");
+            form = buildOperatorV2RemovalForm(service, removalDefinitionRevision, removalGeneration, expectedRevision, availability);
+            break;
+          }
         }
         writeJson(response, 200, operatorV2Envelope(form, requestId));
         return;
@@ -5407,6 +5596,14 @@ async function routeRequestWithoutMutationCoordination(
         if (!authorization) return;
         const body = await readJsonBody(request) as { actionId?: unknown; definitionRevision?: unknown; expectedRevision?: unknown; input?: unknown };
         if (typeof body?.actionId !== "string") throw new ApiError("invalid_request", 400, "actionId is required.");
+        if (body.actionId === SERVICE_REMOVAL_ACTION) {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Removal queries are not supported.");
+          const value = await submitOperatorV2Removal({ request, auth, authorization, config,
+            serviceId, requestBody: body, executing: false });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
         const guardedAction = operatorV2ActionToGuarded(body.actionId);
         if (!guardedAction) throw new ApiError("invalid_request", 400, "Unsupported actionId.");
         if (guardedAction === "service_recovery_doctor") {
@@ -5481,9 +5678,9 @@ async function routeRequestWithoutMutationCoordination(
         }
       }
       if (pathParts.length === 6 && pathParts[5] === "execute") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+        const authorization = serviceExecuteAuthorization ?? await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
-        const body = await readJsonBody(request) as {
+        const body = (serviceExecuteAuthorization ? serviceExecuteBody : await readJsonBody(request)) as {
           planId?: unknown; idempotencyKey?: unknown; confirmationId?: unknown; confirmationResponse?: unknown; expectedRevision?: unknown;
         };
         if (typeof body?.idempotencyKey !== "string") {
@@ -9817,9 +10014,12 @@ async function startApiServerGeneration(
     ? getConfiguredPortRange()
     : null;
   const healthCheckSamples = new HttpCheckSampleRecorder();
+  const withCurrentRegistry = <T>(work: (registry: RuntimeModel["registry"]) => Promise<T>) =>
+    withRuntimeMutationCoordination(config.workspaceRoot, async () => work((await loadRuntimeModel(config.servicesRoot)).registry));
   const monitor = options.monitor
     ? createRuntimeServiceMonitor({
         registry: bootModel.registry,
+        withCurrentRegistry,
         healthCheckSamples,
         intervalMs: options.monitorIntervalMs,
         lifecycleOptions: () => ({
@@ -9833,6 +10033,7 @@ async function startApiServerGeneration(
   const updateScheduler = options.updateScheduler
     ? createRuntimeUpdateScheduler({
         registry: bootModel.registry,
+        withCurrentRegistry,
         intervalMs: options.updateSchedulerIntervalMs,
         workspaceRoot: config.workspaceRoot,
       })

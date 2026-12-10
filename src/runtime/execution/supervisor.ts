@@ -1736,6 +1736,10 @@ export function hasManagedProcess(serviceId: string): boolean {
   return managedProcesses.has(serviceId) || adoptedProcesses.has(serviceId);
 }
 
+export function hasUnsettledManagedProcess(serviceId: string): boolean {
+  return hasManagedProcess(serviceId) || managedProcessFinalizers.has(serviceId);
+}
+
 export interface ManagedStdinInspection {
   writable: boolean;
 }

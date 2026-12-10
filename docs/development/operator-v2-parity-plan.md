@@ -401,7 +401,10 @@ time. Otherwise leave the issues open and ship Phase 6.
 - [ ] TUI **#192** Phase 4 backlog: Secrets Broker read-only (no reveal),
       catalog install only through a v2 durable operation, instance picker
       only if Core exposes a registry route.
-- [ ] CLI / Core **#1543** when a safe removal contract exists.
+- [ ] CLI / TUI **#1543** adopt the [Core retain-data removal contract](../operator-v2-coverage.md#durable-service-removal-1543).
+      Read per-service availability, preview the detached registration and
+      artifacts plus retained data, obtain explicit sensitive confirmation,
+      submit the durable operation and verify readback and projection absence.
 
 **Repos / issues:** TUI #188–#192; Core #1973, #1869, #1543.
 **Release:** a later promotion, not Phase 6.

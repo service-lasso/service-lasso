@@ -437,12 +437,9 @@ function readProcessOwnershipDocument(workspaceRoot: string) {
   });
 }
 
-// Fixture-only evidence reader. Production initialization keeps its existing
-// empty-registry behavior; absence must never become fixture cleanup authority.
-export async function readProcessOwnershipCustodyForTest(workspaceRoot: string) {
-  if (process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS !== "1") {
-    throw new Error("Process custody test hooks require SERVICE_LASSO_ENABLE_TEST_HOOKS=1.");
-  }
+// Removal needs the actual primary custody document. A missing or corrupt
+// registry and a recovered backup cannot authorize detaching a service tree.
+export async function readStrictProcessOwnershipCustody(workspaceRoot: string) {
   // Validate the actual bytes within the existing held lifecycle read, before
   // lossy production normalization. No second path read or empty fallback.
   const strict = (value: unknown, legacy: boolean): ProcessOwnershipRegistry | null => {
@@ -474,6 +471,13 @@ export async function readProcessOwnershipCustodyForTest(workspaceRoot: string) 
     allowCrashBackup: false,
   });
   return { classification: result.inspection.classification, registry: result.document };
+}
+
+export async function readProcessOwnershipCustodyForTest(workspaceRoot: string) {
+  if (process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS !== "1") {
+    throw new Error("Process custody test hooks require SERVICE_LASSO_ENABLE_TEST_HOOKS=1.");
+  }
+  return await readStrictProcessOwnershipCustody(workspaceRoot);
 }
 
 async function atomicWriteRegistry(workspaceRoot: string, registry: ProcessOwnershipRegistry): Promise<void> {

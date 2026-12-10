@@ -343,6 +343,10 @@ export function setLifecycleState(serviceId: string, nextState: ServiceLifecycle
   return getLifecycleState(serviceId);
 }
 
+export function forgetServiceLifecycleState(serviceId: string): void {
+  lifecycleState.delete(serviceId);
+}
+
 export function resetLifecycleState(): void {
   lifecycleState.clear();
 }

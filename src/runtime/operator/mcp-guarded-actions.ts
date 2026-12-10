@@ -19,6 +19,7 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "runtime_start_all",
   "runtime_stop_all",
   "service_recovery_doctor",
+  "service_remove_retain_data",
 ] as const;
 
 export type McpGuardedActionName = typeof MCP_GUARDED_ACTION_NAMES[number];
@@ -198,6 +199,7 @@ const STATE_LOCK_TIMEOUT_MS = 15_000;
 const STATE_LOCK_STALE_MS = 60_000;
 
 const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
+  service_remove_retain_data: { requiredProfile: "administrator", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   service_recovery_doctor: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_start: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_stop: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
