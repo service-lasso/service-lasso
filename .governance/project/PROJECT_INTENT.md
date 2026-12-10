@@ -1833,5 +1833,10 @@ SPEC-2066 FR-1 through FR-5. Each fleet action requires a fresh preview.
 
 Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.
 
+Development #2066 / TUI #190 adds authenticated real Security, MCP, Network,
+Installed and Routes read projections under SPEC-2066-admin-read-projections
+AP-1 through AP-8. Existing runtime sources and permission boundaries govern
+each closed page. Core #1973 owns telemetry.
+
 Core #1869 adds read-only operator/v2 managed terminal leases with explicit
 confirmed short-lived input authority, bounded output and real native proof.

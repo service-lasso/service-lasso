@@ -386,12 +386,18 @@ time. Otherwise leave the issues open and ship Phase 6.
 - [ ] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes:
       one PR per screen, and only once the Core route is real (may need new
       Core v2 projections; #1973 covers remaining telemetry).
-- [ ] TUI **#191** / Core: v2 availability/preview/execute for start-all,
-      stop-all and recovery, or keep them out of the TUI. Resolve design
-      §13 Q4 (`restartAll`) in the TUI docs.
-- [ ] TUI **#189** / Core **#1869**: terminal attach. Needs a v2 contract
-      or an explicit decision to admit the v1 terminal routes. Read-only
-      default; input behind an explicit switch.
+- [x] TUI **#191** / Core confirmed durable start-all, stop-all and recovery
+      landed in [Core #2094](https://github.com/service-lasso/service-lasso/pull/2094)
+      and [TUI #204](https://github.com/service-lasso/service-lasso-tui/pull/204).
+      Design §13 Q4 resolves restart-all as separately previewed and confirmed
+      stop-all and start-all. Exact merged Linux, macOS and Windows ConPTY
+      [TUI E2E passed](https://github.com/service-lasso/service-lasso-tui/actions/runs/47764610926).
+- [x] TUI **#189** / Core **#1869** terminal attachment landed in
+      [Core #2095](https://github.com/service-lasso/service-lasso/pull/2095)
+      and [TUI #205](https://github.com/service-lasso/service-lasso-tui/pull/205).
+      The v2 contract defaults to read-only, with explicit preview/confirmation
+      for input, native resize and retained final output. Real Linux, macOS and
+      Windows ConPTY client acceptance passed before the reviewed merge.
 - [ ] TUI **#192** Phase 4 backlog: Secrets Broker read-only (no reveal),
       catalog install only through a v2 durable operation, instance picker
       only if Core exposes a registry route.

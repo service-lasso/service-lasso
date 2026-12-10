@@ -46,7 +46,7 @@ jobs:
           npm --prefix ../cli ci --ignore-scripts --no-audit --no-fund
           npm --prefix ../core-e2e ci --ignore-scripts --no-audit --no-fund
         working-directory: core
-      # core-v2 includes the real HTTP nine-projection / metadata-CAS proof (#2065).
+      # core-v2 includes real HTTP projections, metadata CAS and Admin read proofs.
       - name: Run Core projection, CLI and TUI suites without early exit
         working-directory: core
         env:

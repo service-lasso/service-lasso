@@ -431,8 +431,12 @@ function firstPathSegment(pathname: string): string {
   return segment ? `/${segment}` : "/";
 }
 
+export function isSafeRouteMetadataText(value: string): boolean {
+  return !forbiddenMaterialPattern.test(value);
+}
+
 function safeMetadataText(value: string, fallback: string): string {
-  return forbiddenMaterialPattern.test(value) ? fallback : value;
+  return isSafeRouteMetadataText(value) ? value : fallback;
 }
 
 function sanitizeRouteResourceName(value: string): string {
