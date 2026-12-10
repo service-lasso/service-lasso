@@ -158,6 +158,41 @@ remain available through their existing service projections.
 Core lane of the product E2E wrapper. TUI #190 tracks client adoption of all six
 admin read projections.
 
+## Broker, catalog, and local instances (TUI #192)
+
+These routes use the same v2 envelope and authenticated workspace-read boundary
+as the other Service Admin projections. The three collection GETs accept
+`limit` and `cursor` and return `{rows, snapshotId, sourceRevision, nextCursor,
+expiresAt, truncated}`.
+
+| GET route under `/api/operator/v2` | Row fields and source |
+| --- | --- |
+| `/secrets-broker` | `rowId`, `provider`, `namespace`, `ref`, `status`, and `serviceIds`. Group the managed inventory rows by provider source ID and namespace to build the tree. Service IDs come from matching workspace Broker references. The projection uses the Broker management inventory and excludes secret values, hashes, and prefixes. |
+| `/catalog` | `rowId`, `packageId`, `displayName`, `category`, `approved`, `installed`, `serviceId`, and `installedVersion`. The installed flag describes catalog registration and the version comes from the currently discovered service declaration. |
+| `/instances` | `id`, `name`, `baseUrl`, `status`, and `lastSeen` from the host registry. Local operators receive one row per stable workspace ID. Names use the registry ID because the registry stores no display name. An ambiguous active generation or an endpoint without a matching loopback origin yields a null `baseUrl`. |
+
+Catalog install proceeds under `/api/operator/v2/catalog/:packageId/install`.
+
+1. `GET /availability` returns the currently selected default release,
+   target service, archive checksum, `expectedRevision`, and availability.
+2. `POST /preview` takes `{expectedRevision}`. The response includes that
+   selection, a `planId`, expiry, and the required confirmation ID and phrase.
+3. `POST /execute` takes `{planId, expectedRevision, idempotencyKey,
+   confirmationId, confirmationResponse}`. Core checks the `service:install`
+   entitlement and validates the exact preview through the sensitive install
+   gate. The installer verifies the archive bytes before publishing and
+   refuses an occupied destination. An exact idempotent retry returns the same
+   durable operation.
+4. `GET /api/operator/v2/operations/:operationId` returns `{operation}`,
+   including status, phase, outcome, and target service ID. On success the
+   service declaration appears in `/installed`. That projection independently
+   reports the service lifecycle's installed, configured, and running flags.
+
+The `operator-v2-secrets-broker`, `operator-v2-catalog`, and
+`operator-v2-instances` unit and HTTP route tests run under `npm run test:v2`.
+The route fixtures exercise Broker paging and privacy, local registry selection,
+and catalog confirmation through durable installation and readback.
+
 ## Fleet and recovery
 
 Core #2066 and TUI #191 add a runtime scope with its own revision and ordered

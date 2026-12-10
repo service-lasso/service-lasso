@@ -1,0 +1,8 @@
+# Operator v2 Service Admin sources
+
+Development scope for [TUI #192](https://github.com/service-lasso/service-lasso-tui/issues/192). These additive Core contracts use existing workspace authorization, projection paging, Broker management, instance registry, catalog, guarded confirmation and durable operation authority.
+
+- **AC-P192-1** `GET /api/operator/v2/secrets-broker` pages a closed metadata projection of the Broker inventory Service Admin uses. Provider, namespace, ref, status and referencing service IDs are sufficient to build the tree. Never resolve secret values or return value material, hashes or prefixes. Unavailable sources fail closed.
+- **AC-P192-2** `GET /api/operator/v2/catalog` pages approved catalog entries and reconciles installed state with the discovered workspace. Catalog install availability and preview identify the selected release, source and exact archive checksum. Execute requires the existing install entitlement and server-issued, single-use sensitive confirmation bound to the exact preview and archive. Persist execution through the existing durable operation service and expose its status through operation readback. Refuse changed bytes, unsafe destinations and overwrite. A successful install is discoverable in `/installed`.
+- **AC-P192-3** `GET /api/operator/v2/instances` pages the real local host registry. Expose only instance identity, display name, loopback origin, status and last seen. Keep host paths, credentials and nonlocal addresses private.
+- **AC-P192-4** Run focused unit and live HTTP route tests, including privacy, confirmation denial and install readback, through the v2 entrypoint. Run Core typecheck and the v2 suite.
