@@ -10,7 +10,7 @@ import { createServiceRegistry } from "../dist/runtime/manager/DependencyGraph.j
 import { readStoredState } from "../dist/runtime/state/readState.js";
 import { startApiServer } from "../dist/server/index.js";
 import { createRuntimeUpdateScheduler } from "../dist/runtime/updates/scheduler.js";
-import { getLifecycleState, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
+import { getLifecycleState, markServiceDetached, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { installServiceUpdateCandidate } from "../dist/runtime/updates/actions.js";
 import { stopAllManagedProcesses } from "../dist/runtime/execution/supervisor.js";
 import { readAuditEvents } from "../dist/runtime/audit/store.js";
@@ -169,6 +169,36 @@ test("update scheduler skips disabled services without release calls", async () 
     assert.equal(events[0].reason, "updates_disabled");
     assert.equal(releaseServer.getReleaseRequests(), 0);
   } finally {
+    await releaseServer.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("update scheduler ignores a detached registration in the boot registry", async () => {
+  resetLifecycleState();
+  const { root, servicesRoot } = await makeTempServicesRoot();
+  const releaseServer = await startFakeGitHubReleaseServer();
+
+  try {
+    const serviceRoot = await writeManifest(servicesRoot, "update-fixture", createUpdateManifest(releaseServer, {
+      mode: "notify",
+      track: "latest",
+      checkIntervalSeconds: 60,
+    }));
+    await writeInstalledArtifact(serviceRoot);
+    const registry = await prepareRegistry(servicesRoot);
+    markServiceDetached(serviceRoot);
+    const scheduler = createRuntimeUpdateScheduler({
+      registry,
+      logger: { log: () => undefined, warn: () => undefined },
+    });
+
+    const events = await scheduler.runOnce({ force: true });
+
+    assert.deepEqual(events, []);
+    assert.equal(releaseServer.getReleaseRequests(), 0, "detached registration must never be checked");
+  } finally {
+    resetLifecycleState();
     await releaseServer.stop();
     await rm(root, { recursive: true, force: true });
   }

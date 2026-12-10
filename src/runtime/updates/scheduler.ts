@@ -1,4 +1,5 @@
 import type { DiscoveredService, ServiceUpdateMode } from "../../contracts/service.js";
+import { isServiceDetached } from "../lifecycle/store.js";
 import type { ServiceRegistry } from "../manager/ServiceRegistry.js";
 import { checkServiceUpdate } from "./check.js";
 import {
@@ -45,7 +46,6 @@ export interface RuntimeUpdateSchedulerPermissionOptions {
 
 export interface RuntimeUpdateSchedulerOptions {
   registry: ServiceRegistry;
-  withCurrentRegistry?: <T>(work: (registry: ServiceRegistry) => Promise<T>) => Promise<T>;
   workspaceRoot?: string;
   intervalMs?: number;
   logger?: Pick<Console, "log" | "warn">;
@@ -190,6 +190,9 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
     const events: UpdateSchedulerEvent[] = [];
 
     for (const service of registry.list()) {
+      if (isServiceDetached(service.serviceRoot)) {
+        continue;
+      }
       const event = await inspectService(service, force, registry);
       events.push(event);
       if (options.workspaceRoot) {
@@ -200,9 +203,7 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
     return events;
   }
 
-  const runOnce = ({ force = false }: { force?: boolean } = {}) => options.withCurrentRegistry
-    ? options.withCurrentRegistry(registry => inspectServices(registry, force))
-    : inspectServices(options.registry, force);
+  const runOnce = ({ force = false }: { force?: boolean } = {}) => inspectServices(options.registry, force);
 
   return {
     start: () => {

@@ -10146,12 +10146,9 @@ async function startApiServerGeneration(
     ? getConfiguredPortRange()
     : null;
   const healthCheckSamples = new HttpCheckSampleRecorder();
-  const withCurrentRegistry = <T>(work: (registry: RuntimeModel["registry"]) => Promise<T>) =>
-    withRuntimeMutationCoordination(config.workspaceRoot, async () => work((await loadRuntimeModel(config.servicesRoot)).registry));
   const monitor = options.monitor
     ? createRuntimeServiceMonitor({
         registry: bootModel.registry,
-        withCurrentRegistry,
         healthCheckSamples,
         intervalMs: options.monitorIntervalMs,
         lifecycleOptions: () => ({
@@ -10165,7 +10162,6 @@ async function startApiServerGeneration(
   const updateScheduler = options.updateScheduler
     ? createRuntimeUpdateScheduler({
         registry: bootModel.registry,
-        withCurrentRegistry,
         intervalMs: options.updateSchedulerIntervalMs,
         workspaceRoot: config.workspaceRoot,
       })

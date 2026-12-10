@@ -6,7 +6,7 @@ import { REMOVED_SERVICE_CUSTODY_DIRECTORY } from "../discovery/discoverServices
 import { hasUnsettledManagedProcess } from "../execution/supervisor.js";
 import { hasPendingSupervisionRestart } from "../lifecycle/actions.js";
 import { DEFAULT_BASELINE_SERVICE_IDS } from "../cli/bootstrap.js";
-import { forgetServiceLifecycleState, getLifecycleState } from "../lifecycle/store.js";
+import { forgetServiceLifecycleState, getLifecycleState, markServiceDetached } from "../lifecycle/store.js";
 import { readRuntimeEndpointAllocationPlan } from "../ports/allocation.js";
 import { readRuntimeInstanceRegistry } from "../instance/registry.js";
 import { readStrictProcessOwnershipCustody, withWorkspaceLifecycleLock } from "../process/registry.js";
@@ -181,6 +181,7 @@ export async function detachServiceForRemoval(input: {
       await rename(source, path.join(privateSlot, "service"));
       detached = true;
       forgetServiceLifecycleState(input.serviceId);
+      markServiceDetached(path.resolve(input.servicesRoot, input.serviceId));
       await syncDurableDirectory(privateSlot);
       await syncDurableDirectory(root);
     } finally {

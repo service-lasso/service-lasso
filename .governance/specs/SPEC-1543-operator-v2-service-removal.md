@@ -18,7 +18,10 @@ Status Active. Development. Core #1543, operator parity plan and SPEC-006.
   contract. Under runtime mutation serialization and workspace lifecycle custody,
   recheck the plan and atomically move the exact service directory out of active
   discovery into a private same-filesystem location. Active registration and all
-  in-tree installed runtime artifacts disappear together. Retain original
+  in-tree installed runtime artifacts disappear together. After detachment the
+  runtime monitor and update scheduler must not restart, probe, or update the
+  removed service, even though the generation's boot registry still carries its
+  last known definition. Retain original
   config, data, backups, logs, private recovery and artifact bytes in custody.
   Preserve external paths and generation-wide reservations. No purge, service
   stop, shell hook, or automatic restore is part of removal. An interrupted

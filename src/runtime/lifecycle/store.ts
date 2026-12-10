@@ -1,6 +1,11 @@
+import path from "node:path";
 import type { ServiceLifecycleState, SetupInputFingerprintSnapshot, SetupOutputGuardSnapshot } from "./types.js";
 
 const lifecycleState = new Map<string, ServiceLifecycleState>();
+// A service whose registration tree has been detached for removal must never be
+// monitored, restarted, or updated by this runtime generation even though the
+// boot-time registry still holds its last known definition.
+const detachedServiceRoots = new Set<string>();
 
 function cloneSetupOutputGuards(snapshot: SetupOutputGuardSnapshot): SetupOutputGuardSnapshot {
   return {
@@ -347,6 +352,15 @@ export function forgetServiceLifecycleState(serviceId: string): void {
   lifecycleState.delete(serviceId);
 }
 
+export function markServiceDetached(serviceRoot: string): void {
+  detachedServiceRoots.add(path.resolve(serviceRoot));
+}
+
+export function isServiceDetached(serviceRoot: string): boolean {
+  return detachedServiceRoots.has(path.resolve(serviceRoot));
+}
+
 export function resetLifecycleState(): void {
   lifecycleState.clear();
+  detachedServiceRoots.clear();
 }

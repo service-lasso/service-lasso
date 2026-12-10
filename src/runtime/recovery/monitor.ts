@@ -3,7 +3,7 @@ import type { DiscoveredService } from "../../contracts/service.js";
 import { evaluateServiceHealth } from "../health/evaluateHealth.js";
 import { hasPendingSupervisionRestart, restartService } from "../lifecycle/actions.js";
 import type { ServiceLifecycleActionOptions } from "../lifecycle/actions.js";
-import { getLifecycleState } from "../lifecycle/store.js";
+import { getLifecycleState, isServiceDetached } from "../lifecycle/store.js";
 import type { ServiceRegistry } from "../manager/ServiceRegistry.js";
 import { collectRuntimeGlobalEnv } from "../operator/variables.js";
 import {
@@ -46,7 +46,6 @@ export interface RuntimeServiceMonitorPermissionOptions {
 
 export interface RuntimeServiceMonitorOptions {
   registry: ServiceRegistry;
-  withCurrentRegistry?: <T>(work: (registry: ServiceRegistry) => Promise<T>) => Promise<T>;
   healthCheckSamples?: HttpCheckSampleRecorder;
   intervalMs?: number;
   logger?: Pick<Console, "log" | "warn">;
@@ -234,6 +233,9 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
     const events: ServiceMonitorEvent[] = [];
 
     for (const service of registry.list()) {
+      if (isServiceDetached(service.serviceRoot)) {
+        continue;
+      }
       const event = await inspectService(service, registry);
       events.push(event);
       const eventKey = `${event.action}:${event.reason}`;
@@ -253,9 +255,7 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
     return events;
   }
 
-  const runOnce = () => options.withCurrentRegistry
-    ? options.withCurrentRegistry(inspectServices)
-    : inspectServices(options.registry);
+  const runOnce = () => inspectServices(options.registry);
 
   return {
     start: () => {
