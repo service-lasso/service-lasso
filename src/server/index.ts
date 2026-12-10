@@ -2060,6 +2060,7 @@ const durableLifecycleOperationActions = {
   start: "service_start",
   stop: "service_stop",
   restart: "service_restart",
+  reload: "service_reload",
   update_check: "update_check",
   update_download: "update_download",
 } as const satisfies Record<string, McpGuardedActionName>;
@@ -2130,7 +2131,7 @@ function parseDurableLifecycleOperationBody(input: unknown): {
   const candidate = input as Record<string, unknown>;
   const action = typeof candidate.action === "string" ? durableLifecycleOperationActions[candidate.action as keyof typeof durableLifecycleOperationActions] : undefined;
   if (!action) {
-    throw new ApiError("invalid_action", 400, "Durable lifecycle operations support install, config, start, stop, restart, update_check, and update_download.");
+    throw new ApiError("invalid_action", 400, "Durable lifecycle operations support install, config, start, stop, restart, reload, update_check, and update_download.");
   }
   const unknownFields = Object.keys(candidate).filter((key) =>
     key !== "action" && key !== "serviceId" && key !== "execute" && key !== "idempotencyKey" &&
@@ -3179,6 +3180,15 @@ function requiredBrokerRefsWithoutRunningBroker(service: DiscoveredService): str
   return `requires a running ${SECRETSBROKER_SERVICE_ID} to resolve required broker refs (${[...new Set(required)].sort().join(", ")}); complete setup bootstrap or start ${SECRETSBROKER_SERVICE_ID} first`;
 }
 
+function permissionActorFromMcpAuthorization(authorization: McpHttpAuthorization | undefined): PermissionActor {
+  if (!authorization) throw new ApiError("actor_required", 401, "Reload requires an authenticated runtime actor.");
+  return {
+    type: authorization.actor.kind === "oauth" ? "zitadel-user" : authorization.actor.kind,
+    id: authorization.actor.actorId,
+    permissions: authorization.actor.kind === "oauth" ? [...authorization.actor.scopes] : ["*"],
+  };
+}
+
 function createMcpGuardedActionFacade(
   runtimeModel: RuntimeModel,
   config: RuntimeConfig & {
@@ -3635,6 +3645,28 @@ function createMcpGuardedActionFacade(
         })).digest("hex")}`,
       };
     }
+    if (action === "service_reload") {
+      const declared = service.manifest.actions?.reload !== undefined;
+      const executable = declared && lifecycle.running;
+      const reloadRevision = `service-reload-${createHash("sha256").update(JSON.stringify({
+        allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+        definitionRevision,
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+      })).digest("hex")}`;
+      return {
+        action,
+        targets: executable ? [serviceId] : [],
+        effects: executable ? [`run declared reload action for ${serviceId}`] : [],
+        executable,
+        skippedReason: !declared ? "reload_action_not_declared" : !lifecycle.running ? "service_not_running" : null,
+        revision: reloadRevision,
+        contextRevision: `service-reload-context-${createHash("sha256").update(JSON.stringify({
+          allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+          definitionRevision,
+          generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+        })).digest("hex")}`,
+      };
+    }
     if (action === "service_install") {
       const artifactBinding = await buildInstallArtifactCandidateBinding(service);
       const executable = !lifecycle.installed && artifactBinding.executable;
@@ -3847,7 +3879,7 @@ function createMcpGuardedActionFacade(
       }
       if (
         action === "service_start" || action === "service_stop" || action === "service_restart" ||
-        action === "service_install" || action === "service_configure"
+        action === "service_reload" || action === "service_install" || action === "service_configure"
       ) {
         const lifecycleAction = action.replace("service_", "").replace("configure", "config");
         const currentDefinitionBinding = await buildServiceMutationDefinitionBinding(service);
@@ -3894,6 +3926,22 @@ function createMcpGuardedActionFacade(
             throw new ApiError("guarded_plan_changed", 409, "The resolved restart executable inputs changed before execution.");
           }
         }
+        let lifecycleRequestContext: LifecycleExecutionContext | undefined;
+        if (action === "service_reload") {
+          const currentReloadRevision = `service-reload-${createHash("sha256").update(JSON.stringify({
+            allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+            definitionRevision: currentDefinitionBinding.revision,
+            generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+          })).digest("hex")}`;
+          if (currentReloadRevision !== approvedPlan.revision) {
+            throw new ApiError("guarded_plan_changed", 409, "The declared reload inputs changed before execution.");
+          }
+          lifecycleRequestContext = {
+            kind: "authenticated-request" as const,
+            actor: permissionActorFromMcpAuthorization(executionOptions.authorization),
+            confirmed: true,
+          };
+        }
         executionOptions.signal?.throwIfAborted();
         const result = await executeLifecycleAction(
           lifecycleAction,
@@ -3903,7 +3951,7 @@ function createMcpGuardedActionFacade(
           config.endpointAllocationPlan,
           config.runtimeGenerationId,
           resolveRuntimeInstanceId(config),
-          undefined,
+          lifecycleRequestContext,
           new Set(approvedPlan.targets),
           action === "service_install" ? approvedPlan.revision : undefined,
           startArtifactPlan?.revisions,
@@ -5472,7 +5520,6 @@ async function routeRequestWithoutMutationCoordination(
             };
           }
         }
-        actionAvailability.reload = { available: false, reasonCode: "unsupported_capability" };
         writeJson(response, 200, operatorV2Envelope(buildOperatorV2LifecycleAvailabilityFromActions(
           serviceId,
           revision,
