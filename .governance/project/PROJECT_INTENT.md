@@ -1846,3 +1846,8 @@ confirmed short-lived input authority, bounded output and real native proof.
 [SPEC-1543](../specs/SPEC-1543-operator-v2-service-removal.md) defines the
 retain-data Core contract for removing a stopped service from active discovery.
 CLI and TUI adopt the contract separately through the operator v2 parity plan.
+
+Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
+from the existing runtime producer using the shared Admin read projection
+envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
+served stack uptime, restart, health history and check-sample contracts.

@@ -17,6 +17,8 @@ export const v2TestFiles = Object.freeze([
   "tests/operator-v2-forms.test.js",
   "tests/operator-v2-removal-routes.test.js",
   "tests/operator-v2-removal.test.js",
+  "tests/operator-v2-telemetry.test.js",
+  "tests/operator-v2-telemetry-routes.test.js",
 ]);
 const inputKeys = ["SERVICE_LASSO_WORKSPACE_ROOT", "SERVICE_LASSO_INSTANCE_REGISTRY_PATH", "SERVICE_LASSO_HOST_PORT_REGISTRY_PATH"];
 
