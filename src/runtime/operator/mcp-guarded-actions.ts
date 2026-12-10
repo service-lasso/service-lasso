@@ -10,6 +10,7 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "service_start",
   "service_stop",
   "service_restart",
+  "service_reload",
   "service_install",
   "service_configure",
   "setup_step_run",
@@ -65,6 +66,8 @@ export interface McpGuardedActionFacadeResult {
 export interface McpGuardedActionExecutionOptions {
   signal?: AbortSignal;
   reportProgress?: (update: McpGuardedActionProgressUpdate) => Promise<void>;
+  /** The already-authorized actor executing this guarded action, when the facade needs it. */
+  authorization?: McpHttpAuthorization;
 }
 
 export interface McpGuardedActionProgressUpdate {
@@ -202,6 +205,7 @@ const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
   service_start: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_stop: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_restart: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
+  service_reload: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_install: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   service_configure: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   setup_step_run: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
@@ -831,6 +835,7 @@ export async function invokeMcpGuardedAction(input: {
     facadeResult = await input.facade.execute(input.action, normalized, authoritativePlan, {
       signal: input.signal,
       reportProgress: input.reportProgress,
+      authorization,
     });
   } catch {
     const resultingState = input.facade.snapshot
