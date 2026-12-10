@@ -16,8 +16,8 @@ permissions:
 
 jobs:
   terminal-ui:
-    name: terminal-ui (ubuntu-latest)
-    runs-on: ubuntu-latest
+    name: terminal-ui (ubuntu-24.04)
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Check out Core
