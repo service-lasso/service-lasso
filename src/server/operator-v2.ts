@@ -361,6 +361,19 @@ export function buildOperatorV2LifecycleAvailabilityReady(
     availability: OperatorV2Availability;
   }> = [];
   for (const id of MUTATION_CAPABILITIES) {
+    if (id === "service_reload") {
+      const reloadAvailability = unsupported();
+      capabilities.push({
+        id,
+        availability: reloadAvailability,
+        requiredProfile: "operator",
+        requiredScopes: ["service-lasso:read", "service-lasso:lifecycle:write"],
+        confirmationPolicy: "required",
+        bindingRequirements: ["definition_revision", "runtime_generation", "model_epoch"],
+      });
+      mutationBindings.push({ actionId: id, expectedRevision: null, availability: reloadAvailability });
+      continue;
+    }
     const mutationAvailability = available();
     capabilities.push({
       id,
@@ -506,6 +519,19 @@ export function buildOperatorV2LifecycleAvailabilityFromActions(
     availability: OperatorV2Availability;
   }> = [];
   for (const [id, action] of ids) {
+    if (id === "service_reload") {
+      const reloadAvailability = unsupported();
+      capabilities.push({
+        id,
+        availability: reloadAvailability,
+        requiredProfile: "operator",
+        requiredScopes: ["service-lasso:read", "service-lasso:lifecycle:write"],
+        confirmationPolicy: "required",
+        bindingRequirements: ["definition_revision", "runtime_generation", "model_epoch"],
+      });
+      mutationBindings.push({ actionId: id, expectedRevision: null, availability: reloadAvailability });
+      continue;
+    }
     const result = actions[action] ?? { available: false, reasonCode: "dependency_blocked" };
     const reason = result.available
       ? null

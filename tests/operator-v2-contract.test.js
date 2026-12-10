@@ -152,10 +152,14 @@ test('v2 ready lifecycle availability has eight capabilities and bindings', () =
     'service_reload',
   ]);
   assert.equal(value.capabilities[0].availability.available, true);
-  assert.equal(value.capabilities.at(-1).availability.supported, true);
-  assert.equal(value.capabilities.at(-1).availability.available, true);
+  assert.equal(value.capabilities.at(-1).availability.supported, false);
+  assert.deepEqual(value.capabilities.at(-1).availability, {
+    supported: false,
+    available: false,
+    reasonCode: 'unsupported_capability',
+  });
   assert.equal(value.mutationBindings[0].expectedRevision, 'definition-1');
-  assert.equal(value.mutationBindings.at(-1).expectedRevision, 'definition-1');
+  assert.equal(value.mutationBindings.at(-1).expectedRevision, null);
 });
 
 test('v2 preview and action mapping bind the guarded action', () => {
@@ -229,21 +233,21 @@ test('v2 availability reflects per-action preflight results', () => {
   assert.equal(install.availability.available, true);
   assert.equal(config.availability.available, false);
   assert.equal(config.availability.reasonCode, 'permission_denied');
-  assert.deepEqual(reload.availability, { supported: true, available: true, reasonCode: null });
+  assert.deepEqual(reload.availability, { supported: false, available: false, reasonCode: 'unsupported_capability' });
   assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_install').expectedRevision, 'revision-real');
   assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_configure').expectedRevision, null);
-  assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_reload').expectedRevision, 'revision-real');
+  assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_reload').expectedRevision, null);
 });
 
-test('v2 reload availability stays closed when the declared action cannot run', () => {
+test('v2 reload availability stays closed even when the declared action can run', () => {
   const value = buildOperatorV2LifecycleAvailabilityFromActions(
     'root', 'revision-real', 'generation-real', 'epoch-real',
     { reload: { available: false, reasonCode: 'service_not_running' } },
   );
   assert.deepEqual(value.capabilities.find((entry) => entry.id === 'service_reload').availability, {
-    supported: true,
+    supported: false,
     available: false,
-    reasonCode: 'dependency_blocked',
+    reasonCode: 'unsupported_capability',
   });
   assert.equal(value.mutationBindings.find((entry) => entry.actionId === 'service_reload').expectedRevision, null);
 });

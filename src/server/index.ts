@@ -4618,6 +4618,23 @@ function isMutatingHttpMethod(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
+/**
+ * Operation cancellation is control-plane work: it only flips durable state and
+ * aborts the in-flight runner. It must never queue behind the long-running
+ * guarded execute it is cancelling, otherwise the execute holds the mutation
+ * gate until the work it is waiting to be canceled finishes (#2109).
+ */
+function isRuntimeMutationCoordinationExempt(request: IncomingMessage): boolean {
+  if (request.method !== "POST") return false;
+  let pathname: string;
+  try {
+    pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return false;
+  }
+  return /^\/api\/operator\/v2\/operations\/[^/]+\/cancel$/u.test(pathname);
+}
+
 function servicePortValue(service: DiscoveredService, lifecycle: ReturnType<typeof getLifecycleState>): number | null {
   const manifestPort = service.manifest.ports?.service;
   if (
@@ -5504,6 +5521,10 @@ async function routeRequestWithoutMutationCoordination(
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
         const actionAvailability: Record<string, { available: boolean; reasonCode: string | null }> = {};
         for (const [name, action] of Object.entries(durableLifecycleOperationActions)) {
+          // service_reload stays an explicit unsupported lifecycle capability for
+          // the v2 availability contract; its guarded preview/execute path is
+          // discovered through the action metadata rather than this list (#2109).
+          if (name === "reload") continue;
           try {
             await assertMcpGuardedActionAuthorization({
               workspaceRoot: config.workspaceRoot,
@@ -5520,6 +5541,7 @@ async function routeRequestWithoutMutationCoordination(
             };
           }
         }
+        actionAvailability.reload = { available: false, reasonCode: "unsupported_capability" };
         writeJson(response, 200, operatorV2Envelope(buildOperatorV2LifecycleAvailabilityFromActions(
           serviceId,
           revision,
@@ -9334,7 +9356,7 @@ async function routeRequest(
     getApiRequestTelemetryDroppedCount,
     getTelemetryContinuousExportState,
   );
-  if (!isMutatingHttpMethod(request.method ?? "GET")) {
+  if (!isMutatingHttpMethod(request.method ?? "GET") || isRuntimeMutationCoordinationExempt(request)) {
     await route();
     return;
   }
