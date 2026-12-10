@@ -66,6 +66,8 @@ interface GitHubRelease {
 }
 
 export interface ServiceCatalogOptions {
+  /** Internal anonymous v2 source reads; never forward ambient GitHub credentials. */
+  publicOnly?: boolean;
   catalogUrl?: string;
   githubApiBaseUrl?: string;
 }
@@ -98,9 +100,9 @@ function isHttpSource(source: string): boolean {
   return /^https?:\/\//i.test(source);
 }
 
-async function readJsonSource(source: string): Promise<unknown> {
+async function readJsonSource(source: string, publicOnly = false): Promise<unknown> {
   if (isHttpSource(source)) {
-    const response = await fetch(source, { headers: githubHeaders() });
+    const response = await fetch(source, { headers: publicOnly ? { "user-agent": "service-lasso-core-runtime" } : githubHeaders(), ...(publicOnly ? { signal: AbortSignal.timeout(30_000) } : {}) });
     if (!response.ok) {
       throw new Error(`Catalog source returned ${response.status} ${response.statusText}`.trim());
     }
@@ -165,7 +167,7 @@ async function loadCatalogDocument(options: ServiceCatalogOptions = {}): Promise
   packages: ServiceCatalogPackageResponse[];
 }> {
   const source = normalizedCatalogSource(options.catalogUrl);
-  const payload = await readJsonSource(source);
+  const payload = await readJsonSource(source, options.publicOnly);
   if (!payload || typeof payload !== "object") {
     throw new Error("Catalog source did not return a JSON object.");
   }
@@ -326,10 +328,11 @@ function toReleaseVersion(
   };
 }
 
-async function fetchPackageReleases(pack: ServiceCatalogPackageResponse, apiBaseUrl: string): Promise<GitHubRelease[]> {
+async function fetchPackageReleases(pack: ServiceCatalogPackageResponse, apiBaseUrl: string, publicOnly = false): Promise<GitHubRelease[]> {
   const repo = `${pack.repository.owner}/${pack.repository.name}`;
   const response = await fetch(`${apiBaseUrl}/repos/${repo}/releases?per_page=30`, {
-    headers: githubHeaders(),
+    headers: publicOnly ? { "user-agent": "service-lasso-core-runtime" } : githubHeaders(),
+    ...(publicOnly ? { signal: AbortSignal.timeout(30_000) } : {}),
   });
 
   if (!response.ok) {
@@ -354,7 +357,7 @@ export async function listServiceCatalogPackageReleases(
   }
 
   const apiBaseUrl = normalizedGithubApiBaseUrl(options.githubApiBaseUrl);
-  const releases = await fetchPackageReleases(pack, apiBaseUrl);
+  const releases = await fetchPackageReleases(pack, apiBaseUrl, options.publicOnly);
   const assetRule = buildAssetRule(pack.releaseAsset.namePattern);
   const versionsWithoutDefault = releases
     .map((release) => toReleaseVersion(release, assetRule))
