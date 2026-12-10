@@ -399,7 +399,7 @@ time. Otherwise leave the issues open and ship Phase 6.
       for input, native resize and retained final output. Real Linux, macOS and
       Windows ConPTY client acceptance passed before the reviewed merge.
 - [ ] TUI **#192** consumes the Core Phase 4 contracts specified in
-      [AC-P192](../../.governance/specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md).
+      [AC-P192](https://github.com/service-lasso/service-lasso/blob/develop/.governance/specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md).
       `/secrets-broker` pages provider, namespace and ref metadata with service
       references. `/catalog` pages approved packages and current installation
       state. Catalog installs use a checksummed, sensitively confirmed durable
