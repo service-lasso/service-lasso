@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import process from "node:process";
+import { downloadArtifactZip } from "./artifact-zip-download.mjs";
 
 const required = (name) => {
   const value = process.env[name]?.trim();
@@ -31,6 +32,6 @@ const artifact = await (await api(`/actions/artifacts/${artifactId}`)).json();
 if (artifact.name !== artifactName || artifact.expired === true || Number(artifact.size_in_bytes) <= 0) throw new Error("Candidate artifact API identity is invalid.");
 if (String(artifact.workflow_run?.id ?? "") !== runId || String(artifact.workflow_run?.head_sha ?? "").toLowerCase() !== dispatchSha) throw new Error("Candidate artifact API source binding is invalid.");
 if (String(artifact.digest ?? "").replace(/^sha256:/u, "").toLowerCase() !== uploadDigest) throw new Error("Candidate artifact API digest differs from upload digest.");
-const bytes = Buffer.from(await (await api(`/actions/artifacts/${artifactId}/zip`)).arrayBuffer());
+const bytes = await downloadArtifactZip(api, artifactId);
 if (createHash("sha256").update(bytes).digest("hex") !== uploadDigest) throw new Error("Downloaded candidate artifact digest differs from upload digest.");
 process.stdout.write(`${JSON.stringify({ candidateSha, dispatchSha, artifactId, artifactName, downloadDigestVerified: true })}\n`);
