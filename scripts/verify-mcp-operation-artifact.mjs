@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import process from "node:process";
 import { ZipArchive } from "../dist/runtime/files/safe-zip.js";
+import { downloadArtifactZip } from "./artifact-zip-download.mjs";
 
 const required = (name) => {
   const value = process.env[name]?.trim();
@@ -65,7 +66,7 @@ if (!Number.isFinite(retainedDays) || retainedDays < 89) {
   throw new Error("MCP operation artifact retention is shorter than the required 90-day policy.");
 }
 
-const archiveBytes = Buffer.from(await (await api(`/actions/artifacts/${artifactId}/zip`)).arrayBuffer());
+const archiveBytes = await downloadArtifactZip(api, artifactId);
 const archiveDigest = `sha256:${createHash("sha256").update(archiveBytes).digest("hex")}`;
 if (archiveDigest !== expectedDigest) {
   throw new Error("Downloaded MCP operation artifact digest does not match the upload digest.");
