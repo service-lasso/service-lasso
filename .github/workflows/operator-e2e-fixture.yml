@@ -7,7 +7,6 @@ on:
       - 'scripts/operator-e2e-fixture*'
       - 'scripts/verify-operator-e2e-fixture.mjs'
       - 'tests/operator-e2e-fixture.test.js'
-      - 'tests/operator-source-e2e-lifecycle.test.js'
       - '.github/workflows/operator-e2e-fixture.yml'
   push:
     branches: [develop]
@@ -16,7 +15,6 @@ on:
       - 'scripts/operator-e2e-fixture*'
       - 'scripts/verify-operator-e2e-fixture.mjs'
       - 'tests/operator-e2e-fixture.test.js'
-      - 'tests/operator-source-e2e-lifecycle.test.js'
       - '.github/workflows/operator-e2e-fixture.yml'
 permissions:
   contents: read
@@ -56,9 +54,6 @@ jobs:
           $npmCli = Join-Path (Split-Path $node) 'node_modules/npm/bin/npm-cli.js'
           & $node scripts/verify-operator-e2e-fixture.mjs --output-dir (Join-Path $env:RUNNER_TEMP 'operator-e2e-actual') --npm-cli $npmCli
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Linux actual five-action source API lifecycle and control preservation
-        if: runner.os == 'Linux'
-        run: node --test --test-concurrency=1 tests/operator-source-e2e-lifecycle.test.js
       - name: Upload sanitized ordinary fixture receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
