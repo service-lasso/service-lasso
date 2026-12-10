@@ -19,6 +19,8 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "update_install",
   "runtime_start_all",
   "runtime_stop_all",
+  "runtime_reload",
+  "runtime_set_autostart",
   "service_recovery_doctor",
   "service_remove_retain_data",
 ] as const;
@@ -30,6 +32,7 @@ export interface McpGuardedActionParameters {
   serviceId?: string;
   stepId?: string;
   force?: boolean;
+  autostart?: boolean;
 }
 
 export interface McpGuardedActionPlan {
@@ -216,6 +219,8 @@ const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
   update_install: { requiredProfile: "maintainer", requiredScope: "service-lasso:update:write", confirmationRequired: true },
   runtime_start_all: { requiredProfile: "administrator", requiredScope: "service-lasso:runtime:admin", confirmationRequired: true },
   runtime_stop_all: { requiredProfile: "administrator", requiredScope: "service-lasso:runtime:admin", confirmationRequired: true },
+  runtime_reload: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
+  runtime_set_autostart: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
 };
 
 const profileRank: Record<McpPermissionProfile, number> = {
@@ -974,10 +979,18 @@ function normalizeParameters(action: McpGuardedActionName, input: McpGuardedActi
   if (action !== "update_install" && input.force !== undefined) {
     throw new McpGuardedActionError("invalid_request", "force is accepted only by update installation.");
   }
+  if (action === "runtime_set_autostart") {
+    if (typeof input.autostart !== "boolean") {
+      throw new McpGuardedActionError("invalid_request", "autostart must be a boolean for runtime_set_autostart.");
+    }
+  } else if (input.autostart !== undefined) {
+    throw new McpGuardedActionError("invalid_request", "autostart is accepted only by runtime_set_autostart.");
+  }
   return {
     ...(serviceId ? { serviceId } : {}),
     ...(stepId ? { stepId } : {}),
     ...(action === "update_install" && input.force !== undefined ? { force: input.force === true } : {}),
+    ...(action === "runtime_set_autostart" ? { autostart: input.autostart === true } : {}),
   };
 }
 
@@ -1025,7 +1038,7 @@ function normalizePlan(action: McpGuardedActionName, plan: McpGuardedActionPlan)
   }
   const targets = [...new Set(plan.targets.map((entry) => normalizeSafeId(entry, "target", true) as string))];
   const effects = plan.effects.map((entry) => safeSummary(entry, "Planned guarded action effect."));
-  if (targets.length === 0 && plan.executable) {
+  if (targets.length === 0 && plan.executable && action !== "runtime_set_autostart" && action !== "runtime_reload") {
     throw new McpGuardedActionError("preflight_failed", "Executable preflight must identify at least one target.");
   }
   if (plan.revision !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$/u.test(plan.revision)) {

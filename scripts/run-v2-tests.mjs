@@ -10,6 +10,7 @@ export const v2TestFiles = Object.freeze([
   "tests/operator-v2-projections.test.js",
   "tests/operator-v2-permission-availability.test.js",
   "tests/operator-v2-fleet.test.js",
+  "tests/operator-v2-fleet-runtime-actions.test.js",
   "tests/operator-v2-terminal.test.js",
   "tests/operator-v2-terminal-routes.test.js",
   "tests/operator-v2-admin-projections.test.js",
