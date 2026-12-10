@@ -303,10 +303,63 @@ node scripts/run-local-e2e.mjs --suite v2 --core-dir <clean-core> \
 The actual gate is the operation matrix above. Whole-repository line coverage is
 not 100% and is not claimed.
 
+## Durable service removal (#1543)
+
+The following routes use the standard v2 envelope. Fields below are under
+`data` for successful responses.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:id/removal-form` | No query or body | `serviceId`, `definitionRevision`, `generation`, `categories`, `availability`, and the removal-only `expectedRevision` |
+| `POST /api/operator/v2/services/:id/preview` | `actionId: "service_remove_retain_data"`, `definitionRevision`, `expectedRevision`, and `input: { retainData: true }` | Standard service preview with `planId`, revisions, generation, target, finite `effects`, and expiring `confirmation` |
+| `POST /api/operator/v2/services/:id/execute` | Same `actionId`, `planId`, `expectedRevision`, `confirmationId`, `confirmationResponse`, `idempotencyKey`, and `confirm: true` | HTTP 200 with `{ kind: "accepted", operation }` |
+| `GET /api/operator/v2/operations/:operationId` | Existing actor-owned operation lookup | `{ operation }` with service ID, status, phase, outcome, correlation ID, timestamps and `cancellationSupported: false` |
+
+The form requires authenticated workspace read access. Availability gives
+`service_running`, `service_protected`, `service_has_dependents`,
+`permission_denied`, `platform_unsupported` or `source_unavailable` with a null revision when Core
+cannot grant removal. Stop the service explicitly before previewing. The
+reserved `@` namespace, Core baseline services, providers, and services with
+any registered dependent are ineligible. Windows returns
+`platform_unsupported` for otherwise eligible services because moving the
+directory can preserve ACLs that would expose retained data.
+
+Preview and execute require the administrator profile, guarded
+`service-lasso:config:write` scope and Core `service:configure` permission
+alongside workspace read access. Execute echoes `confirmation.id` and
+`confirmation.phraseKey` as `confirmationId` and `confirmationResponse`.
+The caller sets `confirm: true` after explicit operator consent, using the
+same sensitive permission gate as #2070. Changed custody or revisions require
+a fresh preview. An exact authenticated replay returns the same stored
+operation within the durable operation retention window, even after removal.
+Changing the request under the same idempotency key returns a conflict.
+
+Preview reports `detach_registration`, `remove_eligible_artifact`,
+`retain_data` and `retain_recovery`. Those effects apply to the categories
+and removal revision returned by the form. On success Core atomically detaches
+the service directory from active
+discovery. Its registration and all in-tree installed runtime artifacts
+disappear together from the active location, and the service disappears from
+fresh `services` and `installed` projections. Core preserves the complete
+original tree at a private, same-filesystem custody location. That includes
+manifest/config, user data, backups, logs, private recovery and original
+artifact bytes. Data outside the service tree and generation-wide reservations
+stay in place. There is no data purge or restore option in this API. Preview
+and audit omit host paths and retained contents.
+
+Read the operation outcome before reporting success. A crash with no persisted
+authoritative result can leave the operation `unknown_after_crash`. Core
+preserves custody and leaves the operation available for reconciliation
+without dispatching removal again. Removal tests run in the Core lane of
+`e2e:v2`, including real managed start/stop, confirmation, retention,
+projection disappearance and operation replay.
+
 ## Remaining non-v2 gaps
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
+- Follow-on TUI #190 screen adoption, Core #1973 telemetry and CLI/TUI
+  adoption of Core #1543 remain tracked in the operator parity plan.
 - Follow-on TUI #190 screen adoption and Core #1543 safe removal remain tracked
   in the operator parity plan.
 

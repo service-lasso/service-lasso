@@ -409,7 +409,10 @@ time. Otherwise leave the issues open and ship Phase 6.
       operation with status and installed readback. `/instances` pages the local
       registry with safe loopback origins and lease status. TUI screen and picker
       acceptance remains tracked in #192.
-- [ ] CLI / Core **#1543** when a safe removal contract exists.
+- [ ] CLI / TUI **#1543** adopt the [Core retain-data removal contract](../operator-v2-coverage.md#durable-service-removal-1543).
+      Read per-service availability, preview the detached registration and
+      artifacts plus retained data, obtain explicit sensitive confirmation,
+      submit the durable operation and verify readback and projection absence.
 
 **Repos / issues:** TUI #188–#192; Core #1973, #1869, #1543.
 **Release:** a later promotion, not Phase 6.

@@ -921,6 +921,7 @@ export function isDurableMcpAction(action: McpGuardedActionName): boolean {
     "runtime_start_all",
     "runtime_stop_all",
     "service_recovery_doctor",
+    "service_remove_retain_data",
   ]).has(action);
 }
 
@@ -1177,7 +1178,7 @@ function parseStoredOperation(raw: unknown): StoredOperation {
     typeof record.actorId !== "string" || !record.actorId || record.actorId.length > 200 ||
     typeof record.clientId !== "string" || !record.clientId || record.clientId.length > 200 ||
     typeof record.action !== "string" ||
-    !["service_start", "service_stop", "service_restart", "service_reload", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all", "service_recovery_doctor"].includes(record.action) ||
+    !["service_start", "service_stop", "service_restart", "service_reload", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all", "service_recovery_doctor", "service_remove_retain_data"].includes(record.action) ||
     typeof record.status !== "string" || !["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "skipped", "unknown_after_crash"].includes(record.status) ||
     typeof record.phase !== "string" || !/^[a-z][a-z0-9_]{0,63}$/u.test(record.phase) ||
     typeof record.progress !== "number" || !Number.isInteger(record.progress) || record.progress < 0 || record.progress > 100 ||
