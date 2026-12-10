@@ -1,5 +1,6 @@
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
+import { buildConfigBackupsProjection, buildConfigDiffProjection, handleOperatorV2ConfigRestore, projectConfigDrift } from "./operator-v2-config-history.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
@@ -5725,6 +5726,67 @@ async function routeRequestWithoutMutationCoordination(
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const service = runtimeModel.registry.getById(serviceId);
       if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+      if (pathParts.length >= 7 && pathParts[5] === "config") {
+        const readPermission = () => {
+          if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+          if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+            throw new ApiError("permission_denied", 403, "Workspace read permission is required.");
+          }
+        };
+        const decodeRevisionId = () => {
+          try { return decodeURIComponent(pathParts[7] ?? ""); }
+          catch { throw new ApiError("not_found", 404, "The requested configuration revision is not available."); }
+        };
+        if (request.method === "GET" && pathParts.length === 7 && pathParts[6] === "backups") {
+          validateProjectionQuery(url.searchParams);
+          readPermission();
+          const value = await buildConfigBackupsProjection(service, config.workspaceRoot, url.searchParams, projectionBinding);
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+        if (request.method === "GET" && pathParts.length === 7 && pathParts[6] === "drift") {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Configuration drift queries are not supported.");
+          readPermission();
+          const value = projectConfigDrift(await projectionSource(buildServiceConfigDriftReport(service, runtimeModel.registry.list())));
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+        if (request.method === "GET" && pathParts.length === 9 && pathParts[6] === "backups" && pathParts[8] === "diff") {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Configuration diff queries are not supported.");
+          readPermission();
+          const value = await buildConfigDiffProjection(service, config.workspaceRoot, decodeRevisionId());
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+        if (request.method === "POST" && pathParts.length === 10 && pathParts[6] === "backups"
+            && pathParts[8] === "restore" && (pathParts[9] === "preview" || pathParts[9] === "execute")) {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Configuration restore queries are not supported.");
+          const actor = permissionActorFromRuntimeAuth(auth);
+          const policy = getServiceLifecycleActionPolicy("config")!;
+          const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+          if (!authorization) return;
+          assertMcpHostAllowed(request, config.mcpHttpIdentity);
+          assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+          const value = await handleOperatorV2ConfigRestore({
+            service, workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+            authorization, operationService: createDurableOperationService(config), actor: actor.id,
+            revisionId: decodeRevisionId(), body: await readJsonBody(request), executing: pathParts[9] === "execute",
+            enforceRestore: async confirmed => {
+              if (!actorHasPermission(actor, policy.permission)) throw new ApiError("permission_denied", 403, "Configuration permission is required.");
+              if (confirmed) await enforcePermission({ workspaceRoot: config.workspaceRoot, actor, ...policy, confirmed,
+                method: "POST", serviceId,
+                routeTemplate: "/api/operator/v2/services/:serviceId/config/backups/:revisionId/restore/execute",
+                subject: "config_restore" });
+            },
+          });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+      }
       if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "recovery") {
         validateProjectionQuery(url.searchParams);
         const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
