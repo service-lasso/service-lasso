@@ -6,12 +6,14 @@ import os from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
 import { createServer, request as httpRequest } from 'node:http';
+import { createHash } from 'node:crypto';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { startApiServer } from '../dist/server/index.js';
 import { getLifecycleState, resetLifecycleState } from '../dist/runtime/lifecycle/store.js';
 import { readAuditEvents } from '../dist/runtime/audit/store.js';
 import { operatorV2FleetBody, projectOperatorV2Recovery, buildOperatorV2FleetOperation } from '../dist/server/operator-v2-fleet.js';
-import { makeTempServicesRoot, writeExecutableFixtureService, ensureTestSecretsBrokerReady } from './test-helpers.js';
+import { makeTempServicesRoot, writeExecutableFixtureService, writeManifest, ensureTestSecretsBrokerReady } from './test-helpers.js';
+import { ZipArchive } from './helpers/zip-fixture.mjs';
 import { writeLocalOperatorAuthState, acknowledgeLocalOperatorFirstRun } from '../dist/runtime/auth/local-auth-store.js';
 import { requestLocalTuiSession } from '../dist/runtime/auth/local-tui-session.js';
 import { readPrivateJson, writePrivateJson } from '../dist/runtime/security/private-json.js';
@@ -396,5 +398,146 @@ test('#2100 service_reload is available only for a declared running action and e
     assert.equal(getLifecycleState('reload-fixture').actionHistory.filter(action => action === 'reload').length, 2);
   } finally {
     await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('#2109 v2 lifecycle start works alongside a supported service_reload capability', async () => {
+  resetLifecycleState();
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-start-compat-');
+  const restore = isolateRegistries(tempRoot);
+  let runtime;
+  try {
+    await writeExecutableFixtureService(servicesRoot, 'start-compat', {
+      autostart: false,
+      actions: {
+        reload: {
+          mode: 'command',
+          command: process.execPath,
+          args: ['runtime/reload-action.mjs'],
+          requiredState: 'running',
+          requiresConfirmation: true,
+          timeoutSeconds: 5,
+        },
+      },
+    });
+    runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'start-compat-generation', autostart: false });
+    const availability = await accepted(runtime, 'services/start-compat/lifecycle-availability');
+    assert.equal(availability.capabilities.length, 8);
+    assert.deepEqual(availability.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
+    const start = availability.capabilities.find(row => row.id === 'service_start');
+    assert.equal(start.availability.available, true);
+    const preview = await accepted(runtime, 'services/start-compat/preview', {
+      actionId: 'service_start', definitionRevision: availability.definitionRevision, expectedRevision: availability.definitionRevision,
+    });
+    assert.equal(preview.actionId, 'service_start');
+    assert.equal(preview.confirmation.required, true);
+    const request = execution(preview, 'start-compat-with-supported-reload');
+    const acceptance = await accepted(runtime, 'services/start-compat/execute', request);
+    const completed = await waitOperation(runtime, acceptance.operation.operationId);
+    assert.equal(completed.status, 'succeeded');
+    assert.equal(completed.actionId, 'service_start');
+    assert.equal(getLifecycleState('start-compat').running, true);
+    const running = await accepted(runtime, 'services/start-compat/lifecycle-availability');
+    assert.deepEqual(running.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: true, reasonCode: null });
+    assert.equal(running.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, running.definitionRevision);
+  } finally {
+    await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test('#2109 cancel of an in-flight guarded operation is acknowledged while its execute is held', async () => {
+  resetLifecycleState();
+  const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-cancel-in-flight-');
+  const restore = isolateRegistries(tempRoot);
+  const previousTestHooks = process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;
+  process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS = '1';
+  let runtime;
+  let releaseServer;
+  const held = [];
+  let claimReachedResolve;
+  const claimReached = new Promise(resolve => { claimReachedResolve = resolve; });
+  let releaseClaimResolve;
+  const claimGate = new Promise(resolve => { releaseClaimResolve = resolve; });
+  try {
+    const zip = new ZipArchive();
+    zip.addFile('runtime/cancel-fixture.mjs', Buffer.from('process.exit(0);\n', 'utf8'));
+    const archive = zip.toBuffer();
+    const digest = 'sha256:' + createHash('sha256').update(archive).digest('hex');
+    releaseServer = createServer((request, response) => {
+      const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+      if (url.pathname === '/repos/service-lasso/cancel-fixture/releases/latest') {
+        const base = `http://127.0.0.1:${releaseServer.address().port}`;
+        response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+          tag_name: '2026.12.3-test',
+          assets: [{ name: 'cancel-fixture.zip', browser_download_url: `${base}/downloads/cancel-fixture.zip`, size: archive.length, digest }],
+        }));
+        return;
+      }
+      if (url.pathname === '/downloads/cancel-fixture.zip') {
+        held.push(response);
+        return;
+      }
+      response.writeHead(404).end();
+    });
+    await new Promise(resolve => releaseServer.listen(0, '127.0.0.1', resolve));
+    const base = `http://127.0.0.1:${releaseServer.address().port}`;
+    await writeManifest(servicesRoot, 'cancel-in-flight', {
+      id: 'cancel-in-flight', name: 'Cancel In Flight', description: 'Held update download for cancellation.',
+      version: '2026.12.2-test',
+      artifact: {
+        kind: 'archive',
+        source: { type: 'github-release', repo: 'service-lasso/cancel-fixture', tag: '2026.12.2-test', api_base_url: base },
+        platforms: { default: { assetName: 'cancel-fixture.zip', archiveType: 'zip', command: 'node', args: ['runtime/cancel-fixture.mjs'] } },
+      },
+      updates: { enabled: true, mode: 'notify', track: 'latest' },
+    });
+    let operationId = null;
+    runtime = await startApiServer({
+      port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'cancel-in-flight-generation', autostart: false,
+      mcpPolicyTestHooks: {
+        afterDurableClaim: async operation => {
+          operationId = operation.operationId;
+          claimReachedResolve();
+          await claimGate;
+        },
+      },
+    });
+    const availability = await accepted(runtime, 'services/cancel-in-flight/lifecycle-availability');
+    const preview = await accepted(runtime, 'services/cancel-in-flight/preview', {
+      actionId: 'update_download', definitionRevision: availability.definitionRevision, expectedRevision: availability.definitionRevision,
+    });
+    assert.equal(preview.confirmation.required, true);
+    const executionRequest = call(runtime, 'services/cancel-in-flight/execute', execution(preview, 'cancel-in-flight-download'));
+    await Promise.race([
+      claimReached,
+      delay(5_000).then(() => { throw new Error('guarded execute never reached its durable claim'); }),
+    ]);
+    // The execute request is still held inside the coordinated mutation route.
+    const cancellation = await Promise.race([
+      call(runtime, `operations/${operationId}/cancel`, {}),
+      delay(6_000).then(() => { throw new Error('cancel was blocked behind the in-flight execute'); }),
+    ]);
+    assert.equal(cancellation.status, 200, JSON.stringify({ status: cancellation.status, error: cancellation.error }));
+    assert.equal(cancellation.data.operationId, operationId);
+    assert.equal(cancellation.data.status, 'requested');
+    releaseClaimResolve();
+    const acceptance = await executionRequest;
+    assert.equal(acceptance.status, 200, JSON.stringify({ status: acceptance.status, error: acceptance.error }));
+    const cancelled = await waitOperation(runtime, operationId);
+    assert.equal(cancelled.status, 'cancelled');
+    assert.equal(cancelled.outcome, 'cancelled');
+    assert.equal(cancelled.cancellationSupported, true);
+  } finally {
+    releaseClaimResolve();
+    for (const response of held) {
+      try { response.destroy(); } catch { /* already settled */ }
+    }
+    await runtime?.stop().catch(() => undefined);
+    if (releaseServer) await new Promise(resolve => releaseServer.close(resolve));
+    if (previousTestHooks === undefined) delete process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;
+    else process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS = previousTestHooks;
+    restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
   }
 });

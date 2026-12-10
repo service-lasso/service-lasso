@@ -243,6 +243,14 @@ Unit action/availability mapping is covered by
 and declared-action failure are covered by `tests/operator-v2-fleet.test.js`.
 Both run under `npm run test:v2`.
 
+Durable operation cancellation is acknowledged while a guarded execute is in
+flight. Cancel is exempt from the workspace-wide runtime mutation gate so it can
+reach the operation store, where its own cross-process lock and atomic write
+serialize it against the executing operation; the execute then observes the
+durable cancellation request and settles as `cancelled`. Conflict-free
+interleaving of an in-flight execute and `cancel` is covered by
+`tests/operator-v2-fleet.test.js`.
+
 ## Executable gates
 
 Core:
