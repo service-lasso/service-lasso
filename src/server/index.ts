@@ -5521,10 +5521,6 @@ async function routeRequestWithoutMutationCoordination(
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
         const actionAvailability: Record<string, { available: boolean; reasonCode: string | null }> = {};
         for (const [name, action] of Object.entries(durableLifecycleOperationActions)) {
-          // service_reload stays an explicit unsupported lifecycle capability for
-          // the v2 availability contract; its guarded preview/execute path is
-          // discovered through the action metadata rather than this list (#2109).
-          if (name === "reload") continue;
           try {
             await assertMcpGuardedActionAuthorization({
               workspaceRoot: config.workspaceRoot,
@@ -5541,7 +5537,6 @@ async function routeRequestWithoutMutationCoordination(
             };
           }
         }
-        actionAvailability.reload = { available: false, reasonCode: "unsupported_capability" };
         writeJson(response, 200, operatorV2Envelope(buildOperatorV2LifecycleAvailabilityFromActions(
           serviceId,
           revision,

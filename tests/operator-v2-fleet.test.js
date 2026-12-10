@@ -346,15 +346,12 @@ test('#2100 service_reload is available only for a declared running action and e
     runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'reload-generation', autostart: false });
 
     const stopped = await accepted(runtime, 'services/reload-fixture/lifecycle-availability');
-    // The lifecycle-availability contract keeps service_reload as an explicit
-    // unsupported capability (#2109) while the guarded preview/execute path
-    // below still performs a confirmed durable reload.
     assert.deepEqual(stopped.capabilities.find(row => row.id === 'service_reload').availability,
-      { supported: false, available: false, reasonCode: 'unsupported_capability' });
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
     assert.equal(stopped.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, null);
     const undeclared = await accepted(runtime, 'services/plain-fixture/lifecycle-availability');
     assert.deepEqual(undeclared.capabilities.find(row => row.id === 'service_reload').availability,
-      { supported: false, available: false, reasonCode: 'unsupported_capability' });
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
 
     const startPreview = await accepted(runtime, 'services/reload-fixture/preview', {
       actionId: 'service_start', definitionRevision: stopped.definitionRevision, expectedRevision: stopped.definitionRevision,
@@ -364,8 +361,8 @@ test('#2100 service_reload is available only for a declared running action and e
 
     const running = await accepted(runtime, 'services/reload-fixture/lifecycle-availability');
     assert.deepEqual(running.capabilities.find(row => row.id === 'service_reload').availability,
-      { supported: false, available: false, reasonCode: 'unsupported_capability' });
-    assert.equal(running.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, null);
+      { supported: true, available: true, reasonCode: null });
+    assert.equal(running.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, running.definitionRevision);
     const preview = await accepted(runtime, 'services/reload-fixture/preview', {
       actionId: 'service_reload', definitionRevision: running.definitionRevision, expectedRevision: running.definitionRevision,
     });
@@ -404,18 +401,30 @@ test('#2100 service_reload is available only for a declared running action and e
   }
 });
 
-test('#2109 v2 lifecycle start still works from the pre-#2101 availability contract', async () => {
+test('#2109 v2 lifecycle start works alongside a supported service_reload capability', async () => {
   resetLifecycleState();
   const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot('v2-start-compat-');
   const restore = isolateRegistries(tempRoot);
   let runtime;
   try {
-    await writeExecutableFixtureService(servicesRoot, 'start-compat', { autostart: false });
+    await writeExecutableFixtureService(servicesRoot, 'start-compat', {
+      autostart: false,
+      actions: {
+        reload: {
+          mode: 'command',
+          command: process.execPath,
+          args: ['runtime/reload-action.mjs'],
+          requiredState: 'running',
+          requiresConfirmation: true,
+          timeoutSeconds: 5,
+        },
+      },
+    });
     runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, runtimeGenerationId: 'start-compat-generation', autostart: false });
     const availability = await accepted(runtime, 'services/start-compat/lifecycle-availability');
     assert.equal(availability.capabilities.length, 8);
     assert.deepEqual(availability.capabilities.find(row => row.id === 'service_reload').availability,
-      { supported: false, available: false, reasonCode: 'unsupported_capability' });
+      { supported: true, available: false, reasonCode: 'dependency_blocked' });
     const start = availability.capabilities.find(row => row.id === 'service_start');
     assert.equal(start.availability.available, true);
     const preview = await accepted(runtime, 'services/start-compat/preview', {
@@ -423,12 +432,16 @@ test('#2109 v2 lifecycle start still works from the pre-#2101 availability contr
     });
     assert.equal(preview.actionId, 'service_start');
     assert.equal(preview.confirmation.required, true);
-    const request = execution(preview, 'start-compat-pre-2101-shape');
+    const request = execution(preview, 'start-compat-with-supported-reload');
     const acceptance = await accepted(runtime, 'services/start-compat/execute', request);
     const completed = await waitOperation(runtime, acceptance.operation.operationId);
     assert.equal(completed.status, 'succeeded');
     assert.equal(completed.actionId, 'service_start');
     assert.equal(getLifecycleState('start-compat').running, true);
+    const running = await accepted(runtime, 'services/start-compat/lifecycle-availability');
+    assert.deepEqual(running.capabilities.find(row => row.id === 'service_reload').availability,
+      { supported: true, available: true, reasonCode: null });
+    assert.equal(running.mutationBindings.find(row => row.actionId === 'service_reload').expectedRevision, running.definitionRevision);
   } finally {
     await runtime?.stop(); restore(); resetLifecycleState(); await rm(tempRoot, { recursive: true, force: true });
   }
