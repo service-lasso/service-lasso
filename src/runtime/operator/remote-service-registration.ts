@@ -12,11 +12,14 @@ import type { ServiceManifest } from "../../contracts/service.js";
 import type { DirectChildImporter } from "../release/staged-service-transfer.js";
 import { withCrossProcessFileLock } from "../security/cross-process-file-lock.js";
 
-export interface RemoteServiceRegistrationRequest {
+export interface ReleasedServiceSelection {
   repo: string;
   tag: string;
   expectedCommit: string;
   expectedManifestSha256: string;
+}
+
+export interface RemoteServiceRegistrationRequest extends ReleasedServiceSelection {
   idempotencyKey: string;
 }
 
@@ -127,6 +130,11 @@ function assertApprovedReleaseRepository(repo: string): void {
   }
 }
 
+/** Public allowlist projection: repository names only, never credentials. */
+export function listApprovedReleaseRepositories(): string[] {
+  return [...APPROVED_RELEASE_REPOSITORIES].sort();
+}
+
 export function serviceRegistrationOperationStorePath(workspaceRoot: string): string {
   return path.join(workspaceRoot, ".service-lasso", "operator", "service-registration-operations.json");
 }
@@ -216,7 +224,7 @@ async function withWorkspaceRegistrationLock<T>(workspaceRoot: string, action: (
   }
 }
 
-function assertApprovedReleaseManifest(manifest: ServiceManifest, request: RemoteServiceRegistrationRequest): void {
+function assertApprovedReleaseManifest(manifest: ServiceManifest, request: ReleasedServiceSelection): void {
   assertApprovedReleaseRepository(request.repo);
   const artifact = manifest.artifact;
   if (
@@ -231,7 +239,7 @@ function assertApprovedReleaseManifest(manifest: ServiceManifest, request: Remot
   }
 }
 
-async function resolveReleasedManifest(request: RemoteServiceRegistrationRequest): Promise<{ manifest: ServiceManifest; manifestBytes: string }> {
+async function resolveReleasedManifest(request: ReleasedServiceSelection): Promise<{ manifest: ServiceManifest; manifestBytes: string }> {
   const headers = githubHeaders();
   const tagRef = await fetch(`${TRUSTED_GITHUB_API_ORIGIN}/repos/${request.repo}/git/ref/tags/${encodeURIComponent(request.tag)}`, { headers });
   if (!tagRef.ok) throw new ApiError("release_provenance_unavailable", 503, "Release provenance could not be resolved.");
@@ -676,7 +684,6 @@ export function createStagedReleaseAssetImporter(input: { servicesRoot: string; 
           tag: claimed.releaseTag,
           expectedCommit: claimed.targetSha,
           expectedManifestSha256: claimed.manifestSha256,
-          idempotencyKey: "staged-importer-source-read",
         });
       } catch {
         return "unknown";
@@ -730,24 +737,74 @@ function equalBuffer(left: Uint8Array, right: Uint8Array): boolean {
   return left.byteLength === right.byteLength && left.every((value, index) => value === right[index]);
 }
 
-export function parseRemoteServiceRegistrationRequest(input: unknown): RemoteServiceRegistrationRequest {
-  if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError("invalid_body", 400, "Service registration body must be a JSON object.");
+export function parseReleasedServiceSelection(input: unknown): ReleasedServiceSelection {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError("invalid_body", 400, "Service registration selection must be a JSON object.");
   const candidate = input as Record<string, unknown>;
-  const allowed = new Set(["repo", "tag", "expectedCommit", "expectedManifestSha256", "idempotencyKey", "confirm"]);
-  if (Object.keys(candidate).some((key) => !allowed.has(key))) throw new ApiError("invalid_body", 400, "Service registration accepts only release identity, digest, idempotencyKey, and confirm.");
+  const allowed = new Set(["repo", "tag", "expectedCommit", "expectedManifestSha256"]);
+  if (Object.keys(candidate).some((key) => !allowed.has(key))) throw new ApiError("invalid_body", 400, "Service registration accepts only release identity and manifest digest.");
   if (typeof candidate.repo !== "string" || !REPO_PATTERN.test(candidate.repo)) throw new ApiError("invalid_repo", 400, '"repo" must be an owner/repository release reference.');
   assertApprovedReleaseRepository(candidate.repo);
   if (typeof candidate.tag !== "string" || !TAG_PATTERN.test(candidate.tag)) throw new ApiError("invalid_tag", 400, '"tag" must be a release tag.');
   if (typeof candidate.expectedCommit !== "string" || !COMMIT_PATTERN.test(candidate.expectedCommit)) throw new ApiError("invalid_expected_commit", 400, '"expectedCommit" must be a lowercase 40-character commit SHA.');
   if (typeof candidate.expectedManifestSha256 !== "string" || !SHA256_PATTERN.test(candidate.expectedManifestSha256)) throw new ApiError("invalid_expected_manifest_sha256", 400, '"expectedManifestSha256" must be a lowercase SHA-256 digest.');
+  return { repo: candidate.repo, tag: candidate.tag, expectedCommit: candidate.expectedCommit, expectedManifestSha256: candidate.expectedManifestSha256 };
+}
+
+export function parseRemoteServiceRegistrationRequest(input: unknown): RemoteServiceRegistrationRequest {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new ApiError("invalid_body", 400, "Service registration body must be a JSON object.");
+  const candidate = input as Record<string, unknown>;
+  const allowed = new Set(["repo", "tag", "expectedCommit", "expectedManifestSha256", "idempotencyKey", "confirm"]);
+  if (Object.keys(candidate).some((key) => !allowed.has(key))) throw new ApiError("invalid_body", 400, "Service registration accepts only release identity, digest, idempotencyKey, and confirm.");
+  const selection = parseReleasedServiceSelection({
+    repo: candidate.repo,
+    tag: candidate.tag,
+    expectedCommit: candidate.expectedCommit,
+    expectedManifestSha256: candidate.expectedManifestSha256,
+  });
   if (typeof candidate.idempotencyKey !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(candidate.idempotencyKey)) throw new ApiError("invalid_idempotency_key", 400, '"idempotencyKey" must be an opaque 8-128 character key.');
   if (candidate.confirm !== true) throw new ApiError("confirmation_required", 409, "Service registration requires explicit server-side confirmation.");
-  return { repo: candidate.repo, tag: candidate.tag, expectedCommit: candidate.expectedCommit, expectedManifestSha256: candidate.expectedManifestSha256, idempotencyKey: candidate.idempotencyKey };
+  return { ...selection, idempotencyKey: candidate.idempotencyKey };
+}
+
+export function releasedServiceRegistrationRequestFingerprint(selection: ReleasedServiceSelection): string {
+  return sha256(JSON.stringify({
+    repo: selection.repo,
+    tag: selection.tag,
+    expectedCommit: selection.expectedCommit,
+    expectedManifestSha256: selection.expectedManifestSha256,
+  }));
+}
+
+export function releasedServiceRegistrationOperationId(actorId: string, idempotencyKey: string): string {
+  return `sro_${sha256(`${actorId}\u0000${idempotencyKey}`).slice(0, 32)}`;
+}
+
+/**
+ * Non-mutating release verification shared by operator/v2 preview and the v1
+ * registration path. It resolves provenance and the manifest but never writes
+ * the services directory.
+ */
+export async function previewReleasedServiceRegistration(
+  selection: ReleasedServiceSelection,
+): Promise<{ serviceId: string; version: string | null }> {
+  const resolved = await resolveReleasedManifest(selection);
+  return { serviceId: resolved.manifest.id, version: resolved.manifest.version ?? null };
+}
+
+export async function findReleasedServiceRegistrationReplay(input: {
+  workspaceRoot: string;
+  actor: PermissionActor;
+  idempotencyKey: string;
+}): Promise<{ operation: RemoteServiceRegistrationOperation; requestFingerprint: string } | null> {
+  const operationId = releasedServiceRegistrationOperationId(input.actor.id, input.idempotencyKey);
+  const store = await readStore(input.workspaceRoot);
+  const existing = store.operations.find((operation) => operation.id === operationId && operation.actorId === input.actor.id);
+  return existing ? { operation: toPublicOperation(existing, true), requestFingerprint: existing.requestFingerprint } : null;
 }
 
 export async function registerReleasedService(input: { workspaceRoot: string; servicesRoot: string; actor: PermissionActor; request: RemoteServiceRegistrationRequest }): Promise<RemoteServiceRegistrationOperation> {
-  const requestFingerprint = sha256(JSON.stringify({ repo: input.request.repo, tag: input.request.tag, expectedCommit: input.request.expectedCommit, expectedManifestSha256: input.request.expectedManifestSha256 }));
-  const operationId = `sro_${sha256(`${input.actor.id}\u0000${input.request.idempotencyKey}`).slice(0, 32)}`;
+  const requestFingerprint = releasedServiceRegistrationRequestFingerprint(input.request);
+  const operationId = releasedServiceRegistrationOperationId(input.actor.id, input.request.idempotencyKey);
   return withWorkspaceRegistrationLock(input.workspaceRoot, async () => {
     const store = await readStore(input.workspaceRoot);
     const existing = store.operations.find((operation) => operation.id === operationId && operation.actorId === input.actor.id);
@@ -818,7 +875,7 @@ export interface StagedRegistrationOperationInput {
  */
 /** Mutates an already locked compatible v1 document; callers must persist it atomically. */
 export function claimStagedRegistrationInStore(store: PersistedOperationStore, input: StagedRegistrationOperationInput): RemoteServiceRegistrationOperation {
-  const operationId = `sro_${sha256(`${input.actorId}\u0000${input.idempotencyKey}`).slice(0, 32)}`;
+  const operationId = releasedServiceRegistrationOperationId(input.actorId, input.idempotencyKey);
   const existing = store.operations.find((candidate) => candidate.id === operationId && candidate.actorId === input.actorId);
   if (existing) {
     if (existing.requestFingerprint !== input.fingerprint || existing.staged?.workspaceId !== input.workspaceId) {

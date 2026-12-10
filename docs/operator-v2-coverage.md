@@ -354,6 +354,48 @@ without dispatching removal again. Removal tests run in the Core lane of
 `e2e:v2`, including real managed start/stop, confirmation, retention,
 projection disappearance and operation replay.
 
+## Released service registration
+
+Additive operator/v2 routes wrap the existing v1 released-service registration
+(`POST /api/runtime/actions/importService`). They are not advertised in the
+default discovery response, so released clients keep the byte-compatible
+contract.
+
+- `GET /api/operator/v2/register/availability` returns the registration
+  availability, the policy `expectedRevision`, and the public allowlist as
+  `[{repo}]`. Repository names only; no tokens, credentials or paths. An actor
+  without the v1 `service:configure` permission gets
+  `reasonCode: permission_denied` rather than a mutation attempt.
+- `POST /api/operator/v2/register/preview` accepts exactly
+  `{expectedRevision, repo, tag, expectedCommit, expectedManifestSha256}`. It
+  applies the same `owner/repo`, tag, 40-hex commit, 64-hex digest and
+  publisher-allowlist validation as v1, resolves the release provenance and
+  manifest without mutating the services directory, and returns a `planId`,
+  the selected release identity with `targetServiceId`, and a server-issued
+  confirmation id/phrase. The selection is stored server-side and bound to the
+  guarded plan; execute cannot supply a new selection.
+- `POST /api/operator/v2/register/execute` accepts exactly
+  `{planId, expectedRevision, idempotencyKey, confirmationId,
+  confirmationResponse}`. The confirmation is validated and consumed through
+  the same guarded confirmation machinery used by catalog install, with the
+  existing sensitive `service:configure` policy. Execute then runs the same
+  durable registration transaction as v1 (allowlist, release provenance,
+  manifest digest, checksum bindings and direct-child import) and returns
+  `{kind: "accepted", operation}`.
+
+Registration operations keep their v1 `sro_<32hex>` identity and durable store.
+`GET /api/operator/v2/operations/:operationId` projects them from that store,
+actor-scoped like `GET /api/operator/operations/:id`, into the v2 operation
+shape with `status`, `phase`, `outcome` and `serviceId`. Completed maps to
+`succeeded`, conflict to `failed`, and an unresolved interrupted outcome to
+`unknown_after_crash`. Exact idempotent retries return the same operation id.
+Missing or extra fields are `invalid_request` 400, a stale revision is
+`revision_conflict` 409, and a wrong or reused confirmation phrase is refused
+like catalog execute.
+
+Tests: `tests/operator-v2-register.test.js` and
+`tests/operator-v2-register-routes.test.js`, both part of `npm run test:v2`.
+
 ## Remaining non-v2 gaps
 
 - macOS privileged native helper/ConPTY lanes.
