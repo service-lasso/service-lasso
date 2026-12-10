@@ -1,5 +1,7 @@
 # Project Intent
 
+Development for TUI #192 adds [AC-P192](../specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md) for Broker metadata, catalog install, and local instance selection through operator v2.
+
 Development #2065 implements Phase 1 real operator/v2 projections and metadata CAS under [AC-P2065](../specs/operator-v2-selected/PROJECTION-AMENDMENT.md), retaining existing source stores and secret-free closed DTOs. No release or deployment is part of this slice.
 
 Development #2023 / AC-1994-14 pins the published TUI Details and Logs release
@@ -1826,3 +1828,28 @@ GitHub API quotas while retaining real released artifact and demo coverage.
 
 Development #2083 extends exact pinned @cli and @tui updates to existing
 immutable stable producer releases under SPEC-002 AC-4CG.2083.
+
+Development #2066 / TUI #191 adds confirmed durable operator/v2 runtime fleet
+actions and manifest-owned recovery doctor with actual redacted history, under
+SPEC-2066 FR-1 through FR-5. Each fleet action requires a fresh preview.
+
+Development #2089 / SPEC-2089 distributes current immutable GA CLI/TUI bytes with a closed stable-ga receipt matching pinned providers; protected candidate qualification stays separate.
+
+Development #2066 / TUI #190 adds authenticated real Security, MCP, Network,
+Installed and Routes read projections under SPEC-2066-admin-read-projections
+AP-1 through AP-8. Existing runtime sources and permission boundaries govern
+each closed page. Core #1973 owns telemetry.
+
+Core #1869 adds read-only operator/v2 managed terminal leases with explicit
+confirmed short-lived input authority, bounded output and real native proof.
+
+## Core #1543 operator v2 service removal
+
+[SPEC-1543](../specs/SPEC-1543-operator-v2-service-removal.md) defines the
+retain-data Core contract for removing a stopped service from active discovery.
+CLI and TUI adopt the contract separately through the operator v2 parity plan.
+
+Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
+from the existing runtime producer using the shared Admin read projection
+envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
+served stack uptime, restart, health history and check-sample contracts.

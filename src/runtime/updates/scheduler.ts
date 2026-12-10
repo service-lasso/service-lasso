@@ -1,4 +1,5 @@
 import type { DiscoveredService, ServiceUpdateMode } from "../../contracts/service.js";
+import { isServiceDetached } from "../lifecycle/store.js";
 import type { ServiceRegistry } from "../manager/ServiceRegistry.js";
 import { checkServiceUpdate } from "./check.js";
 import {
@@ -102,7 +103,7 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
   let timer: ReturnType<typeof setInterval> | null = null;
   let activeRun: Promise<void> | null = null;
 
-  async function inspectService(service: DiscoveredService, force: boolean): Promise<UpdateSchedulerEvent> {
+  async function inspectService(service: DiscoveredService, force: boolean, registry: ServiceRegistry): Promise<UpdateSchedulerEvent> {
     const mode = getMode(service);
     const currentTimeMs = now().getTime();
     const serviceId = service.manifest.id;
@@ -162,7 +163,7 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
         source: profile.source,
       });
       const result = await installServiceUpdateCandidate(service, {
-        registry: options.registry,
+        registry,
         now,
         workspaceRoot: options.workspaceRoot,
       });
@@ -185,11 +186,14 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
     }
   }
 
-  async function runOnce(runOptions: { force?: boolean } = {}): Promise<UpdateSchedulerEvent[]> {
+  async function inspectServices(registry: ServiceRegistry, force: boolean): Promise<UpdateSchedulerEvent[]> {
     const events: UpdateSchedulerEvent[] = [];
 
-    for (const service of options.registry.list()) {
-      const event = await inspectService(service, runOptions.force === true);
+    for (const service of registry.list()) {
+      if (isServiceDetached(service.serviceRoot)) {
+        continue;
+      }
+      const event = await inspectService(service, force, registry);
       events.push(event);
       if (options.workspaceRoot) {
         await emitInboxFromUpdateSchedulerEvent(options.workspaceRoot, event);
@@ -198,6 +202,8 @@ export function createRuntimeUpdateScheduler(options: RuntimeUpdateSchedulerOpti
 
     return events;
   }
+
+  const runOnce = ({ force = false }: { force?: boolean } = {}) => inspectServices(options.registry, force);
 
   return {
     start: () => {

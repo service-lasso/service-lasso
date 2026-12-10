@@ -1,7 +1,7 @@
-import { prepareCanonicalDemoOptions } from "./demo-canonical-root.mjs";
+import { prepareCanonicalDemoSmokeOptions } from "./demo-canonical-root.mjs";
 import { resolveDemoOptions, runDemoSmoke } from "./demo-instance-lib.mjs";
 
-const options = await prepareCanonicalDemoOptions(resolveDemoOptions(), { replace: true });
+const options = await prepareCanonicalDemoSmokeOptions(resolveDemoOptions());
 const result = await runDemoSmoke(options);
 
 console.log("[service-lasso demo] smoke passed");

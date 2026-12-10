@@ -88,7 +88,7 @@ test("AC-4BY.2 packaged Admin workflow binds exact checksum releases to three-OS
   assert.match(workflow, /repository: service-lasso\/lasso-serviceadmin/);
   assert.match(
     workflow,
-    /ADMIN_REVISION: "dda9f964fb131e4d0f75c788cc629a739e86e8c6"/,
+    /ADMIN_REVISION: "5af14528960f8709882a63cbe1b549aa9b82c0f2"/,
   );
   assert.match(
     workflow,
@@ -136,21 +136,21 @@ test("AC-4BY.2 packaged Admin workflow binds exact checksum releases to three-OS
     workflow,
     /test "\$admin_revision" = "\$ADMIN_HARNESS_REVISION"/,
   );
-  assert.match(workflow, /ADMIN_RELEASE_TAG: "2026\.11\.2-dda9f96"/);
+  assert.match(workflow, /ADMIN_RELEASE_TAG: "2026\.12\.10-5af1452"/);
   assert.match(workflow, /BROKER_RELEASE_TAG: "2026\.10\.15-3590178"/);
   assert.match(
     workflow,
     /BROKER_REVISION: "35901785afe832eb21ba071cc2c4882c7fbbb13b"/,
   );
-  assert.equal(ADMIN_RELEASE.id, "431358857");
-  assert.equal(ADMIN_RELEASE.revision, "dda9f964fb131e4d0f75c788cc629a739e86e8c6");
+  assert.equal(ADMIN_RELEASE.id, "476153323");
+  assert.equal(ADMIN_RELEASE.revision, "5af14528960f8709882a63cbe1b549aa9b82c0f2");
   assert.equal(ADMIN_HARNESS_REVISION, "f05a704c36b70e61ac98ea84e128398d3114b5a9");
   assert.equal(BROKER_RELEASE.revision, "35901785afe832eb21ba071cc2c4882c7fbbb13b");
 
   for (const digest of [
-    "9e5504e0c10ae8ff4a571176b1fafaf60c16478e5126bfcbf903c6156b6b451e",
-    "051f904a36fcec92c5e120a3aad28842c2dc02ccd0c4de448fd160f4134f1642",
-    "9572cf85de4b6d9c62b9e533088cd0012c967d4cb064260a6913ad86f4801af3",
+    "d7cc882d7f051921b1c56dfe73c102044d062f97224d6446fb0d29ceb98f7999",
+    "5f26655d31966a78e15cbad87d08a4964cdeb8c1c11e5cf433fc189bc0c82227",
+    "84afd3f69aff3ba4de9f502686e6ce21cd0da54c81c9b01d8d264bd4b8551f81",
     "0be11e53feb902871c407bd4bed7f557ec5aa11b52e769e703f9f7555350c852",
     "5827a621bca6173d2d578e1acf9a4f074fc836bc5c89e73a15aedbf259124614",
     "bfb5cf5a3f80964dbc947f84d6129c3b1d6caa39effe9af49c0090ba2c509a23",

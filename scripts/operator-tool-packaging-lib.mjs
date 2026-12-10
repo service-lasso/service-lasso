@@ -45,34 +45,140 @@ function browserAssetUrl(release, name) {
   return `https://github.com/${release.repository}/releases/download/${release.tag}/${name}`;
 }
 
-// Historical mutable distribution records. They remain unchanged for custody;
-// only exact historical-catalog distribution admission is allowed; protected qualification rejects them.
-export const CURRENT_TUI_RELEASE = {
-  repository: "service-lasso/service-lasso-tui",
-  tag: "candidate-2026.9.30-0fa84ce",
-  targetCommit: "0fa84ce38630e7f5b0066d2aaa103c55b0485c06",
-  checksumManifest: { name: "SHA256SUMS.txt", sha256: "9b755ee6eb1929ccc5aeeb8ef0cffa3fac00c55d4c8c264baec28ffe5de58a04" },
-  candidateManifest: { name: "candidate-manifest.json", sha256: "912cc766c470acd6198cb937dd8362b46608888963170d6f6123bc8152ade63b" },
-  assets: [
-    { platform: "win32-amd64", name: "service-lasso-tui-2026.9.30-0fa84ce-win32-amd64.zip", sha256: "ca8028e98658e7b3caddcf2bebaa4008cbe99cf43973b03d5f8086950c680f55" },
-    { platform: "linux-amd64", name: "service-lasso-tui-2026.9.30-0fa84ce-linux-amd64.tar.gz", sha256: "ac915703ca0cd541073cf606bffd0f90947119032d4a6feae368bf603ff8bad7" },
-    { platform: "darwin-amd64", name: "service-lasso-tui-2026.9.30-0fa84ce-darwin-amd64.tar.gz", sha256: "281dcc8e854ecf96ae1e0b0cdc54a7f6882722627e8b68338bb182cb4445bc78" },
-    { platform: "darwin-arm64", name: "service-lasso-tui-2026.9.30-0fa84ce-darwin-arm64.tar.gz", sha256: "7bbda2d3b29961d6cc9726d290b21219fa4dde392db0b01b75e71939811c7af1" },
-  ],
-};
+// Reviewed immutable GA distribution pins. Update together with @cli/@tui.
+// Historical records below remain unchanged for custody.
+export const CURRENT_TUI_RELEASE = freezeCatalog({
+  "receiptKind": "stable-ga",
+  "repository": "service-lasso/service-lasso-tui",
+  "tag": "2026.12.10-59b1a9b",
+  "version": "2026.12.10-59b1a9b",
+  "targetCommit": "59b1a9bff3c0b873c1a74629ae0b41664d0009b4",
+  "releaseId": 476305238,
+  "assets": [
+    {
+      "name": "service-lasso-tui-2026.12.10-59b1a9b-darwin-amd64.tar.gz",
+      "sha256": "a32f2b1f62595b18a8581608f368e13afa96e0702d21dbd109811be63ac67519",
+      "size": 3862578,
+      "id": 859195230,
+      "platform": "darwin-amd64"
+    },
+    {
+      "name": "service-lasso-tui-2026.12.10-59b1a9b-darwin-arm64.tar.gz",
+      "sha256": "5fcdaccd42d5b60f4a38be4377c630a6c860a3194f4cfd22771354deee3d3dea",
+      "size": 3575273,
+      "id": 859195229,
+      "platform": "darwin-arm64"
+    },
+    {
+      "name": "service-lasso-tui-2026.12.10-59b1a9b-linux-amd64.tar.gz",
+      "sha256": "f6d7779a94f3ee505447a1e0948684d5b2f3c7725cc9fe0fa8642de87269d00e",
+      "size": 3817730,
+      "id": 859195232,
+      "platform": "linux-amd64"
+    },
+    {
+      "name": "service-lasso-tui-2026.12.10-59b1a9b-linux-arm64.tar.gz",
+      "sha256": "81c006a8fa360fda8b9d57d565956020a65faa6305059420529e009cd90a2ac5",
+      "size": 3447816,
+      "id": 859195231,
+      "platform": "linux-arm64"
+    },
+    {
+      "name": "service-lasso-tui-2026.12.10-59b1a9b-win32-amd64.zip",
+      "sha256": "9100099da73d94f38998a8f8811525c0151e18954f8f41cef6b681e7b7215622",
+      "size": 3914869,
+      "id": 859195226,
+      "platform": "win32-amd64"
+    },
+    {
+      "name": "service.json",
+      "sha256": "a62878efe24d9ae4b9734cc077ee84d238aa9b3abdcd2865e266fa59f0f18a02",
+      "size": 4212,
+      "id": 859195227
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "sha256": "2f95ee1be2b599d6aa44311ed2c162eb4af592b668493b605316880a4aee7b20",
+      "size": 688,
+      "id": 859195228
+    }
+  ]
+});
 
-export const CURRENT_CLI_RELEASE = {
-  repository: "service-lasso/service-lasso-cli",
-  tag: "cli-v0.1.0-dev.24d756e-candidate-24d756e",
-  version: "0.1.0-dev.24d756e",
-  targetCommit: "24d756e3706ae06cb4858562ddd6824b1e21d886",
-  asset: { name: "service-lassoctl-0.1.0-dev.24d756e.tgz", sha256: "2e9f675b1399e5f97c284ca61d508b2f70304de7aa211afcf588e9420dc47e26" },
-  checksumManifest: { name: "SHA256SUMS.txt", sha256: "d8f79fa36307e5369bb452026d2b555de72c4b4121d98a0f5ff1a56d2e74f261" },
-  candidateManifest: { name: "candidate.json", sha256: "6bfd8c776fb936b0bee3921fbbbe7ea7c820a3201f9361d8f64957f3f5ba1530" },
-  supportedPlatforms: ["win32", "linux", "darwin"],
-};
+export const CURRENT_CLI_RELEASE = freezeCatalog({
+  "receiptKind": "stable-ga",
+  "repository": "service-lasso/service-lasso-cli",
+  "tag": "2026.12.10-4a3ee47",
+  "version": "2026.12.10-4a3ee47",
+  "targetCommit": "4a3ee479ee2c4e034039da9573c8fbcf2da4b55f",
+  "releaseId": 476202116,
+  "assets": [
+    {
+      "name": "service-lasso-cli-node22.tar.gz",
+      "sha256": "7d85439ca1943a9b6295cd6ed8d7c0f068ee2a64064fdd548a2aaa1960cbf0ab",
+      "size": 33726,
+      "id": 858779470,
+      "platform": "portable"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-darwin-arm64.tar.gz",
+      "sha256": "e5f251ed7952ba01fda3652932f27bbacd083a73a527ebdb0ec87b89b529c8cb",
+      "size": 37071203,
+      "id": 858779492,
+      "platform": "darwin-arm64"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-darwin-x64.tar.gz",
+      "sha256": "75fdc63981c833165f512591f2d5030b7337b81c7479dcf6783b5ad389f51651",
+      "size": 38290599,
+      "id": 858779482,
+      "platform": "darwin-x64"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-linux-arm64.tar.gz",
+      "sha256": "801028e3f81fbe819fc5d1bd1cbc7406e4ace13b8b436c14b3d0710710da038c",
+      "size": 41801164,
+      "id": 858779472,
+      "platform": "linux-arm64"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
+      "sha256": "3636327727c72e8eb0ce15565729e2d0b8392f03cbc1c14cadaea0433296498e",
+      "size": 41888025,
+      "id": 858779477,
+      "platform": "linux-x64"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip",
+      "sha256": "69cdaa5fa90118e08c042a18d620df068e34ec09303ab2a28cccceccb9eb018c",
+      "size": 32153515,
+      "id": 858779468,
+      "platform": "win32-x64"
+    },
+    {
+      "name": "service-lassoctl-2026.12.10-4a3ee47-win32-arm64.zip",
+      "sha256": "71a86d03edd91bf52c9d2f643c44ecbd2fc86760e9a48eec4787993eb2774f64",
+      "size": 27841056,
+      "id": 858779469,
+      "platform": "win32-arm64"
+    },
+    {
+      "name": "service.json",
+      "sha256": "30c4cbf03d200bc903cb630b141a7f29bd21f2040afaf7ca1d21796a33725182",
+      "size": 4720,
+      "id": 858779485
+    },
+    {
+      "name": "SHA256SUMS.txt",
+      "sha256": "399ebd1c6f606c0c2aa0797f4a68bc8ab6b7927e81f5f0b504d74650813d5b29",
+      "size": 893,
+      "id": 858779467
+    }
+  ]
+});
 
 export function assertExactToolRelease(release, { retained = false } = {}) {
+  if (release?.receiptKind === "stable-ga") return assertStablePin(release, "tui");
   if (release?.repository !== "service-lasso/service-lasso-tui" || !/^candidate-[0-9]{4}\.[0-9]{1,2}\.[0-9]{1,2}-[a-f0-9]{7}$/u.test(release.tag) || !/^[a-f0-9]{40}$/u.test(release.targetCommit) || !release.tag.endsWith(`-${release.targetCommit.slice(0, 7)}`)) throw new Error("operator tool release identity is incomplete");
   if (release.checksumManifest?.name !== "SHA256SUMS.txt" || !/^[a-f0-9]{64}$/u.test(release.checksumManifest.sha256) || release.candidateManifest?.name !== "candidate-manifest.json" || !/^[a-f0-9]{64}$/u.test(release.candidateManifest.sha256)) throw new Error("operator tool checksum manifest is invalid");
   const names = new Set();
@@ -104,11 +210,12 @@ function pairArchiveAsset(asset) {
 }
 
 export function assertExactCliRelease(release) {
+  if (release?.receiptKind === "stable-ga") return assertStablePin(release, "cli");
   if (!Array.isArray(release?.supportedPlatforms) || release.supportedPlatforms.length !== 3 || !["win32", "linux", "darwin"].every((platform) => release.supportedPlatforms.includes(platform)) || new Set(release.supportedPlatforms).size !== release.supportedPlatforms.length) throw new Error("CLI supported platform inventory is invalid");
   if (release?.repository !== "service-lasso/service-lasso-cli" || !/^cli-v[0-9A-Za-z.-]+-candidate-[a-f0-9]{7,}$/u.test(release.tag) || !/^[0-9A-Za-z.-]+$/u.test(release.version) || !/^[a-f0-9]{40}$/u.test(release.targetCommit) || release.asset?.name !== `service-lassoctl-${release.version}.tgz` || !/^[a-f0-9]{64}$/u.test(release.asset?.sha256) || release.checksumManifest?.name !== "SHA256SUMS.txt" || !/^[a-f0-9]{64}$/u.test(release.checksumManifest?.sha256) || release.candidateManifest?.name !== "candidate.json" || !/^[a-f0-9]{64}$/u.test(release.candidateManifest?.sha256)) throw new Error("CLI release identity is invalid");
 }
 
-const HISTORICAL_TUI_RELEASE = {
+export const HISTORICAL_TUI_RELEASE = {
   repository: "service-lasso/service-lasso-tui",
   tag: "candidate-2026.9.30-0fa84ce",
   targetCommit: "0fa84ce38630e7f5b0066d2aaa103c55b0485c06",
@@ -122,7 +229,7 @@ const HISTORICAL_TUI_RELEASE = {
   ],
 };
 
-const HISTORICAL_CLI_RELEASE = {
+export const HISTORICAL_CLI_RELEASE = {
   repository: "service-lasso/service-lasso-cli",
   tag: "cli-v0.1.0-dev.24d756e-candidate-24d756e",
   version: "0.1.0-dev.24d756e",
@@ -336,7 +443,8 @@ async function assertGitHubRelease(fetchImpl, release, expectedAssets, releaseMe
   return actual;
 }
 
-export async function stageOperatorTools({ artifactRoot, fetchImpl = fetch, release = CURRENT_TUI_RELEASE, cliRelease = CURRENT_CLI_RELEASE, releaseMetadataToken, scope } = {}) {
+export async function stageOperatorTools({ artifactRoot, fetchImpl = fetch, release = CURRENT_TUI_RELEASE, cliRelease = release?.receiptKind === "stable-ga" || CURRENT_CLI_RELEASE.receiptKind !== "stable-ga" ? CURRENT_CLI_RELEASE : HISTORICAL_CLI_RELEASE, releaseMetadataToken, scope, repoRoot } = {}) {
+  if (!scope && (release?.receiptKind === "stable-ga" || cliRelease?.receiptKind === "stable-ga")) return stageStableOperatorTools({ artifactRoot, fetchImpl, release, cliRelease, releaseMetadataToken, repoRoot });
   if (scope) { assertScope(scope); if (!SCOPED_TOOL_RELEASES.cli || !SCOPED_TOOL_RELEASES.tui) throw new Error("source-approved scoped tool catalogs remain empty until actual publication pins-only admission"); release = { ...SCOPED_TOOL_RELEASES.tui, scope }; cliRelease = { ...SCOPED_TOOL_RELEASES.cli, scope }; }
 	await mkdir(path.join(artifactRoot, "operator-tools"), { recursive: true });
   const assets = [];
@@ -447,6 +555,7 @@ export async function verifyRetainedOperatorTools({ artifactRoot, requireProtect
 export async function validateRetainedOperatorToolBytes({ artifactRoot } = {}) {
   const manifestBytes = await readRetainedBytes(artifactRoot, "operator-tools/manifest.json");
   const manifest = parseCandidateManifest(manifestBytes, "operator tools");
+  if (manifest.schemaVersion === "service-lasso.operator-tools.v4") return validateStableOperatorTools(artifactRoot, manifest);
   if (manifest.schemaVersion === "service-lasso.operator-tools.v3") { closed(manifest, ["schemaVersion", "scope", "tools"], "operator3"); assertScope(manifest.scope); }
   if (!["service-lasso.operator-tools.v2", "service-lasso.operator-tools.v3"].includes(manifest.schemaVersion) || !Array.isArray(manifest.tools) || manifest.tools.length !== 2) throw new Error("operator tools manifest is invalid");
   const tools = new Map(manifest.tools.map((tool) => [tool?.command, tool]));
@@ -506,4 +615,113 @@ export async function validateRetainedOperatorToolBytes({ artifactRoot } = {}) {
     if (asset.members) assertCoreNativeOwnerAsset(pairArchiveAsset(asset), bytes);
   }
   return { manifest, tuiAssets: tui.assets.map((asset) => asset.relativePath), cliAssets: cli.assets.map((asset) => asset.relativePath) };
+}
+
+// Stable distribution is a separate closed authority. It cannot enter the
+// protected candidate/v3 path or obtain authority from a retained declaration.
+function freezeCatalog(value) {
+  for (const member of Object.values(value)) if (member && typeof member === "object") freezeCatalog(member);
+  return Object.freeze(value);
+}
+function stablePin(kind) { return kind === "cli" ? CURRENT_CLI_RELEASE : CURRENT_TUI_RELEASE; }
+function assertStablePin(release, kind) {
+  const pin = stablePin(kind);
+  if (!release || JSON.stringify(release) !== JSON.stringify(pin) || pin.receiptKind !== "stable-ga" ||
+      !/^\d{4}\.\d{1,2}\.\d{1,2}-[a-f0-9]{7}$/u.test(pin.tag) || pin.version !== pin.tag ||
+      !/^[a-f0-9]{40}$/u.test(pin.targetCommit) || !pin.tag.endsWith(`-${pin.targetCommit.slice(0, 7)}`)) throw new Error("stable GA source catalog identity differs");
+}
+function stableTool(pin, kind) {
+  const command = kind === "cli" ? "service-lassoctl" : "service-lasso-tui";
+  const retained = asset => ({ ...asset, relativePath: path.posix.join("operator-tools", command, asset.name) });
+  const archives = pin.assets.filter(asset => asset.platform).map(retained);
+  return { command, status: "available", receiptKind: "stable-ga", mode: kind === "cli" ? "caller-invoked" : "caller-attached-terminal",
+    repository: pin.repository, tag: pin.tag, version: pin.version, targetCommit: pin.targetCommit, releaseId: pin.releaseId,
+    assets: archives, checksumManifest: retained(pin.assets.find(asset => asset.name === "SHA256SUMS.txt")),
+    serviceManifest: retained(pin.assets.find(asset => asset.name === "service.json")),
+    ...(kind === "cli" ? { asset: { ...pin.assets.find(asset => asset.platform === "portable") }, supportedPlatforms: ["win32", "linux", "darwin"] } : {}) };
+}
+function stableManifest() {
+  return { schemaVersion: "service-lasso.operator-tools.v4", tools: [stableTool(CURRENT_CLI_RELEASE, "cli"), stableTool(CURRENT_TUI_RELEASE, "tui")] };
+}
+function assertStableService(bytes, pin, kind) {
+  const service = parseStrictJson(bytes, "stable GA service manifest");
+  if (service.id !== `@${kind}` || service.role !== "provider" || service.autostart !== false || service.version !== pin.version ||
+      service.artifact?.source?.type !== "github-release" || service.artifact.source.repo !== pin.repository || service.artifact.source.tag !== pin.tag) throw new Error("stable GA service manifest identity differs");
+  const platforms = Object.entries(service.artifact.platforms ?? {});
+  const archives = pin.assets.filter(asset => asset.platform && asset.platform !== "portable");
+  if (platforms.length !== archives.length || platforms.some(([platform, asset]) => {
+    const normalized = kind === "tui" ? platform.replace("x64", "amd64") : platform;
+    const match = archives.find(row => row.platform === normalized);
+    return !match || asset.assetName !== match.name || asset.sha256 !== match.sha256 || asset.assetUrl !== browserAssetUrl(pin, match.name) ||
+      asset.command !== (platform.startsWith("win32-") ? `./${kind === "cli" ? "service-lassoctl" : "service-lasso-tui"}.exe` : `./${kind === "cli" ? "service-lassoctl" : "service-lasso-tui"}`);
+  })) throw new Error("stable GA service manifest platform inventory differs");
+}
+export async function assertStableProviderPins(repoRoot) {
+  for (const kind of ["cli", "tui"]) {
+    const pin = stablePin(kind);
+    const service = parseStrictJson(await readFile(path.join(repoRoot, "services", `@${kind}`, "service.json")), "Core provider pin");
+    if (service.id !== `@${kind}` || service.role !== "provider" || service.enabled !== true || service.version !== pin.version ||
+        service.artifact?.source?.type !== "github-release" || service.artifact.source.repo !== pin.repository || service.artifact.source.tag !== pin.tag) throw new Error("Core provider and stable GA catalog pins differ");
+    const platforms = Object.entries(service.artifact.platforms ?? {});
+    if (!platforms.length) throw new Error("Core provider platform pins are empty");
+    for (const [platform, asset] of platforms) {
+      const normalized = kind === "tui" ? platform.replace("x64", "amd64") : platform;
+      const expected = pin.assets.find(row => row.platform === normalized);
+      if (!expected || asset.assetName !== expected.name || asset.sha256 !== expected.sha256 || asset.assetUrl !== browserAssetUrl(pin, expected.name) ||
+          asset.archiveType !== (platform.startsWith("win32-") ? "zip" : "tar.gz") ||
+          asset.command !== `./${kind === "cli" ? "service-lassoctl" : "service-lasso-tui"}${platform.startsWith("win32-") ? ".exe" : ""}`) throw new Error("Core provider and stable GA platform pins differ");
+    }
+  }
+}
+async function stageStableOperatorTools({ artifactRoot, fetchImpl, release, cliRelease, releaseMetadataToken, repoRoot }) {
+  assertStablePin(release, "tui"); assertStablePin(cliRelease, "cli");
+  if (repoRoot) await assertStableProviderPins(repoRoot);
+  for (const [kind, pin] of [["cli", cliRelease], ["tui", release]]) {
+    const metadata = await readGitHubToolMetadata(fetchImpl, pin, `/releases/tags/${pin.tag}`, releaseMetadataToken);
+    if (metadata.id !== pin.releaseId || metadata.tag_name !== pin.tag || metadata.target_commitish !== pin.targetCommit || metadata.immutable !== true || metadata.draft !== false || metadata.prerelease !== false ||
+        !Array.isArray(metadata.assets) || metadata.assets.length !== pin.assets.length || new Set(metadata.assets.map(asset => asset.name)).size !== pin.assets.length ||
+        pin.assets.some(asset => {
+          const row = metadata.assets.find(item => item.name === asset.name);
+          return !row || row.id !== asset.id || row.size !== asset.size || row.digest !== `sha256:${asset.sha256}` || row.url !== `https://api.github.com/repos/${pin.repository}/releases/assets/${asset.id}` || row.browser_download_url !== browserAssetUrl(pin, asset.name);
+        })) throw new Error("stable GA immutable publication identity or inventory differs");
+    await assertGitHubToolTag(fetchImpl, pin, releaseMetadataToken);
+    const held = new Map();
+    for (const asset of pin.assets) {
+      const bytes = await downloadExact(fetchImpl, browserAssetUrl(pin, asset.name), asset.sha256, true);
+      if (bytes.length !== asset.size) throw new Error("stable GA asset size differs");
+      held.set(asset.name, bytes);
+    }
+    assertChecksumManifest(held.get("SHA256SUMS.txt"), pin.assets.filter(asset => asset.name !== "SHA256SUMS.txt"));
+    assertStableService(held.get("service.json"), pin, kind);
+    const tool = stableTool(pin, kind);
+    const root = path.join(artifactRoot, "operator-tools", tool.command);
+    await mkdir(root, { recursive: true });
+    for (const [name, bytes] of held) await writeFile(path.join(root, name), bytes);
+  }
+  const manifest = stableManifest();
+  await writeFile(path.join(artifactRoot, "operator-tools", "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+  await validateStableOperatorTools(artifactRoot, manifest);
+  return manifest;
+}
+async function validateStableOperatorTools(artifactRoot, manifest) {
+  // Exact source-owned receipt comparison rejects unknown fields, alternate
+  // paths, reordered/missing/extra assets, forged authority and mixed kinds.
+  if (JSON.stringify(manifest) !== JSON.stringify(stableManifest())) throw new Error("stable GA retained closed source catalog identity differs");
+  const entries = await readdir(path.join(artifactRoot, "operator-tools"), { withFileTypes: true });
+  if (entries.length !== 3 || entries.some(entry => entry.name === "manifest.json" ? !entry.isFile() : !["service-lassoctl", "service-lasso-tui"].includes(entry.name) || !entry.isDirectory())) throw new Error("stable GA root inventory differs");
+  for (const [kind, tool] of [["cli", manifest.tools[0]], ["tui", manifest.tools[1]]]) {
+    const pin = stablePin(kind);
+    const refs = [...tool.assets, tool.checksumManifest, tool.serviceManifest];
+    const directoryEntries = await readdir(path.join(artifactRoot, "operator-tools", tool.command), { withFileTypes: true });
+    if (directoryEntries.length !== refs.length || directoryEntries.some(entry => !entry.isFile() || !refs.some(asset => asset.name === entry.name))) throw new Error("stable GA retained inventory differs");
+    const held = new Map();
+    for (const asset of refs) {
+      const bytes = await readRetainedBytes(artifactRoot, asset.relativePath);
+      if (bytes.length !== asset.size || digest(bytes) !== asset.sha256) throw new Error("stable GA retained asset checksum or size differs");
+      held.set(asset.name, bytes);
+    }
+    assertChecksumManifest(held.get("SHA256SUMS.txt"), pin.assets.filter(asset => asset.name !== "SHA256SUMS.txt"));
+    assertStableService(held.get("service.json"), pin, kind);
+  }
+  return { manifest, tuiAssets: manifest.tools[1].assets.map(asset => asset.relativePath), cliAssets: manifest.tools[0].assets.map(asset => asset.relativePath) };
 }

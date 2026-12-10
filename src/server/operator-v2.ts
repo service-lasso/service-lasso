@@ -361,19 +361,6 @@ export function buildOperatorV2LifecycleAvailabilityReady(
     availability: OperatorV2Availability;
   }> = [];
   for (const id of MUTATION_CAPABILITIES) {
-    if (id === "service_reload") {
-      const reloadAvailability = unsupported();
-      capabilities.push({
-        id,
-        availability: reloadAvailability,
-        requiredProfile: "operator",
-        requiredScopes: READ_SCOPES,
-        confirmationPolicy: "required",
-        bindingRequirements: [],
-      });
-      mutationBindings.push({ actionId: id, expectedRevision: null, availability: reloadAvailability });
-      continue;
-    }
     const mutationAvailability = available();
     capabilities.push({
       id,
@@ -406,6 +393,8 @@ const operatorV2EffectsByAction: Record<string, string[]> = {
   service_start: ["start_runtime"],
   service_stop: ["stop_runtime"],
   service_restart: ["restart_runtime"],
+  service_reload: ["reload_runtime"],
+  service_recovery_doctor: ["run_recovery_doctor"],
   update_check: ["check_update"],
   update_download: ["download_update"],
   update_install: ["install_update"],
@@ -464,9 +453,11 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
     service_start: "service_start",
     service_stop: "service_stop",
     service_restart: "service_restart",
+    service_reload: "service_reload",
     update_check: "update_check",
     update_download: "update_download",
     setup_step_run: "setup_step_run",
+    service_recovery_doctor: "service_recovery_doctor",
   };
   return actions[actionId] ?? null;
 }
@@ -483,9 +474,11 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "service-start": true,
     "service-stop": true,
     "service-restart": true,
+    "service-reload": true,
     "update-check": true,
     "update-download": true,
     "setup-step-run": true,
+    "service-recovery-doctor": true,
   } ? actionId.replaceAll("-", "_") : null;
 }
 
@@ -513,19 +506,6 @@ export function buildOperatorV2LifecycleAvailabilityFromActions(
     availability: OperatorV2Availability;
   }> = [];
   for (const [id, action] of ids) {
-    if (id === "service_reload") {
-      const reloadAvailability = unsupported();
-      capabilities.push({
-        id,
-        availability: reloadAvailability,
-        requiredProfile: "operator",
-        requiredScopes: READ_SCOPES,
-        confirmationPolicy: "required",
-        bindingRequirements: [],
-      });
-      mutationBindings.push({ actionId: id, expectedRevision: null, availability: reloadAvailability });
-      continue;
-    }
     const result = actions[action] ?? { available: false, reasonCode: "dependency_blocked" };
     const reason = result.available
       ? null

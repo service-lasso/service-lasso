@@ -382,20 +382,48 @@ and CLI harnesses use).
 Do these in the same session only if Phases 1–4 are merged and there is
 time. Otherwise leave the issues open and ship Phase 6.
 
-- [ ] TUI **#188** themes and high contrast.
-- [ ] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes:
-      one PR per screen, and only once the Core route is real (may need new
-      Core v2 projections; #1973 covers remaining telemetry).
-- [ ] TUI **#191** / Core: v2 availability/preview/execute for start-all,
-      stop-all and recovery, or keep them out of the TUI. Resolve design
-      §13 Q4 (`restartAll`) in the TUI docs.
-- [ ] TUI **#189** / Core **#1869**: terminal attach. Needs a v2 contract
-      or an explicit decision to admit the v1 terminal routes. Read-only
-      default; input behind an explicit switch.
-- [ ] TUI **#192** Phase 4 backlog: Secrets Broker read-only (no reveal),
-      catalog install only through a v2 durable operation, instance picker
-      only if Core exposes a registry route.
-- [ ] CLI / Core **#1543** when a safe removal contract exists.
+- [x] TUI **#188** themes and high contrast landed in [TUI #209](https://github.com/service-lasso/service-lasso-tui/pull/209)
+      (Windows-safe permission and golden checks).
+- [x] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes
+      against the source-backed Core v2 projections landed in
+      [TUI #206](https://github.com/service-lasso/service-lasso-tui/pull/206) (five screens, accepted as one PR) and
+      [TUI #207](https://github.com/service-lasso/service-lasso-tui/pull/207) (Telemetry).
+- [x] Core **#1973** Read-only telemetry projection landed in
+      [Core #2097](https://github.com/service-lasso/service-lasso/pull/2097). The Core v2 product suite exercises
+      `GET /api/operator/v2/telemetry` against the runtime producer with
+      diagnostic authorization, redaction and passive dry-run reads.
+- [x] TUI **#191** / Core confirmed durable start-all, stop-all and recovery
+      landed in [Core #2094](https://github.com/service-lasso/service-lasso/pull/2094)
+      and [TUI #204](https://github.com/service-lasso/service-lasso-tui/pull/204).
+      Design §13 Q4 resolves restart-all as separately previewed and confirmed
+      stop-all and start-all. Exact merged Linux, macOS and Windows ConPTY
+      [TUI E2E passed](https://github.com/service-lasso/service-lasso-tui/actions/runs/47764610926).
+- [x] TUI **#189** / Core **#1869** terminal attachment landed in
+      [Core #2095](https://github.com/service-lasso/service-lasso/pull/2095)
+      and [TUI #205](https://github.com/service-lasso/service-lasso-tui/pull/205).
+      The v2 contract defaults to read-only, with explicit preview/confirmation
+      for input, native resize and retained final output. Real Linux, macOS and
+      Windows ConPTY client acceptance passed before the reviewed merge.
+- [x] TUI **#192** consumes the Core Phase 4 contracts specified in
+      [AC-P192](https://github.com/service-lasso/service-lasso/blob/develop/.governance/specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md).
+      `/secrets-broker` pages provider, namespace and ref metadata with service
+      references. `/catalog` pages approved packages and current installation
+      state. Catalog installs use a checksummed, sensitively confirmed durable
+      operation with status and installed readback. `/instances` pages the local
+      registry with safe loopback origins and lease status. Core contracts landed
+      in [Core #2098](https://github.com/service-lasso/service-lasso/pull/2098); TUI screens and the loopback-only instance picker
+      (no credential copying) landed in [TUI #210](https://github.com/service-lasso/service-lasso-tui/pull/210).
+- [x] CLI / TUI **#1543** adopt the [Core retain-data removal contract](../operator-v2-coverage.md#durable-service-removal-1543).
+      Read per-service availability, preview the detached registration and
+      artifacts plus retained data, obtain explicit sensitive confirmation,
+      submit the durable operation and verify readback and projection absence.
+      Core removal landed in [Core #2099](https://github.com/service-lasso/service-lasso/pull/2099); CLI `service remove` in
+      [CLI #107](https://github.com/service-lasso/service-lasso-cli/pull/107); TUI removal and reload in [TUI #211](https://github.com/service-lasso/service-lasso-tui/pull/211).
+      Known limitation: Windows returns `platform_unsupported` until
+      [Core #2102](https://github.com/service-lasso/service-lasso/issues/2102)
+      (removal that preserves folder permissions).
+- [x] Core **#2100** durable v2 service reload landed in [Core #2101](https://github.com/service-lasso/service-lasso/pull/2101),
+      with the cancel-coordination fix in [Core #2110](https://github.com/service-lasso/service-lasso/pull/2110).
 
 **Repos / issues:** TUI #188–#192; Core #1973, #1869, #1543.
 **Release:** a later promotion, not Phase 6.
@@ -457,9 +485,11 @@ For **each** of Core, CLI and TUI:
 - [x] #2078: non-confirming v2 `update_check` previews execute without a
       confirmation phrase, bound to plan, service and revision
       ([Core #2088](https://github.com/service-lasso/service-lasso/pull/2088)).
-- [ ] #2089: Core `operator-tools/` still stages the historical candidate
-      CLI/TUI; the GA releases need a stable receipt kind or the directory
-      retired in favour of the pinned `@cli`/`@tui` providers.
+- [x] #2089: ordinary Core archives/npm packages retain current immutable GA
+      CLI/TUI publications with a closed stable-ga v4 receipt matching the
+      pinned `@cli`/`@tui` providers, verified native/portable versions and real
+      consumer behavior ([Core #2093](https://github.com/service-lasso/service-lasso/pull/2093)).
+      Historical and protected v3 candidate contracts remain separate.
 
 ## Suggested PR order
 

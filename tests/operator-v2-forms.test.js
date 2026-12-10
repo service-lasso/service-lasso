@@ -48,6 +48,10 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
       const observer = await f.request(route, undefined, viewer);
       assert.equal(observer.status, 200, suffix);
       assert.equal(observer.body.contractVersion, 'service-lasso-operator.v2');
+      if (suffix === 'removal-form') {
+        assert.equal(observer.body.data.availability.reasonCode, 'permission_denied');
+        assert.equal(observer.body.data.expectedRevision, null);
+      }
       if (suffix === 'setup-form') {
         assert.equal(observer.body.data.steps[0].availability.reasonCode, 'permission_denied');
         assert.equal(observer.body.data.steps[0].expectedRevision, null);
@@ -66,7 +70,16 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
     assert.equal(observed['action-form'].actions[0].declaredPermission, 'service:read');
     assert.equal(observed['update-form'].mode, 'disabled');
     assert.equal(observed['update-form'].checkStatus, 'not_checked');
-    assert.equal(observed['removal-form'].availability.available, false);
+    const removal = observed['removal-form'];
+    const removalSupported = process.platform !== 'win32';
+    assert.equal(removal.availability.available, removalSupported);
+    assert.equal(removal.availability.reasonCode, removalSupported ? null : 'platform_unsupported');
+    if (removalSupported) {
+      assert.match(removal.expectedRevision, /^service-removal-[a-f0-9]{64}$/);
+      assert.notEqual(removal.expectedRevision, removal.definitionRevision);
+    } else {
+      assert.equal(removal.expectedRevision, null);
+    }
     assert.deepEqual(observed['removal-form'].categories.map(row => row.code), ['runtime_artifacts', 'config', 'userdata', 'backups', 'logs', 'private_recovery']);
     assert.ok(observed['removal-form'].categories.filter(row => row.code !== 'runtime_artifacts').every(row => row.disposition === 'retain'));
     assert.equal((await f.request('/api/operator/v2/services/missing/config-form')).status, 404);

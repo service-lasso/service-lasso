@@ -1,3 +1,11 @@
+import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
+import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
+import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
+import { listOperatorV2Instances } from "./operator-v2-instances.js";
+import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
+import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
+import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
+import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
 import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
@@ -10,7 +18,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { once } from "node:events";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { cp, readFile } from "node:fs/promises";
+import { cp, lstat, readFile, realpath } from "node:fs/promises";
 import { performance } from "node:perf_hooks";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -42,13 +50,11 @@ import { createOperatorNotificationsResponse } from "./routes/operator-notificat
 import {
   buildOperatorV2Detail,
   buildOperatorV2Discovery,
-  buildOperatorV2Cancel,
   buildOperatorV2LifecycleAvailabilityFromActions,
   buildOperatorV2LifecycleAvailabilityReady,
   buildOperatorV2Operation,
   buildOperatorV2Preview,
   operatorV2Effects,
-  buildOperatorV2Readback,
   buildOperatorV2ServicesPage,
   operatorV2ActionFromPhrase,
   operatorV2ActionToGuarded,
@@ -128,7 +134,7 @@ import {
 } from "../runtime/operator/telemetry-scheduler.js";
 import { buildRuntimeLogShippingPreview, sendRuntimeLogShippingMockExport } from "../runtime/operator/log-shipping.js";
 import { buildServiceVariables, collectRuntimeGlobalEnv } from "../runtime/operator/variables.js";
-import { resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
+import { isLoopbackAddress, resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import {
   clearLocalAuthMaterialCache,
   ensureLocalOperatorAuth,
@@ -221,7 +227,9 @@ import type {
 } from "../runtime/operator/mcp-guarded-actions.js";
 import {
   readGuardedConfirmationParameters,
+  readGuardedConfirmationPlan,
   guardedActionPolicy,
+  guardedActionExecutionId,
   currentMcpGuardedActionPlanId,
   assertMcpGuardedActionAuthorization,
   invokeMcpGuardedAction,
@@ -247,6 +255,7 @@ import {
   MCP_PROTECTED_RESOURCE_METADATA_PATH,
   McpHttpPolicyError,
   assertMcpHostAllowed,
+  assertMcpOriginAllowed,
   assertMcpJsonContentType,
   assertMcpOperatingModeAllowsRequest,
   assertMcpRateLimit,
@@ -607,6 +616,7 @@ interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
   runtimeStartedMonotonic: number;
   operatorProjectionInstanceId: string;
+  operatorTerminalRuntime: Promise<{ leases: OperatorTerminalLeases; canonicalServicesRoot: string } | null>;
   bindHost: string;
   baselineServiceIds: ReadonlySet<string> | null;
   features: {
@@ -2051,6 +2061,7 @@ const durableLifecycleOperationActions = {
   start: "service_start",
   stop: "service_stop",
   restart: "service_restart",
+  reload: "service_reload",
   update_check: "update_check",
   update_download: "update_download",
 } as const satisfies Record<string, McpGuardedActionName>;
@@ -2121,7 +2132,7 @@ function parseDurableLifecycleOperationBody(input: unknown): {
   const candidate = input as Record<string, unknown>;
   const action = typeof candidate.action === "string" ? durableLifecycleOperationActions[candidate.action as keyof typeof durableLifecycleOperationActions] : undefined;
   if (!action) {
-    throw new ApiError("invalid_action", 400, "Durable lifecycle operations support install, config, start, stop, restart, update_check, and update_download.");
+    throw new ApiError("invalid_action", 400, "Durable lifecycle operations support install, config, start, stop, restart, reload, update_check, and update_download.");
   }
   const unknownFields = Object.keys(candidate).filter((key) =>
     key !== "action" && key !== "serviceId" && key !== "execute" && key !== "idempotencyKey" &&
@@ -2201,6 +2212,43 @@ async function authorizeOperatorV2LifecycleRequest(
     } as unknown as McpHttpAuthorization;
   }
   return authorizeDurableLifecycleOperationRequest(request, response, auth, config, throwPolicyErrors);
+}
+
+async function authorizeOperatorV2RuntimeRequest(
+  request: IncomingMessage, response: ServerResponse, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig,
+): Promise<McpHttpAuthorization | null> {
+  assertMcpHostAllowed(request, config.mcpHttpIdentity);
+  assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+  const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+  if (!authorization) return null;
+  if (auth.request.local && auth.actor.authenticated &&
+      (auth.actor.kind === "local-root" || auth.actor.kind === "local-token") &&
+      authorization.actor.kind === auth.actor.kind && authorization.actor.permissionProfile === "administrator" &&
+      actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:start") &&
+      actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:stop")) {
+    return { ...authorization, actor: { ...authorization.actor, scopes: [...new Set([...authorization.actor.scopes, "service-lasso:runtime:admin"])] } };
+  }
+  return authorization;
+}
+
+async function authorizeOperatorV2RecoveryReadRequest(
+  request: IncomingMessage, response: ServerResponse, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig,
+): Promise<McpHttpAuthorization | null> {
+  assertMcpHostAllowed(request, config.mcpHttpIdentity);
+  assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+  if (!resolveMcpOAuthConfiguration(config.mcpHttpIdentity).enabled && auth.request.local && auth.actor.authenticated &&
+      (auth.actor.kind === "local-root" || auth.actor.kind === "local-token")) {
+    return authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+  }
+  assertMcpTransportEnabled(config.mcpHttpIdentity);
+  const authorization = await authorizeMcpHttpRequest(request, auth, config.mcpHttpIdentity);
+  assertMcpRateLimit(config.mcpRateLimiter, authorization, config.mcpHttpIdentity);
+  return authorization;
+}
+
+function assertOperatorV2DoctorPermission(auth: RuntimeAuthPolicyStatus, authorization: McpHttpAuthorization): void {
+  if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
+  if (authorization.actor.kind === "oauth") assertMcpScopes(authorization, ["service-lasso:read", "service-lasso:logs:read"]);
 }
 
 function operatorSessionBinding(config: ApiRouteConfig) {
@@ -3133,11 +3181,21 @@ function requiredBrokerRefsWithoutRunningBroker(service: DiscoveredService): str
   return `requires a running ${SECRETSBROKER_SERVICE_ID} to resolve required broker refs (${[...new Set(required)].sort().join(", ")}); complete setup bootstrap or start ${SECRETSBROKER_SERVICE_ID} first`;
 }
 
+function permissionActorFromMcpAuthorization(authorization: McpHttpAuthorization | undefined): PermissionActor {
+  if (!authorization) throw new ApiError("actor_required", 401, "Reload requires an authenticated runtime actor.");
+  return {
+    type: authorization.actor.kind === "oauth" ? "zitadel-user" : authorization.actor.kind,
+    id: authorization.actor.actorId,
+    permissions: authorization.actor.kind === "oauth" ? [...authorization.actor.scopes] : ["*"],
+  };
+}
+
 function createMcpGuardedActionFacade(
   runtimeModel: RuntimeModel,
   config: RuntimeConfig & {
     endpointAllocationPlan?: RuntimeEndpointAllocationPlan;
     runtimeGenerationId?: string | null;
+    operatorProjectionInstanceId?: string;
   },
 ): McpGuardedActionFacade {
   const serviceFor = (parameters: McpGuardedActionParameters): DiscoveredService => {
@@ -3501,6 +3559,15 @@ function createMcpGuardedActionFacade(
     const serviceId = service.manifest.id;
     const lifecycle = getLifecycleState(serviceId);
     const definitionRevision = await buildServiceMutationDefinitionRevision(service);
+    if (action === "service_recovery_doctor") {
+      const enabled = service.manifest.doctor?.enabled === true && (service.manifest.doctor.steps?.length ?? 0) > 0;
+      const doctorBindings = enabled ? await buildDoctorExecutableBindings(service) : {};
+      const revision = `service-doctor-${createHash("sha256").update(JSON.stringify({
+        definitionRevision, doctorBindings, generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+      })).digest("hex")}`;
+      return { action, targets: enabled ? [serviceId] : [], effects: enabled ? ["run manifest-owned recovery doctor"] : [],
+        executable: enabled, skippedReason: enabled ? null : "doctor_not_configured", revision, contextRevision: revision };
+    }
     if (action === "service_start") {
       const selected = new Set(dependencyStartTargets(serviceId));
       if (!lifecycle.running) selected.add(serviceId);
@@ -3576,6 +3643,28 @@ function createMcpGuardedActionFacade(
           doctorExecutableRevisions: Object.fromEntries(
             Object.entries(doctorExecutableBindings).map(([index, binding]) => [index, binding.revision]),
           ),
+        })).digest("hex")}`,
+      };
+    }
+    if (action === "service_reload") {
+      const declared = service.manifest.actions?.reload !== undefined;
+      const executable = declared && lifecycle.running;
+      const reloadRevision = `service-reload-${createHash("sha256").update(JSON.stringify({
+        allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+        definitionRevision,
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+      })).digest("hex")}`;
+      return {
+        action,
+        targets: executable ? [serviceId] : [],
+        effects: executable ? [`run declared reload action for ${serviceId}`] : [],
+        executable,
+        skippedReason: !declared ? "reload_action_not_declared" : !lifecycle.running ? "service_not_running" : null,
+        revision: reloadRevision,
+        contextRevision: `service-reload-context-${createHash("sha256").update(JSON.stringify({
+          allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+          definitionRevision,
+          generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
         })).digest("hex")}`,
       };
     }
@@ -3710,6 +3799,14 @@ function createMcpGuardedActionFacade(
     executionOptions: McpGuardedActionExecutionOptions = {},
   ): Promise<McpGuardedActionFacadeResult> => {
       executionOptions.signal?.throwIfAborted();
+      // An operation queued against an older model must never recreate a
+      // detached registration through an install, setup, or state write.
+      for (const id of approvedPlan.targets) {
+        const candidate = runtimeModel.registry.getById(id);
+        if (!candidate || !(await lstat(candidate.manifestPath)).isFile()) {
+          throw new ApiError("guarded_plan_changed", 409, "A guarded mutation target disappeared.");
+        }
+      }
       const currentPlan = await preflight(action, parameters);
       if (JSON.stringify(currentPlan) !== JSON.stringify(approvedPlan)) {
         throw new ApiError("guarded_plan_changed", 409, "The authoritative guarded action plan changed before execution.");
@@ -3778,9 +3875,20 @@ function createMcpGuardedActionFacade(
 
       const service = serviceFor(parameters);
       const serviceId = service.manifest.id;
+      if (action === "service_recovery_doctor") {
+        const doctorBindings = await buildDoctorExecutableBindings(service);
+        const revision = `service-doctor-${createHash("sha256").update(JSON.stringify({
+          definitionRevision: await buildServiceMutationDefinitionRevision(service), doctorBindings,
+          generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+        })).digest("hex")}`;
+        if (revision !== approvedPlan.revision) throw new ApiError("binding_stale", 409, "The doctor execution inputs changed.");
+        await executionOptions.reportProgress?.({ phase: "executing", progress: 40, summary: "Running the confirmed recovery doctor." });
+        const doctor = await runAndRecordDoctorPreflight(service, doctorBindings);
+        return successful(action, [serviceId], doctor.ok ? "Recovery doctor completed." : "Recovery doctor failed safely.", doctor.ok ? "succeeded" : "failed");
+      }
       if (
         action === "service_start" || action === "service_stop" || action === "service_restart" ||
-        action === "service_install" || action === "service_configure"
+        action === "service_reload" || action === "service_install" || action === "service_configure"
       ) {
         const lifecycleAction = action.replace("service_", "").replace("configure", "config");
         const currentDefinitionBinding = await buildServiceMutationDefinitionBinding(service);
@@ -3827,6 +3935,22 @@ function createMcpGuardedActionFacade(
             throw new ApiError("guarded_plan_changed", 409, "The resolved restart executable inputs changed before execution.");
           }
         }
+        let lifecycleRequestContext: LifecycleExecutionContext | undefined;
+        if (action === "service_reload") {
+          const currentReloadRevision = `service-reload-${createHash("sha256").update(JSON.stringify({
+            allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+            definitionRevision: currentDefinitionBinding.revision,
+            generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId ?? null,
+          })).digest("hex")}`;
+          if (currentReloadRevision !== approvedPlan.revision) {
+            throw new ApiError("guarded_plan_changed", 409, "The declared reload inputs changed before execution.");
+          }
+          lifecycleRequestContext = {
+            kind: "authenticated-request" as const,
+            actor: permissionActorFromMcpAuthorization(executionOptions.authorization),
+            confirmed: true,
+          };
+        }
         executionOptions.signal?.throwIfAborted();
         const result = await executeLifecycleAction(
           lifecycleAction,
@@ -3836,7 +3960,7 @@ function createMcpGuardedActionFacade(
           config.endpointAllocationPlan,
           config.runtimeGenerationId,
           resolveRuntimeInstanceId(config),
-          undefined,
+          lifecycleRequestContext,
           new Set(approvedPlan.targets),
           action === "service_install" ? approvedPlan.revision : undefined,
           startArtifactPlan?.revisions,
@@ -3952,6 +4076,33 @@ function createMcpGuardedActionFacade(
     ),
     snapshot: async (targets) => resultingState(targets),
   };
+}
+
+async function readOperatorV2RuntimeRevision(config: ApiRouteConfig, capturedModel?: RuntimeModel): Promise<string> {
+  const model = capturedModel ?? await loadRuntimeModel(config.servicesRoot);
+  const bindings = await Promise.all(model.discovered.map(async service => ({
+    serviceId: service.manifest.id,
+    definitionRevision: await buildServiceMutationDefinitionRevision(service),
+    executableRevision: (await buildServiceExecutableMutationBinding(service, model.registry,
+      config.endpointAllocationPlan ? servicePortsFromEndpointAllocation(config.endpointAllocationPlan)[service.manifest.id] : undefined,
+      collectRuntimeGlobalEnv(model.discovered))).revision,
+    stopRevision: (await buildServiceStopExecutableMutationBinding(service)).revision,
+  })));
+  return operatorV2FleetRevision({ generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId,
+    workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot),
+    allocation: config.endpointAllocationPlan?.allocationId ?? null,
+    startupOrder: model.graph.getGlobalStartupOrder(), shutdownOrder: model.graph.getGlobalShutdownOrder(), bindings });
+}
+
+async function createOperatorV2RuntimeContext(config: ApiRouteConfig) {
+  const model = await loadRuntimeModel(config.servicesRoot);
+  const revision = await readOperatorV2RuntimeRevision(config, model);
+  const facade = bindOperatorV2FleetFacade(createMcpGuardedActionFacade(model, config), async () => {
+    const currentRevision = await readOperatorV2RuntimeRevision(config);
+    if (currentRevision !== revision) throw new ApiError("binding_stale", 409, "The runtime catalog changed during preflight.");
+    return currentRevision;
+  });
+  return { revision, facade, generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId };
 }
 
 async function compensateTransactionStartedServices(
@@ -4452,28 +4603,56 @@ async function routeWorkflowFacadeRequest(
 const API_TELEMETRY_BUFFER_LIMIT = 50;
 const BROKER_TELEMETRY_TIMEOUT_MS = 800;
 const runtimeMutationQueues = new Map<string, Promise<void>>();
-const runtimeMutationContext = new AsyncLocalStorage<string>();
+const runtimeMutationContext = new AsyncLocalStorage<{ key: string; users: number; release: () => void }>();
 
 async function withRuntimeMutationCoordination<T>(workspaceRoot: string, work: () => Promise<T>): Promise<T> {
-  const coordinationKey = path.resolve(workspaceRoot);
-  if (runtimeMutationContext.getStore() === coordinationKey) return await work();
+  const key = path.resolve(workspaceRoot);
+  const inherited = runtimeMutationContext.getStore();
+  if (inherited?.key === key && inherited.users > 0) {
+    inherited.users += 1;
+    try { return await work(); }
+    finally {
+      inherited.users -= 1;
+      if (inherited.users === 0) inherited.release();
+    }
+  }
 
-  const previous = runtimeMutationQueues.get(coordinationKey) ?? Promise.resolve();
-  let release!: () => void;
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  const queued = previous.catch(() => undefined).then(() => gate);
-  runtimeMutationQueues.set(coordinationKey, queued);
-  await previous.catch(() => undefined);
-  try {
-    return await runtimeMutationContext.run(coordinationKey, work);
-  } finally {
-    release();
-    if (runtimeMutationQueues.get(coordinationKey) === queued) runtimeMutationQueues.delete(coordinationKey);
+  const previous = runtimeMutationQueues.get(key) ?? Promise.resolve();
+  let unlock!: () => void;
+  const gate = new Promise<void>(resolve => { unlock = resolve; });
+  const queued = previous.then(() => gate);
+  runtimeMutationQueues.set(key, queued);
+  await previous;
+  const owner = { key, users: 1, release: () => {
+    unlock();
+    if (runtimeMutationQueues.get(key) === queued) runtimeMutationQueues.delete(key);
+  } };
+  try { return await runtimeMutationContext.run(owner, work); }
+  finally {
+    owner.users -= 1;
+    if (owner.users === 0) owner.release();
   }
 }
 
 function isMutatingHttpMethod(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
+}
+
+/**
+ * Operation cancellation is control-plane work: it only flips durable state and
+ * aborts the in-flight runner. It must never queue behind the long-running
+ * guarded execute it is cancelling, otherwise the execute holds the mutation
+ * gate until the work it is waiting to be canceled finishes (#2109).
+ */
+function isRuntimeMutationCoordinationExempt(request: IncomingMessage): boolean {
+  if (request.method !== "POST") return false;
+  let pathname: string;
+  try {
+    pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return false;
+  }
+  return /^\/api\/operator\/v2\/operations\/[^/]+\/cancel$/u.test(pathname);
 }
 
 function servicePortValue(service: DiscoveredService, lifecycle: ReturnType<typeof getLifecycleState>): number | null {
@@ -4648,6 +4827,142 @@ function createDurableOperationService(config: ApiRouteConfig): McpOperationServ
       };
     },
   });
+}
+
+async function operatorV2ServiceRemovalInspection(config: ApiRouteConfig, serviceId: string) {
+  const model = await loadRuntimeModel(config.servicesRoot);
+  const service = model.registry.getById(serviceId);
+  if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+  const definitionRevision = await buildServiceMutationDefinitionRevision(service);
+  const generation = config.runtimeGenerationId ?? config.operatorProjectionInstanceId;
+  if (config.runtimeShutdownSlot?.stopping) {
+    return { reasonCode: "source_unavailable" as const, revision: null, definitionRevision, generation };
+  }
+  const inspection = await inspectServiceRemoval({
+    servicesRoot: config.servicesRoot, workspaceRoot: config.workspaceRoot, service, definitionRevision, generation,
+    allocationId: config.endpointAllocationPlan?.allocationId ?? null,
+    dependents: model.graph.getServiceDependencies(serviceId).dependents,
+  });
+  return { ...inspection, definitionRevision, generation };
+}
+
+async function assertOperatorV2RemovalPermission(
+  request: IncomingMessage, auth: RuntimeAuthPolicyStatus, config: ApiRouteConfig, authorization: McpHttpAuthorization,
+): Promise<void> {
+  assertMcpHostAllowed(request, config.mcpHttpIdentity);
+  assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+  const actor = permissionActorFromRuntimeAuth(auth);
+  const { permission } = getDurableHttpMutationPolicy("service-registration");
+  if (!actorHasPermission(actor, "workspace:read") || !actorHasPermission(actor, permission)) {
+    throw new ApiError("permission_denied", 403, "Service removal permission is required.");
+  }
+  await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot,
+    operatingMode: "guarded", authorization, action: SERVICE_REMOVAL_ACTION });
+}
+
+async function submitOperatorV2Removal(input: {
+  request: IncomingMessage;
+  auth: RuntimeAuthPolicyStatus;
+  authorization: McpHttpAuthorization;
+  config: ApiRouteConfig;
+  serviceId: string;
+  requestBody: Record<string, unknown>;
+  executing: boolean;
+}) {
+  const { request, auth, authorization, config, serviceId, requestBody, executing } = input;
+  const action = SERVICE_REMOVAL_ACTION;
+  await assertOperatorV2RemovalPermission(request, auth, config, authorization);
+  try { validateServiceId(serviceId, "operator selection"); }
+  catch { throw new ApiError("invalid_request", 400, "Invalid service selection."); }
+  const { permission, sensitive } = getDurableHttpMutationPolicy("service-registration");
+  if (executing) {
+    await enforcePermission({
+      workspaceRoot: config.workspaceRoot, actor: permissionActorFromRuntimeAuth(auth), permission, sensitive,
+      confirmed: requestBody.confirm === true, method: "POST", serviceId,
+      routeTemplate: "/api/operator/v2/services/:id/execute", subject: action,
+    });
+  }
+  const fields = executing
+    ? ["actionId", "confirm", "confirmationId", "confirmationResponse", "expectedRevision", "idempotencyKey", "planId"]
+    : ["actionId", "definitionRevision", "expectedRevision", "input"];
+  const previewInput = requestBody.input;
+  if (!executing && (!previewInput || typeof previewInput !== "object" || Array.isArray(previewInput) ||
+      Object.keys(previewInput).length !== 1 || (previewInput as Record<string, unknown>).retainData !== true)) {
+    throw new ApiError("invalid_request", 400, "Service removal requires retainData to be true.");
+  }
+  if (request.method !== "POST" || requestBody.actionId !== action || Object.keys(requestBody).length !== fields.length ||
+      fields.some(key => key !== "confirm" && key !== "input" && (typeof requestBody[key] !== "string" || requestBody[key] === ""))) {
+    throw new ApiError("invalid_request", 400, "Service removal request fields are invalid.");
+  }
+  const body = requestBody as Record<"definitionRevision" | "expectedRevision" | "idempotencyKey" |
+    "confirmationId" | "confirmationResponse" | "planId", string>;
+  const parameters = { serviceId };
+  const operationService = createDurableOperationService(config);
+  const requestFingerprint = operatorV2MutationRequestFingerprint(requestBody, authorization, {
+    workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot), serviceId,
+  });
+  if (executing) {
+    const existing = await operationService.findGuardedExecutionClaim({ authorization, action, requestFingerprint,
+      guardedExecutionId: guardedActionExecutionId(authorization.actor.actorId, authorization.actor.clientId, body.idempotencyKey) });
+    if (existing) return { kind: "accepted", operation: buildOperatorV2Operation(existing.operation) };
+  }
+
+  const inspect = () => operatorV2ServiceRemovalInspection(config, serviceId);
+  const initial = await inspect();
+  if (initial.reasonCode === "source_unavailable") throw new ApiError("source_unavailable", 503, "The service removal source is unavailable.");
+  if (initial.reasonCode === "platform_unsupported") throw new ApiError("unsupported_capability", 422, "Private service custody is unavailable on this platform.");
+  if (!initial.revision) throw new ApiError("dependency_blocked", 422, "The service is not eligible for removal.");
+  if (body.expectedRevision !== initial.revision || !executing && body.definitionRevision !== initial.definitionRevision) {
+    throw new ApiError("revision_conflict", 409, "The service removal revision is stale.");
+  }
+  const facade: McpGuardedActionFacade = {
+    preflight: async () => {
+      const current = await inspect();
+      return { action, targets: [serviceId], effects: [...serviceRemovalEffects],
+        executable: current.revision !== null, skippedReason: current.reasonCode,
+        revision: current.revision ?? undefined };
+    },
+    snapshot: async () => {
+      const state = getLifecycleState(serviceId);
+      return [{ serviceId, installed: state.installed, configured: state.configured, running: state.running }];
+    },
+    execute: async (_action, _parameters, approved) => {
+      if (approved.revision !== body.expectedRevision) throw new ApiError("binding_stale", 409, "The removal revision changed.");
+      await detachServiceForRemoval({ workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+        serviceId, expectedRevision: body.expectedRevision, inspect });
+      return { ok: true, status: "succeeded", targets: [serviceId], effects: [...serviceRemovalEffects],
+        summary: "Removed the service from active discovery and retained its original tree.",
+        resultingState: [{ serviceId, installed: false, configured: false, running: false }] };
+    },
+  };
+  const guarded = { workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action } as const;
+  if (!executing) {
+    const preview = await invokeMcpGuardedAction({ ...guarded, parameters: { ...parameters, execute: false } });
+    if (!preview.preflight.executable || (await inspect()).revision !== body.expectedRevision) {
+      throw new ApiError("revision_conflict", 409, "The service removal revision is stale.");
+    }
+    return buildOperatorV2Preview({ serviceId, actionId: action, definitionRevision: initial.definitionRevision,
+      expectedRevision: initial.revision, generation: initial.generation, modelEpoch: initial.generation,
+      planId: preview.preflight.planId, targets: preview.preflight.targets, effects: [...serviceRemovalEffects],
+      confirmationId: preview.confirmation.id, confirmationPhrase: preview.confirmation.confirmationPhrase ?? null,
+      confirmationExpiresAt: preview.confirmation.expiresAt, expiresAt: preview.confirmation.expiresAt! });
+  }
+  const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
+    confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse, planId: body.planId });
+  if (binding.parameters.serviceId !== serviceId) throw new ApiError("binding_stale", 409, "The original service binding changed.");
+  const execution = { ...parameters, execute: true, idempotencyKey: body.idempotencyKey,
+    confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse };
+  const preflight = await preflightMcpGuardedActionExecution({ ...guarded, parameters: execution,
+    hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }) });
+  const submission = await operationService.submit({ authorization, action, targetIds: [serviceId],
+    guardedExecutionId: preflight.guardedExecutionId, requestFingerprint, cancellationSupported: false,
+    alwaysAccept: true, deduplicateByGuardedExecution: true,
+    execute: (signal, reportProgress, correlationId) => runtimeMutationContext.exit(() =>
+      withRuntimeMutationCoordination(config.workspaceRoot, () =>
+        invokeMcpGuardedAction({ ...guarded, parameters: execution, signal, reportProgress, correlationId }))),
+  });
+  if (submission.kind !== "accepted") throw new ApiError("invalid_request", 400, "Durable removal submission was not accepted.");
+  return { kind: "accepted", operation: buildOperatorV2Operation(submission.payload.operation) };
 }
 
 async function routeRequestWithoutMutationCoordination(
@@ -4834,45 +5149,25 @@ async function routeRequestWithoutMutationCoordination(
   if (url.pathname === "/api/operator/v2" || url.pathname.startsWith("/api/operator/v2/")) {
     const requestId = randomUUID();
     if ((request.method === "GET" || request.method === "POST") && url.pathname.startsWith("/api/operator/v2/operations/")) {
-      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
       if (!authorization) return;
       const parts = url.pathname.split("/").filter(Boolean);
       const operationId = decodeURIComponent(parts[4] ?? "");
       const operationService = createDurableOperationService(config);
       if (request.method === "POST" && parts.length === 6 && parts[5] === "cancel") {
-        const payload = await operationService.cancel(operationId, authorization);
-        const operation = buildOperatorV2Operation({
-          operationId: payload.operation.operationId,
-          action: payload.operation.action,
-          targetIds: payload.operation.targetIds,
-          status: payload.operation.status,
-          phase: payload.operation.phase,
-          outcome: payload.operation.outcome,
-          correlationId: payload.operation.correlationId,
-          createdAt: payload.operation.createdAt,
-          updatedAt: payload.operation.updatedAt,
-          expiresAt: payload.operation.expiresAt,
-          cancellationSupported: payload.operation.cancellationSupported,
-        });
-        writeJson(response, 200, operatorV2Envelope(buildOperatorV2Cancel(operation, payload.cancellation.result), requestId));
+        const current = await operationService.get(operationId, authorization);
+        const cancelAuthorization = isOperatorV2RuntimeAction(current.operation.action)
+          ? await authorizeOperatorV2RuntimeRequest(request, response, auth, config) : authorization;
+        if (!cancelAuthorization) return;
+        const payload = await operationService.cancel(operationId, cancelAuthorization);
+        const operation = buildOperatorV2FleetOperation(payload.operation);
+        writeJson(response, 200, operatorV2Envelope({ operationId: operation.operationId, actionId: operation.actionId, status: payload.cancellation.result }, requestId));
         return;
       }
       if (request.method === "GET" && parts.length === 5) {
         const payload = await operationService.get(operationId, authorization);
-        const operation = buildOperatorV2Operation({
-          operationId: payload.operation.operationId,
-          action: payload.operation.action,
-          targetIds: payload.operation.targetIds,
-          status: payload.operation.status,
-          phase: payload.operation.phase,
-          outcome: payload.operation.outcome,
-          correlationId: payload.operation.correlationId,
-          createdAt: payload.operation.createdAt,
-          updatedAt: payload.operation.updatedAt,
-          expiresAt: payload.operation.expiresAt,
-          cancellationSupported: payload.operation.cancellationSupported,
-        });
-        writeJson(response, 200, operatorV2Envelope(buildOperatorV2Readback(operation), requestId));
+        const operation = buildOperatorV2FleetOperation(payload.operation);
+        writeJson(response, 200, operatorV2Envelope({ operation }, requestId));
         return;
       }
     }
@@ -4977,12 +5272,132 @@ async function routeRequestWithoutMutationCoordination(
       }, requestId));
       return;
     }
-    // Read projections share the discovery's general-read boundary; audit has an additional entitlement.
+    // Read projections share the discovery's general-read boundary. Audit and telemetry require additional entitlements.
     if (["GET", "PATCH"].includes(request.method ?? "") && !url.pathname.endsWith("/discovery")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
     }
     const projectionBinding = JSON.stringify({ workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot), instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor") });
+    if (url.pathname === "/api/operator/v2/catalog" || url.pathname.startsWith("/api/operator/v2/catalog/")) {
+      assertMcpHostAllowed(request, config.mcpHttpIdentity);
+      assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+      const context = { workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId,
+        catalogUrl: config.serviceCatalogUrl, githubApiBaseUrl: config.serviceCatalogGithubApiBaseUrl };
+      response.setHeader("cache-control", "no-store");
+      if (request.method === "GET" && url.pathname === "/api/operator/v2/catalog") {
+        validateProjectionQuery(url.searchParams);
+        const rows = await projectionSource(listOperatorV2Catalog(context));
+        writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, projectionBinding), requestId));
+        return;
+      }
+      const route = /^\/api\/operator\/v2\/catalog\/((?:@|%40)?[A-Za-z0-9][A-Za-z0-9._-]{0,127})\/install\/(availability|preview|execute)$/.exec(url.pathname);
+      if (!route || request.method !== (route[2] === "availability" ? "GET" : "POST") || url.searchParams.size) {
+        throw new ApiError("invalid_request", 400, "Invalid catalog install route.");
+      }
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+      if (!authorization) return;
+      const actor = permissionActorFromRuntimeAuth(auth);
+      const policy = getServiceLifecycleActionPolicy("install")!;
+      const data = await handleOperatorV2CatalogInstall({ context, authorization, operationService: createDurableOperationService(config),
+        packageId: decodeURIComponent(route[1]), mode: route[2] as "availability" | "preview" | "execute",
+        coordinateInstall: work => runtimeMutationContext.exit(() => withRuntimeMutationCoordination(config.workspaceRoot, work)),
+        body: request.method === "POST" ? await readJsonBody(request) : undefined,
+        enforceInstall: async confirmed => {
+          if (!actorHasPermission(actor, policy.permission)) throw new ApiError("permission_denied", 403, "Install permission is required.");
+          if (confirmed) await enforcePermission({ workspaceRoot: config.workspaceRoot, actor, ...policy, confirmed,
+            method: "POST", routeTemplate: "/api/operator/v2/catalog/:packageId/install/execute", subject: "catalog_install" });
+        },
+      });
+      writeJson(response, 200, operatorV2Envelope(data, requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/instances") {
+      assertMcpHostAllowed(request, config.mcpHttpIdentity);
+      assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+      if (!auth.request.local || !isLoopbackAddress(request.socket.remoteAddress)) {
+        throw new ApiError("permission_denied", 403, "Instance discovery requires a local operator.");
+      }
+      validateProjectionQuery(url.searchParams);
+      const rows = await listOperatorV2Instances();
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, projectionBinding), requestId));
+      return;
+    }
+    const isTelemetryProjection = url.pathname === "/api/operator/v2/telemetry";
+    if (request.method === "GET" && (isTelemetryProjection || ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes", "/api/operator/v2/secrets-broker"].includes(url.pathname))) {
+      if (!isTelemetryProjection) validateProjectionQuery(url.searchParams);
+      let rows: unknown[];
+      let pageBinding = projectionBinding;
+      if (isTelemetryProjection) {
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) {
+          throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
+        }
+        const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        assertOperatorV2DoctorPermission(auth, authorization);
+        validateProjectionQuery(url.searchParams);
+        pageBinding = JSON.stringify({ projection: projectionBinding, actor: {
+          kind: authorization.actor.kind, actorId: authorization.actor.actorId,
+          clientId: authorization.actor.clientId, permissionProfile: authorization.actor.permissionProfile,
+          scopes: [...new Set(authorization.actor.scopes)].sort(),
+        } });
+        const telemetry = await projectionSource(buildRuntimeTelemetrySnapshot(
+          config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
+        ));
+        rows = projectOperatorTelemetry(telemetry, new Date().toISOString());
+      } else if (url.pathname.endsWith("/secrets-broker")) {
+        assertMcpHostAllowed(request, config.mcpHttpIdentity);
+        assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+        const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+        const broker = model.registry.getById("@secretsbroker");
+        rows = await loadOperatorV2SecretsBrokerRows({ services: model.discovered, management: async input => {
+          if (!broker) return null;
+          const lifecycle = getLifecycleState(broker.manifest.id);
+          const runtime = await loadSecretsBrokerRuntimeContext(config.workspaceRoot, model.registry);
+          if (runtime && lifecycle.running && lifecycle.installed && lifecycle.configured) return runtime.management(input);
+          return requestLegacySecretsBrokerManagement(broker, input);
+        } });
+      } else if (url.pathname.endsWith("/security")) {
+        rows = projectAdminSecurity(auth);
+      } else if (url.pathname.endsWith("/mcp")) {
+        assertMcpHostAllowed(request, config.mcpHttpIdentity);
+        assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+        const mode = resolveMcpOperatingMode(config.mcpHttpIdentity);
+        pageBinding = JSON.stringify({ projection: projectionBinding, mode });
+        if (mode === "disabled") {
+          rows = projectAdminMcp(mode, null);
+        } else {
+          const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+          if (!authorization) return;
+          assertMcpScopes(authorization, ["service-lasso:read"]);
+          pageBinding = JSON.stringify({ projection: projectionBinding, mode, actor: {
+            kind: authorization.actor.kind, actorId: authorization.actor.actorId,
+            clientId: authorization.actor.clientId, permissionProfile: authorization.actor.permissionProfile,
+            scopes: [...new Set(authorization.actor.scopes)].sort(),
+          } });
+          const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+          rows = projectAdminMcp(mode, getServiceLassoMcpCapabilities({
+            ...model, version: config.version, workspaceRoot: config.workspaceRoot,
+            sharedGlobalEnv: collectRuntimeGlobalEnv(model.registry.list()),
+            guardedActionFacade: createMcpGuardedActionFacade(model, config), mcpOperatingMode: mode,
+          }, { operatingMode: mode }));
+        }
+      } else {
+        const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+        const globalEnv = collectRuntimeGlobalEnv(model.registry.list());
+        rows = model.discovered.flatMap<unknown>((service, serviceOrdinal) => {
+          const lifecycle = getLifecycleState(service.manifest.id);
+          const ports = Object.keys(lifecycle.runtime.ports).length > 0 ? lifecycle.runtime.ports : service.manifest.ports ?? {};
+          if (url.pathname.endsWith("/installed")) return [projectAdminInstalled(service, lifecycle)];
+          if (url.pathname.endsWith("/network")) return projectAdminNetwork(buildServiceNetwork(service, globalEnv, ports), lifecycle, serviceOrdinal);
+          return projectAdminRoutes(buildEffectiveRouteMetadata(service, ports), lifecycle.running, serviceOrdinal);
+        });
+      }
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, pageBinding), requestId));
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/services") {
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
@@ -5023,12 +5438,159 @@ async function routeRequestWithoutMutationCoordination(
       writeJson(response, 200, operatorV2Envelope({ ...projectionPage<unknown>(rows, url.searchParams, projectionBinding), truncated: sourceTruncated }, requestId));
       return;
     }
+    if (url.pathname.startsWith("/api/operator/v2/runtime/")) {
+      if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Runtime queries are not supported.");
+      const authorization = await authorizeOperatorV2RuntimeRequest(request, response, auth, config);
+      if (!authorization) return;
+      if (request.method === "GET" && url.pathname === "/api/operator/v2/runtime/availability") {
+        const { revision, facade, generation } = await createOperatorV2RuntimeContext(config);
+        const capabilities = [];
+        const mutationBindings = [];
+        for (const action of operatorV2RuntimeActions) {
+          let availability: OperatorV2Availability;
+          try {
+            await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action });
+            const permission = action === "runtime_start_all" ? "service:start" : "service:stop";
+            if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), permission)) throw new ApiError("permission_denied", 403, "Runtime mutation permission is required.");
+            availability = operatorV2GuardedAvailability(await facade.preflight(action, {}));
+          } catch (error) {
+            const denied = error instanceof McpGuardedActionError && ["insufficient_scope", "insufficient_profile", "forbidden"].includes(error.code) || error instanceof ApiError && error.code === "permission_denied";
+            availability = { supported: true, available: false, reasonCode: denied ? "permission_denied" : "source_unavailable" };
+          }
+          capabilities.push(operatorV2FleetCapability(action, availability));
+          mutationBindings.push({ actionId: action, expectedRevision: availability.available ? revision : null, availability });
+        }
+        writeJson(response, 200, operatorV2Envelope({ runtimeRevision: revision, generation, modelEpoch: generation,
+          capabilities, mutationBindings, availability: projectionAvailable }, requestId));
+        return;
+      }
+      if (request.method !== "POST" || !["/api/operator/v2/runtime/preview", "/api/operator/v2/runtime/execute"].includes(url.pathname)) throw new ApiError("invalid_request", 400, "Unsupported runtime route.");
+      const executing = url.pathname.endsWith("/execute");
+      const body = operatorV2FleetBody(await readJsonBody(request), executing);
+      const action = body.actionId as "runtime_start_all" | "runtime_stop_all";
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), action === "runtime_start_all" ? "service:start" : "service:stop")) throw new ApiError("permission_denied", 403, "Runtime mutation permission is required.");
+      await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action });
+      const operationService = createDurableOperationService(config);
+      const requestFingerprint = operatorV2MutationRequestFingerprint(body, authorization, { workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot) });
+      if (executing) {
+        const existing = await operationService.findGuardedExecutionClaim({ authorization, action, requestFingerprint,
+          guardedExecutionId: guardedActionExecutionId(authorization.actor.actorId, authorization.actor.clientId, body.idempotencyKey) });
+        if (existing) {
+          writeJson(response, 200, operatorV2Envelope({ kind: "accepted", operation: buildOperatorV2FleetOperation(existing.operation) }, requestId));
+          return;
+        }
+      }
+      const { revision, facade, generation } = await createOperatorV2RuntimeContext(config);
+      if (body.expectedRevision !== revision) throw new ApiError("revision_conflict", 409, "The runtime revision is stale.");
+      if (!executing) {
+        const preview = await invokeMcpGuardedAction({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action, parameters: { execute: false } });
+        if (!preview.preflight.executable) throw new ApiError("dependency_blocked", 422, "The runtime action has no executable plan.");
+        writeJson(response, 200, operatorV2Envelope(operatorV2FleetPreview(preview, revision, generation), requestId));
+        return;
+      }
+      const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
+        confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse, planId: body.planId });
+      if (Object.keys(binding.parameters).length) throw new ApiError("binding_stale", 409, "The runtime preview parameters are invalid.");
+      const parameters = { execute: true, idempotencyKey: body.idempotencyKey, confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse };
+      const preflight = await preflightMcpGuardedActionExecution({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action, parameters, hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }) });
+      const submission = await operationService.submit({ authorization, action, targetIds: binding.targets, preserveTargetOrder: true,
+        cancellationSupported: false, guardedExecutionId: preflight.guardedExecutionId, requestFingerprint,
+        alwaysAccept: true, deduplicateByGuardedExecution: true,
+        execute: async (signal, reportProgress, correlationId) => invokeMcpGuardedAction({ workspaceRoot: config.workspaceRoot,
+          operatingMode: "guarded", authorization, facade, action, parameters, signal, reportProgress, correlationId }),
+      });
+      if (submission.kind !== "accepted") throw new ApiError("invalid_request", 400, "Durable runtime submission was not accepted.");
+      writeJson(response, 200, operatorV2Envelope({ kind: "accepted", operation: buildOperatorV2FleetOperation(submission.payload.operation) }, requestId));
+      return;
+    }
     if ((request.method === "GET" || request.method === "POST" || request.method === "PATCH") && url.pathname.startsWith("/api/operator/v2/services/")) {
       const pathParts = url.pathname.split("/").filter(Boolean);
       const serviceId = decodeURIComponent(pathParts[4] ?? "");
+      if (pathParts.length >= 6 && pathParts[5] === "terminal") {
+        if (!auth.request.local || !isLoopbackAddress(request.socket.remoteAddress)) throw new ApiError("permission_denied", 403, "Terminal attachment requires a local client.");
+        const operation = pathParts.slice(6).join("/");
+        const control = request.method === "POST" && ["input/preview", "input/enable", "input", "resize"].includes(operation);
+        const authorization = control
+          ? await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true)
+          : await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        const actor = permissionActorFromRuntimeAuth(auth);
+        if (!actorHasPermission(actor, "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
+        assertOperatorV2DoctorPermission(auth, authorization);
+        const inputAllowed = actorHasPermission(actor, "service:start") &&
+          ["operator", "maintainer", "administrator"].includes(authorization.actor.permissionProfile) &&
+          authorization.actor.scopes.includes("service-lasso:lifecycle:write") &&
+          (authorization.actor.kind !== "oauth" || resolveMcpOperatingMode(config.mcpHttpIdentity) === "guarded");
+        if (control && !inputAllowed) throw new ApiError("permission_denied", 403, "Terminal input permission is required.");
+        const terminal = await config.operatorTerminalRuntime;
+        if (!terminal) throw new ApiError("source_unavailable", 503, "The terminal runtime identity is unavailable.");
+        let terminalModel: Awaited<ReturnType<typeof loadRuntimeModel>>;
+        try { terminalModel = await loadRuntimeModel(config.servicesRoot); }
+        catch { terminal.leases.revokeControl(serviceId); throw new ApiError("source_unavailable", 503, "The terminal declaration is unavailable."); }
+        const service = terminalModel.registry.getById(serviceId);
+        if (!service) { terminal.leases.revokeControl(serviceId); throw new ApiError("source_unavailable", 503, "The terminal declaration is unavailable."); }
+        const value = await dispatchOperatorTerminalRoute({
+          request, url, service, leases: terminal.leases, canonicalServicesRoot: terminal.canonicalServicesRoot,
+          identity: { serviceId, actorId: authorization.actor.actorId, clientId: authorization.actor.clientId,
+            generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId },
+          identityOptions: config.mcpHttpIdentity ?? {}, requestLocal: auth.request.local, inputAllowed,
+          readBody: options => readJsonBody(request, options),
+          audit: async (action, metadata) => { await appendAuditEvent({
+            workspaceRoot: config.workspaceRoot, source: "runtime-api",
+            action: `service.terminal.v2.${action}`, actor: actor.id, subject: "service-terminal", serviceId,
+            method: request.method ?? "POST", routeTemplate: "/api/operator/v2/services/:serviceId/terminal",
+            outcome: "success", statusCode: 200, summary: "Authorized a bounded terminal request.", metadata,
+          }); },
+        });
+        response.setHeader("cache-control", "no-store");
+        writeJson(response, 200, operatorV2Envelope(value, requestId));
+        return;
+      }
+      let serviceExecuteBody: Awaited<ReturnType<typeof readJsonBody>>;
+      let serviceExecuteAuthorization: McpHttpAuthorization | null = null;
+      if (pathParts.length === 6 && pathParts[5] === "execute" && request.method === "POST") {
+        serviceExecuteAuthorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+        if (!serviceExecuteAuthorization) return;
+        serviceExecuteBody = await readJsonBody(request);
+        const body = serviceExecuteBody as Record<string, unknown> | null;
+        if (body?.actionId === SERVICE_REMOVAL_ACTION ||
+            typeof body?.confirmationResponse === "string" && body.confirmationResponse.startsWith("confirm service-remove-retain-data ")) {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Removal queries are not supported.");
+          const value = await submitOperatorV2Removal({ request, auth, authorization: serviceExecuteAuthorization, config,
+            serviceId, requestBody: body, executing: true });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+      }
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const service = runtimeModel.registry.getById(serviceId);
       if (!service) throw new ApiError("service_not_found", 404, "The requested service is not available.");
+      if (request.method === "GET" && pathParts.length === 6 && pathParts[5] === "recovery") {
+        validateProjectionQuery(url.searchParams);
+        const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        assertOperatorV2DoctorPermission(auth, authorization);
+        const revision = await buildServiceMutationDefinitionRevision(service);
+        const facade = createMcpGuardedActionFacade(runtimeModel, config);
+        let availability: OperatorV2Availability;
+        try {
+          await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: authorization.actor.kind === "oauth" ? resolveMcpOperatingMode(config.mcpHttpIdentity) : "guarded", authorization, action: "service_recovery_doctor" });
+          const plan = await facade.preflight("service_recovery_doctor", { serviceId });
+          availability = { supported: true, available: plan.executable, reasonCode: plan.executable ? null : "not_configured" };
+        } catch (error) {
+          const denied = error instanceof McpGuardedActionError && ["insufficient_scope", "insufficient_profile", "forbidden", "mcp_read_only_mode"].includes(error.code);
+          availability = { supported: true, available: false, reasonCode: denied ? "permission_denied" : "source_unavailable" };
+        }
+        const history = await projectionSource(readServiceRecoveryHistory(service, { strict: true }));
+        writeJson(response, 200, operatorV2Envelope({ serviceId, definitionRevision: revision,
+          generation: config.runtimeGenerationId ?? "generation-1", modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
+          doctor: { id: "service_recovery_doctor", availability, requiredProfile: "operator",
+            requiredScopes: ["service-lasso:read", "service-lasso:logs:read", "service-lasso:lifecycle:write"], confirmationPolicy: "required",
+            bindingRequirements: ["definition_revision", "runtime_generation", "artifact_revision"], expectedRevision: availability.available ? revision : null },
+          history: { ...projectionPage(projectOperatorV2Recovery(history), url.searchParams, projectionBinding), truncated: history.events.length > 100 } }, requestId));
+        return;
+      }
       if (request.method === "GET" && pathParts.length === 6 &&
           ["config-form", "setup-form", "action-form", "update-form", "removal-form"].includes(pathParts[5])) {
         if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
@@ -5037,7 +5599,6 @@ async function routeRequestWithoutMutationCoordination(
         }
         if ([...url.searchParams.keys()].length) throw new ApiError("invalid_request", 400, "Form queries are not supported.");
         const revision = await buildServiceMutationDefinitionRevision(service);
-        const generation = config.runtimeGenerationId ?? "generation-1";
         let form;
         switch (pathParts[5]) {
           case "config-form": form = buildOperatorV2ConfigForm(service, revision, config.runtimeGenerationId ?? "operator-v2-epoch-1"); break;
@@ -5069,7 +5630,29 @@ async function routeRequestWithoutMutationCoordination(
           }
           case "action-form": form = buildOperatorV2ActionForm(service, revision); break;
           case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readOperatorV2UpdateState(service)); break;
-          default: form = buildOperatorV2RemovalForm(service, revision, generation);
+          default: {
+            let availability: OperatorV2Availability = { supported: true, available: false, reasonCode: "permission_denied" };
+            let expectedRevision: string | null = null;
+            let removalGeneration = config.runtimeGenerationId ?? config.operatorProjectionInstanceId;
+            let removalDefinitionRevision = revision;
+            try {
+              const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+              if (authorization) {
+                await assertOperatorV2RemovalPermission(request, auth, config, authorization);
+                const inspection = await operatorV2ServiceRemovalInspection(config, serviceId);
+                expectedRevision = inspection.revision;
+                removalGeneration = inspection.generation;
+                removalDefinitionRevision = inspection.definitionRevision;
+                availability = { supported: true, available: expectedRevision !== null, reasonCode: inspection.reasonCode };
+              }
+            } catch (error) {
+              if (!(error instanceof McpHttpPolicyError || error instanceof McpGuardedActionError ||
+                    error instanceof ApiError && error.code === "permission_denied")) throw error;
+            }
+            response.setHeader("cache-control", "no-store");
+            form = buildOperatorV2RemovalForm(service, removalDefinitionRevision, removalGeneration, expectedRevision, availability);
+            break;
+          }
         }
         writeJson(response, 200, operatorV2Envelope(form, requestId));
         return;
@@ -5095,7 +5678,7 @@ async function routeRequestWithoutMutationCoordination(
           case "endpoints": rows = projectEndpoints(buildServiceNetwork(service, globalEnv, ports), lifecycle.running, lifecycle.runtime.ports); break;
           case "health-history": rows = projectHealth(await projectionSource(readServiceHealthHistory(service, { strict: true })), url.searchParams); break;
           default: {
-            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+            const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
             if (!authorization) return;
             const operations = (await createDurableOperationService(config).list({ authorization, limit: 100 })).operations;
             const kindQuery = new URLSearchParams(url.searchParams);
@@ -5126,7 +5709,7 @@ async function routeRequestWithoutMutationCoordination(
         return;
       }
       if (pathParts.length === 6 && pathParts[5] === "lifecycle-availability") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
         const revision = await buildServiceMutationDefinitionRevision(service);
         const facade = createMcpGuardedActionFacade(runtimeModel, config);
@@ -5148,7 +5731,6 @@ async function routeRequestWithoutMutationCoordination(
             };
           }
         }
-        actionAvailability.reload = { available: false, reasonCode: "unsupported_capability" };
         writeJson(response, 200, operatorV2Envelope(buildOperatorV2LifecycleAvailabilityFromActions(
           serviceId,
           revision,
@@ -5159,12 +5741,26 @@ async function routeRequestWithoutMutationCoordination(
         return;
       }
       if (pathParts.length === 6 && pathParts[5] === "preview") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
         const body = await readJsonBody(request) as { actionId?: unknown; definitionRevision?: unknown; expectedRevision?: unknown; input?: unknown };
         if (typeof body?.actionId !== "string") throw new ApiError("invalid_request", 400, "actionId is required.");
+        if (body.actionId === SERVICE_REMOVAL_ACTION) {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Removal queries are not supported.");
+          const value = await submitOperatorV2Removal({ request, auth, authorization, config,
+            serviceId, requestBody: body, executing: false });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
         const guardedAction = operatorV2ActionToGuarded(body.actionId);
         if (!guardedAction) throw new ApiError("invalid_request", 400, "Unsupported actionId.");
+        if (guardedAction === "service_recovery_doctor") {
+          assertOperatorV2DoctorPermission(auth, authorization);
+          assertMcpHostAllowed(request, config.mcpHttpIdentity);
+          assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+          if (request.method !== "POST" || Object.keys(body).sort().join(",") !== "actionId,definitionRevision,expectedRevision") throw new ApiError("invalid_request", 400, "Doctor preview fields are invalid.");
+        }
         const revision = await buildServiceMutationDefinitionRevision(service);
         if (body.definitionRevision !== revision || body.expectedRevision !== revision) {
           throw new ApiError("revision_conflict", 409, "The service definition revision is stale.");
@@ -5197,6 +5793,7 @@ async function routeRequestWithoutMutationCoordination(
               `The ${body.actionId} action is blocked: ${preview.preflight.effects.join("; ") || preview.preflight.skippedReason}.`,
             );
           }
+          if (guardedAction === "service_recovery_doctor" && !preview.preflight.executable) throw new ApiError("dependency_blocked", 422, "A recovery doctor is not configured.");
           const expiresAt = preview.confirmation.expiresAt ?? new Date(Date.now() + 60_000).toISOString();
           writeJson(response, 200, operatorV2Envelope(buildOperatorV2Preview({
             serviceId,
@@ -5230,9 +5827,9 @@ async function routeRequestWithoutMutationCoordination(
         }
       }
       if (pathParts.length === 6 && pathParts[5] === "execute") {
-        const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config);
+        const authorization = serviceExecuteAuthorization ?? await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
         if (!authorization) return;
-        const body = await readJsonBody(request) as {
+        const body = (serviceExecuteAuthorization ? serviceExecuteBody : await readJsonBody(request)) as {
           planId?: unknown; idempotencyKey?: unknown; confirmationId?: unknown; confirmationResponse?: unknown; expectedRevision?: unknown;
         };
         if (typeof body?.idempotencyKey !== "string") {
@@ -5254,6 +5851,23 @@ async function routeRequestWithoutMutationCoordination(
         if (confirming) {
           if (!operatorV2ActionFromPhrase(confirmationResponse as string)) {
             throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
+          }
+        }
+        const executingDoctor = confirming && operatorV2ActionFromPhrase(confirmationResponse as string) === "service_recovery_doctor";
+        const operationService = createDurableOperationService(config);
+        let doctorRequestFingerprint: string | null = null;
+        if (executingDoctor) {
+          assertOperatorV2DoctorPermission(auth, authorization);
+          assertMcpHostAllowed(request, config.mcpHttpIdentity);
+          assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+          if (request.method !== "POST" || Object.keys(body).sort().join(",") !== "confirmationId,confirmationResponse,expectedRevision,idempotencyKey,planId") throw new ApiError("invalid_request", 400, "Doctor execute fields are invalid.");
+          await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action: "service_recovery_doctor" });
+          doctorRequestFingerprint = operatorV2MutationRequestFingerprint(body, authorization, { workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot), serviceId });
+          const existing = await operationService.findGuardedExecutionClaim({ authorization, action: "service_recovery_doctor", requestFingerprint: doctorRequestFingerprint,
+            guardedExecutionId: guardedActionExecutionId(authorization.actor.actorId, authorization.actor.clientId, idempotencyKey) });
+          if (existing) {
+            writeJson(response, 200, operatorV2Envelope({ kind: "accepted", operation: buildOperatorV2Operation(existing.operation) }, requestId));
+            return;
           }
         }
         if (body.expectedRevision !== revision) {
@@ -5283,6 +5897,15 @@ async function routeRequestWithoutMutationCoordination(
         if (!actionId) throw new ApiError("invalid_request", 400, "confirmationResponse action is invalid.");
         const action = operatorV2ActionToGuarded(actionId);
         if (!action) throw new ApiError("invalid_request", 400, "Unsupported action.");
+        if (action === "service_recovery_doctor") {
+          assertOperatorV2DoctorPermission(auth, authorization);
+          assertMcpHostAllowed(request, config.mcpHttpIdentity);
+          assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+          if (request.method !== "POST" || Object.keys(body).sort().join(",") !== "confirmationId,confirmationResponse,expectedRevision,idempotencyKey,planId") throw new ApiError("invalid_request", 400, "Doctor execute fields are invalid.");
+          const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
+            confirmationId: String(body.confirmationId ?? ""), confirmationPhrase: confirmationResponse ?? "", planId: String(body.planId ?? "") });
+          if (binding.parameters.serviceId !== serviceId) throw new ApiError("binding_stale", 409, "The recovery service binding changed.");
+        }
         try {
           const parameters = actionId === "setup_step_run"
             ? await readGuardedConfirmationParameters({ workspaceRoot: config.workspaceRoot, authorization,
@@ -5303,16 +5926,15 @@ async function routeRequestWithoutMutationCoordination(
               confirmationId: typeof body.confirmationId === "string" ? body.confirmationId : undefined,
               confirmationPhrase: confirmationResponse,
             },
-            hasDurableClaim: async () => false,
+            hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }),
           });
-          const operationService = createDurableOperationService(config);
           const submission = await operationService.submit({
             authorization,
             action: action as McpGuardedActionName,
             targetIds: [serviceId],
             cancellationSupported: isSafelyCancellableMcpAction(action as McpGuardedActionName),
             guardedExecutionId: preflight.guardedExecutionId,
-            requestFingerprint: preflight.requestFingerprint,
+            requestFingerprint: doctorRequestFingerprint ?? preflight.requestFingerprint,
             alwaysAccept: true,
             deduplicateByGuardedExecution: true,
             execute: async (signal, reportProgress, correlationId) => await invokeMcpGuardedAction({
@@ -8840,7 +9462,9 @@ function operatorV2ErrorStatus(error: unknown): number {
  * falling through to 500 internal_error (#2048).
  */
 function operatorV2MappedError(error: unknown): { status: number; code: string; retryability: string } {
-  const body = toApiErrorBody(error);
+  const guardedError = error instanceof McpGuardedActionError || error instanceof McpOperationError
+    ? durableLifecycleOperationError(error) ?? error : error;
+  const body = toApiErrorBody(guardedError);
   const code = body.error;
   switch (code) {
   case "service_not_found": return { status: 404, code: "not_found", retryability: "never" };
@@ -8852,11 +9476,15 @@ function operatorV2MappedError(error: unknown): { status: number; code: string; 
   case "confirmation_required": return { status: 409, code: "confirmation_required", retryability: "new_preview" };
   case "confirmation_expired": return { status: 409, code: "confirmation_expired", retryability: "new_preview" };
   case "binding_stale": return { status: 409, code: "binding_stale", retryability: "new_preview" };
+  case "mcp_host_not_allowed":
+  case "mcp_origin_not_allowed":
   case "permission_denied":
   case "forbidden":
   case "insufficient_profile":
   case "insufficient_scope":
+  case "mcp_insufficient_scope":
   case "mcp_read_only_mode": return { status: 403, code: "permission_denied", retryability: "never" };
+  case "mcp_unauthorized":
   case "remote_auth_required":
   case "trusted_ingress_identity_missing":
   case "trusted_ingress_identity_mismatch":
@@ -8872,6 +9500,7 @@ function operatorV2MappedError(error: unknown): { status: number; code: string; 
   case "idempotency_conflict": return { status: 409, code: "idempotency_conflict", retryability: "never" };
   case "idempotency_in_progress": return { status: 409, code: "idempotency_in_progress", retryability: "read_retry" };
   case "operation_not_found": return { status: 404, code: "not_found", retryability: "never" };
+  case "mcp_rate_limited":
   case "operation_capacity":
   case "confirmation_capacity": return { status: 429, code: "limit_exceeded", retryability: "read_retry" };
   case "unsupported_capability": return { status: 422, code: "unsupported_capability", retryability: "never" };
@@ -8924,7 +9553,7 @@ async function routeRequest(
     getApiRequestTelemetryDroppedCount,
     getTelemetryContinuousExportState,
   );
-  if (!isMutatingHttpMethod(request.method ?? "GET")) {
+  if (!isMutatingHttpMethod(request.method ?? "GET") || isRuntimeMutationCoordinationExempt(request)) {
     await route();
     return;
   }
@@ -8984,11 +9613,25 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
     (authorityId): ReconciliationContextInitialization => ({ ok: true, authorityId }),
     (error: unknown): ReconciliationContextInitialization => ({ ok: false, error }),
   );
+  const operatorProjectionInstanceId = randomUUID();
+  const operatorTerminalRuntime = Promise.all([
+    realpath(resolvedConfig.servicesRoot),
+    reconciliationContextIdentity.then(result => {
+      if (!result.ok) throw new Error("Terminal workspace identity is unavailable.");
+      return realpath(resolvedConfig.workspaceRoot);
+    }),
+  ]).then(([canonicalServicesRoot, workspaceRoot]) => ({
+    canonicalServicesRoot,
+    leases: new OperatorTerminalLeases(undefined, Date.now, {
+      workspaceRoot, canonicalServicesRoot, generation: options.runtimeGenerationId ?? operatorProjectionInstanceId,
+    }),
+  }), () => null);
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
     healthCheckSamples,
     runtimeStartedMonotonic: performance.now(),
-    operatorProjectionInstanceId: randomUUID(),
+    operatorProjectionInstanceId,
+    operatorTerminalRuntime,
     baselineServiceIds: options.baselineBootstrap
       ? new Set(options.baselineBootstrap.serviceIds ?? DEFAULT_BASELINE_SERVICE_IDS)
       : null,
@@ -9021,6 +9664,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   };
 
   const server: RuntimeApiServer = (existingServer ?? createServer()) as RuntimeApiServer;
+  server.once("close", () => { void operatorTerminalRuntime.then(terminal => terminal?.leases.dispose()); });
   server.on("request", (request, response) => {
     if (request.method === "GET" && request.url === RUNTIME_API_OWNERSHIP_PROBE_PATH) {
       const challenge = firstHeader(request.headers[RUNTIME_API_OWNERSHIP_CHALLENGE_HEADER]);
@@ -9076,7 +9720,13 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
       // service-lasso-durable-reconciliation-context.v1 error contract (503 reconciliation_context_unavailable).
       if ((pathname === "/api/operator/v2" || pathname.startsWith("/api/operator/v2/"))
         && pathname !== "/api/operator/v2/reconciliation-context") {
-        if (!response.writableEnded) writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
+        if (!response.writableEnded) {
+          if (error instanceof McpHttpPolicyError) {
+            if (error.wwwAuthenticate) response.setHeader("www-authenticate", error.wwwAuthenticate);
+            if (error.retryAfterSeconds) response.setHeader("retry-after", String(error.retryAfterSeconds));
+          }
+          writeJson(response, operatorV2ErrorStatus(error), operatorV2ErrorBody(error));
+        }
         return;
       }
       const body = toApiErrorBody(error);

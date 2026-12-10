@@ -3,7 +3,7 @@ import type { DiscoveredService } from "../../contracts/service.js";
 import { evaluateServiceHealth } from "../health/evaluateHealth.js";
 import { hasPendingSupervisionRestart, restartService } from "../lifecycle/actions.js";
 import type { ServiceLifecycleActionOptions } from "../lifecycle/actions.js";
-import { getLifecycleState } from "../lifecycle/store.js";
+import { getLifecycleState, isServiceDetached } from "../lifecycle/store.js";
 import type { ServiceRegistry } from "../manager/ServiceRegistry.js";
 import { collectRuntimeGlobalEnv } from "../operator/variables.js";
 import {
@@ -100,6 +100,7 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
   async function restartMonitoredService(
     service: DiscoveredService,
     reason: "crashed" | "unhealthy",
+    registry: ServiceRegistry,
   ): Promise<ServiceMonitorEvent> {
     const serviceId = service.manifest.id;
     const policy = service.manifest.restartPolicy;
@@ -145,7 +146,7 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
     try {
       const result = await restartService(
         service,
-        options.registry,
+        registry,
         options.lifecycleOptions?.() ?? {},
       );
       await writeServiceState(service, result.state);
@@ -173,7 +174,7 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
     }
   }
 
-  async function inspectService(service: DiscoveredService): Promise<ServiceMonitorEvent> {
+  async function inspectService(service: DiscoveredService, registry: ServiceRegistry): Promise<ServiceMonitorEvent> {
     const serviceId = service.manifest.id;
     const monitoring = service.manifest.monitoring;
     const restartPolicy = service.manifest.restartPolicy;
@@ -201,13 +202,13 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
         return createEvent(service, "skip", "in_flight", "Automatic supervision restart is already in progress.", now);
       }
       if (lifecycle.runtime.lastTermination === "crashed" && activeRestartPolicy.onCrash === true) {
-        return restartMonitoredService(service, "crashed");
+        return restartMonitoredService(service, "crashed", registry);
       }
 
       return createEvent(service, "skip", "not_running", "Service is not running and did not crash.", now);
     }
 
-    const sharedGlobalEnv = collectRuntimeGlobalEnv(options.registry.list());
+    const sharedGlobalEnv = collectRuntimeGlobalEnv(registry.list());
     const health = await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service, sharedGlobalEnv, options.healthCheckSamples?.observer(service, lifecycle, sharedGlobalEnv));
     if (health.healthy) {
       unhealthyCounts.set(serviceId, 0);
@@ -225,14 +226,17 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
       return createEvent(service, "skip", "unhealthy_threshold", "Service is unhealthy but has not reached threshold.", now);
     }
 
-    return restartMonitoredService(service, "unhealthy");
+    return restartMonitoredService(service, "unhealthy", registry);
   }
 
-  async function runOnce(): Promise<ServiceMonitorEvent[]> {
+  async function inspectServices(registry: ServiceRegistry): Promise<ServiceMonitorEvent[]> {
     const events: ServiceMonitorEvent[] = [];
 
-    for (const service of options.registry.list()) {
-      const event = await inspectService(service);
+    for (const service of registry.list()) {
+      if (isServiceDetached(service.serviceRoot)) {
+        continue;
+      }
+      const event = await inspectService(service, registry);
       events.push(event);
       const eventKey = `${event.action}:${event.reason}`;
       if (lastPersistedEventByService.get(service.manifest.id) !== eventKey) {
@@ -250,6 +254,8 @@ export function createRuntimeServiceMonitor(options: RuntimeServiceMonitorOption
 
     return events;
   }
+
+  const runOnce = () => inspectServices(options.registry);
 
   return {
     start: () => {

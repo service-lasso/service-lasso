@@ -59,6 +59,7 @@ def main():
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--executable", required=True)
     parser.add_argument("--mode", choices=("unavailable", "connected"), required=True)
+    parser.add_argument("--stable-ga", action="store_true")
     args = parser.parse_args()
     api_url = os.environ.get("SERVICE_LASSO_API_URL")
     api_token = os.environ.get("SERVICE_LASSO_API_TOKEN")
@@ -72,22 +73,32 @@ def main():
         process = PtyProcess.spawn([args.executable], cwd=os.path.dirname(args.executable), env=child_environment(api_url, api_token), dimensions=(40, 120), backend=Backend.ConPTY)
         text = ""
         stage = "startup"
-        expected = "Runtime identity:" if args.mode == "connected" else "Runtime API unavailable"
-        startup_ok, text = wait_for(process, text, ("Service Lasso TUI", expected), 20)
+        if args.stable_ga:
+            expected = "Bundle proof" if args.mode == "connected" else "runtime connection failed"
+            startup_expected = ("Service Lasso", "operator/v2", expected)
+        else:
+            expected = "Runtime identity:" if args.mode == "connected" else "Runtime API unavailable"
+            startup_expected = ("Service Lasso TUI", expected)
+        startup_ok, text = wait_for(process, text, startup_expected, 20)
         if not startup_ok:
             primary_stage = stage
         if args.mode == "connected" and "Runtime API unavailable" in text:
             primary_stage = stage
         if primary_stage is None and args.mode == "connected":
             stage = "navigation"
-            process.write("d")
-            time.sleep(0.3)
+            if not args.stable_ga:
+                process.write("d")
+                time.sleep(0.3)
             process.write("?")
-            navigation_ok, text = wait_for(process, text, ("d dashboard", "esc back"), 10)
+            navigation_expected = ("Keyboard help", "Esc / ?") if args.stable_ga else ("d dashboard", "esc back")
+            navigation_ok, text = wait_for(process, text, navigation_expected, 10)
             if not navigation_ok:
                 primary_stage = stage
         if primary_stage is None:
             stage = "exit"
+            if args.stable_ga and args.mode == "connected":
+                process.write("\x1b")
+                time.sleep(0.3)
             process.write("q")
             deadline = time.monotonic() + 5
             while process.isalive() and time.monotonic() < deadline:

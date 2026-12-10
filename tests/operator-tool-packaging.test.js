@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { assertExactCliRelease, assertExactToolRelease, CURRENT_CLI_RELEASE, CURRENT_TUI_RELEASE, bootstrapReleaseMetadataToken, consumeReleaseMetadataToken, operatorToolFailureDiagnostic, takeBootstrappedReleaseMetadataToken, stageOperatorTools, verifyRetainedOperatorTools } from "../scripts/operator-tool-packaging-lib.mjs";
+import { assertExactCliRelease, assertExactToolRelease, HISTORICAL_CLI_RELEASE as CURRENT_CLI_RELEASE, HISTORICAL_TUI_RELEASE as CURRENT_TUI_RELEASE, bootstrapReleaseMetadataToken, consumeReleaseMetadataToken, operatorToolFailureDiagnostic, takeBootstrappedReleaseMetadataToken, stageOperatorTools, verifyRetainedOperatorTools } from "../scripts/operator-tool-packaging-lib.mjs";
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
 const assets = ["darwin-amd64", "darwin-arm64", "linux-amd64", "win32-amd64"].map(platform => ({ platform, name: `service-lasso-tui-2026.9.30-9ac25a1-${platform}.${platform === "win32-amd64" ? "zip" : "tar.gz"}`, sha256: hash(platform) }));

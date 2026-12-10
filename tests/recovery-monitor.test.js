@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { once } from "node:events";
 import { access, rm } from "node:fs/promises";
 import { discoverServices } from "../dist/runtime/discovery/discoverServices.js";
 import {
@@ -13,7 +15,7 @@ import {
   installService,
   startService,
 } from "../dist/runtime/lifecycle/actions.js";
-import { getLifecycleState, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
+import { getLifecycleState, markServiceDetached, resetLifecycleState, setLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { createServiceRegistry } from "../dist/runtime/manager/DependencyGraph.js";
 import { createRuntimeServiceMonitor } from "../dist/runtime/recovery/monitor.js";
 import { rehydrateDiscoveredServices } from "../dist/runtime/state/rehydrate.js";
@@ -213,6 +215,50 @@ test("runtime monitor persists condition transitions instead of heartbeat duplic
     assert.equal(stored.recovery.events.length, 1);
     assert.equal(stored.recovery.events[0].reason, "monitoring_disabled");
   } finally {
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
+
+test("runtime monitor never probes or restarts a detached registration", async () => {
+  resetLifecycleState();
+  const { tempRoot, servicesRoot } = await makeTempServicesRoot("service-lasso-monitor-detached-");
+  let probes = 0;
+  const target = createServer((_request, response) => { probes++; response.end("ok"); });
+  target.listen(0, "127.0.0.1");
+  await once(target, "listening");
+
+  try {
+    const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, "detached-monitor-service", {
+      healthcheck: { type: "http", url: `http://127.0.0.1:${target.address().port}/health` },
+      monitoring: { enabled: true },
+      restartPolicy: { enabled: true, onCrash: true, onUnhealthy: true, maxAttempts: 1 },
+    });
+    const registry = await prepareRegistry(servicesRoot);
+    const current = getLifecycleState("detached-monitor-service");
+    setLifecycleState("detached-monitor-service", {
+      ...current,
+      installed: true,
+      configured: true,
+      running: true,
+      runtime: { ...current.runtime, lastTermination: null },
+    });
+    markServiceDetached(serviceRoot);
+
+    const monitor = createRuntimeServiceMonitor({
+      registry,
+      logger: { log: () => undefined, warn: () => undefined },
+    });
+    const events = await monitor.runOnce();
+
+    assert.deepEqual(events, []);
+    assert.equal(probes, 0, "detached registration must never be probed");
+    assert.equal(hasManagedProcess("detached-monitor-service"), false, "detached registration must never be restarted");
+    assert.equal(getLifecycleState("detached-monitor-service").running, true, "monitor must not mutate detached lifecycle state");
+  } finally {
+    await stopAllManagedProcesses();
+    target.closeAllConnections();
+    await new Promise((resolve) => target.close(resolve));
+    resetLifecycleState();
     await rm(tempRoot, { recursive: true, force: true });
   }
 });

@@ -3,6 +3,8 @@ import path from "node:path";
 import type { DiscoveredService, ServiceCatalogProvenance, ServiceManifest } from "../../contracts/service.js";
 import { loadServiceManifest } from "./loadManifest.js";
 
+export const REMOVED_SERVICE_CUSTODY_DIRECTORY = ".service-lasso-removed";
+
 function toPortableRelativePath(root: string, target: string): string {
   return path.relative(root, target).split(path.sep).join("/");
 }
@@ -33,7 +35,7 @@ export async function discoverServices(servicesRoot: string): Promise<Discovered
   const discovered: DiscoveredService[] = [];
 
   for (const entry of entries) {
-    if (!entry.isDirectory()) {
+    if (!entry.isDirectory() || entry.name === REMOVED_SERVICE_CUSTODY_DIRECTORY) {
       continue;
     }
 

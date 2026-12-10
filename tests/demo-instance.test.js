@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile, symlink } from "node:fs/promises";
 import net from "node:net";
 import { readFileSync } from "node:fs";
 import { selectArtifactPlatform } from "../dist/runtime/setup/artifact-platform.js";
@@ -21,6 +21,7 @@ import {
   getDemoStatus,
   resolveDemoOptions,
   resolveDemoRuntimePort,
+  resetDemoInstance,
   stopDemoManagedProcesses,
 } from "../scripts/demo-instance-lib.mjs";
 import {
@@ -48,7 +49,10 @@ import {
 import {
   applyCanonicalServiceAdminRuntimeUrl,
   canonicalDemoServicesRoot,
+  prepareCanonicalDemoSmokeOptions,
 } from "../scripts/demo-canonical-root.mjs";
+import { applyDemoSmokeInputs } from "../scripts/demo-smoke-inputs.mjs";
+import { assertDemoSmokeActionResult, classifyDemoSmokeFailure, projectDemoSmokeReportLine } from "../scripts/demo-smoke-diagnostic.mjs";
 import {
   buildReachabilityTargets,
   canonicalRuntimePort,
@@ -1881,12 +1885,89 @@ async function resolveDemoSmokeAsset(manifest, expectedRepository, token) {
   platform.sha256 = sha256;
 }
 
+test("demo smoke reseeds declarations while retaining only closed reserved ports and artifact pins", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "demo-smoke-closed-inputs-"));
+  const servicesRoot = path.join(root, "services");
+  const sentinel = path.join(root, "outside-sentinel.txt");
+  try {
+    await cp(path.resolve("services"), servicesRoot, { recursive: true });
+    await writeFile(sentinel, "untouched");
+    const filename = path.join(servicesRoot, "echo-service", "service.json");
+    const manifest = JSON.parse(await readFile(filename, "utf8"));
+    manifest.ports = { service: 49151, health: 49152, tcp_health: 49153 };
+    manifest.install.files.push({ path: sentinel, content: "not-admitted" });
+    for (const definition of Object.values(manifest.artifact.platforms)) {
+      definition.assetUrl = `https://github.com/${manifest.artifact.source.repo}/releases/download/${manifest.artifact.source.tag}/${definition.assetName}`;
+      definition.sha256 = "a".repeat(64);
+    }
+    await writeFile(filename, JSON.stringify(manifest));
+    const prepared = await prepareCanonicalDemoSmokeOptions({ servicesRoot });
+    assert.equal(await readFile(sentinel, "utf8"), "untouched");
+    const seeded = JSON.parse(await readFile(filename, "utf8"));
+    assert.equal(seeded.install.files.some(file => file.path === sentinel), false);
+    await resetDemoInstance({ servicesRoot, workspaceRoot: path.join(root, "workspace") });
+    await applyDemoSmokeInputs(servicesRoot, prepared.smokeInputs);
+    const admitted = JSON.parse(await readFile(filename, "utf8"));
+    assert.deepEqual(admitted.ports, manifest.ports);
+    for (const [platform, definition] of Object.entries(admitted.artifact.platforms)) {
+      assert.equal(definition.sha256, "a".repeat(64));
+      assert.equal(definition.assetUrl, manifest.artifact.platforms[platform].assetUrl);
+    }
+    assert.equal(admitted.install.files.some(file => file.path === sentinel), false);
+    await assert.rejects(applyDemoSmokeInputs(servicesRoot, { 'echo-service': { install: { files: [{ path: sentinel }] } } }), /overlay is invalid/);
+    assert.equal(await readFile(sentinel, "utf8"), "untouched");
+    const foreignNode = path.join(root, "foreign-node");
+    await mkdir(foreignNode);
+    await writeFile(path.join(foreignNode, "sentinel"), "untouched");
+    await rm(path.join(servicesRoot, "@node"), { recursive: true });
+    await symlink(foreignNode, path.join(servicesRoot, "@node"), process.platform === "win32" ? "junction" : "dir");
+    await assert.rejects(prepareCanonicalDemoSmokeOptions({ servicesRoot }), /overlay is invalid/);
+    assert.equal(await readFile(path.join(foreignNode, "sentinel"), "utf8"), "untouched");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("demo smoke seeds absent and partial custom roots without inventing an input overlay", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "demo-smoke-fresh-inputs-"));
+  try {
+    for (const name of ['absent', 'empty', 'partial']) {
+      const servicesRoot = path.join(root, name);
+      if (name !== 'absent') await mkdir(servicesRoot);
+      if (name === 'partial') await cp(path.resolve('services', 'echo-service'), path.join(servicesRoot, 'echo-service'), { recursive: true });
+      const prepared = await prepareCanonicalDemoSmokeOptions({ servicesRoot });
+      assert.equal(JSON.parse(await readFile(path.join(servicesRoot, '@node', 'service.json'), 'utf8')).id, '@node');
+      assert.equal(JSON.parse(await readFile(path.join(servicesRoot, 'echo-service', 'service.json'), 'utf8')).id, 'echo-service');
+      assert.deepEqual(Object.keys(prepared.smokeInputs), name === 'partial' ? ['echo-service'] : []);
+    }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("demo smoke action evidence requires actual success and only publishes closed failure metadata", () => {
+  assert.doesNotThrow(() => assertDemoSmokeActionResult({ status: 200, body: { ok: true, state: { running: true } } }, 'echo-service', 'start'));
+  const response = { status: 200, body: { ok: false, message: 'PRIVATE_PATH_AND_TOKEN', state: { running: false, runtime: { startTrace: { current: { events: [{ status: 'failed', phase: 'health_check', metadata: { readinessAttribution: 'listener_owner_unverifiable', attributedEndpointCount: 1, secret: 'PRIVATE_PATH_AND_TOKEN' } }] } } } } } };
+  assert.throws(() => assertDemoSmokeActionResult(response, 'echo-service', 'start'), error => error.message.includes('"phase":"health_check"') && error.message.includes('"checkedListeners":1') && !error.message.includes('PRIVATE_PATH_AND_TOKEN'));
+  assert.throws(() => assertDemoSmokeActionResult({ status: 200, body: { ok: true, state: { running: false } } }, 'echo-service', 'start'), /"ok":true,"running":false/);
+  let failure; try { assertDemoSmokeActionResult(response, 'echo-service', 'start'); } catch (error) { failure = error.message; }
+  assert.equal(classifyDemoSmokeFailure('smoke_subprocess', failure).checkedListeners, 1);
+  assert.deepEqual(classifyDemoSmokeFailure('PRIVATE_PATH_AND_TOKEN', 'PRIVATE_PATH_AND_TOKEN'), { schema: 'service-lasso.demo-smoke-failure.v1', stage: 'unknown' });
+  const malicious = failure.replace('"classification":"listener_owner_unverifiable"', '"classification":"PRIVATE_PATH_AND_TOKEN"');
+  assert.equal(JSON.stringify(classifyDemoSmokeFailure('smoke_subprocess', malicious)).includes('PRIVATE_PATH_AND_TOKEN'), false);
+  const prefix = '# service-lasso.demo-smoke-failure.v1 ';
+  const closed = classifyDemoSmokeFailure('smoke_subprocess', failure);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify(closed)), prefix + JSON.stringify(closed));
+  assert.equal(projectDemoSmokeReportLine(prefix + 'PRIVATE_PATH_AND_TOKEN'), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify(closed) + ' PRIVATE_PATH_AND_TOKEN'), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify({ ...closed, classification: 'PRIVATE_PATH_AND_TOKEN' })), null);
+  assert.equal(projectDemoSmokeReportLine(prefix + JSON.stringify({ ...closed, secret: 'PRIVATE_PATH_AND_TOKEN' })).includes('PRIVATE_PATH_AND_TOKEN'), false);
+
+});
+
 test("demo smoke script validates the bounded demo instance end to end", { skip: echoSmokeSkip }, async () => {
   const demoScript = path.resolve("scripts", "demo-smoke.mjs");
   const tempDir = await mkdtemp(path.join(os.tmpdir(), "service-lasso-demo-smoke-"));
   const servicesRoot = path.join(tempDir, "services");
   const workspaceRoot = path.join(tempDir, "workspace", "demo-instance");
 
+  let phase = "source_preparation", smokeStderr = "";
   try {
     await cp(path.resolve("services"), servicesRoot, { recursive: true });
     const [servicePort, healthPort, tcpHealthPort] = await allocateLoopbackPorts(3);
@@ -1899,6 +1980,7 @@ test("demo smoke script validates the bounded demo instance end to end", { skip:
       tcp_health: tcpHealthPort,
     };
     if (demoSmokeMetadataToken) {
+      phase = "release_metadata";
       const nodePath = path.join(servicesRoot, "@node", "service.json");
       const nodeManifest = JSON.parse(await readFile(nodePath, "utf8"));
       await Promise.all([
@@ -1909,6 +1991,7 @@ test("demo smoke script validates the bounded demo instance end to end", { skip:
     }
     await writeFile(echoManifestPath, `${JSON.stringify(echoManifest, null, 2)}\n`);
 
+    phase = "smoke_subprocess";
     const result = await new Promise((resolve, reject) => {
       const child = spawn(process.execPath, [demoScript], {
         cwd: process.cwd(),
@@ -1936,10 +2019,15 @@ test("demo smoke script validates the bounded demo instance end to end", { skip:
       child.once("close", (code) => resolve({ code, stdout, stderr }));
     });
 
+    smokeStderr = result.stderr;
+    if (result.code === 0) phase = "smoke_assertions";
     assert.equal(result.code, 0, `Expected demo smoke to pass.\nSTDOUT:\n${result.stdout}\nSTDERR:\n${result.stderr}`);
     assert.match(result.stdout, /\[service-lasso demo] smoke passed/);
     assert.match(result.stdout, /echo-service, @node, node-sample-service/);
     assert.match(result.stdout, /setup-required: node-sample-service/);
+  } catch (error) {
+    console.log(`service-lasso.demo-smoke-failure.v1 ${JSON.stringify(classifyDemoSmokeFailure(phase, smokeStderr))}`);
+    throw error;
   } finally {
     await rm(tempDir, { recursive: true, force: true });
   }

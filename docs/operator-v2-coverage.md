@@ -90,6 +90,167 @@ validator accepts configured/resolved/unresolved/unavailable, while the approved
 plan and Core use set/unset/masked. The Phase 4 real-Core matrix must verify the
 updated client. No client compatibility PASS is inferred from Core route tests.
 
+## Admin read projections (#2066 / TUI #190)
+
+Authenticated `GET /api/operator/v2/security`, `/mcp`, `/network`, `/installed`
+and `/routes` return real source-backed pages with strict `limit`/`cursor`
+queries, at most 25 rows and the existing 60-second bound snapshot. The default
+discovery contract stays compatible with published clients. New clients read the
+additive route and handle its typed availability result.
+
+| Route | Source and projected metadata |
+| --- | --- |
+| `security` | Runtime auth policy booleans, effective known permissions, built-in group/permission catalogue and configured identity-provider kinds. |
+| `mcp` | Effective disabled/read-only/guarded transport mode and the existing public advertised tool/resource inventory. Enabled inventory requires actual MCP read scope, workspace read, Host/Origin and rate-limit admission. |
+| `network` | Existing service network metadata, finite protocol/exposure/source, nullable port and actual running allocation availability. Other valid URL schemes and unnegotiated port zero have nullable metadata. |
+| `installed` | Discovered service/provider declaration, declared version, actual installed/configured/running state and separately recorded installed GitHub release tag. |
+| `routes` | Existing effective route metadata, provider, configuration source, state, protocol/port, running state and explicitly marked generated Traefik intent. |
+
+Endpoint display uses the existing route metadata privacy predicate. Hidden or
+oversize names have a `~<ordinal>` placeholder scoped by the explicit service ID.
+Snapshot row IDs use source ordinals within the 128-byte ID limit. Generated
+proxy names use bounded display metadata and preserve hidden source identities.
+Rows omit resolved URL locations, commands, actor claims and credential values.
+
+MCP inventory describes public advertised support. Per-actor mutation authority
+comes from guarded availability and confirmed execution. Its private snapshot
+binding includes effective mode and authenticated actor/client/profile/canonical
+scope set. A changed mode, identity or scope set requires fresh pagination.
+
+`tests/operator-v2-admin-projections.test.js` covers the closed source shapes and
+privacy/legacy boundaries. `tests/operator-v2-admin-routes.test.js` exercises all
+five populated HTTP reads, real OAuth/refusals, canonical cursor binding, mode
+transition, actual rate-limit backoff, strict queries and confirmed installation
+readback. Both run under `npm run test:v2` and `v2-product-e2e.yml`.
+
+### Runtime telemetry (#1973)
+
+`GET /api/operator/v2/telemetry` returns a read-only, `Cache-Control: no-store`
+admin projection backed by the current runtime telemetry producer. It accepts
+the same `limit` (1–25, default 25) and opaque `cursor` as the other admin read
+projections. Cursors bind to the runtime instance and the authenticated actor,
+client, permission profile and effective scope set. The default discovery
+roster stays compatible with published clients.
+
+The route requires authenticated `workspace:read` and `service:diagnose` access
+and applies Host and Origin admission. OAuth callers need both
+`service-lasso:read` and `service-lasso:logs:read`.
+
+All rows carry `rowId`, `scope: "runtime"` and a common UTC `observedAt`.
+
+| Row kind | Projected metadata |
+| --- | --- |
+| `exporter` | Exporter and continuous-export status, export mode, endpoint/header configured flags, interval, in-flight flag, last attempt/result and bounded HTTP status. |
+| `api_summary` | Request buffer capacity, retained, dropped, total observed and retained mutating request counts, plus producer service and signal counts. |
+| `api_status` | Counts for observed HTTP status classes `1xx` through `5xx` and `unknown`. |
+| `api_latency` | Counts for observed latency buckets `lt_50ms`, `50_249ms`, `250_999ms` and `1s_plus`. |
+
+An observed empty buffer returns zero counts and no bucket rows. An unavailable
+or invalid source returns HTTP 503 `source_unavailable`. The response omits
+collector locations, header values, payloads, request and trace identifiers,
+route strings, attributes, paths and raw errors. A read never starts an
+exporter or sends telemetry to a collector, including in dry-run mode.
+
+Stack uptime, restart counts, health transitions and check latency samples
+remain available through their existing service projections.
+`tests/operator-v2-telemetry.test.js` and
+`tests/operator-v2-telemetry-routes.test.js` run in `npm run test:v2` and the
+Core lane of the product E2E wrapper. TUI #190 tracks client adoption of all six
+admin read projections.
+
+## Broker, catalog, and local instances (TUI #192)
+
+These routes use the same v2 envelope and authenticated workspace-read boundary
+as the other Service Admin projections. The three collection GETs accept
+`limit` and `cursor` and return `{rows, snapshotId, sourceRevision, nextCursor,
+expiresAt, truncated}`.
+
+| GET route under `/api/operator/v2` | Row fields and source |
+| --- | --- |
+| `/secrets-broker` | `rowId`, `provider`, `namespace`, `ref`, `status`, and `serviceIds`. Group the managed inventory rows by provider source ID and namespace to build the tree. Service IDs come from matching workspace Broker references. The projection uses the Broker management inventory and excludes secret values, hashes, and prefixes. |
+| `/catalog` | `rowId`, `packageId`, `displayName`, `category`, `approved`, `installed`, `serviceId`, and `installedVersion`. The installed flag describes catalog registration and the version comes from the currently discovered service declaration. |
+| `/instances` | `id`, `name`, `baseUrl`, `status`, and `lastSeen` from the host registry. Local operators receive one row per stable workspace ID. Names use the registry ID because the registry stores no display name. An ambiguous active generation or an endpoint without a matching loopback origin yields a null `baseUrl`. |
+
+Catalog install proceeds under `/api/operator/v2/catalog/:packageId/install`.
+
+1. `GET /availability` returns the currently selected default release,
+   target service, archive checksum, `expectedRevision`, and availability.
+2. `POST /preview` takes `{expectedRevision}`. The response includes that
+   selection, a `planId`, expiry, and the required confirmation ID and phrase.
+3. `POST /execute` takes `{planId, expectedRevision, idempotencyKey,
+   confirmationId, confirmationResponse}`. Core checks the `service:install`
+   entitlement and validates the exact preview through the sensitive install
+   gate. The installer verifies the archive bytes before publishing and
+   refuses an occupied destination. An exact idempotent retry returns the same
+   durable operation.
+4. `GET /api/operator/v2/operations/:operationId` returns `{operation}`,
+   including status, phase, outcome, and target service ID. On success the
+   service declaration appears in `/installed`. That projection independently
+   reports the service lifecycle's installed, configured, and running flags.
+
+The `operator-v2-secrets-broker`, `operator-v2-catalog`, and
+`operator-v2-instances` unit and HTTP route tests run under `npm run test:v2`.
+The route fixtures exercise Broker paging and privacy, local registry selection,
+and catalog confirmation through durable installation and readback.
+
+## Fleet and recovery
+
+Core #2066 and TUI #191 add a runtime scope with its own revision and ordered
+preview targets. `GET /api/operator/v2/runtime/availability` reports actual
+start-all and stop-all preflights. POST `runtime/preview` accepts the action and
+its expected runtime revision. POST `runtime/execute` requires the exact public
+preview, confirmation and idempotency fields. New accepted fleet operations
+retain dependency order and return `scope: runtime` with no service ID.
+Existing MCP records keep their prior target ordering. Each accepted retry reads
+its original durable claim before requesting a new mutation. A changed request
+under the same key conflicts. Operations remain readable after Core restarts.
+New execution still requires the current definitions, executables, graph,
+allocation, runtime generation, trusted actor and explicit approval.
+
+`GET /api/operator/v2/services/:id/recovery` returns actual bounded recovery
+history and doctor availability. Diagnostic observers can read it in read-only
+mode. The confirmed `service_recovery_doctor` action uses the existing service
+preview and execute routes, diagnostic permission, operator lifecycle-write
+scope and exact declared executable bindings. Raw commands, output, credentials
+and paths are omitted. Unreadable or malformed history returns a source error.
+Doctor and fleet operations disclose cancellation as unsupported.
+
+| Contract | Core proof | Client integration |
+| --- | --- | --- |
+| Fleet availability, preview, execute | `tests/operator-v2-fleet.test.js` real dependent daemons and reverse shutdown | TUI #191 |
+| Exact durable retry and reconnect | `tests/operator-v2-fleet.test.js` persisted operation IDs and ordered targets | TUI #191 |
+| Transport and actor boundaries | `tests/operator-v2-fleet.test.js` OAuth roles, Host/Origin, expiry and private session | TUI #191 |
+| Recovery history and doctor | `tests/operator-v2-fleet.test.js` real success/failure, redaction and restart readback | TUI #191 |
+
+Fleet restart requires two separately previewed and confirmed stop/start
+operations. The second uses a fresh live preview. The Core contract is specified
+in `.governance/specs/SPEC-2066-v2-fleet-recovery.md`.
+
+## Service reload (#2100)
+
+`service_reload` is a supported per-service v2 capability. Availability is true
+only when the service declares `actions.reload` and its lifecycle is currently
+running; otherwise it reports `supported: true`, `available: false` with the
+closed `dependency_blocked` reason (not declared or not running). It uses the
+same preview/execute plan, definition/allocation/generation revision binding,
+operator `service-lasso:lifecycle:write` scope, confirmation phrase and
+idempotency/durable-operation path as `service_restart`; the guarded
+confirmation policy remains required. Execution invokes the manifest-declared
+reload action through the existing `runServiceAction` path, records the durable
+operation outcome and updates lifecycle `lastAction`/`actionHistory` like v1.
+Unit action/availability mapping is covered by
+`tests/operator-v2-contract.test.js`; real HTTP availability, confirmed success
+and declared-action failure are covered by `tests/operator-v2-fleet.test.js`.
+Both run under `npm run test:v2`.
+
+Durable operation cancellation is acknowledged while a guarded execute is in
+flight. Cancel is exempt from the workspace-wide runtime mutation gate so it can
+reach the operation store, where its own cross-process lock and atomic write
+serialize it against the executing operation; the execute then observes the
+durable cancellation request and settles as `cancelled`. Conflict-free
+interleaving of an in-flight execute and `cancel` is covered by
+`tests/operator-v2-fleet.test.js`.
+
 ## Executable gates
 
 Core:
@@ -101,6 +262,16 @@ npm run test:v2:coverage
 GO=/path/to/go node scripts/verify-v2-clients.mjs
 GO=/path/to/go node scripts/verify-v2-mutable-clients.mjs
 ```
+
+`test:v2` and `test:v2:coverage` create owned per-run workspace and registry
+state and print the retained state directory as a TAP comment. Explicit
+`SERVICE_LASSO_WORKSPACE_ROOT`, `SERVICE_LASSO_INSTANCE_REGISTRY_PATH` and
+`SERVICE_LASSO_HOST_PORT_REGISTRY_PATH` overrides travel together as three
+absolute, distinct paths. They require fresh registry leaves and an absent or
+empty workspace. The wrapper validates canonical paths against normal runtime
+defaults and preserves preexisting workspace/registry data by refusing it.
+Each invocation keeps the complete eleven-file v2 roster and concurrency one.
+Node TAP, coverage output and actual close exit/signal pass through.
 
 CLI:
 
@@ -132,11 +303,65 @@ node scripts/run-local-e2e.mjs --suite v2 --core-dir <clean-core> \
 The actual gate is the operation matrix above. Whole-repository line coverage is
 not 100% and is not claimed.
 
+## Durable service removal (#1543)
+
+The following routes use the standard v2 envelope. Fields below are under
+`data` for successful responses.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:id/removal-form` | No query or body | `serviceId`, `definitionRevision`, `generation`, `categories`, `availability`, and the removal-only `expectedRevision` |
+| `POST /api/operator/v2/services/:id/preview` | `actionId: "service_remove_retain_data"`, `definitionRevision`, `expectedRevision`, and `input: { retainData: true }` | Standard service preview with `planId`, revisions, generation, target, finite `effects`, and expiring `confirmation` |
+| `POST /api/operator/v2/services/:id/execute` | Same `actionId`, `planId`, `expectedRevision`, `confirmationId`, `confirmationResponse`, `idempotencyKey`, and `confirm: true` | HTTP 200 with `{ kind: "accepted", operation }` |
+| `GET /api/operator/v2/operations/:operationId` | Existing actor-owned operation lookup | `{ operation }` with service ID, status, phase, outcome, correlation ID, timestamps and `cancellationSupported: false` |
+
+The form requires authenticated workspace read access. Availability gives
+`service_running`, `service_protected`, `service_has_dependents`,
+`permission_denied`, `platform_unsupported` or `source_unavailable` with a null revision when Core
+cannot grant removal. Stop the service explicitly before previewing. The
+reserved `@` namespace, Core baseline services, providers, and services with
+any registered dependent are ineligible. Windows returns
+`platform_unsupported` for otherwise eligible services because moving the
+directory can preserve ACLs that would expose retained data.
+
+Preview and execute require the administrator profile, guarded
+`service-lasso:config:write` scope and Core `service:configure` permission
+alongside workspace read access. Execute echoes `confirmation.id` and
+`confirmation.phraseKey` as `confirmationId` and `confirmationResponse`.
+The caller sets `confirm: true` after explicit operator consent, using the
+same sensitive permission gate as #2070. Changed custody or revisions require
+a fresh preview. An exact authenticated replay returns the same stored
+operation within the durable operation retention window, even after removal.
+Changing the request under the same idempotency key returns a conflict.
+
+Preview reports `detach_registration`, `remove_eligible_artifact`,
+`retain_data` and `retain_recovery`. Those effects apply to the categories
+and removal revision returned by the form. On success Core atomically detaches
+the service directory from active
+discovery. Its registration and all in-tree installed runtime artifacts
+disappear together from the active location, and the service disappears from
+fresh `services` and `installed` projections. Core preserves the complete
+original tree at a private, same-filesystem custody location. That includes
+manifest/config, user data, backups, logs, private recovery and original
+artifact bytes. Data outside the service tree and generation-wide reservations
+stay in place. There is no data purge or restore option in this API. Preview
+and audit omit host paths and retained contents.
+
+Read the operation outcome before reporting success. A crash with no persisted
+authoritative result can leave the operation `unknown_after_crash`. Core
+preserves custody and leaves the operation available for reconciliation
+without dispatching removal again. Removal tests run in the Core lane of
+`e2e:v2`, including real managed start/stop, confirmation, retention,
+projection disappearance and operation replay.
+
 ## Remaining non-v2 gaps
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
-- Phase 4 client consumption/decoder and terminal row proofs remain tracked in #2066.
+- Follow-on TUI #190 screen adoption, Core #1973 telemetry and CLI/TUI
+  adoption of Core #1543 remain tracked in the operator parity plan.
+- Follow-on TUI #190 screen adoption and Core #1543 safe removal remain tracked
+  in the operator parity plan.
 
 ## Passive HTTP check samples (#1973 graph slice)
 
@@ -176,3 +401,29 @@ A preview whose guarded policy needs no confirmation (`update_check`) reports
 Core binds the request by recomputing the deterministic plan identifier for that
 service and revision. A plan for an action that requires confirmation never
 matches this path and is refused with `confirmation_required`.
+
+
+## Service terminal contract (#1869)
+
+`/api/operator/v2/services/:id/terminal` exposes actual managed-session metadata,
+read-only viewer attachment, cursor output and detach. Input is a separate,
+short-lived exclusive grant obtained only by exact preview and confirmation.
+There is no durable terminal controller or reusable legacy grant. The viewer is
+bound to the authenticated actor/client, service, native session and runtime
+provenance. Final retained output remains readable for its unchanged closed
+session; output pages report continuation, latest sequence and retained gaps.
+
+`tests/operator-v2-terminal.test.js` covers ownership, expiry, confirmation,
+canonical source admission/replacement and bounded frames. Actual HTTP tests in
+`tests/operator-v2-terminal-routes.test.js` cover closed JSON/query grammar,
+OAuth scopes/profiles, Host/Origin, read-only mode, backoff and the acknowledged
+Linux OS-private session without admin-token transfer. Both are included in
+`npm run test:v2` and the native platform workflow.
+
+`scripts/verify-operator-v2-terminal.mjs` runs checksum-verified published Echo
+and the pinned PTY helper on Linux, macOS and Windows. It preserves direct owner
+and legacy proofs while exercising actual v2 HTTP e input, one-use confirmation,
+source-loss revocation, immediate disable/detach, native child-observed 80×24 and
+120×32 geometry, clean exit, final frames and retained-output gaps. These Core
+proofs do not claim TUI client adoption or interactive TUI coverage; #189 owns
+that separate delivery.

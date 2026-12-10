@@ -23,6 +23,17 @@ test('AC-2001 OS-private socket gates mint and binds lifetime/workspace/generati
     const token = await requestLocalTuiSession(b);
     assert.equal(verifyLocalTuiSession(b,token,request()),true);
     assert.equal(verifyLocalTuiSession(b,token,request('127.0.0.1',{'x-service-lasso-admin-token':token})),true);
+    const viewer = 'x-service-lasso-terminal-viewer', controller = 'x-service-lasso-terminal-controller';
+    const terminalRequest = (method, leaf, headers = { [viewer]: 'viewer-proof' }, id = '%40terminal') => ({ ...request('127.0.0.1', headers), method, url: `/api/operator/v2/services/${id}/terminal/${leaf}` });
+    for (const id of ['echo-v2-terminal','%40terminal','%65cho-v2-terminal']) assert.equal(verifyLocalTuiSession(b,token,terminalRequest('GET','output?after=0',undefined,id)),true);
+    for (const leaf of ['input/preview','input/enable','input/disable','detach']) {
+      assert.equal(verifyLocalTuiSession(b,token,terminalRequest('POST',leaf)),true);
+      assert.equal(verifyLocalTuiSession(b,token,terminalRequest('POST',leaf,{[controller]:'controller-proof'})),false);
+    }
+    for (const leaf of ['input','resize']) assert.equal(verifyLocalTuiSession(b,token,terminalRequest('POST',leaf,{[viewer]:'viewer-proof',[controller]:'controller-proof'})),true);
+    for (const candidate of [terminalRequest('GET','output?after=0#fragment'),terminalRequest('POST','input?after=0'),terminalRequest('POST','output'),terminalRequest('GET','input'),terminalRequest('POST','attach'),terminalRequest('POST','input/enable/'),terminalRequest('POST','input',undefined,'%2fescape'),terminalRequest('POST','input',undefined,'%2e%2e'),terminalRequest('POST','input',undefined,'%ZZ'),terminalRequest('POST','input',undefined,'bad%3Aid'),terminalRequest('POST','input',undefined,'CON'),terminalRequest('POST','input',{[viewer]:'v',forwarded:'for=127.0.0.1'}),terminalRequest('POST','input',{[viewer]:'v','x-service-lasso-proxy':'serviceadmin'}),terminalRequest('POST','input',{[viewer]:'v','x-service-lasso-unrelated':'x'})]) {
+      assert.equal(verifyLocalTuiSession(b,token,candidate),false);
+    }
     assert.equal(verifyLocalTuiSession({...b,generationId:randomUUID()},token,request()),false);
     assert.equal(verifyLocalTuiSession({...b,workspaceRoot:'/other'},token,request()),false);
     assert.equal(verifyLocalTuiSession(b,token,request('192.0.2.5')),false);

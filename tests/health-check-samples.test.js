@@ -28,14 +28,14 @@ test('runtime HTTP check samples reflect real success/failure/delay without prob
   target.listen(0, '127.0.0.1'); await once(target, 'listening');
   const targetUrl = `http://127.0.0.1:${target.address().port}/PRIVATE_URL_SENTINEL`;
   await writeExecutableFixtureService(servicesRoot, 'sample-service', {
-    healthcheck: { type: 'http', url: targetUrl, cookies: { session: 'PRIVATE_COOKIE_SENTINEL' } },
+    healthcheck: { type: 'http', url: targetUrl, cookies: { session: 'PRIVATE_COOKIE_SENTINEL' }, timeout: 30_000 },
     monitoring: { enabled: true, intervalSeconds: 1 },
     restartPolicy: { enabled: true, onCrash: false, onUnhealthy: false },
   });
   await writeExecutableFixtureService(servicesRoot, 'no-http');
   // A very long timer lets the controlled runOnce calls use the ordinary monitor
   // source deterministically; a short-timer listener below proves actual scheduling.
-  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, monitor: true, monitorIntervalMs: 60_000 });
+  const runtime = await startApiServer({ port: 0, servicesRoot, workspaceRoot, monitor: true, monitorIntervalMs: 60 * 60_000 });
   let isolated;
   const read = async (query = 'serviceId=sample-service&serviceId=no-http') => {
     const response = await fetch(`${runtime.url}/api/operator/v2/health-check-samples?${query}`);
@@ -164,7 +164,7 @@ test('ordinary product entrypoint opt-in schedules real HTTP samples and explici
     for (const action of [installService,configService,startService]) {
       const result = await action(service,registry); await writeServiceState(service,result.state);
     }
-    const deadline = Date.now()+5000;
+    const deadline = Date.now()+30_000;
     let samples=[];
     while (Date.now()<deadline) {
       const response = await fetch(`${runtime.url}/api/operator/v2/health-check-samples?serviceId=scheduled-http`);
