@@ -10,7 +10,7 @@ Status Active. Development. Core #1543, operator parity plan and SPEC-006.
   dependent, active/uncertain service custody, or an unsafe source. Windows
   cannot grant a revision until retained-tree ACL custody is proven.
 - SR-2. The existing service preview and execute routes admit only
-  `service_remove_retain_data` for this contract. Bind approval to the live
+  `service_remove_retain_data` with preview input `{ retainData: true }`. Bind approval to the live
   definition, directory and manifest identity, process ownership, dependency
   graph, workspace, generation and allocation. Execute requires the exact plan,
   guarded actor/client confirmation, and explicit sensitive confirmation.

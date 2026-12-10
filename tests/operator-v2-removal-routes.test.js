@@ -51,7 +51,7 @@ async function fixture(extra = {}) {
     throw error;
   }
   const form = async () => { const result = await call(base + '/removal-form'); assert.equal(result.status, 200); return result.body.data; };
-  const preview = async () => { const f = await form(); const result = await call(base + '/preview', { actionId, definitionRevision: f.definitionRevision, expectedRevision: f.expectedRevision }); assert.equal(result.status, 200); return result.body.data; };
+  const preview = async () => { const f = await form(); const result = await call(base + '/preview', { actionId, definitionRevision: f.definitionRevision, expectedRevision: f.expectedRevision, input: { retainData: true } }); assert.equal(result.status, 200); return result.body.data; };
   const execution = (plan, key) => ({ actionId, planId: plan.planId, expectedRevision: plan.expectedRevision, idempotencyKey: key,
     confirmationId: plan.confirmation.id, confirmationResponse: plan.confirmation.phrase ?? plan.confirmation.phraseKey, confirm: true });
   return { ...root, manifest, serviceRoot, artifacts, call, form, preview, execution, close,
@@ -78,9 +78,7 @@ test('#1543 removal retains the complete service tree, disappears from both proj
     assert.ok(form.categories.slice(1).every(row => row.disposition === 'retain'));
     assert.equal(form.availability.available, true); assert.equal(typeof form.expectedRevision, 'string');
     const plan = await f.preview(); assert.equal(plan.confirmation.required, true);
-    assert.deepEqual(plan.categories, form.categories);
-    assert.deepEqual(plan.effects, ['remove_service_registration', 'detach_installed_runtime_artifacts',
-      'retain_config_userdata_backups_logs_private_recovery']);
+    assert.deepEqual(plan.effects, ['detach_registration', 'remove_eligible_artifact', 'retain_data', 'retain_recovery']);
     const previouslyInstalled = await f.call('/api/operator/v2/installed');
     assert.ok(previouslyInstalled.body.data.rows.some(row => row.serviceId === f.manifest.id));
     const request = f.execution(plan, 'core-1543-retained-removal');
@@ -126,7 +124,7 @@ test('#1543 removal requires both confirmation bindings and rejects stale defini
       assert.ok((await stat(f.serviceRoot)).isDirectory());
     }
     const form = await f.form();
-    const stale = await f.call(base + '/preview', { actionId, definitionRevision: 'stale-definition', expectedRevision: form.expectedRevision });
+    const stale = await f.call(base + '/preview', { actionId, definitionRevision: 'stale-definition', expectedRevision: form.expectedRevision, input: { retainData: true } });
     assert.equal(stale.status, 409);
     await writeFile(path.join(f.serviceRoot, 'service.json'), JSON.stringify({ ...f.manifest, description: 'Changed after approval' }));
     const changed = await f.call(base + '/execute', { ...request, idempotencyKey: 'core-1543-stale-definition' });
@@ -144,8 +142,11 @@ test('#1543 read-only actors receive no executable removal binding and request g
     const form = await f.form();
     assert.equal((await f.call(base + '/preview', { actionId, expectedRevision: form.expectedRevision, definitionRevision: form.definitionRevision }, remote)).status, 403);
     assert.equal((await f.call(base + '/removal-form?unknown=1')).status, 400);
-    const extra = await f.call(base + '/preview', { actionId, expectedRevision: form.expectedRevision, definitionRevision: form.definitionRevision, retainedPath: '/arbitrary' });
-    assert.equal(extra.status, 400);
+    const preview = { actionId, expectedRevision: form.expectedRevision, definitionRevision: form.definitionRevision };
+    for (const input of [undefined, { retainData: false }, { retainData: true, retainedPath: '/arbitrary' }]) {
+      assert.equal((await f.call(base + '/preview', { ...preview, input })).status, 400);
+    }
+    assert.equal((await f.call(base + '/preview', { ...preview, input: { retainData: true }, retainedPath: '/arbitrary' })).status, 400);
     assert.ok((await stat(f.serviceRoot)).isDirectory());
   } finally { await f.close(); }
 });

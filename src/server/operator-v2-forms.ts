@@ -80,7 +80,7 @@ export function buildOperatorV2UpdateForm(service: DiscoveredService, definition
     checkStatus: state.lastCheck?.status ?? "not_checked", availability: unsupported(), expectedRevision: null };
 }
 
-export function operatorV2RemovalCategories(available: boolean) {
+function operatorV2RemovalCategories(available: boolean) {
   return ["runtime_artifacts", "config", "userdata", "backups", "logs", "private_recovery"].map(code => ({
     code, disposition: code === "runtime_artifacts" ? available ? "eligible_remove" : "unknown" : "retain",
   }));

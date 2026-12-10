@@ -4,7 +4,7 @@ import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdmi
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, operatorV2RemovalCategories, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
 import { startLocalTuiSessionServer, verifyLocalTuiSession } from "../runtime/auth/local-tui-session.js";
 import { validateServiceId } from "../runtime/discovery/validateManifest.js";
@@ -4815,15 +4815,21 @@ async function submitOperatorV2Removal(input: {
   }
   const fields = executing
     ? ["actionId", "confirm", "confirmationId", "confirmationResponse", "expectedRevision", "idempotencyKey", "planId"]
-    : ["actionId", "definitionRevision", "expectedRevision"];
+    : ["actionId", "definitionRevision", "expectedRevision", "input"];
+  const previewInput = requestBody.input;
+  if (!executing && (!previewInput || typeof previewInput !== "object" || Array.isArray(previewInput) ||
+      Object.keys(previewInput).length !== 1 || (previewInput as Record<string, unknown>).retainData !== true)) {
+    throw new ApiError("invalid_request", 400, "Service removal requires retainData to be true.");
+  }
   if (request.method !== "POST" || requestBody.actionId !== action || Object.keys(requestBody).length !== fields.length ||
-      fields.some(key => key !== "confirm" && (typeof requestBody[key] !== "string" || requestBody[key] === ""))) {
+      fields.some(key => key !== "confirm" && key !== "input" && (typeof requestBody[key] !== "string" || requestBody[key] === ""))) {
     throw new ApiError("invalid_request", 400, "Service removal request fields are invalid.");
   }
-  const body = requestBody as Record<string, string>;
+  const body = requestBody as Record<"definitionRevision" | "expectedRevision" | "idempotencyKey" |
+    "confirmationId" | "confirmationResponse" | "planId", string>;
   const parameters = { serviceId };
   const operationService = createDurableOperationService(config);
-  const requestFingerprint = operatorV2MutationRequestFingerprint(body, authorization, {
+  const requestFingerprint = operatorV2MutationRequestFingerprint(requestBody, authorization, {
     workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot), serviceId,
   });
   if (executing) {
@@ -4866,12 +4872,11 @@ async function submitOperatorV2Removal(input: {
     if (!preview.preflight.executable || (await inspect()).revision !== body.expectedRevision) {
       throw new ApiError("revision_conflict", 409, "The service removal revision is stale.");
     }
-    return { ...buildOperatorV2Preview({ serviceId, actionId: action, definitionRevision: initial.definitionRevision,
+    return buildOperatorV2Preview({ serviceId, actionId: action, definitionRevision: initial.definitionRevision,
       expectedRevision: initial.revision, generation: initial.generation, modelEpoch: initial.generation,
       planId: preview.preflight.planId, targets: preview.preflight.targets, effects: [...serviceRemovalEffects],
       confirmationId: preview.confirmation.id, confirmationPhrase: preview.confirmation.confirmationPhrase ?? null,
-      confirmationExpiresAt: preview.confirmation.expiresAt, expiresAt: preview.confirmation.expiresAt! }),
-      categories: operatorV2RemovalCategories(true) };
+      confirmationExpiresAt: preview.confirmation.expiresAt, expiresAt: preview.confirmation.expiresAt! });
   }
   const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
     confirmationId: body.confirmationId, confirmationPhrase: body.confirmationResponse, planId: body.planId });

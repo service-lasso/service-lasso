@@ -15,9 +15,10 @@ import { syncDurableDirectory } from "./remote-service-registration.js";
 
 export const SERVICE_REMOVAL_ACTION = "service_remove_retain_data";
 export const serviceRemovalEffects = [
-  "remove_service_registration",
-  "detach_installed_runtime_artifacts",
-  "retain_config_userdata_backups_logs_private_recovery",
+  "detach_registration",
+  "remove_eligible_artifact",
+  "retain_data",
+  "retain_recovery",
 ] as const;
 
 interface RemovalContext {

@@ -217,7 +217,7 @@ The following routes use the standard v2 envelope. Fields below are under
 | Route | Request | Response |
 | --- | --- | --- |
 | `GET /api/operator/v2/services/:id/removal-form` | No query or body | `serviceId`, `definitionRevision`, `generation`, `categories`, `availability`, and the removal-only `expectedRevision` |
-| `POST /api/operator/v2/services/:id/preview` | `actionId: "service_remove_retain_data"`, `definitionRevision`, `expectedRevision` | Standard service preview with `planId`, revisions, generation, target, finite `effects`, retention `categories`, and expiring `confirmation` |
+| `POST /api/operator/v2/services/:id/preview` | `actionId: "service_remove_retain_data"`, `definitionRevision`, `expectedRevision`, and `input: { retainData: true }` | Standard service preview with `planId`, revisions, generation, target, finite `effects`, and expiring `confirmation` |
 | `POST /api/operator/v2/services/:id/execute` | Same `actionId`, `planId`, `expectedRevision`, `confirmationId`, `confirmationResponse`, `idempotencyKey`, and `confirm: true` | HTTP 200 with `{ kind: "accepted", operation }` |
 | `GET /api/operator/v2/operations/:operationId` | Existing actor-owned operation lookup | `{ operation }` with service ID, status, phase, outcome, correlation ID, timestamps and `cancellationSupported: false` |
 
@@ -240,7 +240,10 @@ a fresh preview. An exact authenticated replay returns the same stored
 operation within the durable operation retention window, even after removal.
 Changing the request under the same idempotency key returns a conflict.
 
-On success Core atomically detaches the service directory from active
+Preview reports `detach_registration`, `remove_eligible_artifact`,
+`retain_data` and `retain_recovery`. Those effects apply to the categories
+and removal revision returned by the form. On success Core atomically detaches
+the service directory from active
 discovery. Its registration and all in-tree installed runtime artifacts
 disappear together from the active location, and the service disappears from
 fresh `services` and `installed` projections. Core preserves the complete
