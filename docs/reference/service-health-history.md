@@ -85,7 +85,7 @@ transition history, and an empty sample list is not a healthy result.
 HTTP coverage includes Echo's health listener, NGINX `/health`, Traefik `/ping`,
 Admin `/`, optional Caddy `/health`, Node Sample `/health`, and OpenObserve
 `/healthz`. Optional Caddy, Node Sample and OpenObserve retain readiness checks
-without opting into scheduled monitoring. Admin's pinned `2026.11.2-dda9f96` release serves its real static root
+without opting into scheduled monitoring. Admin's pinned `2026.12.10-5af1452` release serves its real static root
 before and after onboarding; it has no dedicated health endpoint. Its HTTP root
 check proves UI listener/static readiness, while its retained process check and
 Core setup state describe separate concerns. Secrets Broker uses production

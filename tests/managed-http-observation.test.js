@@ -27,7 +27,7 @@ test('managed HTTP daemons declare readiness; default services observe without a
   }
   const admin = await manifest('@serviceadmin');
   assert.ok(admin.healthchecks.some(check => check.type === 'process'));
-  assert.equal(admin.artifact.source.tag, '2026.11.2-dda9f96');
+  assert.equal(admin.artifact.source.tag, '2026.12.10-5af1452');
 });
 
 test('production Broker IPC and PHP provider do not acquire fictitious HTTP checks', async () => {

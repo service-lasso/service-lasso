@@ -4638,6 +4638,23 @@ function isMutatingHttpMethod(method: string): boolean {
   return !["GET", "HEAD", "OPTIONS"].includes(method.toUpperCase());
 }
 
+/**
+ * Operation cancellation is control-plane work: it only flips durable state and
+ * aborts the in-flight runner. It must never queue behind the long-running
+ * guarded execute it is cancelling, otherwise the execute holds the mutation
+ * gate until the work it is waiting to be canceled finishes (#2109).
+ */
+function isRuntimeMutationCoordinationExempt(request: IncomingMessage): boolean {
+  if (request.method !== "POST") return false;
+  let pathname: string;
+  try {
+    pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+  } catch {
+    return false;
+  }
+  return /^\/api\/operator\/v2\/operations\/[^/]+\/cancel$/u.test(pathname);
+}
+
 function servicePortValue(service: DiscoveredService, lifecycle: ReturnType<typeof getLifecycleState>): number | null {
   const manifestPort = service.manifest.ports?.service;
   if (
@@ -9536,7 +9553,7 @@ async function routeRequest(
     getApiRequestTelemetryDroppedCount,
     getTelemetryContinuousExportState,
   );
-  if (!isMutatingHttpMethod(request.method ?? "GET")) {
+  if (!isMutatingHttpMethod(request.method ?? "GET") || isRuntimeMutationCoordinationExempt(request)) {
     await route();
     return;
   }

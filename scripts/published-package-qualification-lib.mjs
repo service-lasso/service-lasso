@@ -122,37 +122,37 @@ export function validateRetainedAdminTrustedUnlockReceipt(receipt, expected) {
 
 export const ADMIN_RELEASE = Object.freeze({
   repo: "service-lasso/lasso-serviceadmin",
-  id: "431358857",
-  tag: "2026.11.2-dda9f96",
-  revision: "dda9f964fb131e4d0f75c788cc629a739e86e8c6",
+  id: "476153323",
+  tag: "2026.12.10-5af1452",
+  revision: "5af14528960f8709882a63cbe1b549aa9b82c0f2",
   manifestSha256:
     "ccd0bd85cde734c1699294a821e381924726a735133c7009b35d49cd27f5f47a",
   checksumSha256:
-    "5b244a1afe5a46907bad57fde27ea6e321ab5b76963e6cb05c33b350d1bc213c",
+    "dcbb3e0a232ac7bb35533d76cb558fd9d09653ed232a7078ff4706d8bcbac43a",
   platforms: Object.freeze({
     win32: Object.freeze({
       asset: "@serviceadmin-win32.zip",
       sbom: "serviceadmin-win32.cdx.json",
       sha256:
-        "9e5504e0c10ae8ff4a571176b1fafaf60c16478e5126bfcbf903c6156b6b451e",
+        "d7cc882d7f051921b1c56dfe73c102044d062f97224d6446fb0d29ceb98f7999",
       sbomSha256:
-        "7bf9ab593514f5653ba31cd442f697da94c49acdc994fe774dc846089eb32048",
+        "d77e5a81c60e8d95722cea1068cd9d13aa2739d2e110f2f1f349dbd7bb601bac",
     }),
     linux: Object.freeze({
       asset: "@serviceadmin-linux.tar.gz",
       sbom: "serviceadmin-linux.cdx.json",
       sha256:
-        "051f904a36fcec92c5e120a3aad28842c2dc02ccd0c4de448fd160f4134f1642",
+        "5f26655d31966a78e15cbad87d08a4964cdeb8c1c11e5cf433fc189bc0c82227",
       sbomSha256:
-        "86adffcd327c6a5a08731f56efc5adfd186496f580ebd9c801decd699fac4736",
+        "c4cc5e24876798bde8bf8b690021d07ff509fb0fa372817a098cd6483c99d636",
     }),
     darwin: Object.freeze({
       asset: "@serviceadmin-darwin.tar.gz",
       sbom: "serviceadmin-darwin.cdx.json",
       sha256:
-        "9572cf85de4b6d9c62b9e533088cd0012c967d4cb064260a6913ad86f4801af3",
+        "84afd3f69aff3ba4de9f502686e6ce21cd0da54c81c9b01d8d264bd4b8551f81",
       sbomSha256:
-        "41d6c8f2e3847ccdbe66bbe72830f742574823bcff65e316a72bbe37f21f4c7a",
+        "d0cb15b9cb20436663e7ff18295b634e524b3a21ae1f25bd6c18b11fc9fcd192",
     }),
   }),
 });
