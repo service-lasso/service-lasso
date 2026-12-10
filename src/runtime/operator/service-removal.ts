@@ -39,6 +39,23 @@ function samePath(left: string, right: string): boolean {
   return process.platform === "win32" ? left.toLowerCase() === right.toLowerCase() : left === right;
 }
 
+// A root reached through a symlinked ancestor (for example macOS /var ->
+// /private/var, or a user-selected services/workspace symlink) is still a
+// legitimate custody source. Resolve both sides before comparing so recorded
+// ownership and inspect input agree regardless of which form each stored.
+async function canonicalPath(value: string): Promise<string | null> {
+  try {
+    return await realpath(path.resolve(value));
+  } catch {
+    return null;
+  }
+}
+
+async function sameResolvedPath(left: string, right: string): Promise<boolean> {
+  const [resolvedLeft, resolvedRight] = await Promise.all([canonicalPath(left), canonicalPath(right)]);
+  return resolvedLeft !== null && resolvedRight !== null && samePath(resolvedLeft, resolvedRight);
+}
+
 async function checkedDirectory(directory: string) {
   const stat = await lstat(directory, { bigint: true });
   if (!stat.isDirectory() || stat.isSymbolicLink() || !samePath(await realpath(directory), directory)) {
@@ -57,11 +74,19 @@ export async function inspectServiceRemoval(input: RemovalContext): Promise<Remo
   // parent alone does not restrict access through Windows traverse privileges.
   if (process.platform === "win32") return { revision: null, reasonCode: "platform_unsupported" };
   try {
-    const root = path.resolve(input.servicesRoot);
+    const declaredRoot = path.resolve(input.servicesRoot);
+    const declaredServiceRoot = path.join(declaredRoot, id);
+    const declaredManifestPath = path.join(declaredServiceRoot, "service.json");
+    if (path.dirname(declaredServiceRoot) !== declaredRoot || path.basename(declaredServiceRoot) !== id) {
+      return { revision: null, reasonCode: "source_unavailable" };
+    }
+    const root = await realpath(declaredRoot);
     const serviceRoot = path.join(root, id);
     const manifestPath = path.join(serviceRoot, "service.json");
-    if (path.dirname(serviceRoot) !== root || path.basename(serviceRoot) !== id || !samePath(serviceRoot, input.service.serviceRoot) ||
-        !samePath(manifestPath, input.service.manifestPath)) return { revision: null, reasonCode: "source_unavailable" };
+    if (!await sameResolvedPath(declaredServiceRoot, input.service.serviceRoot) ||
+        !await sameResolvedPath(declaredManifestPath, input.service.manifestPath)) {
+      return { revision: null, reasonCode: "source_unavailable" };
+    }
     const rootStat = await checkedDirectory(root);
     const serviceStat = await checkedDirectory(serviceRoot);
     if (serviceStat.dev !== rootStat.dev) return { revision: null, reasonCode: "source_unavailable" };
@@ -71,21 +96,31 @@ export async function inspectServiceRemoval(input: RemovalContext): Promise<Remo
     if (!custody.registry) return { revision: null, reasonCode: "source_unavailable" };
     let runtimeOwnership = null;
     if (input.allocationId) {
-      runtimeOwnership = custody.registry.entries.find(row => row.ownerType === "runtime" &&
-        row.generationId === input.generation && row.allocation.revision === input.allocationId &&
-        row.pid === process.pid && row.lifecycleState === "running" && row.identityStatus === "owned" &&
-        samePath(row.ownerRoot, root));
+      for (const row of custody.registry.entries) {
+        if (row.ownerType === "runtime" && row.generationId === input.generation &&
+            row.allocation.revision === input.allocationId && row.pid === process.pid &&
+            row.lifecycleState === "running" && row.identityStatus === "owned" &&
+            await sameResolvedPath(row.ownerRoot, root)) {
+          runtimeOwnership = row;
+          break;
+        }
+      }
       const allocation = await readRuntimeEndpointAllocationPlan(input.workspaceRoot);
       const host = await readRuntimeInstanceRegistry();
+      const conflictingInstance = (await Promise.all(host.instances.map(async row =>
+        row.generationId !== input.generation && row.status !== "stale" &&
+        await sameResolvedPath(row.servicesRoot, root)))).some(Boolean);
       if (!runtimeOwnership || allocation?.allocationId !== input.allocationId ||
           allocation.generationId !== input.generation || allocation.phase !== "reserved" ||
-          !samePath(allocation.servicesRoot, root) ||
+          !await sameResolvedPath(allocation.servicesRoot, root) ||
           !host.instances.some(row => row.generationId === input.generation && row.status === "active") ||
-          host.instances.some(row => row.generationId !== input.generation && row.status !== "stale" &&
-            samePath(row.servicesRoot, root))) return { revision: null, reasonCode: "source_unavailable" };
+          conflictingInstance) return { revision: null, reasonCode: "source_unavailable" };
     }
-    const rows = custody.registry.entries.filter(row => row.ownerType === "service" &&
-      (row.serviceId === id || row.ownerId === id || samePath(row.ownerRoot, serviceRoot)));
+    const rows = [];
+    for (const row of custody.registry.entries) {
+      if (row.ownerType !== "service") continue;
+      if (row.serviceId === id || row.ownerId === id || await sameResolvedPath(row.ownerRoot, serviceRoot)) rows.push(row);
+    }
     if (rows.some(row => row.lifecycleState !== "stopped" || row.pid !== null || row.identity !== null ||
         row.identityStatus !== "not_running")) return { revision: null, reasonCode: "source_unavailable" };
     const revision = createHash("sha256").update(JSON.stringify({
@@ -112,7 +147,12 @@ export async function detachServiceForRemoval(input: {
 }): Promise<void> {
   if (process.platform === "win32") throw new ApiError("unsupported_capability", 422, "Private service custody is unavailable on this platform.");
   await withWorkspaceLifecycleLock(input.workspaceRoot, async () => {
-    const root = path.resolve(input.servicesRoot);
+    let root: string;
+    try {
+      root = await realpath(path.resolve(input.servicesRoot));
+    } catch {
+      throw new ApiError("source_unavailable", 503, "The service removal source is unavailable.");
+    }
     const source = path.join(root, input.serviceId);
     if (path.dirname(source) !== root || path.basename(source) !== input.serviceId) {
       throw new ApiError("binding_stale", 409, "The service removal target changed.");
