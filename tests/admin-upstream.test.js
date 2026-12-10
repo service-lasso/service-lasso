@@ -79,10 +79,10 @@ for (const native of [false, true]) test(`AC-4CG.1991 ${native ? 'pinned real Ad
     });
     if (native) {
       const baseline = JSON.parse(await readFile(new URL('../services/@serviceadmin/service.json', import.meta.url), 'utf8'));
-      assert.equal(baseline.artifact.source.tag, '2026.11.2-dda9f96');
+      assert.equal(baseline.artifact.source.tag, '2026.12.10-5af1452');
       const releaseRoot = process.env.SERVICE_LASSO_TEST_ADMIN_RELEASE_ROOT;
       const archive = await readFile(path.join(releaseRoot, '@serviceadmin-linux.tar.gz'));
-      assert.equal(createHash('sha256').update(archive).digest('hex'), '051f904a36fcec92c5e120a3aad28842c2dc02ccd0c4de448fd160f4134f1642');
+      assert.equal(createHash('sha256').update(archive).digest('hex'), '5f26655d31966a78e15cbad87d08a4964cdeb8c1c11e5cf433fc189bc0c82227');
       const manifest = JSON.parse(await readFile(path.join(service.serviceRoot, 'service.json'), 'utf8'));
       const extracted = path.join(fixture.tempRoot, 'verified-admin-release');
       await mkdir(extracted);

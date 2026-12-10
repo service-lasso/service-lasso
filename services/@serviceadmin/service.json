@@ -26,7 +26,7 @@
     "source": {
       "type": "github-release",
       "repo": "service-lasso/lasso-serviceadmin",
-      "tag": "2026.11.2-dda9f96"
+      "tag": "2026.12.10-5af1452"
     },
     "platforms": {
       "win32": {
