@@ -72,7 +72,7 @@ test("GA-2089 complete stable GA inventory roundtrips and remains ineligible for
     const manifest = await f.stage();
     assert.equal(manifest.schemaVersion, "service-lasso.operator-tools.v4");
     assert.deepEqual(manifest.tools.map(tool => tool.receiptKind), ["stable-ga", "stable-ga"]);
-    assert.equal(manifest.tools[0].assets.length, 6); assert.equal(manifest.tools[1].assets.length, 5);
+    assert.equal(manifest.tools[0].assets.length, 7); assert.equal(manifest.tools[1].assets.length, 5);
     assert.deepEqual((await f.api.verifyRetainedOperatorTools({ artifactRoot: f.root })).manifest, manifest);
     manifest.tools[0].asset.sha256 = "a".repeat(64);
     assert.notEqual(f.api.CURRENT_CLI_RELEASE.assets.find(row => row.platform === "portable").sha256, manifest.tools[0].asset.sha256);
