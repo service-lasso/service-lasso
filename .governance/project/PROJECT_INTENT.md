@@ -1,5 +1,7 @@
 # Project Intent
 
+Development for TUI #192 adds [AC-P192](../specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md) for Broker metadata, catalog install, and local instance selection through operator v2.
+
 Development #2065 implements Phase 1 real operator/v2 projections and metadata CAS under [AC-P2065](../specs/operator-v2-selected/PROJECTION-AMENDMENT.md), retaining existing source stores and secret-free closed DTOs. No release or deployment is part of this slice.
 
 Development #2023 / AC-1994-14 pins the published TUI Details and Logs release

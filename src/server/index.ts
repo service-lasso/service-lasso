@@ -1,3 +1,6 @@
+import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
+import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
+import { listOperatorV2Instances } from "./operator-v2-instances.js";
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
@@ -5054,11 +5057,54 @@ async function routeRequestWithoutMutationCoordination(
       if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
     }
     const projectionBinding = JSON.stringify({ workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot), instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor") });
+    if (url.pathname === "/api/operator/v2/catalog" || url.pathname.startsWith("/api/operator/v2/catalog/")) {
+      assertMcpHostAllowed(request, config.mcpHttpIdentity);
+      assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+      const context = { workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId,
+        catalogUrl: config.serviceCatalogUrl, githubApiBaseUrl: config.serviceCatalogGithubApiBaseUrl };
+      response.setHeader("cache-control", "no-store");
+      if (request.method === "GET" && url.pathname === "/api/operator/v2/catalog") {
+        validateProjectionQuery(url.searchParams);
+        const rows = await projectionSource(listOperatorV2Catalog(context));
+        writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, projectionBinding), requestId));
+        return;
+      }
+      const route = /^\/api\/operator\/v2\/catalog\/((?:@|%40)?[A-Za-z0-9][A-Za-z0-9._-]{0,127})\/install\/(availability|preview|execute)$/.exec(url.pathname);
+      if (!route || request.method !== (route[2] === "availability" ? "GET" : "POST") || url.searchParams.size) {
+        throw new ApiError("invalid_request", 400, "Invalid catalog install route.");
+      }
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+      if (!authorization) return;
+      const actor = permissionActorFromRuntimeAuth(auth);
+      const policy = getServiceLifecycleActionPolicy("install")!;
+      const data = await handleOperatorV2CatalogInstall({ context, authorization, operationService: createDurableOperationService(config),
+        packageId: decodeURIComponent(route[1]), mode: route[2] as "availability" | "preview" | "execute",
+        coordinateInstall: work => runtimeMutationContext.exit(() => withRuntimeMutationCoordination(config.workspaceRoot, work)),
+        body: request.method === "POST" ? await readJsonBody(request) : undefined,
+        enforceInstall: async confirmed => {
+          if (!actorHasPermission(actor, policy.permission)) throw new ApiError("permission_denied", 403, "Install permission is required.");
+          if (confirmed) await enforcePermission({ workspaceRoot: config.workspaceRoot, actor, ...policy, confirmed,
+            method: "POST", routeTemplate: "/api/operator/v2/catalog/:packageId/install/execute", subject: "catalog_install" });
+        },
+      });
+      writeJson(response, 200, operatorV2Envelope(data, requestId));
+      return;
+    }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/instances") {
+      assertMcpHostAllowed(request, config.mcpHttpIdentity);
+      assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+      if (!auth.request.local || !isLoopbackAddress(request.socket.remoteAddress)) {
+        throw new ApiError("permission_denied", 403, "Instance discovery requires a local operator.");
+      }
+      validateProjectionQuery(url.searchParams);
+      const rows = await listOperatorV2Instances();
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, projectionBinding), requestId));
+      return;
+    }
     const isTelemetryProjection = url.pathname === "/api/operator/v2/telemetry";
-    if (request.method === "GET" && (isTelemetryProjection || [
-      "/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network",
-      "/api/operator/v2/installed", "/api/operator/v2/routes",
-    ].includes(url.pathname))) {
+    if (request.method === "GET" && (isTelemetryProjection || ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes", "/api/operator/v2/secrets-broker"].includes(url.pathname))) {
       if (!isTelemetryProjection) validateProjectionQuery(url.searchParams);
       let rows: unknown[];
       let pageBinding = projectionBinding;
@@ -5079,6 +5125,18 @@ async function routeRequestWithoutMutationCoordination(
           config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
         ));
         rows = projectOperatorTelemetry(telemetry, new Date().toISOString());
+      } else if (url.pathname.endsWith("/secrets-broker")) {
+        assertMcpHostAllowed(request, config.mcpHttpIdentity);
+        assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+        const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+        const broker = model.registry.getById("@secretsbroker");
+        rows = await loadOperatorV2SecretsBrokerRows({ services: model.discovered, management: async input => {
+          if (!broker) return null;
+          const lifecycle = getLifecycleState(broker.manifest.id);
+          const runtime = await loadSecretsBrokerRuntimeContext(config.workspaceRoot, model.registry);
+          if (runtime && lifecycle.running && lifecycle.installed && lifecycle.configured) return runtime.management(input);
+          return requestLegacySecretsBrokerManagement(broker, input);
+        } });
       } else if (url.pathname.endsWith("/security")) {
         rows = projectAdminSecurity(auth);
       } else if (url.pathname.endsWith("/mcp")) {
