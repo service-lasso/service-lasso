@@ -4953,31 +4953,6 @@ async function routeRequestWithoutMutationCoordination(
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions, { metadataCas: url.searchParams.get("metadata") === "cas" }), requestId));
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/operator/v2/telemetry") {
-      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
-      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
-      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
-      const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
-      if (!authorization) return;
-      assertOperatorV2DoctorPermission(auth, authorization);
-      validateProjectionQuery(url.searchParams);
-      const telemetry = await projectionSource(buildRuntimeTelemetrySnapshot(
-        config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
-      ));
-      const observedAt = new Date().toISOString();
-      const rows = projectOperatorTelemetry(telemetry, observedAt);
-      const binding = JSON.stringify({
-        workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot),
-        instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId,
-        actor: auth.actor, authenticatedActor: {
-          kind: authorization.actor.kind, actorId: authorization.actor.actorId, clientId: authorization.actor.clientId,
-          permissionProfile: authorization.actor.permissionProfile, scopes: [...new Set(authorization.actor.scopes)].sort(),
-        }, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor"),
-      });
-      response.setHeader("cache-control", "no-store");
-      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, binding), requestId));
-      return;
-    }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
@@ -5073,17 +5048,38 @@ async function routeRequestWithoutMutationCoordination(
       }, requestId));
       return;
     }
-    // Read projections share the discovery's general-read boundary; audit has an additional entitlement.
+    // Read projections share the discovery's general-read boundary. Audit and telemetry require additional entitlements.
     if (["GET", "PATCH"].includes(request.method ?? "") && !url.pathname.endsWith("/discovery")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
     }
     const projectionBinding = JSON.stringify({ workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot), instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor") });
-    if (request.method === "GET" && ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes"].includes(url.pathname)) {
-      validateProjectionQuery(url.searchParams);
+    const isTelemetryProjection = url.pathname === "/api/operator/v2/telemetry";
+    if (request.method === "GET" && (isTelemetryProjection || [
+      "/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network",
+      "/api/operator/v2/installed", "/api/operator/v2/routes",
+    ].includes(url.pathname))) {
+      if (!isTelemetryProjection) validateProjectionQuery(url.searchParams);
       let rows: unknown[];
       let pageBinding = projectionBinding;
-      if (url.pathname.endsWith("/security")) {
+      if (isTelemetryProjection) {
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) {
+          throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
+        }
+        const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        assertOperatorV2DoctorPermission(auth, authorization);
+        validateProjectionQuery(url.searchParams);
+        pageBinding = JSON.stringify({ projection: projectionBinding, actor: {
+          kind: authorization.actor.kind, actorId: authorization.actor.actorId,
+          clientId: authorization.actor.clientId, permissionProfile: authorization.actor.permissionProfile,
+          scopes: [...new Set(authorization.actor.scopes)].sort(),
+        } });
+        const telemetry = await projectionSource(buildRuntimeTelemetrySnapshot(
+          config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
+        ));
+        rows = projectOperatorTelemetry(telemetry, new Date().toISOString());
+      } else if (url.pathname.endsWith("/security")) {
         rows = projectAdminSecurity(auth);
       } else if (url.pathname.endsWith("/mcp")) {
         assertMcpHostAllowed(request, config.mcpHttpIdentity);

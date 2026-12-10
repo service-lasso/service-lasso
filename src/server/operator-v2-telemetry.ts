@@ -29,9 +29,13 @@ function status(value: number | null): number | null {
   return value;
 }
 
-function buckets<T extends string>(rows: Array<{ key: string; count: number }>, allowed: readonly T[], kind: string, observedAt: string) {
+function buckets<T extends string, K extends "api_status" | "api_latency">(
+  rows: Array<{ key: string; count: number }>, allowed: readonly T[], kind: K, observedAt: string,
+) {
+  if (!Array.isArray(rows) || rows.length > allowed.length) unavailable();
   const seen = new Set<string>();
   return rows.map(row => {
+    if (!row) unavailable();
     const bucket = finite(row.key, allowed);
     if (seen.has(bucket)) unavailable();
     seen.add(bucket);
@@ -40,12 +44,11 @@ function buckets<T extends string>(rows: Array<{ key: string; count: number }>, 
 }
 
 /** Projects the existing telemetry snapshot without retaining request or export material. */
-export function projectOperatorTelemetry(telemetry: RuntimeTelemetryPreview, observedAt: string) {
+export function projectOperatorTelemetry(telemetry: RuntimeTelemetryPreview | null | undefined, observedAt: string) {
   timestamp(observedAt);
-  const summary = telemetry.apiRequestSummary;
-  const buffer = telemetry.apiRequestBuffer;
-  const exporter = telemetry.exporter;
-  const continuous = telemetry.continuousExport;
+  if (!telemetry) unavailable();
+  const { apiRequestSummary: summary, apiRequestBuffer: buffer, exporter, continuousExport: continuous, exportPreview } = telemetry;
+  if (!summary || !buffer || !exporter || !continuous || !exportPreview) unavailable();
   const retained = count(summary.retainedCount);
   const dropped = count(summary.droppedCount);
   const capacity = count(buffer.capacity);
@@ -60,7 +63,7 @@ export function projectOperatorTelemetry(telemetry: RuntimeTelemetryPreview, obs
   return [
     { kind: "exporter", rowId: "telemetry-exporter", scope: "runtime", observedAt,
       status: finite(exporter.status, ["disabled", "configured"]), endpointConfigured: exporter.endpointConfigured,
-      exportMode: finite(telemetry.exportPreview.mode, ["disabled", "dry_run", "export_configured"]),
+      exportMode: finite(exportPreview.mode, ["disabled", "dry_run", "export_configured"]),
       continuousStatus: finite(continuous.status, ["disabled", "configured", "running"]),
       headersConfigured: continuous.headersConfigured, intervalMs, inFlight: continuous.inFlight,
       lastAttemptAt: timestamp(continuous.lastAttemptAt),
@@ -68,8 +71,8 @@ export function projectOperatorTelemetry(telemetry: RuntimeTelemetryPreview, obs
       exporterStatusCode: status(continuous.exporterStatusCode) },
     { kind: "api_summary", rowId: "telemetry-api-summary", scope: "runtime", observedAt,
       capacity, retainedCount: retained, droppedCount: dropped, totalObservedCount: summary.totalObservedCount,
-      mutatingCount: summary.mutatingCount, serviceCount: count(telemetry.exportPreview.serviceCount),
-      signalCount: count(telemetry.exportPreview.signalCount) },
+      mutatingCount: summary.mutatingCount, serviceCount: count(exportPreview.serviceCount),
+      signalCount: count(exportPreview.signalCount) },
     ...statuses, ...latencies,
   ];
 }

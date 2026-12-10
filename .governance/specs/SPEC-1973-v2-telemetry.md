@@ -3,7 +3,9 @@
 Active Development under Core #1973 and TUI #190.
 
 TEL-1. Add GET `/api/operator/v2/telemetry` without expanding the closed default
-discovery roster. Reuse the actual runtime telemetry snapshot producer. The
+discovery roster. Use the shared admin read projection envelope and snapshot
+pagination from SPEC-2066 AP-1, with `limit` (1–25) and `cursor` as the only
+query keys. Reuse the actual runtime telemetry snapshot producer. The
 bounded page has runtime-scoped rows observed at one server timestamp. Exporter
 status includes only configured flags, finite export modes/statuses, interval,
 in-flight state, last attempt/result and a bounded HTTP status. API summary

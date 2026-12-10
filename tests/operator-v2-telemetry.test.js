@@ -44,8 +44,14 @@ test('TEL-1 exposes real exporter status without collector or raw telemetry mate
   assert.doesNotMatch(JSON.stringify(rows), /PRIVATE_TELEMETRY_CANARY|attributes|traceId|routeTemplate|reason|https:/);
 });
 
-test('TEL-1 refuses malformed counters and unknown source buckets', () => {
+test('TEL-1 refuses missing or malformed sources and unknown source buckets', () => {
+  const unavailable = error => error.code === 'source_unavailable' && error.statusCode === 503 && !error.message.includes('PRIVATE');
+  for (const source of [undefined, null, {}]) {
+    assert.throws(() => projectOperatorTelemetry(source, observedAt), unavailable);
+  }
   for (const mutate of [
+    source => source.apiRequestSummary.statusClasses = null,
+    source => source.apiRequestSummary.latencyBuckets = [null],
     source => source.apiRequestSummary.retainedCount = -1,
     source => source.apiRequestSummary.totalObservedCount = 8,
     source => source.apiRequestSummary.statusClasses.push({ key: 'PRIVATE_CANARY', count: 1 }),
@@ -56,6 +62,6 @@ test('TEL-1 refuses malformed counters and unknown source buckets', () => {
   ]) {
     const source = buildRuntimeTelemetryPreview([], [request(200, 10)], { capacity: 64 }, {});
     mutate(source);
-    assert.throws(() => projectOperatorTelemetry(source, observedAt), error => error.code === 'source_unavailable' && !error.message.includes('PRIVATE'));
+    assert.throws(() => projectOperatorTelemetry(source, observedAt), unavailable);
   }
 });

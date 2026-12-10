@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { once } from 'node:events';
 import { rename, rm } from 'node:fs/promises';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
@@ -38,6 +38,10 @@ test('TEL-1/TEL-3 actual telemetry observes requests and preserves stack/sample 
     assert.equal(first.headers.get('cache-control'), 'no-store');
     const summary = first.data.rows.find(row => row.kind === 'api_summary');
     assert.equal(summary.serviceCount, 1);
+    assert.equal(summary.retainedCount, 0);
+    assert.equal(summary.droppedCount, 0);
+    assert.equal(summary.totalObservedCount, 0);
+    assert.deepEqual(first.data.rows.map(row => row.kind), ['exporter', 'api_summary']);
     const exporter = first.data.rows.find(row => row.kind === 'exporter');
     assert.equal(exporter.status, 'disabled');
     assert.equal(exporter.lastAttemptAt, null);
@@ -48,6 +52,7 @@ test('TEL-1/TEL-3 actual telemetry observes requests and preserves stack/sample 
     assert.ok(next.data.rows.some(row => row.kind === 'api_status' && row.bucket === '2xx' && row.count > 0));
     assert.ok(next.data.rows.some(row => row.kind === 'api_latency' && row.count > 0));
     assert.ok(next.data.rows.every(row => Number.isFinite(Date.parse(row.observedAt))));
+    assert.equal(new Set(next.data.rows.map(row => row.observedAt)).size, 1);
     const stack = await context.read('/stack-runtime?serviceId=%40telemetry-provider');
     assert.equal(stack.status, 200);
     assert.equal(stack.data.rows[0].uptimeMs, null);
@@ -63,13 +68,30 @@ test('TEL-1/TEL-3 actual telemetry observes requests and preserves stack/sample 
     const continuation = await context.read('/telemetry?limit=1&cursor=' + page.nextCursor);
     assert.equal(continuation.status, 200);
     assert.equal(continuation.data.snapshotId, page.snapshotId);
+    assert.equal(continuation.data.rows[0].observedAt, page.rows[0].observedAt);
     assert.notDeepEqual(continuation.data.rows, page.rows);
     assert.equal((await context.read('/telemetry', remote)).status, 403);
     assert.equal((await context.read('/telemetry', { ...remote, 'x-service-lasso-zitadel-user-id': '' })).status, 401);
     assert.equal((await context.read('/telemetry', { origin: 'https://untrusted.invalid' })).status, 403);
+    const hostileHostStatus = await new Promise((resolve, reject) => {
+      const request = httpRequest(context.runtime.url + '/api/operator/v2/telemetry', { headers: { host: 'untrusted.invalid' } }, response => {
+        response.resume();
+        response.once('end', () => resolve(response.statusCode));
+      });
+      request.once('error', reject);
+      request.end();
+    });
+    assert.equal(hostileHostStatus, 403);
+    const unsupported = await fetch(context.runtime.url + '/api/operator/v2/telemetry', { method: 'POST' });
+    assert.equal(unsupported.status, 404);
+    await unsupported.body.cancel();
     const held = context.servicesRoot + '.held';
     await rename(context.servicesRoot, held);
-    try { assert.equal((await context.read()).error.code, 'source_unavailable'); }
+    try {
+      const unavailable = await context.read();
+      assert.equal(unavailable.status, 503);
+      assert.equal(unavailable.error.code, 'source_unavailable');
+    }
     finally { await rename(held, context.servicesRoot); }
   } finally { await context.close(); }
 });
