@@ -192,7 +192,7 @@ test("consumer creation and exceptional finally preserve exact resource correlat
     class Client {
       constructor() { if (failing === "client_create" || failing === "stdio_client_create" && clients > 0) throw primary; this.stdio = clients++ > 0; }
       async connect() { if (failing === "connect" || failing === "stdio_connect" && this.stdio) throw primary; }
-      async listTools() { if (failing === "acceptance_and_close") throw acceptanceFailure; if (failing === "read") throw primary; return { tools: Array.from({length:this.stdio ? 15 : 27}, () => ({inputSchema:{additionalProperties:false},outputSchema:{additionalProperties:false}})) }; }
+      async listTools() { if (failing === "acceptance_and_close") throw acceptanceFailure; if (failing === "read") throw primary; return { tools: Array.from({length:this.stdio ? 15 : 29}, () => ({inputSchema:{additionalProperties:false},outputSchema:{additionalProperties:false}})) }; }
       async listResources() { return {resources:[{},{}]}; }
       async callTool({name,arguments:args}) {
         if (args?.additionalProperty) return {isError:true};
@@ -213,7 +213,7 @@ test("consumer creation and exceptional finally preserve exact resource correlat
       configuration:{servicesRoot:"private",httpWorkspaceRoot:"private",stdioWorkspaceRoot:"private",version:"test",serviceId:"fixture",candidateSha:"a".repeat(40)},
       Client,StreamableHTTPClientTransport,StdioClientTransport,SafeAcceptanceFailure, URL,
       reportStage:()=>{},supportedMcpVersions:async()=>({protocolVersion:"test",sdk:{},inspector:{}}),verifyProtocolMatrix:async()=>{},
-      payload:value=>value,runInspector:async options=>{ if (failing === "inspector") throw primary; options.resourceObservation.record("creation_attempted");options.resourceObservation.record("created");options.resourceObservation.record("exit_observed");options.resourceObservation.record("close_observed");return {tools:Array(27),resources:[],structuredContent:{runtime:{status:"ready"}}}; },
+      payload:value=>value,runInspector:async options=>{ if (failing === "inspector") throw primary; options.resourceObservation.record("creation_attempted");options.resourceObservation.record("created");options.resourceObservation.record("exit_observed");options.resourceObservation.record("close_observed");return {tools:Array(29),resources:[],structuredContent:{runtime:{status:"ready"}}}; },
       path:{join:()=>"private"},installedRoot:"private",consumerRoot:"private",isolatedRuntimeEnvironment:value=>value,
       stableDiagnosticCode:()=>"fixed",currentStage:"http",MCP_PACKAGED_COVERAGE_KEYS:["test"],inspectorEnvironment:{},
       process:{execPath:"private",platform:"linux",exitCode:0,stdout:{write(){}},stderr:{write:value=>{output+=value;}}},

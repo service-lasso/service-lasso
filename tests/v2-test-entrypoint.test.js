@@ -81,7 +81,7 @@ test("AP-8 explicit existing workspace or registry data remains untouched", asyn
 test("AP-8 the v2 roster, serial scheduling and coverage flag preserve their normal entrypoints", async () => {
   assert.deepEqual(v2TestFiles, [
     "tests/operator-v2-contract.test.js", "tests/operator-v2-routes.test.js", "tests/operator-v2-projections.test.js",
-    "tests/operator-v2-permission-availability.test.js", "tests/operator-v2-fleet.test.js", "tests/operator-v2-terminal.test.js",
+    "tests/operator-v2-permission-availability.test.js", "tests/operator-v2-fleet.test.js", "tests/operator-v2-fleet-runtime-actions.test.js", "tests/operator-v2-terminal.test.js",
     "tests/operator-v2-terminal-routes.test.js", "tests/operator-v2-admin-projections.test.js", "tests/operator-v2-admin-routes.test.js",
     "tests/operator-v2-forms.test.js",
     "tests/operator-v2-config-history.test.js",

@@ -83,11 +83,13 @@ Guarded tools are advertised only when `SERVICE_LASSO_MCP_MODE=guarded` and the 
 | `service_lasso_check_updates` | Maintainer; `service-lasso:update:write` | Not required |
 | `service_lasso_download_update`, `service_lasso_install_update` | Maintainer; `service-lasso:update:write` | Required |
 | `service_lasso_start_all`, `service_lasso_stop_all` | Administrator; `service-lasso:runtime:admin` | Required |
+| `service_lasso_reload_runtime` | Operator; `service-lasso:lifecycle:write` | Required |
+| `service_lasso_set_autostart` | Maintainer; `service-lasso:config:write` | Required |
 | `service_lasso_cancel_operation` | The original action profile and scope; `service-lasso:read` is also required | Not applicable |
 
 Omit `execute` or set it to `false` to receive the authoritative plan. When confirmation is required, that response contains a server-issued confirmation id, phrase and expiry. Execute by resending the allowlisted action parameters with `execute: true`, a unique idempotency key, and the matching confirmation fields. The runtime recomputes the plan and rejects any actor, client, action, target, parameter, plan, candidate revision, phrase or expiry mismatch before mutation. A completed idempotency key returns the committed business result with truthful replay metadata and an opaque server key id; altered parameters conflict, and an in-progress or uncertain result is never repeated automatically. A terminal Audit outage leaves a durable pending outcome that a later identical request reconciles without repeating mutation.
 
-The action schemas accept service ids, declared setup-step ids and the update-install `force` flag only where applicable. There is no generic command, shell, terminal, raw configuration, environment, filesystem or secret input.
+The action schemas accept service ids, declared setup-step ids, the update-install `force` flag and the runtime autostart boolean only where applicable. There is no generic command, shell, terminal, raw configuration, environment, filesystem or secret input.
 
 ### Durable operations
 

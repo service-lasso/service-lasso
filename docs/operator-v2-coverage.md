@@ -207,6 +207,31 @@ under the same key conflicts. Operations remain readable after Core restarts.
 New execution still requires the current definitions, executables, graph,
 allocation, runtime generation, trusted actor and explicit approval.
 
+Core #2120 adds two guarded runtime actions without changing the released
+default discovery shape. `GET /api/operator/v2/runtime/availability` continues
+to return exactly the start-all and stop-all capabilities that released TUI
+clients strictly decode. The same route accepts `?actions=extended` to add
+`runtime_reload` and `runtime_set_autostart` plus `startup: { autostart }`.
+Both actions use the same server-issued preview, exact phrase, idempotency and
+durable operation path as the other fleet actions.
+
+`runtime_reload` has the v1 reload effect: it stops the currently running
+services in shutdown order and starts them again in dependency order through the
+existing orchestration executor. It uses the v1 `service:reload` permission,
+operator `service-lasso:lifecycle:write` guarded authority and required
+confirmation; preview effects are `[reload_runtime]`.
+
+`runtime_set_autostart` persists the same startup settings as
+`PUT /api/runtime/settings/startup` through the shared writer. Availability is
+available when the actor holds the v1 `service:configure` permission; it does not
+use `no_mutation_required` because the target value is chosen at preview. The
+preview body is `{actionId, expectedRevision, autostart}` and effects are
+`[enable_autostart]` or `[disable_autostart]`. The execute body never accepts
+`autostart`; the bound preview value is read from the guarded confirmation plan,
+so an execute attempt that adds or changes `autostart` is rejected with
+`invalid_request`. Extra fields, missing or wrong-typed values return 400, stale
+revisions return 409, and mismatched confirmation phrases return 409.
+
 `GET /api/operator/v2/services/:id/recovery` returns actual bounded recovery
 history and doctor availability. Diagnostic observers can read it in read-only
 mode. The confirmed `service_recovery_doctor` action uses the existing service
@@ -219,6 +244,7 @@ Doctor and fleet operations disclose cancellation as unsupported.
 | --- | --- | --- |
 | Fleet availability, preview, execute | `tests/operator-v2-fleet.test.js` real dependent daemons and reverse shutdown | TUI #191 |
 | Exact durable retry and reconnect | `tests/operator-v2-fleet.test.js` persisted operation IDs and ordered targets | TUI #191 |
+| Runtime reload and autostart (#2120) | `tests/operator-v2-fleet-runtime-actions.test.js` extended opt-in, reload, bound autostart, permission and audit | Extended TUI follow-up |
 | Transport and actor boundaries | `tests/operator-v2-fleet.test.js` OAuth roles, Host/Origin, expiry and private session | TUI #191 |
 | Recovery history and doctor | `tests/operator-v2-fleet.test.js` real success/failure, redaction and restart readback | TUI #191 |
 

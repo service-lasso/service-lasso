@@ -141,7 +141,9 @@ type ServiceLassoMcpToolName =
   | "service_lasso_download_update"
   | "service_lasso_install_update"
   | "service_lasso_start_all"
-  | "service_lasso_stop_all";
+  | "service_lasso_stop_all"
+  | "service_lasso_reload_runtime"
+  | "service_lasso_set_autostart";
 
 type ServiceLassoMcpStaticResourceUri =
   | "servicelasso://runtime"
@@ -229,6 +231,8 @@ const guardedActionOutputSchema = z.object({
     "update_install",
     "runtime_start_all",
     "runtime_stop_all",
+    "runtime_reload",
+    "runtime_set_autostart",
   ]),
   status: z.enum(["preflight", "succeeded", "failed", "skipped", "replayed"]),
   ok: z.boolean(),
@@ -303,6 +307,10 @@ const guardedUpdateInstallInputSchema = z.object({
   ...guardedExecutionInputShape,
 }).strict();
 const guardedRuntimeInputSchema = z.object({ ...guardedExecutionInputShape }).strict();
+const guardedRuntimeAutostartInputSchema = z.object({
+  autostart: z.boolean(),
+  ...guardedExecutionInputShape,
+}).strict();
 
 const safetyOutputSchema = z.object({
   mutating: z.literal(false),
@@ -641,6 +649,8 @@ const operationRecordSchema = z.object({
     "update_install",
     "runtime_start_all",
     "runtime_stop_all",
+    "runtime_reload",
+    "runtime_set_autostart",
   ]),
   status: z.enum(["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "skipped"]),
   phase: z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u),
@@ -978,6 +988,7 @@ function guardedToolDefinition(input: {
   serviceId?: boolean;
   stepId?: boolean;
   force?: boolean;
+  autostart?: boolean;
   destructive: boolean;
   openWorld?: boolean;
   durable?: boolean;
@@ -986,6 +997,7 @@ function guardedToolDefinition(input: {
     ...(input.serviceId ? { serviceId: { type: "string", pattern: "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$" } } : {}),
     ...(input.stepId ? { stepId: { type: "string", pattern: "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,199}$" } } : {}),
     ...(input.force ? { force: { type: "boolean" } } : {}),
+    ...(input.autostart ? { autostart: { type: "boolean", description: "The absolute automatic-startup value bound into the confirmed preview." } } : {}),
     ...guardedActionCommonInputProperties,
   };
   return {
@@ -995,10 +1007,11 @@ function guardedToolDefinition(input: {
     inputSchema: {
       type: "object",
       properties,
-      ...((input.serviceId || input.stepId) ? {
+      ...((input.serviceId || input.stepId || input.autostart) ? {
         required: [
           ...(input.serviceId ? ["serviceId"] : []),
           ...(input.stepId ? ["stepId"] : []),
+          ...(input.autostart ? ["autostart"] : []),
         ],
       } : {}),
       additionalProperties: false,
@@ -1099,6 +1112,21 @@ const guardedMcpTools: McpToolDefinition[] = [
     destructive: true,
     durable: true,
   }),
+  guardedToolDefinition({
+    name: "service_lasso_reload_runtime",
+    title: "Reload runtime",
+    description: "Preflight or execute the confirmed runtime reload that restarts the currently running services.",
+    destructive: true,
+    durable: true,
+  }),
+  guardedToolDefinition({
+    name: "service_lasso_set_autostart",
+    title: "Set runtime autostart",
+    description: "Preflight or execute a confirmed absolute automatic-startup preference change.",
+    autostart: true,
+    destructive: false,
+    durable: true,
+  }),
   {
     name: "service_lasso_cancel_operation",
     title: "Cancel operation",
@@ -1128,6 +1156,8 @@ const guardedActionByToolName: Partial<Record<ServiceLassoMcpToolName, McpGuarde
   service_lasso_install_update: "update_install",
   service_lasso_start_all: "runtime_start_all",
   service_lasso_stop_all: "runtime_stop_all",
+  service_lasso_reload_runtime: "runtime_reload",
+  service_lasso_set_autostart: "runtime_set_autostart",
 };
 
 function advertisedMcpTools(mode: McpOperatingMode): McpToolDefinition[] {
@@ -1891,7 +1921,7 @@ export function createServiceLassoMcpServer(
                 action,
                 targetIds: parameters.serviceId
                   ? [parameters.serviceId]
-                  : (action === "runtime_start_all" || action === "runtime_stop_all")
+                  : (action === "runtime_start_all" || action === "runtime_stop_all" || action === "runtime_reload")
                     ? context.discovered.map((service) => service.manifest.id)
                     : [],
                 cancellationSupported: isSafelyCancellableMcpAction(action),
@@ -1922,6 +1952,8 @@ export function createServiceLassoMcpServer(
     registerGuardedAction("service_lasso_install_update", "update_install", guardedUpdateInstallInputSchema);
     registerGuardedAction("service_lasso_start_all", "runtime_start_all", guardedRuntimeInputSchema);
     registerGuardedAction("service_lasso_stop_all", "runtime_stop_all", guardedRuntimeInputSchema);
+    registerGuardedAction("service_lasso_reload_runtime", "runtime_reload", guardedRuntimeInputSchema);
+    registerGuardedAction("service_lasso_set_autostart", "runtime_set_autostart", guardedRuntimeAutostartInputSchema);
   }
 
   for (const resource of mcpResources) {

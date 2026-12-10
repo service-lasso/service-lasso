@@ -655,6 +655,12 @@ export function requiredMcpScopesForRequest(input: unknown): string[] {
     if (name === "service_lasso_start_all" || name === "service_lasso_stop_all") {
       scopes.add(MCP_RUNTIME_ADMIN_SCOPE);
     }
+    if (name === "service_lasso_reload_runtime") {
+      scopes.add(MCP_LIFECYCLE_WRITE_SCOPE);
+    }
+    if (name === "service_lasso_set_autostart") {
+      scopes.add(MCP_CONFIG_WRITE_SCOPE);
+    }
   }
   return [...scopes];
 }
