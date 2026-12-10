@@ -398,9 +398,14 @@ time. Otherwise leave the issues open and ship Phase 6.
       The v2 contract defaults to read-only, with explicit preview/confirmation
       for input, native resize and retained final output. Real Linux, macOS and
       Windows ConPTY client acceptance passed before the reviewed merge.
-- [ ] TUI **#192** Phase 4 backlog: Secrets Broker read-only (no reveal),
-      catalog install only through a v2 durable operation, instance picker
-      only if Core exposes a registry route.
+- [ ] TUI **#192** consumes the Core Phase 4 contracts specified in
+      [AC-P192](../../.governance/specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md).
+      `/secrets-broker` pages provider, namespace and ref metadata with service
+      references. `/catalog` pages approved packages and current installation
+      state. Catalog installs use a checksummed, sensitively confirmed durable
+      operation with status and installed readback. `/instances` pages the local
+      registry with safe loopback origins and lease status. TUI screen and picker
+      acceptance remains tracked in #192.
 - [ ] CLI / Core **#1543** when a safe removal contract exists.
 
 **Repos / issues:** TUI #188–#192; Core #1973, #1869, #1543.

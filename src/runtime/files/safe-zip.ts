@@ -1,7 +1,7 @@
 import path from "node:path";
 import { lstat, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
-import { unzipSync, zipSync } from "fflate";
+import { unzipSync, zipSync, type UnzipFileFilter } from "fflate";
 
 /** Archive entry metadata exposed by {@link ZipArchive}. */
 export interface ZipArchiveEntry {
@@ -60,6 +60,9 @@ export function resolveContainedArchiveTarget(destinationRoot: string, segments:
 export interface ExtractZipSafelyOptions {
   /** When true, reject archives that contain unsafe entry names instead of skipping them. */
   rejectUnsafeEntries?: boolean;
+  /** Optional budgets checked before allocating decompression buffers. */
+  maxEntries?: number;
+  maxExpandedBytes?: number;
 }
 
 /**
@@ -72,7 +75,7 @@ export class ZipArchive {
   /**
    * Creates an empty archive or loads one from a filesystem path or buffer.
    */
-  constructor(source?: string | Buffer) {
+  constructor(source?: string | Buffer, filter?: UnzipFileFilter) {
     this.entries = new Map();
     this.directoryEntries = new Set();
 
@@ -81,7 +84,7 @@ export class ZipArchive {
     }
 
     const buffer = typeof source === "string" ? readFileSync(source) : source;
-    this.loadFromBuffer(buffer);
+    this.loadFromBuffer(buffer, filter);
   }
 
   /**
@@ -143,8 +146,8 @@ export class ZipArchive {
     await writeFile(destinationPath, this.toBuffer());
   }
 
-  private loadFromBuffer(buffer: Buffer): void {
-    const unzipped = unzipSync(new Uint8Array(buffer));
+  private loadFromBuffer(buffer: Buffer, filter?: UnzipFileFilter): void {
+    const unzipped = unzipSync(new Uint8Array(buffer), { filter });
     for (const [entryName, data] of Object.entries(unzipped)) {
       const normalized = normalizeZipEntryName(entryName);
       if (normalized.length === 0) {
@@ -241,7 +244,18 @@ export async function extractZipSafely(
   const label = archiveLabel ?? (typeof source === "string" ? source : "<buffer>");
   const rejectUnsafeEntries = options?.rejectUnsafeEntries === true;
   const buffer = typeof source === "string" ? readFileSync(source) : source;
-  const archive = new ZipArchive(buffer);
+  let entries = 0;
+  let expandedBytes = 0;
+  const filter: UnzipFileFilter | undefined = options ? (entry => {
+    if (rejectUnsafeEntries) assertSafeArchiveEntry(entry.name, label);
+    entries++;
+    expandedBytes += entry.compression === 0 ? entry.size : entry.originalSize;
+    if (entries > (options.maxEntries ?? Infinity) || expandedBytes > (options.maxExpandedBytes ?? Infinity)) {
+      throw new Error("Archive exceeds extraction limits.");
+    }
+    return true;
+  }) : undefined;
+  const archive = new ZipArchive(buffer, filter);
 
   await rm(destinationPath, { recursive: true, force: true });
   await mkdir(destinationPath, { recursive: true });
