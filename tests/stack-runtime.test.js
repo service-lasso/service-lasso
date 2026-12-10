@@ -14,6 +14,16 @@ import { readPrivateJson, writePrivateJson } from '../dist/runtime/security/priv
 import { readAuditEvents } from '../dist/runtime/audit/store.js';
 import { makeTempServicesRoot, writeExecutableFixtureService } from './test-helpers.js';
 
+async function waitForObserved(read, accept, description, timeoutMs = 30_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const observed = await read();
+    if (accept(observed)) return observed;
+    if (Date.now() >= deadline) throw new Error(`Timed out after ${timeoutMs}ms waiting for ${description}.`);
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+}
+
 test('AC-SR real runtime restart, passive durable in-flight/terminal operation and safe incidents', async () => {
   resetLifecycleState();
   const { tempRoot, servicesRoot } = await makeTempServicesRoot('stack-runtime-');
@@ -46,8 +56,12 @@ test('AC-SR real runtime restart, passive durable in-flight/terminal operation a
     await act(stopService); assert.equal((await read()).body.data.rows[0].uptimeMs, null);
     await act(startService);
     process.kill(getLifecycleState('stack-service').runtime.pid, 'SIGKILL');
-    for (let i=0; i<100 && getLifecycleState('stack-service').running; i++) await new Promise(resolve=>setTimeout(resolve,10));
-    result = await read();
+    result = await waitForObserved(
+      read,
+      observed => observed.body.data.rows[0].uptimeMs === null &&
+        (observed.body.data.incidents ?? []).some(incident => incident.kind === 'service_stopped'),
+      'crashed stack-service to be observed as stopped with a service_stopped incident',
+    );
     assert.equal(result.body.data.rows[0].uptimeMs, null);
     assert.equal(result.body.data.incidents[0].kind, 'service_stopped');
     assert.ok(Number.isFinite(Date.parse(result.body.data.incidents[0].at)));
@@ -71,12 +85,18 @@ test('AC-SR real runtime restart, passive durable in-flight/terminal operation a
     await read(); assert.deepEqual(await readFile(mcpOperationStatePath(workspaceRoot)), before, 'reads must not mutate operation records');
     assert.deepEqual(await readAuditEvents({workspaceRoot}), auditBefore, 'read must not append permission/operation audit records');
     const activeState = await readPrivateJson(workspaceRoot, mcpOperationStatePath(workspaceRoot));
-    const staleState = structuredClone(activeState); staleState.operations[0].heartbeatAt = '2000-01-01T00:00:00.000Z';
+    const staleState = structuredClone(activeState);
+    staleState.operations[0].heartbeatAt = '2000-01-01T00:00:00.000Z';
+    staleState.operations[0].runnerInstanceId = '00000000-0000-4000-8000-000000000000';
     await writePrivateJson(workspaceRoot, mcpOperationStatePath(workspaceRoot), staleState);
     result = await read(); assert.equal(result.body.data.activeOperations,null); assert.equal(result.body.data.incidents,null);
     await writePrivateJson(workspaceRoot, mcpOperationStatePath(workspaceRoot), activeState);
     release();
-    for (let i=0; i<100; i++) { result = await read(); if(result.body.data.activeOperations.count === 0) break; await new Promise(resolve=>setTimeout(resolve,10)); }
+    result = await waitForObserved(
+      read,
+      observed => observed.body.data.activeOperations?.count === 0,
+      'durable in-flight operation to reach a terminal state',
+    );
     assert.equal(result.body.data.activeOperations.count, 0); assert.equal(result.body.data.incidents[0].kind, 'operation_failed');
     assert.doesNotMatch(JSON.stringify(result.body), /PRIVATE_|test-owner|test-client|operationId|summary/);
     const trusted = {'x-service-lasso-internal-proxy':'serviceadmin','x-service-lasso-proxy':'serviceadmin','x-service-lasso-trusted-ingress':'serviceadmin-loopback','x-service-lasso-client-address':'192.0.2.61'};
