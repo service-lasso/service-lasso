@@ -20,6 +20,8 @@ export const v2TestFiles = Object.freeze([
   "tests/operator-v2-secrets-broker-routes.test.js",
   "tests/operator-v2-catalog.test.js",
   "tests/operator-v2-catalog-routes.test.js",
+  "tests/operator-v2-telemetry.test.js",
+  "tests/operator-v2-telemetry-routes.test.js",
 ]);
 const inputKeys = ["SERVICE_LASSO_WORKSPACE_ROOT", "SERVICE_LASSO_INSTANCE_REGISTRY_PATH", "SERVICE_LASSO_HOST_PORT_REGISTRY_PATH"];
 

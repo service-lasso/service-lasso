@@ -121,8 +121,42 @@ scope set. A changed mode, identity or scope set requires fresh pagination.
 privacy/legacy boundaries. `tests/operator-v2-admin-routes.test.js` exercises all
 five populated HTTP reads, real OAuth/refusals, canonical cursor binding, mode
 transition, actual rate-limit backoff, strict queries and confirmed installation
-readback. Both run under `npm run test:v2` and `v2-product-e2e.yml`. TUI #190 owns
-the separate six-screen client acceptance, including Core #1973 telemetry.
+readback. Both run under `npm run test:v2` and `v2-product-e2e.yml`.
+
+### Runtime telemetry (#1973)
+
+`GET /api/operator/v2/telemetry` returns a read-only, `Cache-Control: no-store`
+admin projection backed by the current runtime telemetry producer. It accepts
+the same `limit` (1–25, default 25) and opaque `cursor` as the other admin read
+projections. Cursors bind to the runtime instance and the authenticated actor,
+client, permission profile and effective scope set. The default discovery
+roster stays compatible with published clients.
+
+The route requires authenticated `workspace:read` and `service:diagnose` access
+and applies Host and Origin admission. OAuth callers need both
+`service-lasso:read` and `service-lasso:logs:read`.
+
+All rows carry `rowId`, `scope: "runtime"` and a common UTC `observedAt`.
+
+| Row kind | Projected metadata |
+| --- | --- |
+| `exporter` | Exporter and continuous-export status, export mode, endpoint/header configured flags, interval, in-flight flag, last attempt/result and bounded HTTP status. |
+| `api_summary` | Request buffer capacity, retained, dropped, total observed and retained mutating request counts, plus producer service and signal counts. |
+| `api_status` | Counts for observed HTTP status classes `1xx` through `5xx` and `unknown`. |
+| `api_latency` | Counts for observed latency buckets `lt_50ms`, `50_249ms`, `250_999ms` and `1s_plus`. |
+
+An observed empty buffer returns zero counts and no bucket rows. An unavailable
+or invalid source returns HTTP 503 `source_unavailable`. The response omits
+collector locations, header values, payloads, request and trace identifiers,
+route strings, attributes, paths and raw errors. A read never starts an
+exporter or sends telemetry to a collector, including in dry-run mode.
+
+Stack uptime, restart counts, health transitions and check latency samples
+remain available through their existing service projections.
+`tests/operator-v2-telemetry.test.js` and
+`tests/operator-v2-telemetry-routes.test.js` run in `npm run test:v2` and the
+Core lane of the product E2E wrapper. TUI #190 tracks client adoption of all six
+admin read projections.
 
 ## Broker, catalog, and local instances (TUI #192)
 
@@ -211,7 +245,7 @@ state and print the retained state directory as a TAP comment. Explicit
 absolute, distinct paths. They require fresh registry leaves and an absent or
 empty workspace. The wrapper validates canonical paths against normal runtime
 defaults and preserves preexisting workspace/registry data by refusing it.
-Each invocation keeps the complete nine-file v2 roster and concurrency one.
+Each invocation keeps the complete eleven-file v2 roster and concurrency one.
 Node TAP, coverage output and actual close exit/signal pass through.
 
 CLI:
@@ -248,8 +282,8 @@ not 100% and is not claimed.
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
-- Follow-on TUI #190 screen adoption, Core #1973 telemetry and Core #1543 safe
-  removal remain tracked in the operator parity plan.
+- Follow-on TUI #190 screen adoption and Core #1543 safe removal remain tracked
+  in the operator parity plan.
 
 ## Passive HTTP check samples (#1973 graph slice)
 

@@ -1,6 +1,7 @@
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
+import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
@@ -5050,7 +5051,7 @@ async function routeRequestWithoutMutationCoordination(
       }, requestId));
       return;
     }
-    // Read projections share the discovery's general-read boundary; audit has an additional entitlement.
+    // Read projections share the discovery's general-read boundary. Audit and telemetry require additional entitlements.
     if (["GET", "PATCH"].includes(request.method ?? "") && !url.pathname.endsWith("/discovery")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
@@ -5102,11 +5103,29 @@ async function routeRequestWithoutMutationCoordination(
       writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, projectionBinding), requestId));
       return;
     }
-    if (request.method === "GET" && ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes", "/api/operator/v2/secrets-broker"].includes(url.pathname)) {
-      validateProjectionQuery(url.searchParams);
+    const isTelemetryProjection = url.pathname === "/api/operator/v2/telemetry";
+    if (request.method === "GET" && (isTelemetryProjection || ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes", "/api/operator/v2/secrets-broker"].includes(url.pathname))) {
+      if (!isTelemetryProjection) validateProjectionQuery(url.searchParams);
       let rows: unknown[];
       let pageBinding = projectionBinding;
-      if (url.pathname.endsWith("/secrets-broker")) {
+      if (isTelemetryProjection) {
+        if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:diagnose")) {
+          throw new ApiError("permission_denied", 403, "Diagnostic permission is required.");
+        }
+        const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+        if (!authorization) return;
+        assertOperatorV2DoctorPermission(auth, authorization);
+        validateProjectionQuery(url.searchParams);
+        pageBinding = JSON.stringify({ projection: projectionBinding, actor: {
+          kind: authorization.actor.kind, actorId: authorization.actor.actorId,
+          clientId: authorization.actor.clientId, permissionProfile: authorization.actor.permissionProfile,
+          scopes: [...new Set(authorization.actor.scopes)].sort(),
+        } });
+        const telemetry = await projectionSource(buildRuntimeTelemetrySnapshot(
+          config, apiRequestTelemetry, getApiRequestTelemetryDroppedCount, getTelemetryContinuousExportState(),
+        ));
+        rows = projectOperatorTelemetry(telemetry, new Date().toISOString());
+      } else if (url.pathname.endsWith("/secrets-broker")) {
         assertMcpHostAllowed(request, config.mcpHttpIdentity);
         assertMcpOriginAllowed(request, config.mcpHttpIdentity);
         const model = await projectionSource(loadRuntimeModel(config.servicesRoot));

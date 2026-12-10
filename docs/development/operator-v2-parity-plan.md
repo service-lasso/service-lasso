@@ -384,8 +384,11 @@ time. Otherwise leave the issues open and ship Phase 6.
 
 - [ ] TUI **#188** themes and high contrast.
 - [ ] TUI **#190** Security, MCP, Telemetry, Network, Installed, Routes:
-      one PR per screen, and only once the Core route is real (may need new
-      Core v2 projections; #1973 covers remaining telemetry).
+      one PR per screen against the source-backed Core v2 projections.
+- [ ] Core **#1973** Read-only telemetry projection implemented on
+      `feature/1973-v2-telemetry`. The Core v2 product suite exercises
+      `GET /api/operator/v2/telemetry` against the runtime producer with
+      diagnostic authorization, redaction and passive dry-run reads.
 - [x] TUI **#191** / Core confirmed durable start-all, stop-all and recovery
       landed in [Core #2094](https://github.com/service-lasso/service-lasso/pull/2094)
       and [TUI #204](https://github.com/service-lasso/service-lasso-tui/pull/204).
