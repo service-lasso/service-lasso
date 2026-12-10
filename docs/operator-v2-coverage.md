@@ -90,6 +90,40 @@ validator accepts configured/resolved/unresolved/unavailable, while the approved
 plan and Core use set/unset/masked. The Phase 4 real-Core matrix must verify the
 updated client. No client compatibility PASS is inferred from Core route tests.
 
+## Admin read projections (#2066 / TUI #190)
+
+Authenticated `GET /api/operator/v2/security`, `/mcp`, `/network`, `/installed`
+and `/routes` return real source-backed pages with strict `limit`/`cursor`
+queries, at most 25 rows and the existing 60-second bound snapshot. The default
+discovery contract stays compatible with published clients. New clients read the
+additive route and handle its typed availability result.
+
+| Route | Source and projected metadata |
+| --- | --- |
+| `security` | Runtime auth policy booleans, effective known permissions, built-in group/permission catalogue and configured identity-provider kinds. |
+| `mcp` | Effective disabled/read-only/guarded transport mode and the existing public advertised tool/resource inventory. Enabled inventory requires actual MCP read scope, workspace read, Host/Origin and rate-limit admission. |
+| `network` | Existing service network metadata, finite protocol/exposure/source, nullable port and actual running allocation availability. Other valid URL schemes and unnegotiated port zero have nullable metadata. |
+| `installed` | Discovered service/provider declaration, declared version, actual installed/configured/running state and separately recorded installed GitHub release tag. |
+| `routes` | Existing effective route metadata, provider, configuration source, state, protocol/port, running state and explicitly marked generated Traefik intent. |
+
+Endpoint display uses the existing route metadata privacy predicate. Hidden or
+oversize names have a `~<ordinal>` placeholder scoped by the explicit service ID.
+Snapshot row IDs use source ordinals within the 128-byte ID limit. Generated
+proxy names use bounded display metadata and preserve hidden source identities.
+Rows omit resolved URL locations, commands, actor claims and credential values.
+
+MCP inventory describes public advertised support. Per-actor mutation authority
+comes from guarded availability and confirmed execution. Its private snapshot
+binding includes effective mode and authenticated actor/client/profile/canonical
+scope set. A changed mode, identity or scope set requires fresh pagination.
+
+`tests/operator-v2-admin-projections.test.js` covers the closed source shapes and
+privacy/legacy boundaries. `tests/operator-v2-admin-routes.test.js` exercises all
+five populated HTTP reads, real OAuth/refusals, canonical cursor binding, mode
+transition, actual rate-limit backoff, strict queries and confirmed installation
+readback. Both run under `npm run test:v2` and `v2-product-e2e.yml`. TUI #190 owns
+the separate six-screen client acceptance, including Core #1973 telemetry.
+
 ## Fleet and recovery
 
 Core #2066 and TUI #191 add a runtime scope with its own revision and ordered
@@ -135,6 +169,16 @@ GO=/path/to/go node scripts/verify-v2-clients.mjs
 GO=/path/to/go node scripts/verify-v2-mutable-clients.mjs
 ```
 
+`test:v2` and `test:v2:coverage` create owned per-run workspace and registry
+state and print the retained state directory as a TAP comment. Explicit
+`SERVICE_LASSO_WORKSPACE_ROOT`, `SERVICE_LASSO_INSTANCE_REGISTRY_PATH` and
+`SERVICE_LASSO_HOST_PORT_REGISTRY_PATH` overrides travel together as three
+absolute, distinct paths. They require fresh registry leaves and an absent or
+empty workspace. The wrapper validates canonical paths against normal runtime
+defaults and preserves preexisting workspace/registry data by refusing it.
+Each invocation keeps the complete nine-file v2 roster and concurrency one.
+Node TAP, coverage output and actual close exit/signal pass through.
+
 CLI:
 
 ```sh
@@ -169,7 +213,8 @@ not 100% and is not claimed.
 
 - macOS privileged native helper/ConPTY lanes.
 - Authentic native originals, independent ROOT admission, qualification, GA.
-- Phase 4 client consumption/decoder and terminal row proofs remain tracked in #2066.
+- Follow-on TUI #190 screen adoption, Core #1973 telemetry and Core #1543 safe
+  removal remain tracked in the operator parity plan.
 
 ## Passive HTTP check samples (#1973 graph slice)
 

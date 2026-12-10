@@ -1,6 +1,9 @@
 # Backlog
 
-- #2066 / TUI #191 in_progress: SPEC-2066 FR-1..5. Operator/v2 fleet availability/preview/execute and durable redacted recovery. Core delivery follows #2089.
+- #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.
+  Five real closed Admin read projections; telemetry remains Core #1973.
+
+- #2066 / TUI #191 done. SPEC-2066 FR-1..5. Confirmed fleet and redacted recovery landed in [Core #2094](https://github.com/service-lasso/service-lasso/pull/2094) and [TUI #204](https://github.com/service-lasso/service-lasso-tui/pull/204), with exact merged three-platform E2E.
 
 - #2065 in_progress: AC-P2065-1..4 in operator-v2-selected/PROJECTION-AMENDMENT.md. Real read projections, metadata CAS and real Core HTTP product proof.
 
@@ -2081,7 +2084,7 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 - #2083 — stable release admission for pinned CLI and TUI updates (SPEC-002 AC-4CG.2083).
 
-| ISS-2089 | in_progress | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | Exact immutable publication and provider equality; native/portable and Core-connected consumer evidence. |
+| ISS-2089 | done | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | [Core #2093](https://github.com/service-lasso/service-lasso/pull/2093); exact immutable native/portable/provider and bundled Core consumer proofs recorded. |
 
 | ISS-1869 | in_progress | Operator v2 managed terminal | SPEC-1869 TR-1..5 | Read-only leases, confirmed input and native PTY proof for TUI #189. |
 

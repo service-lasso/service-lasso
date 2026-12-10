@@ -1,5 +1,6 @@
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
+import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
@@ -5078,6 +5079,50 @@ async function routeRequestWithoutMutationCoordination(
       if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) throw new ApiError("permission_denied", 403, "Read permission is required.");
     }
     const projectionBinding = JSON.stringify({ workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot), instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor, route: url.pathname, query: [...url.searchParams].filter(([key]) => key !== "cursor") });
+    if (request.method === "GET" && ["/api/operator/v2/security", "/api/operator/v2/mcp", "/api/operator/v2/network", "/api/operator/v2/installed", "/api/operator/v2/routes"].includes(url.pathname)) {
+      validateProjectionQuery(url.searchParams);
+      let rows: unknown[];
+      let pageBinding = projectionBinding;
+      if (url.pathname.endsWith("/security")) {
+        rows = projectAdminSecurity(auth);
+      } else if (url.pathname.endsWith("/mcp")) {
+        assertMcpHostAllowed(request, config.mcpHttpIdentity);
+        assertMcpOriginAllowed(request, config.mcpHttpIdentity);
+        const mode = resolveMcpOperatingMode(config.mcpHttpIdentity);
+        pageBinding = JSON.stringify({ projection: projectionBinding, mode });
+        if (mode === "disabled") {
+          rows = projectAdminMcp(mode, null);
+        } else {
+          const authorization = await authorizeOperatorV2RecoveryReadRequest(request, response, auth, config);
+          if (!authorization) return;
+          assertMcpScopes(authorization, ["service-lasso:read"]);
+          pageBinding = JSON.stringify({ projection: projectionBinding, mode, actor: {
+            kind: authorization.actor.kind, actorId: authorization.actor.actorId,
+            clientId: authorization.actor.clientId, permissionProfile: authorization.actor.permissionProfile,
+            scopes: [...new Set(authorization.actor.scopes)].sort(),
+          } });
+          const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+          rows = projectAdminMcp(mode, getServiceLassoMcpCapabilities({
+            ...model, version: config.version, workspaceRoot: config.workspaceRoot,
+            sharedGlobalEnv: collectRuntimeGlobalEnv(model.registry.list()),
+            guardedActionFacade: createMcpGuardedActionFacade(model, config), mcpOperatingMode: mode,
+          }, { operatingMode: mode }));
+        }
+      } else {
+        const model = await projectionSource(loadRuntimeModel(config.servicesRoot));
+        const globalEnv = collectRuntimeGlobalEnv(model.registry.list());
+        rows = model.discovered.flatMap<unknown>((service, serviceOrdinal) => {
+          const lifecycle = getLifecycleState(service.manifest.id);
+          const ports = Object.keys(lifecycle.runtime.ports).length > 0 ? lifecycle.runtime.ports : service.manifest.ports ?? {};
+          if (url.pathname.endsWith("/installed")) return [projectAdminInstalled(service, lifecycle)];
+          if (url.pathname.endsWith("/network")) return projectAdminNetwork(buildServiceNetwork(service, globalEnv, ports), lifecycle, serviceOrdinal);
+          return projectAdminRoutes(buildEffectiveRouteMetadata(service, ports), lifecycle.running, serviceOrdinal);
+        });
+      }
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(projectionPage(rows, url.searchParams, pageBinding), requestId));
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/api/operator/v2/services") {
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
