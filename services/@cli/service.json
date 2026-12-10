@@ -4,30 +4,30 @@
   "description": "On-demand standalone Service Lasso command provider.",
   "role": "provider",
   "enabled": true,
-  "version": "2026.12.5-dff18f1",
+  "version": "2026.12.10-4a3ee47",
   "artifact": {
     "kind": "archive",
     "source": {
       "type": "github-release",
       "repo": "service-lasso/service-lasso-cli",
-      "tag": "2026.12.5-dff18f1"
+      "tag": "2026.12.10-4a3ee47"
     },
     "platforms": {
       "win32-x64": {
-        "assetName": "service-lassoctl-2026.12.5-dff18f1-win32-x64.zip",
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip",
         "archiveType": "zip",
-        "sha256": "69d770b021ab773dc1dacf2c52c7ac0aa3bdd31307d7e4511bf54ff76395e2f4",
+        "sha256": "69cdaa5fa90118e08c042a18d620df068e34ec09303ab2a28cccceccb9eb018c",
         "command": "./service-lassoctl.exe",
         "args": [],
-        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.5-dff18f1/service-lassoctl-2026.12.5-dff18f1-win32-x64.zip"
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip"
       },
       "linux-x64": {
-        "assetName": "service-lassoctl-2026.12.5-dff18f1-linux-x64.tar.gz",
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
         "archiveType": "tar.gz",
-        "sha256": "7f825f1169874c940cb267146b49560392cfa8d8ddc2a8457dc848f2287f9876",
+        "sha256": "3636327727c72e8eb0ce15565729e2d0b8392f03cbc1c14cadaea0433296498e",
         "command": "./service-lassoctl",
         "args": [],
-        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.5-dff18f1/service-lassoctl-2026.12.5-dff18f1-linux-x64.tar.gz"
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz"
       }
     }
   }

@@ -322,7 +322,7 @@
       "summary": "Standalone command-line client prepared at startup and launched on demand on Windows x64 and Linux x64.",
       "enabled": true,
       "role": "provider",
-      "releaseTag": "2026.12.5-dff18f1"
+      "releaseTag": "2026.12.10-4a3ee47"
     },
     {
       "id": "@tui",
