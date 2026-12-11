@@ -6,10 +6,34 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import path from 'node:path';
 import net from 'node:net';
+import {createServer} from 'node:http';
 const config=JSON.parse(process.env.SERVICE_LASSO_FIXTURE_CONFIG);delete process.env.SERVICE_LASSO_FIXTURE_CONFIG;
-const out=config.out;const started=Date.now();let stage='private-root';const mark=value=>{stage=value;process.stderr.write(`ORDINARY_WORKER_STAGE:${stage}:${Date.now()-started}\n`);};let observedPort;let server;let initialization;let timer;let closing;let startupFinished;let finishStartup;const requests=[];let writes=Promise.resolve();
+const out=config.out;const started=Date.now();let stage='private-root';const mark=value=>{stage=value;process.stderr.write(`ORDINARY_WORKER_STAGE:${stage}:${Date.now()-started}\n`);};let observedPort;let server;let catalogFixture;let initialization;let timer;let closing;let startupFinished;let finishStartup;const requests=[];let writes=Promise.resolve();
 startupFinished=new Promise(r=>finishStartup=r);
-async function close(reason){if(closing)return closing;closing=(async()=>{clearTimeout(timer);await startupFinished;await initialization?.catch(()=>{});if(server?.listening){const ended=once(server,'close');server.close();server.closeIdleConnections?.();server.closeAllConnections?.();await ended;}await writes;await unlink(path.join(out,'connection.json')).catch(e=>{if(e.code!=='ENOENT')throw e;});delete process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN;let absent=false;try{await access(path.join(out,'connection.json'));}catch(e){if(e.code==='ENOENT')absent=true;else throw e;}let portClosed=true;if(observedPort)portClosed=await new Promise(resolve=>{const socket=net.connect({host:'127.0.0.1',port:observedPort});socket.once('connect',()=>{socket.destroy();resolve(false);});socket.once('error',e=>resolve(e.code==='ECONNREFUSED'));socket.setTimeout(1000,()=>{socket.destroy();resolve(false);});});await writeFile(path.join(out,'worker-cleanup.json'),JSON.stringify({status:absent&&portClosed?'complete':'failed',serverClosed:!server?.listening,portClosed,credentialRemoved:absent,reason}),{mode:0o600});process.stdin.pause();})();return closing;}
+async function close(reason){if(closing)return closing;closing=(async()=>{clearTimeout(timer);await startupFinished;await initialization?.catch(()=>{});if(server?.listening){const ended=once(server,'close');server.close();server.closeIdleConnections?.();server.closeAllConnections?.();await ended;}if(catalogFixture?.listening){const ended=once(catalogFixture,'close');catalogFixture.close();catalogFixture.closeAllConnections?.();await ended;}await writes;await unlink(path.join(out,'connection.json')).catch(e=>{if(e.code!=='ENOENT')throw e;});delete process.env.SERVICE_LASSO_LOCAL_ADMIN_TOKEN;let absent=false;try{await access(path.join(out,'connection.json'));}catch(e){if(e.code==='ENOENT')absent=true;else throw e;}let portClosed=true;if(observedPort)portClosed=await new Promise(resolve=>{const socket=net.connect({host:'127.0.0.1',port:observedPort});socket.once('connect',()=>{socket.destroy();resolve(false);});socket.once('error',e=>resolve(e.code==='ECONNREFUSED'));socket.setTimeout(1000,()=>{socket.destroy();resolve(false);});});await writeFile(path.join(out,'worker-cleanup.json'),JSON.stringify({status:absent&&portClosed?'complete':'failed',serverClosed:!server?.listening,portClosed,credentialRemoved:absent,reason}),{mode:0o600});process.stdin.pause();})();return closing;}
+// Owned offline catalog (#2133): one approved package whose release archive is
+// served from loopback, so operator/v2 catalog install runs end to end without
+// the public catalog or GitHub. Lives only for this worker.
+async function startCatalogFixture(root){
+ // Synthetic protocol-test Cores have no archive writer; they run without the catalog fixture.
+ const writer=path.join(root,'dist/runtime/files/safe-zip.js');try{await access(writer);}catch(error){if(error.code==='ENOENT')return null;throw error;}
+ const {ZipArchive}=await import(pathToFileURL(writer).href);
+ const zip=new ZipArchive();
+ zip.addFile('package/service.json',Buffer.from(JSON.stringify({id:'catalog-e2e',name:'Catalog E2E',description:'Owned e2e catalog archive fixture',version:'1.0.0',enabled:true,autostart:false,healthcheck:{type:'process'}},null,2)+'\n'));
+ zip.addFile('package/README.txt',Buffer.from('Owned e2e catalog archive fixture\n'));
+ const bytes=zip.toBuffer();let base;
+ catalogFixture=createServer((req,res)=>{const pathname=new URL(req.url??'/','http://127.0.0.1').pathname;
+  if(req.method==='GET'&&pathname==='/repos/service-lasso-e2e/catalog-e2e/releases'){res.setHeader('content-type','application/json');res.end(JSON.stringify([{tag_name:'v1.0.0',draft:false,prerelease:false,assets:[{name:'catalog-e2e.zip',browser_download_url:base+'/assets/catalog-e2e.zip'}]}]));}
+  else if(req.method==='GET'&&pathname==='/assets/catalog-e2e.zip'){res.setHeader('content-type','application/zip');res.end(bytes);}
+  else{res.statusCode=404;res.end();}});
+ catalogFixture.listen(0,'127.0.0.1');await once(catalogFixture,'listening');base='http://127.0.0.1:'+catalogFixture.address().port;
+ const catalogUrl=path.join(out,'tmp','e2e-catalog.json');
+ await writeFile(catalogUrl,JSON.stringify({schemaVersion:'1',catalogId:'operator-e2e',updatedAt:'2026-12-11',
+  defaults:{publisher:'Service Lasso E2E',trustStatus:'approved',manifestPath:'service.json',releaseAsset:{namePattern:'^catalog-e2e\\.zip$',required:true}},
+  entries:[{packageId:'catalog-e2e-package',displayName:'Catalog E2E package',summary:'Owned e2e catalog archive fixture',category:'utilities',
+   repository:{owner:'service-lasso-e2e',name:'catalog-e2e',url:'https://example.invalid/service-lasso-e2e/catalog-e2e'}}]},null,2)+'\n',{mode:0o600});
+ return {catalogUrl,githubApiBaseUrl:base};
+}
 function requestStop(reason){void close(reason).catch(()=>{process.exitCode=1;});}
 process.stdin.setEncoding('utf8');process.stdin.on('data',b=>{if(b.includes('stop'))requestStop('requested');});process.stdin.once('end',()=>requestStop('stdin-end'));process.once('SIGTERM',()=>requestStop('signal'));process.once('SIGINT',()=>requestStop('signal'));process.stdin.resume();timer=setTimeout(()=>requestStop('deadline'),config.timeout);
 try{
@@ -24,8 +48,10 @@ try{
  const artifact=path.join(config.root,'dist/server/index.js');if(createHash('sha256').update(await readFile(artifact)).digest('hex')!==config.artifactSHA256)throw Error('Artifact changed');
  mark('import');
  const core=await import(pathToFileURL(artifact).href);if(closing)throw Error('Stopped before startup');
+ mark('catalog-fixture');
+ const catalog=await startCatalogFixture(config.root);if(closing)throw Error('Stopped before startup');
  mark('constructor');
- server=core.createApiServer({host:'127.0.0.1',workspaceRoot:process.env.SERVICE_LASSO_WORKSPACE_ROOT,servicesRoot:process.env.SERVICE_LASSO_SERVICES_ROOT,autostart:false,monitor:false,updateScheduler:false});
+ server=core.createApiServer({host:'127.0.0.1',workspaceRoot:process.env.SERVICE_LASSO_WORKSPACE_ROOT,servicesRoot:process.env.SERVICE_LASSO_SERVICES_ROOT,autostart:false,monitor:false,updateScheduler:false,...(catalog?{serviceCatalogUrl:catalog.catalogUrl,serviceCatalogGithubApiBaseUrl:catalog.githubApiBaseUrl}:{})});
  server.on('request',(request,response)=>{const row={sequence:requests.length+1,method:request.method,pathname:new URL(request.url??'/', 'http://127.0.0.1').pathname,statusCode:null,authHeaderKind:request.headers['x-service-lasso-admin-token']?'local-admin-header':request.headers.authorization?'authorization':'none'};requests.push(row);response.once('finish',()=>{row.statusCode=response.statusCode;const snapshot=JSON.stringify(requests,null,2);writes=writes.then(()=>writeFile(path.join(out,'request-observations.json'),snapshot,{mode:0o600}));});});
  const initializationAPI=typeof core.waitForApiServerInitialization==='function';if(config.sourceBuilt&&!initializationAPI)throw Error('Source build missing owned initialization API');
  mark('initialization');

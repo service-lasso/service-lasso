@@ -33,12 +33,12 @@ export interface ReviewBindingIdentity {
   actor: unknown;
 }
 
-interface ParsedBinding extends ReviewBindingIdentity {
+export interface ParsedBinding extends ReviewBindingIdentity {
   route: string;
   query: Array<[string, string]>;
 }
 
-function parseBinding(raw: string | null): ParsedBinding | null {
+export function parseReviewBinding(raw: string | null): ParsedBinding | null {
   if (!raw) return null;
   try {
     const value = JSON.parse(raw) as ParsedBinding;
@@ -48,19 +48,19 @@ function parseBinding(raw: string | null): ParsedBinding | null {
   }
 }
 
-function sameIdentity(binding: ParsedBinding, identity: ReviewBindingIdentity): boolean {
+export function sameReviewIdentity(binding: ParsedBinding, identity: ReviewBindingIdentity): boolean {
   return JSON.stringify([binding.workspace, binding.services, binding.instance ?? null, binding.generation ?? null, binding.actor])
     === JSON.stringify([identity.workspace, identity.services, identity.instance ?? null, identity.generation ?? null, identity.actor]);
 }
 
-function requireRowId(raw: string): string {
+export function requireReviewRowId(raw: string): string {
   let rowId: string;
   try { rowId = decodeURIComponent(raw); } catch { throw new ApiError("not_found", 404, "The requested row is not available."); }
   if (!ROW_ID_PATTERN.test(rowId)) throw new ApiError("not_found", 404, "The requested row is not available.");
   return rowId;
 }
 
-function requireBody(value: unknown, keys: string[]): Record<string, unknown> {
+export function requireReviewBody(value: unknown, keys: string[]): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new ApiError("invalid_request", 400, "A JSON object is required.");
   const body = value as Record<string, unknown>;
   if (Object.keys(body).some((key) => !keys.includes(key))) throw new ApiError("invalid_request", 400, "Unknown request fields.");
@@ -71,7 +71,7 @@ function requireBody(value: unknown, keys: string[]): Record<string, unknown> {
 }
 
 /** Resolve the page the client read and prove it is unchanged. */
-function boundPage<T extends { rowId: string }>(input: {
+export function boundReviewPage<T extends { rowId: string }>(input: {
   expectedRevision: string;
   route: string;
   identity: ReviewBindingIdentity;
@@ -79,8 +79,8 @@ function boundPage<T extends { rowId: string }>(input: {
   rowsFor: (query: URLSearchParams) => T[];
 }): { binding: string; query: URLSearchParams; row: T } {
   const raw = projectionSnapshotBinding(input.expectedRevision);
-  const binding = parseBinding(raw);
-  if (!raw || !binding || binding.route !== input.route || !sameIdentity(binding, input.identity)) {
+  const binding = parseReviewBinding(raw);
+  if (!raw || !binding || binding.route !== input.route || !sameReviewIdentity(binding, input.identity)) {
     throw new ApiError("revision_conflict", 409, "The page revision is stale; refresh and retry.");
   }
   const query = new URLSearchParams(binding.query);
@@ -100,8 +100,8 @@ export async function handleOperatorV2InboxPatch(input: {
   identity: ReviewBindingIdentity;
   actor: string;
 }) {
-  const rowId = requireRowId(input.rawRowId);
-  const body = requireBody(input.body, ["expectedRevision", "op", "visibility"]);
+  const rowId = requireReviewRowId(input.rawRowId);
+  const body = requireReviewBody(input.body, ["expectedRevision", "op", "visibility"]);
   let mutation: "read" | "hide" | "unhide";
   if (body.op === "mark_read") {
     if ("visibility" in body) throw new ApiError("invalid_request", 400, "mark_read does not accept visibility.");
@@ -115,7 +115,7 @@ export async function handleOperatorV2InboxPatch(input: {
   const route = "/api/operator/v2/inbox";
   const items = (await projectionSource(readOperatorInbox(input.workspaceRoot, { strict: true }))).items;
   const rowsFor = (source: typeof items) => (query: URLSearchParams) => projectInbox(source, query, INBOX_REVIEW_CAPABILITIES);
-  const bound = boundPage({ expectedRevision: body.expectedRevision as string, route, identity: input.identity, rowId, rowsFor: rowsFor(items) });
+  const bound = boundReviewPage({ expectedRevision: body.expectedRevision as string, route, identity: input.identity, rowId, rowsFor: rowsFor(items) });
   const auditBase = {
     workspaceRoot: input.workspaceRoot,
     source: "operator" as const,
@@ -155,8 +155,8 @@ export async function handleOperatorV2QueueMutation(input: {
   actor: string;
   now?: () => number;
 }) {
-  const rowId = requireRowId(input.rawRowId);
-  const body = requireBody(input.body, input.mutation === "defer" ? ["expectedRevision", "deferredUntil"] : ["expectedRevision"]);
+  const rowId = requireReviewRowId(input.rawRowId);
+  const body = requireReviewBody(input.body, input.mutation === "defer" ? ["expectedRevision", "deferredUntil"] : ["expectedRevision"]);
   let deferredUntil: string | null = null;
   if (input.mutation === "defer") {
     const now = (input.now ?? Date.now)();
@@ -169,7 +169,7 @@ export async function handleOperatorV2QueueMutation(input: {
   const route = "/api/operator/v2/queue";
   const items = (await projectionSource(readOperatorActionQueue(input.workspaceRoot, { strict: true }))).items;
   const rowsFor = (source: typeof items) => (query: URLSearchParams) => projectQueue(source, query);
-  const bound = boundPage({ expectedRevision: body.expectedRevision as string, route, identity: input.identity, rowId, rowsFor: rowsFor(items) });
+  const bound = boundReviewPage({ expectedRevision: body.expectedRevision as string, route, identity: input.identity, rowId, rowsFor: rowsFor(items) });
   const auditBase = {
     workspaceRoot: input.workspaceRoot,
     source: "operator" as const,

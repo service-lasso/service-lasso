@@ -16,13 +16,17 @@ async function call(runtime, suffix, body) {
   assert.equal(envelope.contractVersion, "service-lasso-operator.v2", text);
   return { status: response.status, data: envelope.data, error: envelope.error };
 }
-const executeBody = (preview) => ({
+const executeBody = (preview) => {
+  // Clients reject a confirmation that outlives its plan.
+  assert.ok(Date.parse(preview.confirmation.expiresAt) <= Date.parse(preview.expiresAt));
+  return {
   planId: preview.planId,
   expectedRevision: preview.expectedRevision,
   idempotencyKey: "catalog-route-install-0001",
   confirmationId: preview.confirmation.id,
   confirmationResponse: preview.confirmation.phraseKey,
-});
+  };
+};
 test("AC-P192-2/4 real HTTP catalog confirmation, durable operation and installed readback", async () => {
   const fixture = await catalogFixture();
   let runtime;
