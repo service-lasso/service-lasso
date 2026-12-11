@@ -5393,10 +5393,13 @@ async function routeRequestWithoutMutationCoordination(
       if (url.searchParams.getAll("metadata").length > 1 ||
           url.searchParams.has("metadata") && url.searchParams.get("metadata") !== "cas" ||
           url.searchParams.getAll("mutations").length > 1 ||
-          url.searchParams.has("mutations") && url.searchParams.get("mutations") !== "cas") throw new ApiError("invalid_request", 400, "Invalid discovery negotiation.");
+          url.searchParams.has("mutations") && url.searchParams.get("mutations") !== "cas" ||
+          url.searchParams.getAll("plans").length > 1 ||
+          url.searchParams.has("plans") && (url.searchParams.get("plans") !== "queue" || url.searchParams.get("mutations") !== "cas")) throw new ApiError("invalid_request", 400, "Invalid discovery negotiation.");
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2Discovery(auth.actor.permissions, {
         metadataCas: url.searchParams.get("metadata") === "cas",
         mutationsCas: url.searchParams.get("mutations") === "cas",
+        queuePlans: url.searchParams.get("plans") === "queue",
       }), requestId));
       return;
     }

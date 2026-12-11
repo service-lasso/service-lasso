@@ -80,12 +80,16 @@ test('queue plan execute is CAS-bound, typed-confirmed, acknowledges on success,
 
     const plain = (await f.request('/api/operator/v2/discovery?metadata=cas')).body.data;
     assert.equal(plain.capabilities.some(row => row.id === 'queue_plan_execute'), false);
-    const negotiated = (await f.request('/api/operator/v2/discovery?metadata=cas&mutations=cas')).body.data;
+    const casOnly = (await f.request('/api/operator/v2/discovery?metadata=cas&mutations=cas')).body.data;
+    assert.equal(casOnly.capabilities.some(row => row.id === 'queue_plan_execute'), false);
+    assert.equal((await f.request('/api/operator/v2/discovery?plans=queue')).status, 400);
+    assert.equal((await f.request('/api/operator/v2/discovery?mutations=cas&plans=all')).status, 400);
+    const negotiated = (await f.request('/api/operator/v2/discovery?metadata=cas&mutations=cas&plans=queue')).body.data;
     const capability = negotiated.capabilities.find(row => row.id === 'queue_plan_execute');
     assert.equal(capability.availability.available, true);
     assert.equal(capability.confirmationPolicy, 'required');
     assert.deepEqual(capability.bindingRequirements, ['projection_revision']);
-    const observer = (await f.request('/api/operator/v2/discovery?metadata=cas&mutations=cas', { headers: viewer })).body.data;
+    const observer = (await f.request('/api/operator/v2/discovery?metadata=cas&mutations=cas&plans=queue', { headers: viewer })).body.data;
     assert.equal(observer.capabilities.find(row => row.id === 'queue_plan_execute').availability.reasonCode, 'permission_denied');
 
     const all = (await f.request('/api/operator/v2/queue?limit=25&status=open')).body.data;
