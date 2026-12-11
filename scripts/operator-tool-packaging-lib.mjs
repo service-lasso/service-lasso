@@ -50,57 +50,57 @@ function browserAssetUrl(release, name) {
 export const CURRENT_TUI_RELEASE = freezeCatalog({
   "receiptKind": "stable-ga",
   "repository": "service-lasso/service-lasso-tui",
-  "tag": "2026.12.11-68545eb",
-  "version": "2026.12.11-68545eb",
-  "targetCommit": "68545eb6d010cf964c5f7dcbbae714a0f0255aca",
-  "releaseId": 477566520,
+  "tag": "2026.12.11-964eb9f",
+  "version": "2026.12.11-964eb9f",
+  "targetCommit": "964eb9f292d98f4f4a7c63f33a62272917019a2a",
+  "releaseId": 478125340,
   "assets": [
     {
-      "name": "service-lasso-tui-2026.12.11-68545eb-darwin-amd64.tar.gz",
-      "sha256": "f0b1f418eaa5a224f68c91e2eae562df93cbf800109c402e1c713734ae8d6328",
-      "size": 3943005,
-      "id": 863249938,
+      "name": "service-lasso-tui-2026.12.11-964eb9f-darwin-amd64.tar.gz",
+      "sha256": "eff5c6c372a052b8b8a52898a82be8f2cfc5d37ad6e1d9ffd6ebbae1b02ca719",
+      "size": 3943372,
+      "id": 865252215,
       "platform": "darwin-amd64"
     },
     {
-      "name": "service-lasso-tui-2026.12.11-68545eb-darwin-arm64.tar.gz",
-      "sha256": "e12b5c7896937c7c332849764a340e2d4d4878a24783366b2b35ef5d9c497a5e",
-      "size": 3646279,
-      "id": 863249939,
+      "name": "service-lasso-tui-2026.12.11-964eb9f-darwin-arm64.tar.gz",
+      "sha256": "75e78eda2adab712aa91f1c1a5159206e3a23ca29711aaef0926b6f81f3d23ad",
+      "size": 3647241,
+      "id": 865252220,
       "platform": "darwin-arm64"
     },
     {
-      "name": "service-lasso-tui-2026.12.11-68545eb-linux-amd64.tar.gz",
-      "sha256": "4c176383d2b39ba3a86668bcb0dbd243aa615327bf1f6129357da5a3a9f2250e",
-      "size": 3893919,
-      "id": 863249937,
+      "name": "service-lasso-tui-2026.12.11-964eb9f-linux-amd64.tar.gz",
+      "sha256": "f6f23760095f90063febe92537c766b375fe58673c2287f19c32a14602959503",
+      "size": 3894359,
+      "id": 865252224,
       "platform": "linux-amd64"
     },
     {
-      "name": "service-lasso-tui-2026.12.11-68545eb-linux-arm64.tar.gz",
-      "sha256": "fbac3ff3a1dcd94e4e95cda5e77fd068ed6237e21eef78e4c53109cfe678928f",
-      "size": 3517359,
-      "id": 863249934,
+      "name": "service-lasso-tui-2026.12.11-964eb9f-linux-arm64.tar.gz",
+      "sha256": "98a678de943b0e2463ee512fd01750427d771ed02aba52ce50a38b9fa85b6fc2",
+      "size": 3518021,
+      "id": 865252221,
       "platform": "linux-arm64"
     },
     {
-      "name": "service-lasso-tui-2026.12.11-68545eb-win32-amd64.zip",
-      "sha256": "d7afed3887c8d3ca855f8002c3c5b2610a1e3d18e2e941a4fa820f89fa03f094",
-      "size": 3992955,
-      "id": 863249936,
+      "name": "service-lasso-tui-2026.12.11-964eb9f-win32-amd64.zip",
+      "sha256": "758e2ad754770e99279642ac210b18c7e20684efac7a9973b09d2101a14fd1e7",
+      "size": 3993432,
+      "id": 865252223,
       "platform": "win32-amd64"
     },
     {
       "name": "service.json",
-      "sha256": "2fb4fc93b1aba51d3039bb2c54525dd89632cd8ba2824b3668716f09bbcd8845",
+      "sha256": "dcf81bc1384fb14bba5b0cc28db4dc8fcc4c6943cef01071fd235caaeaa6e020",
       "size": 4212,
-      "id": 863249940
+      "id": 865252228
     },
     {
       "name": "SHA256SUMS.txt",
-      "sha256": "68d1fdea052717617b211de574c45e5ee6f46b4dd365d46aa5d43913b02f6e95",
+      "sha256": "de5aa73770b7eb40a013bf0389f3acbb0bf0e73376e35a262ee22c8ab176c051",
       "size": 688,
-      "id": 863249945
+      "id": 865252216
     }
   ]
 });

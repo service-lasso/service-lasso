@@ -25,6 +25,7 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "service_remove_retain_data",
   "config_patch",
   "declared_action_run",
+  "queue_plan_execute",
 ] as const;
 
 export type McpGuardedActionName = typeof MCP_GUARDED_ACTION_NAMES[number];
@@ -211,6 +212,9 @@ const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
   config_patch: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   // operator/v2 declared action run (#2128): runs manifest-declared commands, so always typed-confirmed.
   declared_action_run: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
+  // operator/v2 queue plan execute (#2133): runs a runtime remediation, so always typed-confirmed;
+  // the remediation action's own policy is asserted as well.
+  queue_plan_execute: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_remove_retain_data: { requiredProfile: "administrator", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   service_recovery_doctor: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_start: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
