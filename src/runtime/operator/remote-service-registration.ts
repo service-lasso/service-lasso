@@ -115,13 +115,39 @@ function sha256(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function githubHeaders(): Record<string, string> {
-  const token = process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim();
+/**
+ * Test-only release metadata source. Production never sets it: it is accepted only as an
+ * explicit programmatic createApiServer option (never env, CLI or config) and must be an
+ * IPv4 loopback HTTP origin. When set, provenance and the manifest asset must both come
+ * from that exact origin, and no GitHub credential is ever sent to it.
+ */
+export interface ReleaseRegistrationSource {
+  loopbackOrigin: string;
+}
+
+const LOOPBACK_RELEASE_ORIGIN_PATTERN = /^http:\/\/127\.0\.0\.1:([1-9][0-9]{0,4})$/;
+
+export function parseReleaseRegistrationLoopbackOrigin(value: unknown): ReleaseRegistrationSource | undefined {
+  if (value === undefined) return undefined;
+  const match = typeof value === "string" ? LOOPBACK_RELEASE_ORIGIN_PATTERN.exec(value) : null;
+  if (!match || Number(match[1]) > 65535) {
+    throw new Error("operatorReleaseRegistrationLoopbackOriginForTests must be an http://127.0.0.1:<port> origin.");
+  }
+  return Object.freeze({ loopbackOrigin: value as string });
+}
+
+function githubHeaders(source?: ReleaseRegistrationSource): Record<string, string> {
+  const token = source ? undefined : process.env.GITHUB_TOKEN?.trim() || process.env.GH_TOKEN?.trim();
   return {
     accept: "application/vnd.github+json",
     "user-agent": "service-lasso-core-runtime",
     ...(token ? { authorization: `Bearer ${token}` } : {}),
   };
+}
+
+function isApprovedManifestAssetUrl(url: URL, source?: ReleaseRegistrationSource): boolean {
+  if (source) return url.origin === source.loopbackOrigin && !url.username && !url.password;
+  return url.protocol === "https:" && isApprovedGitHubAssetHost(url.hostname);
 }
 
 function assertApprovedReleaseRepository(repo: string): void {
@@ -239,15 +265,16 @@ function assertApprovedReleaseManifest(manifest: ServiceManifest, request: Relea
   }
 }
 
-async function resolveReleasedManifest(request: ReleasedServiceSelection): Promise<{ manifest: ServiceManifest; manifestBytes: string }> {
-  const headers = githubHeaders();
-  const tagRef = await fetch(`${TRUSTED_GITHUB_API_ORIGIN}/repos/${request.repo}/git/ref/tags/${encodeURIComponent(request.tag)}`, { headers });
+async function resolveReleasedManifest(request: ReleasedServiceSelection, source?: ReleaseRegistrationSource): Promise<{ manifest: ServiceManifest; manifestBytes: string }> {
+  const headers = githubHeaders(source);
+  const apiOrigin = source?.loopbackOrigin ?? TRUSTED_GITHUB_API_ORIGIN;
+  const tagRef = await fetch(`${apiOrigin}/repos/${request.repo}/git/ref/tags/${encodeURIComponent(request.tag)}`, { headers });
   if (!tagRef.ok) throw new ApiError("release_provenance_unavailable", 503, "Release provenance could not be resolved.");
   const ref = await tagRef.json() as GitRefResponse;
   if (ref.object?.type !== "commit" || ref.object.sha !== request.expectedCommit) {
     throw new ApiError("release_commit_mismatch", 409, "The release tag does not resolve to the caller-bound commit.");
   }
-  const releaseResponse = await fetch(`${TRUSTED_GITHUB_API_ORIGIN}/repos/${request.repo}/releases/tags/${encodeURIComponent(request.tag)}`, { headers });
+  const releaseResponse = await fetch(`${apiOrigin}/repos/${request.repo}/releases/tags/${encodeURIComponent(request.tag)}`, { headers });
   if (!releaseResponse.ok) throw new ApiError("release_provenance_unavailable", 503, "Release metadata could not be resolved.");
   const release = await releaseResponse.json() as GitHubReleaseResponse;
   if (release.tag_name !== request.tag || !Array.isArray(release.assets)) {
@@ -259,10 +286,10 @@ async function resolveReleasedManifest(request: ReleasedServiceSelection): Promi
   if (assets.length !== 1) throw new ApiError("release_manifest_mismatch", 409, "Release metadata must contain exactly one service.json asset.");
   let manifestAssetUrl: URL;
   try { manifestAssetUrl = new URL(assets[0].browser_download_url); } catch { throw new ApiError("release_manifest_mismatch", 409, "Release manifest asset URL is invalid."); }
-  if (manifestAssetUrl.protocol !== "https:" || !isApprovedGitHubAssetHost(manifestAssetUrl.hostname)) {
+  if (!isApprovedManifestAssetUrl(manifestAssetUrl, source)) {
     throw new ApiError("release_manifest_mismatch", 409, "Release manifest asset URL is not an approved GitHub HTTPS destination.");
   }
-  const manifestResponse = await fetchApprovedManifestAsset(manifestAssetUrl);
+  const manifestResponse = await fetchApprovedManifestAsset(manifestAssetUrl, source);
   if (!manifestResponse.ok) throw new ApiError("release_manifest_unavailable", 503, "Release manifest could not be downloaded.");
   const manifestBytes = await manifestResponse.text();
   if (sha256(manifestBytes) !== request.expectedManifestSha256) {
@@ -280,10 +307,10 @@ function isApprovedGitHubAssetHost(hostname: string): boolean {
   return host === "github.com" || host.endsWith(".githubusercontent.com");
 }
 
-async function fetchApprovedManifestAsset(initialUrl: URL): Promise<Response> {
+async function fetchApprovedManifestAsset(initialUrl: URL, source?: ReleaseRegistrationSource): Promise<Response> {
   let currentUrl = initialUrl;
   for (let redirects = 0; redirects <= 3; redirects += 1) {
-    if (currentUrl.protocol !== "https:" || !isApprovedGitHubAssetHost(currentUrl.hostname)) {
+    if (!isApprovedManifestAssetUrl(currentUrl, source)) {
       throw new ApiError("release_manifest_mismatch", 409, "Release manifest redirected outside approved GitHub HTTPS destinations.");
     }
     const response = await fetch(currentUrl, { headers: { accept: "application/json" }, redirect: "manual" });
@@ -786,8 +813,9 @@ export function releasedServiceRegistrationOperationId(actorId: string, idempote
  */
 export async function previewReleasedServiceRegistration(
   selection: ReleasedServiceSelection,
+  source?: ReleaseRegistrationSource,
 ): Promise<{ serviceId: string; version: string | null }> {
-  const resolved = await resolveReleasedManifest(selection);
+  const resolved = await resolveReleasedManifest(selection, source);
   return { serviceId: resolved.manifest.id, version: resolved.manifest.version ?? null };
 }
 
@@ -802,7 +830,7 @@ export async function findReleasedServiceRegistrationReplay(input: {
   return existing ? { operation: toPublicOperation(existing, true), requestFingerprint: existing.requestFingerprint } : null;
 }
 
-export async function registerReleasedService(input: { workspaceRoot: string; servicesRoot: string; actor: PermissionActor; request: RemoteServiceRegistrationRequest }): Promise<RemoteServiceRegistrationOperation> {
+export async function registerReleasedService(input: { workspaceRoot: string; servicesRoot: string; actor: PermissionActor; request: RemoteServiceRegistrationRequest; releaseSource?: ReleaseRegistrationSource }): Promise<RemoteServiceRegistrationOperation> {
   const requestFingerprint = releasedServiceRegistrationRequestFingerprint(input.request);
   const operationId = releasedServiceRegistrationOperationId(input.actor.id, input.request.idempotencyKey);
   return withWorkspaceRegistrationLock(input.workspaceRoot, async () => {
@@ -818,7 +846,7 @@ export async function registerReleasedService(input: { workspaceRoot: string; se
       }
       return toPublicOperation(existing, true);
     }
-    const resolved = await resolveReleasedManifest(input.request);
+    const resolved = await resolveReleasedManifest(input.request, input.releaseSource);
     const now = new Date().toISOString();
     const operation: PersistedOperation = {
       id: operationId, kind: "service_registration", status: "unknown", actorId: input.actor.id,
