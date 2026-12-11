@@ -341,7 +341,10 @@ export async function handleOperatorV2CatalogInstall(
         required: true,
         id: preview.confirmation.id,
         phraseKey: preview.confirmation.confirmationPhrase,
-        expiresAt: preview.confirmation.expiresAt,
+        // The confirmation cannot outlive the stored plan it authorizes.
+        expiresAt: preview.confirmation.expiresAt !== null
+          && Date.parse(preview.confirmation.expiresAt) < Date.parse(prepared.expiresAt)
+          ? preview.confirmation.expiresAt : prepared.expiresAt,
       },
       expiresAt: prepared.expiresAt,
     };

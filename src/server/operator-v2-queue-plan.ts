@@ -292,6 +292,9 @@ export async function handleOperatorV2QueuePlanPreview(input: OperatorV2QueuePla
   if (!preview.preflight.executable || !preview.confirmation.id || !preview.confirmation.confirmationPhrase) {
     throw new ApiError("revision_conflict", 409, "The queue plan is stale.");
   }
+  // The confirmation cannot outlive the stored plan it authorizes.
+  const confirmationExpiry = preview.confirmation.expiresAt ?? stored.expiresAt;
+  const expiresAt = Date.parse(confirmationExpiry) < Date.parse(stored.expiresAt) ? confirmationExpiry : stored.expiresAt;
   return buildOperatorV2Preview({
     serviceId,
     actionId: QUEUE_PLAN_ACTION,
@@ -304,8 +307,8 @@ export async function handleOperatorV2QueuePlanPreview(input: OperatorV2QueuePla
     effects: queuePlanEffects(resolved.remediation),
     confirmationId: preview.confirmation.id,
     confirmationPhrase: preview.confirmation.confirmationPhrase,
-    confirmationExpiresAt: preview.confirmation.expiresAt ?? stored.expiresAt,
-    expiresAt: preview.confirmation.expiresAt ?? stored.expiresAt,
+    confirmationExpiresAt: expiresAt,
+    expiresAt,
   });
 }
 

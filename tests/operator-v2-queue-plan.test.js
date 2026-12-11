@@ -119,6 +119,7 @@ test('queue plan execute is CAS-bound, typed-confirmed, acknowledges on success,
     assert.deepEqual(plan.effects, ['start_runtime', 'acknowledge_queue']);
     assert.equal(plan.confirmation.required, true);
     assert.match(plan.confirmation.phraseKey, /^confirm queue-plan-execute [a-f0-9]{32}$/);
+    assert.ok(Date.parse(plan.confirmation.expiresAt) <= Date.parse(plan.expiresAt));
     const detail = (await f.request('/api/operator/v2/services/' + serviceId)).body.data;
     assert.equal(plan.definitionRevision, detail.summary.definitionRevision);
     assert.equal(plan.generation, detail.summary.generation);
