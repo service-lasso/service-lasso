@@ -73,6 +73,7 @@ try{
   const reserve=createServer();reserve.listen(0,'127.0.0.1');await once(reserve,'listening');guardedPort=reserve.address().port;reserve.close();await once(reserve,'close');
   const guardedUrl=`http://127.0.0.1:${guardedPort}`;
   guardedServer=core.createApiServer({host:'127.0.0.1',workspaceRoot:process.env.SERVICE_LASSO_WORKSPACE_ROOT,servicesRoot:process.env.SERVICE_LASSO_SERVICES_ROOT,autostart:false,monitor:false,updateScheduler:false,mcpHttpIdentity:{env:guardedIdentityEnvironment(identityProvider,guardedUrl)}});
+  const guardedRequests=[];guardedServer.on('request',(request,response)=>{const row={sequence:guardedRequests.length+1,method:request.method,pathname:new URL(request.url??'/','http://127.0.0.1').pathname,statusCode:null,authHeaderKind:request.headers['x-service-lasso-admin-token']?'local-admin-header':request.headers.authorization?'authorization':'none'};guardedRequests.push(row);response.once('finish',()=>{row.statusCode=response.statusCode;const snapshot=JSON.stringify(guardedRequests,null,2);writes=writes.then(()=>writeFile(path.join(out,'guarded-request-observations.json'),snapshot,{mode:0o600}));});});
   if(initializationAPI)await core.waitForApiServerInitialization(guardedServer);
   guardedServer.listen(guardedPort,'127.0.0.1');await once(guardedServer,'listening');if(closing)throw Error('Stopped during guarded startup');
   mark('guarded-authentication');
