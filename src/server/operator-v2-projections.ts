@@ -37,6 +37,16 @@ export function projectionRevision(value: unknown): string {
 }
 
 const projectionSnapshots = new Map<string, { rows: unknown[]; binding: string; expires: number }>();
+/**
+ * Live (unexpired) binding for a page sourceRevision issued by projectionPage.
+ * Review mutations (#2128) use it to recompute the exact page the client read
+ * and compare-and-swap against its sourceRevision.
+ */
+export function projectionSnapshotBinding(revision: string): string | null {
+  const entry = projectionSnapshots.get(revision);
+  if (!entry || entry.expires < Date.now()) return null;
+  return entry.binding;
+}
 export function validateProjectionQuery(query: URLSearchParams, allowed: string[] = []): void {
   for (const key of query.keys()) if (!["limit", "cursor", ...allowed].includes(key) || query.getAll(key).length !== 1) throw new ApiError("invalid_request", 400, "Invalid projection query.");
 }
@@ -122,12 +132,12 @@ export function projectHealth(state: ServiceHealthHistoryState, query: URLSearch
   return state.transitions.slice(-50).map((item,index) => ({ rowId: "health-" + projectionRevision({ item, index }).slice(11), serviceId: state.serviceId, kind: "health", status: item.status, phase: "observed", outcome: item.status, startedAt: item.at, endedAt: item.at, summary: `Health ${item.status}` }))
     .filter(item => status === "all" || item.status === status).sort((a,b) => b.startedAt.localeCompare(a.startedAt));
 }
-export function projectInbox(items: OperatorInboxItem[], query: URLSearchParams) {
+export function projectInbox(items: OperatorInboxItem[], query: URLSearchParams, capabilityIds: readonly string[] = []) {
   const filter = projectionFilter(query, "filter", ["all","unread","updates","system","workflow","service","errors","hidden"]);
   return items.filter(item => (filter === "hidden" ? item.visibility === "hidden" : item.visibility === "visible") &&
     (filter === "all" || filter === "hidden" || filter === "unread" && item.state === "unread" || filter === "updates" && item.type === "update" || filter === "errors" && ["error","critical"].includes(item.severity) || item.type === filter))
     .filter(item => !query.get("serviceId") || item.relatedTarget?.serviceId === query.get("serviceId"))
-    .map(item => ({ rowId: item.id, serviceId: item.relatedTarget?.serviceId ?? "@runtime", kind: item.type, source: item.source, severity: item.severity, status: item.state, visibility: item.visibility, createdAt: item.createdAt, summary: publicProjectionText(item.summary), capabilityIds: [] }))
+    .map(item => ({ rowId: item.id, serviceId: item.relatedTarget?.serviceId ?? "@runtime", kind: item.type, source: item.source, severity: item.severity, status: item.state, visibility: item.visibility, createdAt: item.createdAt, summary: publicProjectionText(item.summary), capabilityIds: [...capabilityIds] }))
     .sort((a,b) => b.createdAt.localeCompare(a.createdAt) || a.rowId.localeCompare(b.rowId));
 }
 export function projectQueue(items: OperatorActionItem[], query: URLSearchParams) {

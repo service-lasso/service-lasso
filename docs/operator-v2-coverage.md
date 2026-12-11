@@ -531,3 +531,59 @@ source-loss revocation, immediate disable/detach, native child-observed 80×24 a
 120×32 geometry, clean exit, final frames and retained-output gaps. These Core
 proofs do not claim TUI client adoption or interactive TUI coverage; #189 owns
 that separate delivery.
+
+## Config apply, declared-action run and inbox/queue review (#2128)
+
+These three operator mutations were served only on Admin/v1. They are now on
+operator/v2 so the TUI can drive them.
+
+### Config apply (`config_patch`)
+
+| Route | Body | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:serviceId/config-form` | — | Scalar fields. `readonly: false` only when the caller holds guarded `config_patch` authorization (maintainer profile, `service-lasso:config:write`) and `service:configure`. |
+| `POST /api/operator/v2/services/:serviceId/config-preview` | `{ expectedRevision, operations: [{ op: "set", selector, value } \| { op: "unset", selector }] }` | Standard v2 preview with `actionId: "config_patch"`, `effects: ["materialize_config"]` and a typed confirmation phrase `confirm config-patch <nonce>`. |
+| `POST /api/operator/v2/services/:serviceId/execute` | `{ planId, expectedRevision, idempotencyKey, confirmationId, confirmationResponse }` | `{ kind: "accepted", operation }` with `operation.actionId: "config_patch"`. |
+
+- **Selectors.** Only the published scalar selectors are accepted: enabled, autostart, serviceorder, monitoring.*, restartPolicy.*, updates.* and files.enabled.
+- **Values.** Each value is checked against its declared type and constraints.
+- **Refused input.** Environment, commands, paths and secrets are not selectable. Unknown selectors return `unsupported_selector`, duplicate selectors return `invalid_request`, and a no-op edit returns `validation_failed`.
+- **Preview writes nothing.** Core stores only the operation list and hashes of the current and draft content. The draft itself is never stored or returned.
+- **Execute re-checks before writing.** It derives the draft again from the current bytes. It refuses with `revision_conflict` if the file, the draft or the definition revision changed since the preview.
+- **Saving and audit.** The save goes through the same backup-first editor as the v1 PUT, so a restorable backup is created. The audit event is `service.config.save`.
+- **Replay.** An exact replay returns the original operation. A consumed confirmation cannot apply twice.
+
+### Declared action run (`declared_action_run`)
+
+- `action-form` marks each declared action `available` with `expectedRevision` when all of these hold:
+  - The caller holds guarded `declared_action_run` authorization (operator profile, `service-lasso:lifecycle:write`).
+  - The caller has the `service.action.run` permission.
+  - The action's `requiredState` is satisfied.
+- If `requiredState` is not met, the action shows `dependency_blocked`.
+- Actions that require a payload show `unsupported_capability`. operator/v2 does not serve inline or referenced payloads yet.
+- **Preview:** `POST /services/:serviceId/preview` with `{ actionId: "declared_action_run", definitionRevision, expectedRevision, input: { declaredActionId } }`. The input schema is closed.
+- **Execute:** the generic execute route, with the phrase `confirm declared-action-run <nonce>`.
+- **Binding:** the plan is bound to the exact action definition and definition revision. Any change before execute returns `guarded_plan_changed`.
+- **Run and audit:** execution runs the action as a confirmed manual run and audits `service.action.run`.
+
+### Inbox and queue review
+
+| Route | Body | Response |
+| --- | --- | --- |
+| `PATCH /api/operator/v2/inbox/:rowId` | `{ expectedRevision, op: "mark_read" }` or `{ expectedRevision, op: "set_visibility", visibility: "visible" \| "hidden" }` | `{ rowId, sourceRevision, status, visibility }` |
+| `POST /api/operator/v2/queue/:rowId/acknowledge` | `{ expectedRevision }` | `{ rowId, sourceRevision, status }` |
+| `POST /api/operator/v2/queue/:rowId/defer` | `{ expectedRevision, deferredUntil }` | `{ rowId, sourceRevision, status }` |
+
+These writes are reversible preferences, so they follow the `service_meta_patch` contract rather than the guarded-plan contract. They carry no typed confirmation.
+
+- **Permission.** The caller needs `workspace:read` and `service:configure`.
+- **Revision binding.** `expectedRevision` is the `sourceRevision` of the projection page the client read. Core recomputes that exact page (same route, query and actor binding) from current state. If anything changed since the read, it returns `revision_conflict`.
+- **No double apply.** A repeated request after success is refused, not applied twice.
+- **Deferral limits.** `deferredUntil` must be a future UTC time within one year.
+- **Audit.** Each write records `operator.inbox.mark_read`, `operator.inbox.set_visibility`, `operator.action.acknowledge` or `operator.action.defer`.
+- **Capabilities.** Inbox rows list `inbox_mark_read` and `inbox_set_visibility` in `capabilityIds` for permitted callers.
+- **Discovery.** Discovery advertises `inbox_mark_read`, `inbox_set_visibility`, `queue_acknowledge` and `queue_defer` with binding `projection_revision` only when the client sends `mutations=cas`. Older clients reject any available non-read capability while `mutationSemantics` is `unavailable`.
+
+Queue plan execution (`queue_plan_execute`) remains unserved: queue rows still publish `planId: null`.
+
+Coverage: `tests/operator-v2-mutations.test.js` (in `npm run test:v2`) and the updated `tests/operator-v2-forms.test.js`.

@@ -134,7 +134,31 @@ export function operatorV2Envelope<T>(data: T, requestId: string, generatedAt = 
   };
 }
 
-export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"], options: { metadataCas?: boolean } = {}): OperatorV2Discovery {
+/**
+ * Inbox/queue review mutations (#2128) are compare-and-swap writes bound to the
+ * projection page sourceRevision. They are advertised only to clients that
+ * negotiate `mutations=cas`, because older clients reject any available
+ * non-read capability while mutationSemantics is "unavailable".
+ */
+function projectionCasCapability(id: string, admitted: boolean): OperatorV2Capability {
+  return {
+    id,
+    availability: admitted ? available() : { supported: true, available: false, reasonCode: "permission_denied" },
+    requiredProfile: "operator",
+    requiredScopes: ["service-lasso:read", "service-lasso:config:write"],
+    confirmationPolicy: "none",
+    bindingRequirements: ["projection_revision"],
+  };
+}
+
+export const OPERATOR_V2_PROJECTION_CAS_CAPABILITIES = ["inbox_mark_read", "inbox_set_visibility", "queue_acknowledge", "queue_defer"] as const;
+
+export function operatorV2ReviewMutationAllowed(permissions: readonly string[]): boolean {
+  const all = permissions.includes("*");
+  return (all || permissions.includes("workspace:read")) && (all || permissions.includes("service:configure"));
+}
+
+export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"], options: { metadataCas?: boolean; mutationsCas?: boolean } = {}): OperatorV2Discovery {
   const all = permissions.includes("*");
   const read = all || permissions.includes("workspace:read");
   const logs = all || permissions.includes("service:diagnose");
@@ -157,6 +181,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"],
       readCapability("read_logs", ["service-lasso:read", "service-lasso:logs:read"], logs),
       readCapability("service_meta_read", READ_SCOPES, read),
       ...(options.metadataCas ? [{ ...readCapability("service_meta_patch", ["service-lasso:read", "service-lasso:config:write"], read && (all || permissions.includes("service:configure"))), requiredProfile: "operator" as const, bindingRequirements: ["metadata_revision"] }] : []),
+      ...(options.mutationsCas ? OPERATOR_V2_PROJECTION_CAS_CAPABILITIES.map(id => projectionCasCapability(id, operatorV2ReviewMutationAllowed(permissions))) : []),
     ],
   };
 }
@@ -458,6 +483,8 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
     update_download: "update_download",
     setup_step_run: "setup_step_run",
     service_recovery_doctor: "service_recovery_doctor",
+    declared_action_run: "declared_action_run",
+    config_patch: "config_patch",
   };
   return actions[actionId] ?? null;
 }
@@ -479,6 +506,8 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "update-download": true,
     "setup-step-run": true,
     "service-recovery-doctor": true,
+    "declared-action-run": true,
+    "config-patch": true,
   } ? actionId.replaceAll("-", "_") : null;
 }
 
