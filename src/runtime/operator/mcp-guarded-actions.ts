@@ -23,6 +23,8 @@ export const MCP_GUARDED_ACTION_NAMES = [
   "runtime_set_autostart",
   "service_recovery_doctor",
   "service_remove_retain_data",
+  "config_patch",
+  "declared_action_run",
 ] as const;
 
 export type McpGuardedActionName = typeof MCP_GUARDED_ACTION_NAMES[number];
@@ -205,6 +207,10 @@ const STATE_LOCK_TIMEOUT_MS = 15_000;
 const STATE_LOCK_STALE_MS = 60_000;
 
 const policyByAction: Record<McpGuardedActionName, ActionPolicy> = {
+  // operator/v2 config edit apply (#2128): same profile/scope as service_configure and config restore.
+  config_patch: { requiredProfile: "maintainer", requiredScope: "service-lasso:config:write", confirmationRequired: true },
+  // operator/v2 declared action run (#2128): runs manifest-declared commands, so always typed-confirmed.
+  declared_action_run: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_remove_retain_data: { requiredProfile: "administrator", requiredScope: "service-lasso:config:write", confirmationRequired: true },
   service_recovery_doctor: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
   service_start: { requiredProfile: "operator", requiredScope: "service-lasso:lifecycle:write", confirmationRequired: true },
@@ -972,9 +978,11 @@ function assertAuthorized(
 function normalizeParameters(action: McpGuardedActionName, input: McpGuardedActionInput): McpGuardedActionParameters {
   const serviceAction = !action.startsWith("runtime_");
   const serviceId = normalizeSafeId(input.serviceId, "serviceId", serviceAction);
-  const stepId = normalizeSafeId(input.stepId, "stepId", action === "setup_step_run");
-  if (action !== "setup_step_run" && input.stepId !== undefined) {
-    throw new McpGuardedActionError("invalid_request", "stepId is accepted only by setup-step execution.");
+  // stepId carries the setup step for setup_step_run and the declared action id for declared_action_run.
+  const stepScoped = action === "setup_step_run" || action === "declared_action_run";
+  const stepId = normalizeSafeId(input.stepId, "stepId", stepScoped);
+  if (!stepScoped && input.stepId !== undefined) {
+    throw new McpGuardedActionError("invalid_request", "stepId is accepted only by setup-step and declared-action execution.");
   }
   if (action !== "update_install" && input.force !== undefined) {
     throw new McpGuardedActionError("invalid_request", "force is accepted only by update installation.");
