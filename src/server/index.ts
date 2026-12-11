@@ -193,6 +193,8 @@ import {
   createStagedReleaseAssetImporter,
   claimStagedRegistrationOperation,
   completeStagedRegistrationOperation,
+  parseReleaseRegistrationLoopbackOrigin,
+  type ReleaseRegistrationSource,
 } from "../runtime/operator/remote-service-registration.js";
 import { StagedServiceTransfer, TransferError, type DirectChildImporter, type StageResolver } from "../runtime/release/staged-service-transfer.js";
 import { readWorkspaceAuthority } from "../runtime/workspace/authority.js";
@@ -541,6 +543,11 @@ export interface ApiServerOptions {
   updateSchedulerIntervalMs?: number;
   serviceCatalogUrl?: string;
   serviceCatalogGithubApiBaseUrl?: string;
+  /**
+   * Test-only: serve released-service registration metadata from an owned loopback fixture.
+   * Programmatic option only (never env, CLI or config); must be http://127.0.0.1:<port>.
+   */
+  operatorReleaseRegistrationLoopbackOriginForTests?: string;
   workflowRunFacadeState?: WorkflowRunFacadeState;
   telemetryExportScheduler?: RuntimeTelemetryExportScheduler | null;
   apiRequestTelemetryState?: ApiRequestTelemetryState;
@@ -633,6 +640,7 @@ interface ApiRouteConfig extends RuntimeConfig {
   };
   serviceCatalogUrl?: string;
   serviceCatalogGithubApiBaseUrl?: string;
+  operatorReleaseRegistrationSource?: ReleaseRegistrationSource;
   endpointAllocationPlan?: RuntimeEndpointAllocationPlan;
   runtimeGenerationId?: string | null;
   mcpHttpIdentity?: McpHttpIdentityOptions;
@@ -5542,7 +5550,8 @@ async function routeRequestWithoutMutationCoordination(
       assertMcpHostAllowed(request, config.mcpHttpIdentity);
       assertMcpOriginAllowed(request, config.mcpHttpIdentity);
       const context = { workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot,
-        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId };
+        generation: config.runtimeGenerationId ?? config.operatorProjectionInstanceId,
+        ...(config.operatorReleaseRegistrationSource ? { releaseSource: config.operatorReleaseRegistrationSource } : {}) };
       response.setHeader("cache-control", "no-store");
       const route = /^\/api\/operator\/v2\/register\/(availability|preview|execute)$/.exec(url.pathname);
       if (!route || request.method !== (route[1] === "availability" ? "GET" : "POST") || url.searchParams.size) {
@@ -9475,6 +9484,7 @@ if (request.method === "GET" && pathParts.length === 4 && pathParts[3] === "term
         servicesRoot: config.servicesRoot,
         actor,
         request: body,
+        ...(config.operatorReleaseRegistrationSource ? { releaseSource: config.operatorReleaseRegistrationSource } : {}),
       });
       const statusCode = operation.replayed ? 200 : operation.status === "completed" ? 201 : 409;
       await appendAuditEvent({
@@ -10143,6 +10153,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
     },
     serviceCatalogUrl: options.serviceCatalogUrl,
     serviceCatalogGithubApiBaseUrl: options.serviceCatalogGithubApiBaseUrl,
+    operatorReleaseRegistrationSource: parseReleaseRegistrationLoopbackOrigin(options.operatorReleaseRegistrationLoopbackOriginForTests),
     endpointAllocationPlan: options.endpointAllocationPlan,
     runtimeGenerationId: options.runtimeGenerationId ?? null,
     mcpHttpIdentity: options.mcpHttpIdentity,
@@ -10781,6 +10792,7 @@ async function startApiServerGeneration(
         updateScheduler: options.updateScheduler,
         serviceCatalogUrl: options.serviceCatalogUrl,
         serviceCatalogGithubApiBaseUrl: options.serviceCatalogGithubApiBaseUrl,
+        operatorReleaseRegistrationLoopbackOriginForTests: options.operatorReleaseRegistrationLoopbackOriginForTests,
         telemetryExportScheduler,
         apiRequestTelemetryState,
         workflowRunFacadeState: options.workflowRunFacadeState,
