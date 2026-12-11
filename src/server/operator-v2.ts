@@ -153,6 +153,27 @@ function projectionCasCapability(id: string, admitted: boolean): OperatorV2Capab
 
 export const OPERATOR_V2_PROJECTION_CAS_CAPABILITIES = ["inbox_mark_read", "inbox_set_visibility", "queue_acknowledge", "queue_defer"] as const;
 
+/**
+ * Queue plan execution (#2133) is a guarded plan: CAS-bound to the queue page
+ * like the review writes, but typed-confirmed because it runs a remediation.
+ * Advertised on `mutations=cas` with the review capabilities.
+ */
+function queuePlanCapability(admitted: boolean): OperatorV2Capability {
+  return {
+    id: "queue_plan_execute",
+    availability: admitted ? available() : { supported: true, available: false, reasonCode: "permission_denied" },
+    requiredProfile: "operator",
+    requiredScopes: ["service-lasso:read", "service-lasso:lifecycle:write"],
+    confirmationPolicy: "required",
+    bindingRequirements: ["projection_revision"],
+  };
+}
+
+export function operatorV2QueuePlanAllowed(permissions: readonly string[]): boolean {
+  const all = permissions.includes("*");
+  return operatorV2ReviewMutationAllowed(permissions) && (all || permissions.includes("service:start"));
+}
+
 export function operatorV2ReviewMutationAllowed(permissions: readonly string[]): boolean {
   const all = permissions.includes("*");
   return (all || permissions.includes("workspace:read")) && (all || permissions.includes("service:configure"));
@@ -182,6 +203,7 @@ export function buildOperatorV2Discovery(permissions: readonly string[] = ["*"],
       readCapability("service_meta_read", READ_SCOPES, read),
       ...(options.metadataCas ? [{ ...readCapability("service_meta_patch", ["service-lasso:read", "service-lasso:config:write"], read && (all || permissions.includes("service:configure"))), requiredProfile: "operator" as const, bindingRequirements: ["metadata_revision"] }] : []),
       ...(options.mutationsCas ? OPERATOR_V2_PROJECTION_CAS_CAPABILITIES.map(id => projectionCasCapability(id, operatorV2ReviewMutationAllowed(permissions))) : []),
+      ...(options.mutationsCas ? [queuePlanCapability(operatorV2QueuePlanAllowed(permissions))] : []),
     ],
   };
 }
@@ -425,7 +447,6 @@ const operatorV2EffectsByAction: Record<string, string[]> = {
   update_install: ["install_update"],
   setup_step_run: ["run_setup"],
   declared_action_run: ["run_declared_action"],
-  queue_plan_execute: ["acknowledge_queue"],
   config_patch: ["materialize_config"],
 };
 
@@ -507,6 +528,7 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "setup-step-run": true,
     "service-recovery-doctor": true,
     "declared-action-run": true,
+    "queue-plan-execute": true,
     "config-patch": true,
   } ? actionId.replaceAll("-", "_") : null;
 }

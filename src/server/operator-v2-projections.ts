@@ -14,6 +14,7 @@ import type { ServiceVariablesPayload } from "../runtime/operator/variables.js";
 import type { ServiceNetworkPayload } from "../runtime/operator/network.js";
 import { redactDiagnosticsValue } from "../runtime/diagnostics/bundle.js";
 import { ApiError } from "./errors.js";
+import { queueRowPlanId } from "./operator-v2-queue-plan-id.js";
 import type { OperatorV2Page } from "./operator-v2.js";
 
 export async function projectionSource<T>(read: Promise<T>): Promise<T> {
@@ -143,7 +144,7 @@ export function projectInbox(items: OperatorInboxItem[], query: URLSearchParams,
 export function projectQueue(items: OperatorActionItem[], query: URLSearchParams) {
   const status = projectionFilter(query, "status", ["all","open","acknowledged","deferred"], "open");
   return items.filter(item => (status === "all" || item.status === status) && (!query.get("serviceId") || item.source.serviceId === query.get("serviceId")))
-    .map(item => ({ rowId: item.id, serviceId: item.source.serviceId ?? "@runtime", kind: item.source.kind, status: item.status, severity: item.severity, createdAt: item.createdAt, summary: publicProjectionText(item.summary), planId: null }))
+    .map(item => ({ rowId: item.id, serviceId: item.source.serviceId ?? "@runtime", kind: item.source.kind, status: item.status, severity: item.severity, createdAt: item.createdAt, summary: publicProjectionText(item.summary), planId: queueRowPlanId(item) }))
     .sort((a,b) => b.createdAt.localeCompare(a.createdAt) || a.rowId.localeCompare(b.rowId));
 }
 export function projectAudit(events: AuditEvent[], query: URLSearchParams) {

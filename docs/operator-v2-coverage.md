@@ -584,6 +584,26 @@ These writes are reversible preferences, so they follow the `service_meta_patch`
 - **Capabilities.** Inbox rows list `inbox_mark_read` and `inbox_set_visibility` in `capabilityIds` for permitted callers.
 - **Discovery.** Discovery advertises `inbox_mark_read`, `inbox_set_visibility`, `queue_acknowledge` and `queue_defer` with binding `projection_revision` only when the client sends `mutations=cas`. Older clients reject any available non-read capability while `mutationSemantics` is `unavailable`.
 
-Queue plan execution (`queue_plan_execute`) remains unserved: queue rows still publish `planId: null`.
-
 Coverage: `tests/operator-v2-mutations.test.js` (in `npm run test:v2`) and the updated `tests/operator-v2-forms.test.js`.
+
+### Queue plan execution (#2133)
+
+Open, service-scoped queue rows whose source kind has a remediation publish a deterministic `planId` (`queue-plan-<remediation>-<hash>`). Every other row keeps `planId: null`.
+
+| Source kind | Remediation | Preview effects |
+| --- | --- | --- |
+| `update` | `update_check` | `check_update`, `acknowledge_queue` |
+| `config_drift` | `service_configure` | `materialize_config`, `acknowledge_queue` |
+| `blocked_start` | `service_start` | `start_runtime`, `acknowledge_queue` |
+| `failed_check`, `recovery` | `service_restart` | `restart_runtime`, `acknowledge_queue` |
+| `diagnostic`, `manual`, or a row with no service / `@runtime` | none (`planId: null`) | |
+
+- **Preview:** `POST /api/operator/v2/queue/:rowId/preview` with `{ expectedRevision }`, where `expectedRevision` is the `sourceRevision` of the queue page the client read. It is CAS-bound exactly like acknowledge and defer. It returns an operator/v2 preview with `actionId: "queue_plan_execute"`, the row's `serviceId`, the service's definition revision, generation and model epoch, and `expectedRevision` equal to the page revision.
+- **Refusals:** a row with no plan returns `unsupported_capability`. A remediation that cannot run in the current service state returns `dependency_blocked`. A stale page returns `revision_conflict`.
+- **Typed confirmation:** the remediation starts, restarts, configures or checks a service, so the plan always needs `confirm queue-plan-execute <nonce>`.
+- **Permission:** the caller needs `workspace:read`, `service:configure` and `service:start`. The guarded policy for `queue_plan_execute` (operator, `service-lasso:lifecycle:write`) and the remediation action's own guarded policy are both asserted, so a plan never grants more than the remediation itself allows.
+- **Execute:** the generic `POST /services/:serviceId/execute`, with the closed body `{ planId, idempotencyKey, expectedRevision, confirmationId, confirmationResponse }`. Core recomputes the bound queue page from current state, re-preflights the remediation and refuses any drift. It then runs the remediation through the runtime facade as a durable operation. On success it acknowledges the row. An exact replay returns the original operation.
+- **Audit:** `operator.action.plan_execute`, with the remediation, its status and whether the row was acknowledged.
+- **Discovery:** with `mutations=cas`, discovery advertises `queue_plan_execute` with `confirmationPolicy: "required"` and binding `projection_revision`.
+
+Coverage: `tests/operator-v2-queue-plan.test.js` (in `npm run test:v2`).

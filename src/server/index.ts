@@ -13,6 +13,7 @@ import type { OperatorV2Availability } from "./operator-v2.js";
 import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { CONFIG_PATCH_ACTION, handleOperatorV2ConfigPatchExecute, handleOperatorV2ConfigPatchPreview } from "./operator-v2-config-patch.js";
 import { handleOperatorV2InboxPatch, handleOperatorV2QueueMutation, INBOX_REVIEW_CAPABILITIES } from "./operator-v2-reviews.js";
+import { handleOperatorV2QueuePlanExecute, handleOperatorV2QueuePlanPreview, QUEUE_PLAN_ACTION, resolveQueuePlanRow } from "./operator-v2-queue-plan.js";
 import { readOperatorV2Logs } from "../runtime/operator/v2-logs.js";
 import { startLocalTuiSessionServer, verifyLocalTuiSession } from "../runtime/auth/local-tui-session.js";
 import { validateServiceId } from "../runtime/discovery/validateManifest.js";
@@ -55,6 +56,7 @@ import {
   buildOperatorV2Detail,
   buildOperatorV2Discovery,
   operatorV2ReviewMutationAllowed,
+  operatorV2QueuePlanAllowed,
   buildOperatorV2LifecycleAvailabilityFromActions,
   buildOperatorV2LifecycleAvailabilityReady,
   buildOperatorV2Operation,
@@ -5687,6 +5689,30 @@ async function routeRequestWithoutMutationCoordination(
       writeJson(response, 200, operatorV2Envelope({ ...projectionPage<unknown>(rows, url.searchParams, projectionBinding), truncated: sourceTruncated }, requestId));
       return;
     }
+    const queuePlanPreview = request.method === "POST" ? /^\/api\/operator\/v2\/queue\/([^/]+)\/preview$/u.exec(url.pathname) : null;
+    if (queuePlanPreview) {
+      // #2133: guarded queue plan preview, CAS-bound to the queue page the client read.
+      if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Queue plan queries are not supported.");
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!operatorV2QueuePlanAllowed(auth.actor.permissions)) throw new ApiError("permission_denied", 403, "Queue plan permission is required.");
+      const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+      if (!authorization) return;
+      const identity = { workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot),
+        instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor };
+      const resolved = await resolveQueuePlanRow({ workspaceRoot: config.workspaceRoot, rawRowId: queuePlanPreview[1], body: await readJsonBody(request), identity });
+      const runtimeModel = await loadRuntimeModel(config.servicesRoot);
+      const service = runtimeModel.registry.getById(resolved.row.serviceId);
+      if (!service) throw new ApiError("dependency_blocked", 409, "The queue row service is not available.");
+      const value = await handleOperatorV2QueuePlanPreview({
+        service, workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot, authorization, identity,
+        actor: auth.actor.actorId ?? authorization.actor.actorId, runtimeFacade: createMcpGuardedActionFacade(runtimeModel, config), resolved,
+        generation: config.runtimeGenerationId ?? "generation-1",
+        modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
+      });
+      response.setHeader("cache-control", "no-store");
+      writeJson(response, 200, operatorV2Envelope(value, requestId));
+      return;
+    }
     const inboxReview = request.method === "PATCH" ? /^\/api\/operator\/v2\/inbox\/([^/]+)$/u.exec(url.pathname) : null;
     const queueReview = request.method === "POST" ? /^\/api\/operator\/v2\/queue\/([^/]+)\/(acknowledge|defer)$/u.exec(url.pathname) : null;
     if (inboxReview || queueReview) {
@@ -6295,6 +6321,26 @@ async function routeRequestWithoutMutationCoordination(
           const value = await handleOperatorV2ConfigPatchExecute({
             service, workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot, authorization,
             actor: auth.actor.actorId ?? authorization.actor.actorId, operationService: createDurableOperationService(config),
+            body: body as { planId: string; idempotencyKey: string; confirmationId: string; confirmationResponse: string; expectedRevision: string },
+          });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
+        if (confirming && operatorV2ActionFromPhrase(confirmationResponse as string) === QUEUE_PLAN_ACTION) {
+          // #2133: delegated before the generic revision check; expectedRevision is the queue page
+          // revision, and an exact replay after success returns the original operation.
+          if (!operatorV2QueuePlanAllowed(auth.actor.permissions)) throw new ApiError("permission_denied", 403, "Queue plan permission is required.");
+          if (Object.keys(body).sort().join(",") !== "confirmationId,confirmationResponse,expectedRevision,idempotencyKey,planId" ||
+              [body.planId, body.confirmationId, body.confirmationResponse, body.expectedRevision].some(value => typeof value !== "string" || !value)) {
+            throw new ApiError("invalid_request", 400, "Queue plan execute fields are invalid.");
+          }
+          const value = await handleOperatorV2QueuePlanExecute({
+            service, workspaceRoot: config.workspaceRoot, servicesRoot: config.servicesRoot, authorization,
+            identity: { workspace: path.resolve(config.workspaceRoot), services: path.resolve(config.servicesRoot),
+              instance: config.operatorProjectionInstanceId, generation: config.runtimeGenerationId, actor: auth.actor },
+            actor: auth.actor.actorId ?? authorization.actor.actorId, runtimeFacade: createMcpGuardedActionFacade(runtimeModel, config),
+            operationService: createDurableOperationService(config),
             body: body as { planId: string; idempotencyKey: string; confirmationId: string; confirmationResponse: string; expectedRevision: string },
           });
           response.setHeader("cache-control", "no-store");
