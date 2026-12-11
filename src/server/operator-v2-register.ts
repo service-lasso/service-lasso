@@ -18,6 +18,7 @@ import {
   registerReleasedService,
   releasedServiceRegistrationOperationId,
   releasedServiceRegistrationRequestFingerprint,
+  type ReleaseRegistrationSource,
   type ReleasedServiceSelection,
   type RemoteServiceRegistrationOperation,
   type RemoteServiceRegistrationRequest,
@@ -42,6 +43,8 @@ export interface OperatorV2RegisterContext {
   workspaceRoot: string;
   servicesRoot: string;
   generation: string;
+  /** Test-only loopback release source; absent in production so the revision is unchanged. */
+  releaseSource?: ReleaseRegistrationSource;
 }
 
 interface StoredRegisterPreview {
@@ -127,6 +130,7 @@ function bind(context: OperatorV2RegisterContext, previewId: string, stored: Sto
           servicesRoot: context.servicesRoot,
           actor: options.actor,
           request,
+          ...(context.releaseSource ? { releaseSource: context.releaseSource } : {}),
         });
         options.onOperation?.(operation);
         const ok = operation.status === "completed";
@@ -167,7 +171,7 @@ export async function prepareOperatorV2RegisterPreview(
     expectedCommit: input.expectedCommit,
     expectedManifestSha256: input.expectedManifestSha256,
   });
-  const resolved = await previewReleasedServiceRegistration(selection);
+  const resolved = await previewReleasedServiceRegistration(selection, context.releaseSource);
   const previewId = `register-${randomUUID()}`;
   const stored: StoredRegisterPreview = {
     version: 1,
@@ -376,6 +380,7 @@ export async function handleOperatorV2Register(input: OperatorV2RegisterRouteDep
         workspaceRoot: context.workspaceRoot,
         servicesRoot: context.servicesRoot,
         actor: input.actor,
+        ...(context.releaseSource ? { releaseSource: context.releaseSource } : {}),
         request: {
           repo: prepared.selection.repo,
           tag: prepared.selection.tag,
