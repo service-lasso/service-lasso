@@ -102,7 +102,7 @@ async function verifyProtocolMatrix(endpoint, supported) {
       method: "tools/list",
       params: {},
     }, protocolVersion);
-    if (discovery.status !== 200 || discovery.body?.result?.tools?.length !== 27) {
+    if (discovery.status !== 200 || discovery.body?.result?.tools?.length !== 29) {
       throw new Error(`Packaged MCP discovery failed for advertised protocol revision ${protocolVersion}.`);
     }
   }
@@ -408,7 +408,7 @@ try {
     httpClient.callTool({ name: "service_lasso_list_services", arguments: { limit: 100 } }),
   ]);
   if (
-    tools.tools.length !== 27 ||
+    tools.tools.length !== 29 ||
     resources.resources.length < 2 ||
     runtimeStatus.isError ||
     runtimeStatus.structuredContent?.runtime?.status !== "ready" ||
@@ -455,7 +455,7 @@ try {
     env: inspectorEnvironment,
   }));
   if (
-    inspectorTools.tools?.length !== 27 ||
+    inspectorTools.tools?.length !== 29 ||
     !Array.isArray(inspectorResources.resources) ||
     inspectorRead.structuredContent?.runtime?.status !== "ready"
   ) {

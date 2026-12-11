@@ -773,7 +773,7 @@ test("#862 advertises only explicit strict guarded tools and executes them throu
   const admin = authorization("administrator");
   const capabilities = getServiceLassoMcpCapabilities(context, { operatingMode: "guarded" });
   const guardedDefinitions = capabilities.tools.filter((tool) => tool.annotations.readOnlyHint === false);
-  assert.equal(guardedDefinitions.length, 12);
+  assert.equal(guardedDefinitions.length, 14);
   assert.equal(guardedDefinitions.every((tool) => tool.inputSchema.additionalProperties === false), true);
   assert.equal(guardedDefinitions.every((tool) => tool.outputSchema.additionalProperties === false), true);
   assert.equal(guardedDefinitions.find((tool) => tool.name === "service_lasso_run_setup_step").inputSchema.required.includes("stepId"), true);
@@ -790,8 +790,8 @@ test("#862 advertises only explicit strict guarded tools and executes them throu
   await client.connect(clientTransport);
   try {
     const advertised = await client.listTools();
-    assert.equal(advertised.tools.length, 27);
-    assert.equal(advertised.tools.filter((tool) => tool.annotations?.readOnlyHint === false).length, 12);
+    assert.equal(advertised.tools.length, 29);
+    assert.equal(advertised.tools.filter((tool) => tool.annotations?.readOnlyHint === false).length, 14);
     const planResult = await client.callTool({
       name: "service_lasso_start_service",
       arguments: { serviceId: "fixture-service" },

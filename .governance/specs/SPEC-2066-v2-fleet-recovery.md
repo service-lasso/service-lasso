@@ -11,7 +11,8 @@ authority. Return `runtimeRevision`, `generation`, `modelEpoch`, `capabilities`,
 revision or a typed blocker. No service ID represents the runtime.
 
 FR-2. POST `/api/operator/v2/runtime/preview` accepts exactly `actionId` and
-`expectedRevision`. Admit only `runtime_start_all` and `runtime_stop_all`. Return
+`expectedRevision` for `runtime_start_all`, `runtime_stop_all` and
+`runtime_reload`, and additionally `autostart` for `runtime_set_autostart`. Return
 `scope: runtime`, plan/revision/generation/epoch, ordered real targets, finite
 public effects, expiry and server confirmation. POST `/runtime/execute` accepts
 exactly `actionId`, `planId`, `expectedRevision`, `idempotencyKey`,
@@ -42,6 +43,20 @@ verify readback. Existing restart preflight continues to enforce doctor safety.
 FR-5. Restart-all is two separately previewed/confirmed operations. The second
 operation must use a new live preview. There is no implicit compound restart or
 automatic second mutation against a changed fleet.
+
+FR-6. Runtime scope also exposes guarded `runtime_reload` and
+`runtime_set_autostart` actions. The released default availability response keeps
+exactly the two start/stop capabilities and no startup field; extended actions
+and `startup: { autostart }` are returned only for the explicit
+`?actions=extended` opt-in so released strict TUI decoders stay compatible.
+`runtime_reload` reuses the v1 reload orchestration, `service:reload` permission,
+operator lifecycle-write guarded authority and required confirmation, with effect
+`reload_runtime`. `runtime_set_autostart` reuses the v1 startup-settings writer,
+the `service:configure` permission and required confirmation. Its preview binds
+the absolute autostart boolean with effects `enable_autostart` or
+`disable_autostart`; execute reads that value only from the guarded confirmation
+plan and rejects `autostart` in the execute body. Both actions write the v1 audit
+events, use durable operations and remain readable through the operation route.
 
 ## Verification
 

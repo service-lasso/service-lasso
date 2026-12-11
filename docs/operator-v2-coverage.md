@@ -207,6 +207,31 @@ under the same key conflicts. Operations remain readable after Core restarts.
 New execution still requires the current definitions, executables, graph,
 allocation, runtime generation, trusted actor and explicit approval.
 
+Core #2120 adds two guarded runtime actions without changing the released
+default discovery shape. `GET /api/operator/v2/runtime/availability` continues
+to return exactly the start-all and stop-all capabilities that released TUI
+clients strictly decode. The same route accepts `?actions=extended` to add
+`runtime_reload` and `runtime_set_autostart` plus `startup: { autostart }`.
+Both actions use the same server-issued preview, exact phrase, idempotency and
+durable operation path as the other fleet actions.
+
+`runtime_reload` has the v1 reload effect: it stops the currently running
+services in shutdown order and starts them again in dependency order through the
+existing orchestration executor. It uses the v1 `service:reload` permission,
+operator `service-lasso:lifecycle:write` guarded authority and required
+confirmation; preview effects are `[reload_runtime]`.
+
+`runtime_set_autostart` persists the same startup settings as
+`PUT /api/runtime/settings/startup` through the shared writer. Availability is
+available when the actor holds the v1 `service:configure` permission; it does not
+use `no_mutation_required` because the target value is chosen at preview. The
+preview body is `{actionId, expectedRevision, autostart}` and effects are
+`[enable_autostart]` or `[disable_autostart]`. The execute body never accepts
+`autostart`; the bound preview value is read from the guarded confirmation plan,
+so an execute attempt that adds or changes `autostart` is rejected with
+`invalid_request`. Extra fields, missing or wrong-typed values return 400, stale
+revisions return 409, and mismatched confirmation phrases return 409.
+
 `GET /api/operator/v2/services/:id/recovery` returns actual bounded recovery
 history and doctor availability. Diagnostic observers can read it in read-only
 mode. The confirmed `service_recovery_doctor` action uses the existing service
@@ -219,6 +244,7 @@ Doctor and fleet operations disclose cancellation as unsupported.
 | --- | --- | --- |
 | Fleet availability, preview, execute | `tests/operator-v2-fleet.test.js` real dependent daemons and reverse shutdown | TUI #191 |
 | Exact durable retry and reconnect | `tests/operator-v2-fleet.test.js` persisted operation IDs and ordered targets | TUI #191 |
+| Runtime reload and autostart (#2120) | `tests/operator-v2-fleet-runtime-actions.test.js` extended opt-in, reload, bound autostart, permission and audit | Extended TUI follow-up |
 | Transport and actor boundaries | `tests/operator-v2-fleet.test.js` OAuth roles, Host/Origin, expiry and private session | TUI #191 |
 | Recovery history and doctor | `tests/operator-v2-fleet.test.js` real success/failure, redaction and restart readback | TUI #191 |
 
@@ -354,6 +380,84 @@ without dispatching removal again. Removal tests run in the Core lane of
 `e2e:v2`, including real managed start/stop, confirmation, retention,
 projection disappearance and operation replay.
 
+## Released service registration
+
+Additive operator/v2 routes wrap the existing v1 released-service registration
+(`POST /api/runtime/actions/importService`). They are not advertised in the
+default discovery response, so released clients keep the byte-compatible
+contract.
+
+- `GET /api/operator/v2/register/availability` returns the registration
+  availability, the policy `expectedRevision`, and the public allowlist as
+  `[{repo}]`. Repository names only; no tokens, credentials or paths. An actor
+  without the v1 `service:configure` permission gets
+  `reasonCode: permission_denied` rather than a mutation attempt.
+- `POST /api/operator/v2/register/preview` accepts exactly
+  `{expectedRevision, repo, tag, expectedCommit, expectedManifestSha256}`. It
+  applies the same `owner/repo`, tag, 40-hex commit, 64-hex digest and
+  publisher-allowlist validation as v1, resolves the release provenance and
+  manifest without mutating the services directory, and returns a `planId`,
+  the selected release identity with `targetServiceId`, and a server-issued
+  confirmation id/phrase. The selection is stored server-side and bound to the
+  guarded plan; execute cannot supply a new selection.
+- `POST /api/operator/v2/register/execute` accepts exactly
+  `{planId, expectedRevision, idempotencyKey, confirmationId,
+  confirmationResponse}`. The confirmation is validated and consumed through
+  the same guarded confirmation machinery used by catalog install, with the
+  existing sensitive `service:configure` policy. Execute then runs the same
+  durable registration transaction as v1 (allowlist, release provenance,
+  manifest digest, checksum bindings and direct-child import) and returns
+  `{kind: "accepted", operation}`.
+
+Registration operations keep their v1 `sro_<32hex>` identity and durable store.
+`GET /api/operator/v2/operations/:operationId` projects them from that store,
+actor-scoped like `GET /api/operator/operations/:id`, into the v2 operation
+shape with `status`, `phase`, `outcome` and `serviceId`. Completed maps to
+`succeeded`, conflict to `failed`, and an unresolved interrupted outcome to
+`unknown_after_crash`. Exact idempotent retries return the same operation id.
+Missing or extra fields are `invalid_request` 400, a stale revision is
+`revision_conflict` 409, and a wrong or reused confirmation phrase is refused
+like catalog execute.
+
+Tests: `tests/operator-v2-register.test.js` and
+`tests/operator-v2-register-routes.test.js`, both part of `npm run test:v2`.
+
+## Config history and restore (#2123)
+
+These routes use the standard v2 envelope. They never return backup file
+content. Fields below are under `data` for successful responses.
+
+| Route | Request | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:serviceId/config/backups?limit=&cursor=` | Authenticated workspace read | `serviceId`, `currentHash`, paged `revisions` with `revisionId`, `createdAt`, `actor`, `reason`, `previousHash`, `currentHash`, `validationStatus`, and `page.nextCursor` |
+| `GET /api/operator/v2/services/:serviceId/config/backups/:revisionId/diff` | Authenticated workspace read | `serviceId`, `revisionId`, `backupHash`, `currentHash`, `lines` (`context`, `added`, `removed`), `truncated` |
+| `GET /api/operator/v2/services/:serviceId/config/drift` | Authenticated workspace read | Closed `serviceId`, `checkedAt`, `configured`, `summary` and `files` projection without absolute host paths |
+| `POST /api/operator/v2/services/:serviceId/config/backups/:revisionId/restore/preview` | `{ expectedRevision }` | `planId`, `expectedRevision`, `revisionId`, `backupHash`, `currentHash`, `diffSummary`, and expiring `confirmation` |
+| `POST /api/operator/v2/services/:serviceId/config/backups/:revisionId/restore/execute` | `{ planId, expectedRevision, idempotencyKey, confirmationId, confirmationResponse }` | HTTP 200 with `{ kind: "accepted", operation }` |
+
+The list and diff routes are bounded: each revision text is at most 400 output
+lines and 4096 characters per line, and values for sensitive keys use the
+existing v2 redaction rules, showing the key with `[redacted]`. Revision IDs
+must be one of the service's actual backup IDs; unknown, malformed and traversal
+IDs return `404 not_found`. The drift projection reuses
+`buildServiceConfigDriftReport`, omits absolute paths and never resolves secret
+values.
+
+Preview and execute use the same guarded confirmation machinery as other v2
+executes and the v1 config-save sensitive policy: Core `service:configure`
+permission with a maintainer profile and `service-lasso:config:write` scope.
+Preview binds the service, revision ID, backup hash and current file hash into
+the plan. Execute re-reads the current file and backup; a changed current hash
+or backup hash returns `409 revision_conflict`. Restore writes the backup
+content through `saveServiceConfigDocument`, so the current file is itself
+backed up before replacement, and records the same style of config-save audit
+event. The durable operation is readable at
+`/api/operator/v2/operations/:operationId`; an exact authenticated retry returns
+the same operation. Tests cover list paging and non-disclosure, diff redaction
+and truncation, drift shape, restore success and new backup creation, wrong
+confirmation, stale hash, idempotent replay, closed request grammar and
+permission denial in `tests/operator-v2-config-history.test.js`.
+
 ## Remaining non-v2 gaps
 
 - macOS privileged native helper/ConPTY lanes.
@@ -427,3 +531,59 @@ source-loss revocation, immediate disable/detach, native child-observed 80×24 a
 120×32 geometry, clean exit, final frames and retained-output gaps. These Core
 proofs do not claim TUI client adoption or interactive TUI coverage; #189 owns
 that separate delivery.
+
+## Config apply, declared-action run and inbox/queue review (#2128)
+
+These three operator mutations were served only on Admin/v1. They are now on
+operator/v2 so the TUI can drive them.
+
+### Config apply (`config_patch`)
+
+| Route | Body | Response |
+| --- | --- | --- |
+| `GET /api/operator/v2/services/:serviceId/config-form` | — | Scalar fields. `readonly: false` only when the caller holds guarded `config_patch` authorization (maintainer profile, `service-lasso:config:write`) and `service:configure`. |
+| `POST /api/operator/v2/services/:serviceId/config-preview` | `{ expectedRevision, operations: [{ op: "set", selector, value } \| { op: "unset", selector }] }` | Standard v2 preview with `actionId: "config_patch"`, `effects: ["materialize_config"]` and a typed confirmation phrase `confirm config-patch <nonce>`. |
+| `POST /api/operator/v2/services/:serviceId/execute` | `{ planId, expectedRevision, idempotencyKey, confirmationId, confirmationResponse }` | `{ kind: "accepted", operation }` with `operation.actionId: "config_patch"`. |
+
+- **Selectors.** Only the published scalar selectors are accepted: enabled, autostart, serviceorder, monitoring.*, restartPolicy.*, updates.* and files.enabled.
+- **Values.** Each value is checked against its declared type and constraints.
+- **Refused input.** Environment, commands, paths and secrets are not selectable. Unknown selectors return `unsupported_selector`, duplicate selectors return `invalid_request`, and a no-op edit returns `validation_failed`.
+- **Preview writes nothing.** Core stores only the operation list and hashes of the current and draft content. The draft itself is never stored or returned.
+- **Execute re-checks before writing.** It derives the draft again from the current bytes. It refuses with `revision_conflict` if the file, the draft or the definition revision changed since the preview.
+- **Saving and audit.** The save goes through the same backup-first editor as the v1 PUT, so a restorable backup is created. The audit event is `service.config.save`.
+- **Replay.** An exact replay returns the original operation. A consumed confirmation cannot apply twice.
+
+### Declared action run (`declared_action_run`)
+
+- `action-form` marks each declared action `available` with `expectedRevision` when all of these hold:
+  - The caller holds guarded `declared_action_run` authorization (operator profile, `service-lasso:lifecycle:write`).
+  - The caller has the `service.action.run` permission.
+  - The action's `requiredState` is satisfied.
+- If `requiredState` is not met, the action shows `dependency_blocked`.
+- Actions that require a payload show `unsupported_capability`. operator/v2 does not serve inline or referenced payloads yet.
+- **Preview:** `POST /services/:serviceId/preview` with `{ actionId: "declared_action_run", definitionRevision, expectedRevision, input: { declaredActionId } }`. The input schema is closed.
+- **Execute:** the generic execute route, with the phrase `confirm declared-action-run <nonce>`.
+- **Binding:** the plan is bound to the exact action definition and definition revision. Any change before execute returns `guarded_plan_changed`.
+- **Run and audit:** execution runs the action as a confirmed manual run and audits `service.action.run`.
+
+### Inbox and queue review
+
+| Route | Body | Response |
+| --- | --- | --- |
+| `PATCH /api/operator/v2/inbox/:rowId` | `{ expectedRevision, op: "mark_read" }` or `{ expectedRevision, op: "set_visibility", visibility: "visible" \| "hidden" }` | `{ rowId, sourceRevision, status, visibility }` |
+| `POST /api/operator/v2/queue/:rowId/acknowledge` | `{ expectedRevision }` | `{ rowId, sourceRevision, status }` |
+| `POST /api/operator/v2/queue/:rowId/defer` | `{ expectedRevision, deferredUntil }` | `{ rowId, sourceRevision, status }` |
+
+These writes are reversible preferences, so they follow the `service_meta_patch` contract rather than the guarded-plan contract. They carry no typed confirmation.
+
+- **Permission.** The caller needs `workspace:read` and `service:configure`.
+- **Revision binding.** `expectedRevision` is the `sourceRevision` of the projection page the client read. Core recomputes that exact page (same route, query and actor binding) from current state. If anything changed since the read, it returns `revision_conflict`.
+- **No double apply.** A repeated request after success is refused, not applied twice.
+- **Deferral limits.** `deferredUntil` must be a future UTC time within one year.
+- **Audit.** Each write records `operator.inbox.mark_read`, `operator.inbox.set_visibility`, `operator.action.acknowledge` or `operator.action.defer`.
+- **Capabilities.** Inbox rows list `inbox_mark_read` and `inbox_set_visibility` in `capabilityIds` for permitted callers.
+- **Discovery.** Discovery advertises `inbox_mark_read`, `inbox_set_visibility`, `queue_acknowledge` and `queue_defer` with binding `projection_revision` only when the client sends `mutations=cas`. Older clients reject any available non-read capability while `mutationSemantics` is `unavailable`.
+
+Queue plan execution (`queue_plan_execute`) remains unserved: queue rows still publish `planId: null`.
+
+Coverage: `tests/operator-v2-mutations.test.js` (in `npm run test:v2`) and the updated `tests/operator-v2-forms.test.js`.

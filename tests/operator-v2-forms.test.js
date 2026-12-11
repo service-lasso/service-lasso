@@ -56,17 +56,25 @@ test('five operator forms load actual safe manifest data, reject unauthenticated
         assert.equal(observer.body.data.steps[0].availability.reasonCode, 'permission_denied');
         assert.equal(observer.body.data.steps[0].expectedRevision, null);
       }
+      if (suffix === 'config-form') assert.ok(observer.body.data.fields.every(row => row.readonly));
+      if (suffix === 'action-form') {
+        assert.equal(observer.body.data.actions[0].availability.reasonCode, 'permission_denied');
+        assert.equal(observer.body.data.actions[0].expectedRevision, null);
+      }
     }
     const config = observed['config-form'];
     assert.equal(config.fields.find(row => row.selector === 'enabled').value, true);
     assert.equal(config.fields.find(row => row.selector === 'files.enabled').value, true);
-    assert.ok(config.fields.every(row => row.readonly));
+    // #2128: an actor with guarded config_patch authorization gets editable scalar fields.
+    assert.ok(config.fields.every(row => !row.readonly));
     assert.equal(config.modelEpoch, (await f.request('/api/operator/v2/services/operator-e2e')).body.data.summary.modelEpoch);
     assert.equal(observed['setup-form'].steps[0].stepId, 'write-marker');
     assert.equal(observed['setup-form'].steps[0].availability.available, false);
     assert.equal(observed['setup-form'].steps[0].expectedRevision, null);
     assert.equal(observed['action-form'].actions[0].actionId, 'inspect-marker');
-    assert.equal(observed['action-form'].actions[0].availability.reasonCode, 'unsupported_capability');
+    // #2128: declared actions without payloads are runnable through guarded declared_action_run.
+    assert.equal(observed['action-form'].actions[0].availability.available, true);
+    assert.equal(observed['action-form'].actions[0].expectedRevision, observed['action-form'].definitionRevision);
     assert.equal(observed['action-form'].actions[0].declaredPermission, 'service:read');
     assert.equal(observed['update-form'].mode, 'disabled');
     assert.equal(observed['update-form'].checkStatus, 'not_checked');

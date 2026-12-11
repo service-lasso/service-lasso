@@ -71,11 +71,11 @@ test("#864 official SDK and Inspector accept the guarded Streamable HTTP product
 
     const tools = await client.listTools();
     const resources = await client.listResources();
-    assert.equal(tools.tools.length, 27);
+    assert.equal(tools.tools.length, 29);
     assert.equal(resources.resources.length >= 2, true);
     assert.equal(tools.tools.every((tool) => tool.inputSchema?.additionalProperties === false), true);
     assert.equal(tools.tools.every((tool) => tool.outputSchema?.additionalProperties === false), true);
-    assert.equal(tools.tools.filter((tool) => tool.annotations?.readOnlyHint === false).length, 12);
+    assert.equal(tools.tools.filter((tool) => tool.annotations?.readOnlyHint === false).length, 14);
     assert.equal(tools.tools.some((tool) => /shell|terminal|stdin|filesystem|secret[_-]?value/iu.test(tool.name)), false);
 
     const runtimeStatus = await client.callTool({ name: "service_lasso_runtime_status", arguments: {} });
@@ -100,7 +100,7 @@ test("#864 official SDK and Inspector accept the guarded Streamable HTTP product
       strict: true,
     }));
     assert.equal(Array.isArray(inspectorTools.tools), true);
-    assert.equal(inspectorTools.tools.length, 27);
+    assert.equal(inspectorTools.tools.length, 29);
 
     const inspectorResources = resultPayload(await runInspector({
       serverUrl: endpoint.toString(),
@@ -160,7 +160,7 @@ test("#864 official SDK and Inspector accept the guarded Streamable HTTP product
         params: {},
       }, protocolVersion);
       assert.equal(discovery.status, 200);
-      assert.equal(discovery.body.result.tools.length, 27);
+      assert.equal(discovery.body.result.tools.length, 29);
     }
 
     const unsupported = await protocolRpc(endpoint, {

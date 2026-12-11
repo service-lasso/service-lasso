@@ -81,9 +81,11 @@ test("AP-8 explicit existing workspace or registry data remains untouched", asyn
 test("AP-8 the v2 roster, serial scheduling and coverage flag preserve their normal entrypoints", async () => {
   assert.deepEqual(v2TestFiles, [
     "tests/operator-v2-contract.test.js", "tests/operator-v2-routes.test.js", "tests/operator-v2-projections.test.js",
-    "tests/operator-v2-permission-availability.test.js", "tests/operator-v2-fleet.test.js", "tests/operator-v2-terminal.test.js",
+    "tests/operator-v2-permission-availability.test.js", "tests/operator-v2-fleet.test.js", "tests/operator-v2-fleet-runtime-actions.test.js", "tests/operator-v2-terminal.test.js",
     "tests/operator-v2-terminal-routes.test.js", "tests/operator-v2-admin-projections.test.js", "tests/operator-v2-admin-routes.test.js",
     "tests/operator-v2-forms.test.js",
+    "tests/operator-v2-config-history.test.js",
+    "tests/operator-v2-mutations.test.js",
     "tests/operator-v2-removal-routes.test.js",
     "tests/operator-v2-removal.test.js",
     "tests/operator-v2-instances.test.js",
@@ -92,6 +94,8 @@ test("AP-8 the v2 roster, serial scheduling and coverage flag preserve their nor
     "tests/operator-v2-secrets-broker-routes.test.js",
     "tests/operator-v2-catalog.test.js",
     "tests/operator-v2-catalog-routes.test.js",
+    "tests/operator-v2-register.test.js",
+    "tests/operator-v2-register-routes.test.js",
     "tests/operator-v2-telemetry.test.js", "tests/operator-v2-telemetry-routes.test.js",
   ]);
   assert.deepEqual(v2TestArguments(), ["--test", "--test-concurrency=1", ...v2TestFiles]);

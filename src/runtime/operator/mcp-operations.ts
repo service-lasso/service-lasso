@@ -920,8 +920,12 @@ export function isDurableMcpAction(action: McpGuardedActionName): boolean {
     "update_install",
     "runtime_start_all",
     "runtime_stop_all",
+    "runtime_reload",
+    "runtime_set_autostart",
     "service_recovery_doctor",
     "service_remove_retain_data",
+    "config_patch",
+    "declared_action_run",
   ]).has(action);
 }
 
@@ -1178,7 +1182,7 @@ function parseStoredOperation(raw: unknown): StoredOperation {
     typeof record.actorId !== "string" || !record.actorId || record.actorId.length > 200 ||
     typeof record.clientId !== "string" || !record.clientId || record.clientId.length > 200 ||
     typeof record.action !== "string" ||
-    !["service_start", "service_stop", "service_restart", "service_reload", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all", "service_recovery_doctor", "service_remove_retain_data"].includes(record.action) ||
+    !["service_start", "service_stop", "service_restart", "service_reload", "service_install", "service_configure", "setup_step_run", "update_check", "update_download", "update_install", "runtime_start_all", "runtime_stop_all", "runtime_reload", "runtime_set_autostart", "service_recovery_doctor", "service_remove_retain_data", "config_patch", "declared_action_run"].includes(record.action) ||
     typeof record.status !== "string" || !["queued", "running", "cancelling", "succeeded", "failed", "cancelled", "skipped", "unknown_after_crash"].includes(record.status) ||
     typeof record.phase !== "string" || !/^[a-z][a-z0-9_]{0,63}$/u.test(record.phase) ||
     typeof record.progress !== "number" || !Number.isInteger(record.progress) || record.progress < 0 || record.progress > 100 ||
@@ -1189,7 +1193,7 @@ function parseStoredOperation(raw: unknown): StoredOperation {
     new Set(record.targetIds).size !== record.targetIds.length ||
     typeof record.correlationId !== "string" || !/^mcp-operation-correlation-[0-9a-f-]{36}$/u.test(record.correlationId) ||
     typeof record.cancellationSupported !== "boolean" ||
-    !(record.targetOrder === undefined || record.targetOrder === "dependency" && (record.action === "runtime_start_all" || record.action === "runtime_stop_all")) ||
+    !(record.targetOrder === undefined || record.targetOrder === "dependency" && (record.action === "runtime_start_all" || record.action === "runtime_stop_all" || record.action === "runtime_reload")) ||
     !(record.outcome === null || (typeof record.outcome === "string" && ["succeeded", "failed", "cancelled", "skipped", "unknown_after_crash"].includes(record.outcome))) ||
     typeof record.runnerPid !== "number" || !Number.isSafeInteger(record.runnerPid) || record.runnerPid <= 0 ||
     typeof record.runnerInstanceId !== "string" || !/^[0-9a-f-]{36}$/u.test(record.runnerInstanceId) ||

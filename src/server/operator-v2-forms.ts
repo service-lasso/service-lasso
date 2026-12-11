@@ -22,7 +22,7 @@ function description(value: string): string {
   return value;
 }
 
-const scalarSelectors: Record<string, { type: string; constraints: Record<string, unknown> }> = {
+export const operatorV2ConfigScalarSelectors: Record<string, { type: string; constraints: Record<string, unknown> }> = {
   enabled: { type: "boolean", constraints: {} },
   autostart: { type: "boolean", constraints: {} },
   serviceorder: { type: "integer", constraints: { minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER } },
@@ -44,11 +44,13 @@ const scalarSelectors: Record<string, { type: string; constraints: Record<string
 };
 
 // No environment, command, path, secret or arbitrary manifest subtree is public.
-export function buildOperatorV2ConfigForm(service: DiscoveredService, definitionRevision: string, modelEpoch: string) {
-  const fields = Object.entries(scalarSelectors).map(([selector, declaration]) => {
+// `editable` is granted only when the caller passed the guarded config_patch
+// authorization (#2128); otherwise every field stays a readonly projection.
+export function buildOperatorV2ConfigForm(service: DiscoveredService, definitionRevision: string, modelEpoch: string, editable = false) {
+  const fields = Object.entries(operatorV2ConfigScalarSelectors).map(([selector, declaration]) => {
     const value = selector.split(".").reduce<unknown>((parent, key) => parent && typeof parent === "object"
       ? (parent as Record<string, unknown>)[key] : undefined, service.manifest);
-    return { selector, ...declaration, value: value ?? null, readonly: true, availability: readable() };
+    return { selector, ...declaration, value: value ?? null, readonly: !editable, availability: readable() };
   });
   return { serviceId: service.manifest.id, definitionRevision, modelEpoch, fields, catalogs: [], availability: readable() };
 }
@@ -64,13 +66,23 @@ export function buildOperatorV2SetupForm(service: DiscoveredService, definitionR
   return { serviceId: service.manifest.id, definitionRevision, steps, availability: readable() };
 }
 
-export function buildOperatorV2ActionForm(service: DiscoveredService, definitionRevision: string) {
-  const actions = boundedEntries(service.manifest.actions).map(([actionId, action]) => ({
-    actionId, description: description(action.description ?? action.label ?? actionId), definitionRevision,
-    payloadPolicy: { inline: false, references: false, allowMixed: false, required: false },
-    inputFields: null, payloadReferences: [], requiredProfile: "operator", requiredScopes: [],
-    declaredPermission: action.permissions?.[0] ?? "service:read", availability: unsupported(), expectedRevision: null,
-  }));
+// Declared actions are runnable through operator/v2 (#2128) only when the caller
+// supplies a per-action grant from the guarded declared_action_run preflight.
+// Inline or referenced payloads are not served on v2 yet, so actions that require
+// a payload stay unsupported.
+export function buildOperatorV2ActionForm(service: DiscoveredService, definitionRevision: string,
+  grants: Record<string, OperatorV2Availability> = {}) {
+  const actions = boundedEntries(service.manifest.actions).map(([actionId, action]) => {
+    const grant = grants[actionId] ?? unsupported();
+    return {
+      actionId, description: description(action.description ?? action.label ?? actionId), definitionRevision,
+      payloadPolicy: { inline: false, references: false, allowMixed: false, required: false },
+      inputFields: null, payloadReferences: [], requiredProfile: "operator",
+      requiredScopes: grant.supported ? ["service-lasso:lifecycle:write"] : [],
+      declaredPermission: action.permissions?.[0] ?? "service:read", availability: grant,
+      expectedRevision: grant.available ? definitionRevision : null,
+    };
+  });
   return { serviceId: service.manifest.id, definitionRevision, actions, availability: readable() };
 }
 
