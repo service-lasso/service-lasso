@@ -5,7 +5,7 @@
   "role": "provider",
   "enabled": true,
   "autostart": false,
-  "version": "2026.12.11-68545eb",
+  "version": "2026.12.11-964eb9f",
   "meta": {
     "repository": {
       "type": "git",
@@ -22,24 +22,24 @@
     "source": {
       "type": "github-release",
       "repo": "service-lasso/service-lasso-tui",
-      "tag": "2026.12.11-68545eb"
+      "tag": "2026.12.11-964eb9f"
     },
     "platforms": {
       "win32-x64": {
-        "assetName": "service-lasso-tui-2026.12.11-68545eb-win32-amd64.zip",
+        "assetName": "service-lasso-tui-2026.12.11-964eb9f-win32-amd64.zip",
         "archiveType": "zip",
         "command": "./service-lasso-tui.exe",
         "args": [],
-        "sha256": "d7afed3887c8d3ca855f8002c3c5b2610a1e3d18e2e941a4fa820f89fa03f094",
-        "assetUrl": "https://github.com/service-lasso/service-lasso-tui/releases/download/2026.12.11-68545eb/service-lasso-tui-2026.12.11-68545eb-win32-amd64.zip"
+        "sha256": "758e2ad754770e99279642ac210b18c7e20684efac7a9973b09d2101a14fd1e7",
+        "assetUrl": "https://github.com/service-lasso/service-lasso-tui/releases/download/2026.12.11-964eb9f/service-lasso-tui-2026.12.11-964eb9f-win32-amd64.zip"
       },
       "linux-x64": {
-        "assetName": "service-lasso-tui-2026.12.11-68545eb-linux-amd64.tar.gz",
+        "assetName": "service-lasso-tui-2026.12.11-964eb9f-linux-amd64.tar.gz",
         "archiveType": "tar.gz",
         "command": "./service-lasso-tui",
         "args": [],
-        "sha256": "4c176383d2b39ba3a86668bcb0dbd243aa615327bf1f6129357da5a3a9f2250e",
-        "assetUrl": "https://github.com/service-lasso/service-lasso-tui/releases/download/2026.12.11-68545eb/service-lasso-tui-2026.12.11-68545eb-linux-amd64.tar.gz"
+        "sha256": "f6f23760095f90063febe92537c766b375fe58673c2287f19c32a14602959503",
+        "assetUrl": "https://github.com/service-lasso/service-lasso-tui/releases/download/2026.12.11-964eb9f/service-lasso-tui-2026.12.11-964eb9f-linux-amd64.tar.gz"
       }
     }
   }
