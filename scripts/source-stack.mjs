@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const builtCli = path.join(repositoryRoot, 'dist', 'cli.js');
 const adminUrl = 'http://127.0.0.1:17700/';
+const portConflictPattern = /endpoint_allocation_conflict|EADDRINUSE/;
 
 // Delegate all process ownership, first-run, and baseline decisions to Core.
 export function stackInvocation(action, flags = [], environment = process.env) {
@@ -82,6 +83,42 @@ function portFree(port) {
 
 function hasFlag(flags, name) { return flags.some(flag => flag === name || flag.startsWith(name + '=')); }
 
+// The wrapper owns --verbose; Core does not accept it. --json and --verbose both
+// keep the raw inherited output so machine output and full diagnostics stay intact.
+export function wrapperFlags(flags) {
+  return {
+    verbose: hasFlag(flags, '--verbose'),
+    json: hasFlag(flags, '--json'),
+    core: flags.filter(flag => flag !== '--verbose' && !flag.startsWith('--verbose=')),
+  };
+}
+
+export function extractBlockers(output) {
+  const blockers = [];
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^\s*-\s*blocker:\s*(.+)$/.exec(line);
+    if (!match) continue;
+    const text = match[1].trim();
+    if (text && !blockers.includes(text)) blockers.push(text);
+  }
+  return blockers;
+}
+
+export function resolveLogPath(environment = process.env) {
+  const workspaceRoot = environment.SERVICE_LASSO_WORKSPACE_ROOT || path.join(repositoryRoot, 'workspace');
+  return path.join(workspaceRoot, 'logs', 'npm-start.log');
+}
+
+// One plain-English failure line for the quiet path. Port conflicts get the
+// actionable hint; explicit blockers are reported directly; everything else
+// points at the log file. No credentials are read or printed.
+export function startFailureMessage({ output = '', port, logPath }) {
+  if (portConflictPattern.test(output)) return messages.portBusy(port);
+  const blockers = extractBlockers(output);
+  if (blockers.length > 0) return `Service Lasso could not start: ${blockers.join('; ')}`;
+  return `Service Lasso could not start. Details are in ${logPath}.`;
+}
+
 function run(args, env) {
   const child = spawn(process.execPath, ['--enable-source-maps', ...args], {
     cwd: repositoryRoot, env, stdio: 'inherit',
@@ -101,15 +138,76 @@ function run(args, env) {
   return child;
 }
 
+// Quiet start/restart: pipe the child's output into <workspaceRoot>/logs/npm-start.log
+// instead of the terminal. The log keeps the raw child output (including stack
+// traces); the terminal only shows the ready banner and, on failure, one plain line.
+function runQuiet(args, env, { port, logPath, announce }) {
+  mkdirSync(path.dirname(logPath), { recursive: true });
+  const log = createWriteStream(logPath, { flags: 'a' });
+  const child = spawn(process.execPath, ['--enable-source-maps', ...args], {
+    cwd: repositoryRoot, env, stdio: ['inherit', 'pipe', 'pipe'],
+  });
+  let captured = '';
+  let interrupted = false;
+  const attach = (stream) => {
+    stream.setEncoding('utf8');
+    stream.on('data', (chunk) => {
+      log.write(chunk);
+      captured = (captured + chunk).slice(-256 * 1024);
+    });
+  };
+  if (child.stdout) attach(child.stdout);
+  if (child.stderr) attach(child.stderr);
+  // Also support stop signals sent to the wrapper alone, outside a terminal group.
+  const forward = (signal) => { interrupted = true; if (child.exitCode === null) child.kill(signal); };
+  const interrupt = () => forward('SIGINT');
+  const terminate = () => forward('SIGTERM');
+  process.on('SIGINT', interrupt);
+  process.on('SIGTERM', terminate);
+  child.on('error', (error) => { console.error(error.message); process.exitCode = 1; });
+  child.on('exit', () => {
+    process.removeListener('SIGINT', interrupt);
+    process.removeListener('SIGTERM', terminate);
+  });
+  child.on('close', async (code, signal) => {
+    log.end();
+    process.exitCode = code ?? (signal ? 1 : 0);
+    const intentional = interrupted || signal === 'SIGINT' || signal === 'SIGTERM';
+    if (intentional) return;
+    if (process.exitCode !== 0) {
+      console.error(startFailureMessage({ output: captured, port, logPath }));
+      return;
+    }
+    // The child can exit 0 on its own when this checkout's Core is already
+    // running (already_running); still show the banner so the user knows.
+    await announce();
+  });
+  return child;
+}
+
+// Returns an announcer that prints the short next-steps banner at most once,
+// whether it is triggered by the readiness poll or by the child exiting.
+function createBannerAnnouncer() {
+  let printed = false;
+  return async () => {
+    if (printed) return false;
+    const state = await checkoutState().catch(() => ({ running: false }));
+    if (!state.running) return false;
+    printed = true;
+    console.log(messages.banner(state.url, !state.ready, false));
+    return true;
+  };
+}
+
 // Prints the short next-steps banner once this checkout's Core is reachable.
-async function announceWhenReady(child) {
+async function announceWhenReady(child, announce) {
   const deadline = Date.now() + 30 * 60_000;
   while (child.exitCode === null && Date.now() < deadline) {
     await new Promise(resolve => setTimeout(resolve, 1000).unref());
     const state = await checkoutState().catch(() => ({ running: false }));
     if (state.running && child.exitCode === null) {
       await new Promise(resolve => setTimeout(resolve, 1500).unref());
-      if (child.exitCode === null) console.log(messages.banner(state.url, !state.ready, false));
+      if (child.exitCode === null) await announce();
       return;
     }
   }
@@ -127,7 +225,8 @@ async function main(action, flags) {
     run([builtCli, action, ...flags], process.env);
     return;
   }
-  const invocation = stackInvocation(action, flags);
+  const { verbose, json, core } = wrapperFlags(flags);
+  const invocation = stackInvocation(action, core);
   if (action === 'start' || action === 'restart') {
     const portIndex = invocation.args.lastIndexOf('--port');
     const port = Number(invocation.args[portIndex + 1]);
@@ -135,8 +234,12 @@ async function main(action, flags) {
     if (action === 'start' && !state.running && Number.isInteger(port) && !await portFree(port)) {
       console.error(messages.portBusy(port)); process.exitCode = 1; return;
     }
-    const child = run(invocation.args, invocation.env);
-    if (!hasFlag(flags, '--json')) void announceWhenReady(child);
+    // Default is quiet; --verbose and --json keep today's raw inherited output.
+    const announce = createBannerAnnouncer();
+    const child = verbose || json
+      ? run(invocation.args, invocation.env)
+      : runQuiet(invocation.args, invocation.env, { port, logPath: resolveLogPath(invocation.env), announce });
+    if (!json) void announceWhenReady(child, announce);
     return;
   }
   run(invocation.args, invocation.env);
