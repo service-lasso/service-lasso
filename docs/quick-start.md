@@ -19,11 +19,11 @@ npm ci
 npm start
 ```
 
-The start command builds Core and starts the baseline using the checked-in `services/` manifests and persistent `workspace/`. It prepares the pinned `@tui` and `@cli` binaries on supported hosts. The API uses a fixed loopback port, 17883. Keep the terminal open.
+The start command builds Core and starts the baseline using the checked-in `services/` manifests and persistent `workspace/`. It prepares the pinned `@tui` and `@cli` binaries on supported hosts. Core prefers the loopback API port 17883 and automatically picks another free port when it is busy, so a second checkout can run next to an existing Core. Startup reports the API URL it actually used. Keep the terminal open.
 
 ## 2. Open Service Admin
 
-Open **[http://127.0.0.1:17700/](http://127.0.0.1:17700/)**.
+Open the Service Admin URL reported by startup (default **[http://127.0.0.1:17700/](http://127.0.0.1:17700/)**).
 
 A fresh workspace may show first-run setup. Complete the setup and save the credentials and recovery information it provides. Regular services wait until setup is complete. Successful setup automatically resumes the selected prepared baseline daemons in the same runtime; no manual restart is needed. The saved Startup preference controls subsequent ordinary Core launches; the explicit managed checkout baseline retains its own service selection, and `--noautostart` keeps this launch API-only. Inspect any service-specific prerequisites or failures in Admin. The [independent example review](development/documented-examples-verification.md) records a current Windows recycle/shutdown defect; recycle is not a qualified recovery step. For setup details, see [vault bootstrap](reference/vault-key-bootstrap.md).
 
@@ -82,14 +82,15 @@ You can also press `Ctrl+C` in the original start terminal. Start again with `np
 
 ## Something didn't start?
 
-If that fixed API port is occupied (including by another application), startup
-reports `service=runtime-api phase=port_selection` and fails without stopping or
-adopting the listener. Choose an unused port explicitly, for example
-`npm start -- --port 18080` or `SERVICE_LASSO_PORT=18080 npm start` in a
-Bash-compatible shell. Set the same port for `npm restart`, keep the same workspace
-for every command, and connect Admin/CLI/TUI to the actual reported API URL.
-Do not delete another instance's workspace or stop an unrelated process to clear
-this conflict.
+If the preferred API port is occupied (including by another application or
+another checkout), Core automatically chooses another free port and reports it;
+startup does not fail or stop the other listener. You can suggest a different
+preferred port, for example `npm start -- --port 18080` or
+`SERVICE_LASSO_PORT=18080 npm start` in a Bash-compatible shell. Pass
+`--port-policy fixed` only if you require that exact port and want startup to
+fail instead of moving. Keep the same workspace for every command, and connect
+Admin/CLI/TUI to the actual API URL reported by startup. Do not delete another
+instance's workspace or stop an unrelated process.
 
 Baseline failures name the service, lifecycle action, observed startup phase and a
 safe reason (for example `phase=health_check reason=required_readiness_failed`).
@@ -100,8 +101,8 @@ its owned work; later services have not been proved running. Inspect that
 service's private diagnostics in the same workspace before retrying.
 
 Run `npm run status` for the source stack's read-only workspace report. The
-[runtime health endpoint](http://127.0.0.1:17883/api/health) uses the selected API
-port and helps distinguish Core startup from an Admin UI problem. Demo commands
+runtime health endpoint (the reported API URL plus `/api/health`) uses the selected
+API port and helps distinguish Core startup from an Admin UI problem. Demo commands
 use a separate workspace; see [baseline dependency diagnostics](reference/baseline-dependency-diagnostics.md)
 for service readiness and blockers.
 
