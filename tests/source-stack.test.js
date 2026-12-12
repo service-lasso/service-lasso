@@ -1,7 +1,7 @@
 import test from 'node:test';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { stackInvocation } from '../scripts/source-stack.mjs';
+import { stackInvocation, nodeSupported, messages } from '../scripts/source-stack.mjs';
 
 test('source startup delegates baseline ownership with stable loopback defaults', () => {
   const { args, env } = stackInvocation('start', [], {});
@@ -38,5 +38,39 @@ test('managed start and restart sample health by default while preserving opt-ou
   for (const [action, flags] of [['start', ['--noautostart']], ['status', []], ['stop', []]]) {
     assert.equal(stackInvocation(action, flags, {}).env.SERVICE_LASSO_MONITOR, undefined);
     assert.equal(stackInvocation(action, flags, { SERVICE_LASSO_MONITOR: '0' }).env.SERVICE_LASSO_MONITOR, '0');
+  }
+});
+
+test('node support requires major version 22 or newer', () => {
+  assert.equal(nodeSupported('22.0.0'), true);
+  assert.equal(nodeSupported('24.1.0'), true);
+  assert.equal(nodeSupported('20.18.0'), false);
+});
+
+test('quick start messages point at the running-core setup and tui steps', () => {
+  assert.match(messages.notRunning, /npm start/);
+  assert.match(messages.setup, /http:\/\/127\.0\.0\.1:17700\//);
+  assert.match(messages.portBusy(17883), /17883/);
+  assert.match(messages.portBusy(17883), /--port 18080/);
+
+  const url = 'http://127.0.0.1:17883';
+  const banner = messages.banner(url, true, false);
+  assert.ok(banner.includes(url));
+  assert.match(banner, /http:\/\/127\.0\.0\.1:17700\//);
+  assert.match(banner, /npm run tui/);
+  assert.equal(messages.banner(url, false, false).includes('17700'), false);
+});
+
+test('messages never mention secrets', () => {
+  const texts = [
+    messages.node('20.18.0'),
+    messages.notRunning,
+    messages.setup,
+    messages.portBusy(17883),
+    messages.banner('http://127.0.0.1:17883', true, false),
+    messages.banner('http://127.0.0.1:17883', false, false),
+  ];
+  for (const text of texts) {
+    assert.doesNotMatch(text, /token|password|credential/i);
   }
 });

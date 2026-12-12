@@ -10,6 +10,21 @@ Service Lasso installs, configures, starts, and monitors local services for you.
 
 Use it to bring up a local app stack or ship supporting services with a Node, web, or desktop app. Manage native service processes through the UI, CLI, or HTTP API.
 
+## Quick start
+
+```sh
+git clone https://github.com/service-lasso/service-lasso
+cd service-lasso
+npm ci
+npm start          # keep this running
+npm run tui        # in a second terminal, same folder
+```
+
+`npm start` prints where Service Lasso is running. The very first time, it also
+shows a link to finish a one-time setup in your browser; after that,
+`npm run tui` opens the terminal UI already connected. `npm run cli` works the
+same way. Needs Node.js 22+ and Git.
+
 ## Install from a release
 
 Each stable release on the [Releases page](https://github.com/service-lasso/service-lasso/releases/latest)

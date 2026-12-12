@@ -22,7 +22,7 @@
     "test:v2:coverage": "npm run build && node scripts/run-v2-tests.mjs --experimental-test-coverage",
     "e2e:v2": "node scripts/run-v2-e2e.mjs",
     "dev": "npm run build && node --enable-source-maps dist/index.js",
-    "start": "npm run build && node scripts/source-stack.mjs start",
+    "start": "node scripts/source-stack.mjs check && npm run build --silent && node scripts/source-stack.mjs start",
     "release:artifact": "npm run build && node scripts/release-artifact.mjs",
     "release:verify": "npm run build && node scripts/release-verify.mjs",
     "package:stage": "npm run build && node scripts/publish-package.mjs",
@@ -76,11 +76,11 @@
     "test:local-sso": "npm run build && node --test --test-concurrency=1 tests/local-sso-bootstrap.test.js",
     "test:local-sso-loop": "npm run build && node --test --test-concurrency=1 tests/local-sso-loop-smoke.test.js",
     "verify:release-governance": "node scripts/validate-release-governance.mjs && node --test tests/release-governance.test.js",
-    "cli": "node dist/cli.js cli",
-    "tui": "node dist/cli.js tui",
+    "cli": "node scripts/source-stack.mjs cli",
+    "tui": "node scripts/source-stack.mjs tui",
     "serve": "npm run build && node --enable-source-maps dist/cli.js serve",
     "stop": "node scripts/source-stack.mjs stop",
-    "restart": "npm run build && node scripts/source-stack.mjs restart",
+    "restart": "node scripts/source-stack.mjs check && npm run build --silent && node scripts/source-stack.mjs restart",
     "status": "node scripts/source-stack.mjs status"
   },
   "dependencies": {
