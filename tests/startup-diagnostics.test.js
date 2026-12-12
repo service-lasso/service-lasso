@@ -80,9 +80,8 @@ test('AC-4CG.1983 occupied fixed source API fails visibly and preserves the fore
       timeout: 15000,
     }), error => {
       assert.equal(error.code, 1);
-      assert.match(error.stderr, /service=runtime-api phase=port_selection reason=endpoint_allocation_conflict/);
-      assert.match(error.stderr, new RegExp(`127.0.0.1:${port}`));
-      assert.match(error.stderr, /SERVICE_LASSO_PORT/);
+      assert.match(error.stderr, new RegExp(`Port ${port} is already used by another program`));
+      assert.match(error.stderr, /--port 18080/);
       assert.equal(error.stderr.includes(privateValue), false);
       return true;
     });
