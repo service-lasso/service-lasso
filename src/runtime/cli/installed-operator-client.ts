@@ -5,6 +5,7 @@ import { readFile, realpath, stat } from "node:fs/promises";
 import { isIP } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { resolveRuntimeConfig, type RuntimeConfig } from "../config.js";
 import { discoverServices } from "../discovery/discoverServices.js";
 import { discoverRuntimeLane } from "../instance/registry.js";
@@ -19,6 +20,8 @@ const providers = {
   tui: { id: "@tui", repository: "service-lasso/service-lasso-tui", originEnv: "SERVICE_LASSO_API_URL" },
 } as const;
 
+class UnpreparedProviderError extends Error {}
+
 function contained(root: string, target: string): boolean {
   const relative = path.relative(root, target);
   return Boolean(relative) && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
@@ -26,6 +29,22 @@ function contained(root: string, target: string): boolean {
 
 function hasFlag(args: readonly string[], ...flags: string[]): boolean {
   return args.some(arg => flags.some(flag => arg === flag || arg.startsWith(flag + "=")));
+}
+
+function isHelpOrVersion(args: readonly string[]): boolean {
+  if (hasFlag(args, "--help", "-help", "-h", "--version", "-V", "-v")) return true;
+  const first = args.find(arg => !arg.startsWith("-"));
+  return first === "help" || first === "version";
+}
+
+function clientLabel(client: InstalledOperatorClient): string {
+  return client === "tui" ? "TUI" : "CLI";
+}
+
+function cannotPrepare(client: InstalledOperatorClient): Error {
+  return new Error(
+    `Service Lasso could not get the ${clientLabel(client)} ready from its pinned release. Check your internet connection, then run "npm run ${client}" again.`,
+  );
 }
 
 function selectCheckoutTarget(client: InstalledOperatorClient, args: readonly string[], env: NodeJS.ProcessEnv): boolean {
@@ -64,6 +83,95 @@ async function checkoutTarget(config: RuntimeConfig): Promise<{ origin: string; 
   return loopback && lane.selectedGenerationId ? { origin: url.origin, generationId: lane.selectedGenerationId } : null;
 }
 
+async function prepareViaCoreApi(id: string, origin: string, token: string): Promise<void> {
+  for (const action of ["install", "config"] as const) {
+    const response = await fetch(`${origin}/api/services/${encodeURIComponent(id)}/${action}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ confirm: true }),
+      signal: AbortSignal.timeout(120_000),
+    });
+    const payload = await response.json().catch(() => null) as { ok?: boolean } | null;
+    if (!response.ok || payload?.ok === false) throw new Error(`Core could not ${action} ${id}.`);
+  }
+}
+
+function runCaptured(args: readonly string[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const child = spawn(process.execPath, args, {
+      cwd: process.cwd(), env: process.env, shell: false, stdio: ["ignore", "pipe", "pipe"],
+    });
+    let stderr = "";
+    child.stdout?.resume();
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-4096); });
+    child.once("error", reject);
+    child.once("exit", (status) => {
+      if (status === 0) resolve();
+      else reject(new Error(stderr.trim() || `Checkout Core CLI exited with status ${status ?? "unknown"}.`));
+    });
+  });
+}
+
+async function prepareViaCheckoutCli(id: string, config: RuntimeConfig): Promise<void> {
+  const cliPath = fileURLToPath(new URL("../../cli.js", import.meta.url));
+  const roots = ["--services-root", path.resolve(config.servicesRoot), "--workspace-root", path.resolve(config.workspaceRoot)];
+  await runCaptured([cliPath, "install", id, ...roots]);
+  const [
+    { ensureRuntimeConfig },
+    { createServiceRegistry },
+    { rehydrateDiscoveredServices },
+    { writeServiceState },
+    { configService },
+  ] = await Promise.all([
+    import("../config.js"),
+    import("../manager/DependencyGraph.js"),
+    import("../state/rehydrate.js"),
+    import("../state/writeState.js"),
+    import("../lifecycle/actions.js"),
+  ]);
+  const runtimeConfig = await ensureRuntimeConfig(resolveRuntimeConfig({
+    servicesRoot: config.servicesRoot, workspaceRoot: config.workspaceRoot, version: config.version,
+  }));
+  const discovered = await discoverServices(runtimeConfig.servicesRoot);
+  await rehydrateDiscoveredServices(discovered);
+  const registry = createServiceRegistry(discovered);
+  const service = registry.getById(id);
+  if (!service) throw new Error(`Checkout Core could not find ${id}.`);
+  const state = parseLifecycleState(service, await readStoredState(service.serviceRoot));
+  if (!state?.installed) throw new Error(`Checkout Core could not install ${id}.`);
+  if (!state.configured) {
+    const result = await configService(service, registry, { workspaceRoot: runtimeConfig.workspaceRoot });
+    await writeServiceState(service, result.state);
+    if (!result.ok) throw new Error(result.message);
+  }
+}
+
+async function prepareProviderForLaunch(
+  client: InstalledOperatorClient,
+  config: RuntimeConfig,
+  id: string,
+): Promise<void> {
+  const target = await checkoutTarget(config).catch(() => null);
+  if (!target) throw cannotPrepare(client);
+  console.error(`Getting the ${clientLabel(client)} ready…`);
+  try {
+    if (process.platform === "linux") {
+      const token = await requestLocalTuiSession({
+        workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot),
+        generationId: target.generationId, origin: target.origin,
+      }).catch(() => null);
+      if (token) {
+        await prepareViaCoreApi(id, target.origin, token);
+        return;
+      }
+    }
+    await prepareViaCheckoutCli(id, config);
+  } catch {
+    throw cannotPrepare(client);
+  }
+}
+
 export async function launchInstalledOperatorClient(
   client: InstalledOperatorClient,
   args: readonly string[],
@@ -82,13 +190,17 @@ export async function launchInstalledOperatorClient(
   if (!selected) throw new Error(`Provider ${id} has no release for this host platform and architecture.`);
   const definition = selected.definition;
   const sha256 = definition.checksum?.value ?? definition.sha256;
-  const unavailable = () => new Error(`Provider ${id} is not prepared from its pinned release. Install and configure it through Core before launching.`);
+  const unavailable = () => new UnpreparedProviderError(
+    `Provider ${id} is not prepared from its pinned release. Install and configure it through Core before launching.`,
+  );
   if (!sha256 || !definition.assetName || !definition.command) throw unavailable();
-  const state = parseLifecycleState(service, await readStoredState(service.serviceRoot));
-  const installed = state?.installArtifacts.artifact;
-  if (!state?.installed || !state.configured) throw unavailable();
-  const activated = await resolveActivatedOperatorExecutable(service).catch(() => { throw unavailable(); });
-  const executable = activated ?? await (async () => {
+
+  const verify = async (): Promise<{ executable: string; activated: string | null }> => {
+    const state = parseLifecycleState(service, await readStoredState(service.serviceRoot));
+    const installed = state?.installArtifacts.artifact;
+    if (!state?.installed || !state.configured) throw unavailable();
+    const activated = await resolveActivatedOperatorExecutable(service).catch(() => { throw unavailable(); });
+    if (activated) return { executable: activated, activated };
     if (!installed?.extractedPath
         || installed.sourceType !== "github-release" || installed.repo !== repository
         || installed.tag !== artifact.source.tag || installed.assetName !== definition.assetName
@@ -103,13 +215,28 @@ export async function launchInstalledOperatorClient(
       const extracted = await realpath(installed.extractedPath!);
       const command = await realpath(path.resolve(extracted, definition.command!));
       if (contained(root, extracted) && contained(extracted, command) && (await stat(command)).isFile()) {
-        return command;
+        return { executable: command, activated: null };
       }
     } catch {
       // Missing and replaced files have the same operator recovery.
     }
     throw unavailable();
-  })();
+  };
+
+  let verified: { executable: string; activated: string | null };
+  try {
+    verified = await verify();
+  } catch (error) {
+    if (!(error instanceof UnpreparedProviderError) || isHelpOrVersion(args)) throw error;
+    await prepareProviderForLaunch(client, config, id);
+    try {
+      verified = await verify();
+    } catch (error) {
+      if (error instanceof UnpreparedProviderError) throw cannotPrepare(client);
+      throw error;
+    }
+  }
+  const { executable, activated } = verified;
 
   const env = { ...process.env };
   const forwarded = [...(activated ? [] : definition.args ?? []), ...args];
