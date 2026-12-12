@@ -1,7 +1,10 @@
 import test from 'node:test';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import { stackInvocation, nodeSupported, messages } from '../scripts/source-stack.mjs';
+import {
+  stackInvocation, nodeSupported, messages, wrapperFlags,
+  startFailureMessage, extractBlockers,
+} from '../scripts/source-stack.mjs';
 
 test('source startup delegates baseline ownership with stable loopback defaults', () => {
   const { args, env } = stackInvocation('start', [], {});
@@ -59,6 +62,46 @@ test('quick start messages point at the running-core setup and tui steps', () =>
   assert.match(banner, /http:\/\/127\.0\.0\.1:17700\//);
   assert.match(banner, /npm run tui/);
   assert.equal(messages.banner(url, false, false).includes('17700'), false);
+});
+
+test('wrapper flags strip --verbose before Core and detect quiet opt-outs', () => {
+  const verbose = wrapperFlags(['--verbose', '--port', '18080']);
+  assert.equal(verbose.verbose, true);
+  assert.equal(verbose.json, false);
+  assert.deepEqual(verbose.core, ['--port', '18080']);
+
+  const json = wrapperFlags(['--json']);
+  assert.equal(json.verbose, false);
+  assert.equal(json.json, true);
+  assert.deepEqual(json.core, ['--json']);
+
+  const defaultFlags = wrapperFlags(['--noautostart']);
+  assert.equal(defaultFlags.verbose, false);
+  assert.equal(defaultFlags.json, false);
+  assert.deepEqual(defaultFlags.core, ['--noautostart']);
+
+  assert.deepEqual(wrapperFlags(['--verbose=true', '--json']).core, ['--json']);
+});
+
+test('start failure messages prefer port guidance then blockers then the log path', () => {
+  const logPath = '/tmp/workspace/logs/npm-start.log';
+  assert.equal(
+    startFailureMessage({ output: 'service="x" reason=endpoint_allocation_conflict', port: 17883, logPath }),
+    messages.portBusy(17883),
+  );
+  assert.equal(
+    startFailureMessage({ output: 'listen EADDRINUSE: address already in use', port: 17883, logPath }),
+    messages.portBusy(17883),
+  );
+  assert.equal(
+    startFailureMessage({ output: '- blocker: vault not ready\n- blocker: second issue', port: 17883, logPath }),
+    'Service Lasso could not start: vault not ready; second issue',
+  );
+  assert.equal(
+    startFailureMessage({ output: '[service-lasso] CLI failed', port: 17883, logPath }),
+    `Service Lasso could not start. Details are in ${logPath}.`,
+  );
+  assert.deepEqual(extractBlockers('- blocker: one\nnot a blocker\n- blocker: one'), ['one']);
 });
 
 test('messages never mention secrets', () => {

@@ -21,9 +21,10 @@ npm run tui        # in a second terminal, same folder
 ```
 
 `npm start` prints where Service Lasso is running. The very first time, it also
-shows a link to finish a one-time setup in your browser; after that,
-`npm run tui` opens the terminal UI already connected. `npm run cli` works the
-same way. Needs Node.js 22+ and Git.
+shows a link to finish a one-time setup in your browser; on the first-run screen,
+use both copy buttons; Continue unlocks after both values are copied and you tick
+"I saved this token". After that, `npm run tui` opens the terminal UI already
+connected. `npm run cli` works the same way. Needs Node.js 22+ and Git.
 
 ## Install from a release
 
