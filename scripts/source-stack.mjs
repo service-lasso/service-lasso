@@ -1,13 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
-import { createServer } from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const builtCli = path.join(repositoryRoot, 'dist', 'cli.js');
-const adminUrl = 'http://127.0.0.1:17700/';
-const portConflictPattern = /endpoint_allocation_conflict|EADDRINUSE/;
 
 // Delegate all process ownership, first-run, and baseline decisions to Core.
 export function stackInvocation(action, flags = [], environment = process.env) {
@@ -20,7 +17,10 @@ export function stackInvocation(action, flags = [], environment = process.env) {
     '--services-root', environment.SERVICE_LASSO_SERVICES_ROOT || path.join(repositoryRoot, 'services'),
     '--workspace-root', environment.SERVICE_LASSO_WORKSPACE_ROOT || path.join(repositoryRoot, 'workspace')];
   if (['start', 'restart', 'serve'].includes(command)) {
-    args.push('--port', environment.SERVICE_LASSO_PORT || '17883', '--port-policy', 'fixed');
+    // Provide the preferred port but let Core's default "preferred" policy pick
+    // another free port when it is busy. An explicit --port-policy in flags is
+    // appended below and takes precedence.
+    args.push('--port', environment.SERVICE_LASSO_PORT || '17883');
   }
   args.push(...flags);
   const env = { ...environment, SERVICE_LASSO_HOST: environment.SERVICE_LASSO_HOST || '127.0.0.1' };
@@ -35,12 +35,17 @@ export function stackInvocation(action, flags = [], environment = process.env) {
 export const messages = {
   node: (version) => `Service Lasso needs Node.js 22 or newer (this is ${version}). Install it from https://nodejs.org and try again.`,
   notRunning: 'Service Lasso is not running yet. Run "npm start" in another terminal first, then try again.',
-  setup: `Almost there: finish the one-time setup in your browser at ${adminUrl}, then run this again.`,
-  portBusy: (port) => `Port ${port} is already used by another program. Close it, or start on another port: npm start -- --port 18080`,
-  banner: (url, needsSetup, flagged) => [
+  setup: (adminUrl) => adminUrl
+    ? `Almost there: finish the one-time setup in your browser at ${adminUrl}, then run this again.`
+    : 'Almost there: finish the one-time setup in Service Admin, then run this again.',
+  banner: (url, needsSetup, flagged, adminUrl) => [
     '',
     `  Service Lasso is running at ${url}`,
-    ...(needsSetup ? [`  First time? Finish the one-time setup in your browser: ${adminUrl}`] : []),
+    ...(needsSetup
+      ? [adminUrl
+        ? `  First time? Finish the one-time setup in your browser: ${adminUrl}`
+        : '  First time? Finish the one-time setup in Service Admin.']
+      : []),
     '  Open another terminal in this folder and run: npm run tui',
     '  Press Ctrl+C here to stop.',
     '',
@@ -53,11 +58,44 @@ export function nodeSupported(version = process.versions.node) {
 
 async function loadCore() {
   const load = (relative) => import(pathToFileURL(path.join(repositoryRoot, 'dist', relative)).href);
-  const [config, registry, setup, auth] = await Promise.all([
+  const [config, registry, setup, auth, allocation] = await Promise.all([
     load('runtime/config.js'), load('runtime/instance/registry.js'),
     load('runtime/setup/first-run.js'), load('runtime/auth/local-auth-store.js'),
+    load('runtime/ports/allocation.js'),
   ]);
-  return { config, registry, setup, auth };
+  return { config, registry, setup, auth, allocation };
+}
+
+function formatBrowserHost(host) {
+  if (typeof host !== 'string' || host.length === 0) return undefined;
+  const alreadyBracketed = host.startsWith('[') && host.endsWith(']');
+  return host.includes(':') && !alreadyBracketed ? `[${host}]` : host;
+}
+
+// Service Admin is served over HTTP even when Core records the "ui" endpoint with
+// a transport protocol like tcp. Build the browser URL from the host and port
+// Core actually allocated, falling back to parsing the recorded URL.
+export function serviceAdminUrlFromPlan(plan) {
+  const endpoint = plan?.endpoints?.find(entry =>
+    entry?.ownerType === 'service' && entry?.ownerId === '@serviceadmin'
+    && (entry?.selectors?.host !== undefined || entry?.selectors?.port !== undefined
+      || typeof entry?.selectors?.url === 'string'));
+  if (!endpoint) return undefined;
+  const { host, port, url } = endpoint.selectors ?? {};
+  let resolvedHost = host;
+  let resolvedPort = port;
+  if ((resolvedHost === undefined || resolvedPort === undefined) && typeof url === 'string') {
+    try {
+      const parsed = new URL(url);
+      if (resolvedHost === undefined) resolvedHost = parsed.hostname;
+      if (resolvedPort === undefined) resolvedPort = parsed.port;
+    } catch {
+      // Ignore an unparseable recorded URL; the caller falls back to URL-free copy.
+    }
+  }
+  const browserHost = formatBrowserHost(resolvedHost);
+  if (browserHost === undefined || resolvedPort === undefined || resolvedPort === '') return undefined;
+  return `http://${browserHost}:${resolvedPort}/`;
 }
 
 // Same discovery the installed TUI/CLI launcher uses for this checkout.
@@ -70,15 +108,13 @@ export async function checkoutState() {
   const status = await core.setup.readRuntimeSetupStatus({ workspaceRoot: config.workspaceRoot });
   const state = await core.auth.readLocalOperatorAuthState(config.workspaceRoot);
   const ready = status.vault.ready && !status.setupMode && state?.credentialsAcknowledged === true;
-  return { running: true, url: lane.endpoint, ready };
-}
-
-function portFree(port) {
-  return new Promise(resolve => {
-    const server = createServer();
-    server.once('error', error => resolve(error.code !== 'EADDRINUSE'));
-    server.listen(port, '127.0.0.1', () => server.close(() => resolve(true)));
-  });
+  let adminUrl;
+  try {
+    adminUrl = serviceAdminUrlFromPlan(await core.allocation.readRuntimeEndpointAllocationPlan(config.workspaceRoot));
+  } catch {
+    // Fall back to a URL-free message when the resolved plan is unreadable.
+  }
+  return { running: true, url: lane.endpoint, ready, adminUrl };
 }
 
 function hasFlag(flags, name) { return flags.some(flag => flag === name || flag.startsWith(name + '=')); }
@@ -109,11 +145,11 @@ export function resolveLogPath(environment = process.env) {
   return path.join(workspaceRoot, 'logs', 'npm-start.log');
 }
 
-// One plain-English failure line for the quiet path. Port conflicts get the
-// actionable hint; explicit blockers are reported directly; everything else
-// points at the log file. No credentials are read or printed.
-export function startFailureMessage({ output = '', port, logPath }) {
-  if (portConflictPattern.test(output)) return messages.portBusy(port);
+// One plain-English failure line for the quiet path. Explicit blockers are
+// reported directly; everything else points at the log file. Port allocation is
+// Core's responsibility, so a busy preferred port is not a wrapper failure.
+// No credentials are read or printed.
+export function startFailureMessage({ output = '', logPath }) {
   const blockers = extractBlockers(output);
   if (blockers.length > 0) return `Service Lasso could not start: ${blockers.join('; ')}`;
   return `Service Lasso could not start. Details are in ${logPath}.`;
@@ -141,7 +177,7 @@ function run(args, env) {
 // Quiet start/restart: pipe the child's output into <workspaceRoot>/logs/npm-start.log
 // instead of the terminal. The log keeps the raw child output (including stack
 // traces); the terminal only shows the ready banner and, on failure, one plain line.
-function runQuiet(args, env, { port, logPath, announce }) {
+function runQuiet(args, env, { logPath, announce }) {
   mkdirSync(path.dirname(logPath), { recursive: true });
   const log = createWriteStream(logPath, { flags: 'a' });
   const child = spawn(process.execPath, ['--enable-source-maps', ...args], {
@@ -175,7 +211,7 @@ function runQuiet(args, env, { port, logPath, announce }) {
     const intentional = interrupted || signal === 'SIGINT' || signal === 'SIGTERM';
     if (intentional) return;
     if (process.exitCode !== 0) {
-      console.error(startFailureMessage({ output: captured, port, logPath }));
+      console.error(startFailureMessage({ output: captured, logPath }));
       return;
     }
     // The child can exit 0 on its own when this checkout's Core is already
@@ -194,7 +230,7 @@ function createBannerAnnouncer() {
     const state = await checkoutState().catch(() => ({ running: false }));
     if (!state.running) return false;
     printed = true;
-    console.log(messages.banner(state.url, !state.ready, false));
+    console.log(messages.banner(state.url, !state.ready, false, state.adminUrl));
     return true;
   };
 }
@@ -219,7 +255,7 @@ async function main(action, flags) {
   if (action === 'tui' || action === 'cli') {
     const state = await checkoutState().catch(() => ({ running: false }));
     if (!state.running) { console.error(messages.notRunning); process.exitCode = 1; return; }
-    if (!state.ready) { console.error(messages.setup); process.exitCode = 1; return; }
+    if (!state.ready) { console.error(messages.setup(state.adminUrl)); process.exitCode = 1; return; }
     // Same launcher as a packaged install: the pinned, checksum-verified client
     // attaches to the running Core through Core's local session.
     run([builtCli, action, ...flags], process.env);
@@ -228,17 +264,11 @@ async function main(action, flags) {
   const { verbose, json, core } = wrapperFlags(flags);
   const invocation = stackInvocation(action, core);
   if (action === 'start' || action === 'restart') {
-    const portIndex = invocation.args.lastIndexOf('--port');
-    const port = Number(invocation.args[portIndex + 1]);
-    const state = await checkoutState().catch(() => ({ running: false }));
-    if (action === 'start' && !state.running && Number.isInteger(port) && !await portFree(port)) {
-      console.error(messages.portBusy(port)); process.exitCode = 1; return;
-    }
     // Default is quiet; --verbose and --json keep today's raw inherited output.
     const announce = createBannerAnnouncer();
     const child = verbose || json
       ? run(invocation.args, invocation.env)
-      : runQuiet(invocation.args, invocation.env, { port, logPath: resolveLogPath(invocation.env), announce });
+      : runQuiet(invocation.args, invocation.env, { logPath: resolveLogPath(invocation.env), announce });
     if (!json) void announceWhenReady(child, announce);
     return;
   }

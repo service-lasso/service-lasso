@@ -55,12 +55,13 @@ npm start
 
 Keep this terminal open. This builds Core and uses its owned baseline startup to
 install/configure the recommended services from `services/`, with persistent data
-in `workspace/`. The API defaults to **http://127.0.0.1:17883** with a fixed port;
-a conflicting listener is an error. Startup reports the actual API URL. First-use downloads can take several minutes. Unsupported provider
+in `workspace/`. Core prefers the API at **http://127.0.0.1:17883** and
+automatically picks another free port when that port is busy, so a second clone
+can run alongside an existing Core. Startup reports the actual API URL. First-use downloads can take several minutes. Unsupported provider
 artifacts are explicitly skipped; this is the real managed stack, not a fixture.
 
-Open **[Service Admin](http://127.0.0.1:17700/)** using the reported endpoint if it
-was allocated differently. Complete first-run setup and privately save its
+Open the **Service Admin** URL reported by startup (default
+**http://127.0.0.1:17700/**). Complete first-run setup and privately save its
 credentials and recovery information. Regular services wait for onboarding.
 Successful setup resumes the selected prepared baseline services automatically
 in the same runtime; no manual restart is needed. Saved autostart settings govern
@@ -82,18 +83,18 @@ npm restart
 Ctrl+C in the start terminal also shuts down the owned runtime. Stop/restart use
 Core's workspace ownership checks and retain data. Use the same
 `SERVICE_LASSO_WORKSPACE_ROOT` (and `SERVICE_LASSO_SERVICES_ROOT` if customized)
-for every command. `SERVICE_LASSO_PORT` changes the API port; point clients at that
-actual URL. Explicit root flags, for example `npm start -- --port 18080`, also work.
-The separate [demo commands](docs/demo/README.md) use their own demo workspace.
+for every command. `SERVICE_LASSO_PORT` sets the preferred API port; Core falls
+back to another free port when it is already in use, so point clients at the
+actual URL reported by startup. An explicit port, for example
+`npm start -- --port 18080`, is treated the same way. Pass
+`--port-policy fixed` if you require that exact port and want startup to fail
+instead of moving. The separate [demo commands](docs/demo/README.md) use their own
+demo workspace.
 
-If that fixed API port is occupied (including by another application), startup
-reports `service=runtime-api phase=port_selection` and fails without stopping or
-adopting the listener. Choose an unused port explicitly, for example
-`npm start -- --port 18080` or `SERVICE_LASSO_PORT=18080 npm start` in a
-Bash-compatible shell. Set the same port for `npm restart` and keep the same workspace
-for every command. The installed CLI and TUI find its running Core.
-Do not delete another instance's workspace or stop an unrelated process to clear
-this conflict.
+If another program or another checkout already holds the preferred port, Core
+simply chooses a free port and reports it. The running Core and its workspace are
+left alone; do not delete another instance's workspace or stop an unrelated
+process.
 
 Baseline failures name the service, lifecycle action, observed startup phase and a
 safe reason (for example `phase=health_check reason=required_readiness_failed`).

@@ -64,39 +64,6 @@ for (const scenario of ['install', 'config', 'setup', 'spawn', 'readiness']) {
   });
 }
 
-test('AC-4CG.1983 occupied fixed source API fails visibly and preserves the foreign listener and its workspace', async () => {
-  const fixture = await makeTempServicesRoot('service-lasso-source-conflict-');
-  const listener = net.createServer(socket => socket.end('foreign-listener-preserved'));
-  await new Promise(resolve => listener.listen(0, '127.0.0.1', resolve));
-  const port = listener.address().port;
-  const marker = path.join(fixture.tempRoot, 'foreign-workspace-marker');
-  await writeFile(marker, privateValue);
-  try {
-    await assert.rejects(promisify(execFile)(process.execPath, ['scripts/source-stack.mjs', 'start'], {
-      env: { ...process.env, SERVICE_LASSO_SERVICES_ROOT: fixture.servicesRoot,
-        SERVICE_LASSO_WORKSPACE_ROOT: fixture.workspaceRoot, SERVICE_LASSO_PORT: String(port),
-        SERVICE_LASSO_HOST_PORT_REGISTRY_PATH: path.join(fixture.tempRoot, 'ports.json'),
-        SERVICE_LASSO_INSTANCE_REGISTRY_PATH: path.join(fixture.tempRoot, 'instances.json') },
-      timeout: 15000,
-    }), error => {
-      assert.equal(error.code, 1);
-      assert.match(error.stderr, new RegExp(`Port ${port} is already used by another program`));
-      assert.match(error.stderr, /--port 18080/);
-      assert.equal(error.stderr.includes(privateValue), false);
-      return true;
-    });
-    assert.equal(await readFile(marker, 'utf8'), privateValue);
-    const result = await new Promise((resolve, reject) => {
-      const socket = net.connect(port, '127.0.0.1');
-      socket.on('data', value => resolve(value.toString())); socket.on('error', reject);
-    });
-    assert.equal(result, 'foreign-listener-preserved');
-  } finally {
-    await new Promise(resolve => listener.close(resolve));
-    await rm(fixture.tempRoot, { recursive: true, force: true });
-  }
-});
-
 test('AC-4CG.1983 required daemon preflight port conflict retains service attribution', async () => {
   const fixture = await makeTempServicesRoot('service-lasso-daemon-conflict-');
   const listener = net.createServer(socket => socket.end('preserved'));
