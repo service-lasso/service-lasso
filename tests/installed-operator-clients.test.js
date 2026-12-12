@@ -127,20 +127,52 @@ test('AC-1994 installed provider archives attach to the owning instance and reta
     }
 
     const installPath = path.join(servicesRoot,'@tui','.state/install.json');
+    const configPath = path.join(servicesRoot,'@tui','.state/config.json');
     const original = await readFile(installPath);
+    const originalConfig = await readFile(configPath);
     const receipt = JSON.parse(original);
-    receipt.artifact.checksum.actual = '0'.repeat(64);
-    await writeFile(installPath,JSON.stringify(receipt));
+    const unpreparedConfig = JSON.parse(originalConfig);
+    unpreparedConfig.configured = false;
+    await writeFile(configPath,JSON.stringify(unpreparedConfig));
+    for (const flag of ['--help','--version']) {
+      const help = launch(['tui',flag]);
+      assert.equal(help.status,1,help.stderr);
+      assert.doesNotMatch(help.stderr,/Getting the TUI ready/);
+    }
+    const unprepared=launch(['tui']);
+    assert.equal(unprepared.status,23,unprepared.stderr);
+    assert.match(unprepared.stderr,/Getting the TUI ready/);
+    assert.equal(JSON.parse(unprepared.stdout).tui,origin);
+    await writeFile(configPath,originalConfig);
+
+    const mismatchReceipt=JSON.parse(original);
+    mismatchReceipt.artifact.checksum.actual = '0'.repeat(64);
+    await writeFile(installPath,JSON.stringify(mismatchReceipt));
     const mismatch=launch(['tui']);
-    assert.equal(mismatch.status,1);
-    assert.match(mismatch.stderr,/not prepared from its pinned release/);
+    assert.equal(mismatch.status,23,mismatch.stderr);
+    assert.match(mismatch.stderr,/Getting the TUI ready/);
     await writeFile(installPath,original);
     const installed = path.resolve(servicesRoot,'@tui',receipt.artifact.extractedPath,receipt.artifact.command);
     await rm(installed);
     await symlink(executable,installed);
     const escaped=launch(['tui']);
-    assert.equal(escaped.status,1);
-    assert.match(escaped.stderr,/not prepared from its pinned release/);
+    assert.equal(escaped.status,23,escaped.stderr);
+    assert.match(escaped.stderr,/Getting the TUI ready/);
+
+    const archivePath = receipt.artifact.archivePath;
+    const originalArchive = await readFile(archivePath);
+    await writeFile(archivePath,'not the pinned archive');
+    const failureReceipt=JSON.parse(original);
+    failureReceipt.artifact.checksum.actual = '0'.repeat(64);
+    await writeFile(installPath,JSON.stringify(failureReceipt));
+    const failed=launch(['tui']);
+    assert.equal(failed.status,1,failed.stderr);
+    assert.match(failed.stderr,/Service Lasso could not get the TUI ready from its pinned release/);
+    assert.match(failed.stderr,/run "npm run tui" again/);
+    assert.doesNotMatch(failed.stderr,/CLI failed/);
+    assert.doesNotMatch(failed.stderr,/not prepared from its pinned release/);
+    await writeFile(archivePath,originalArchive);
+    await writeFile(installPath,original);
   } finally {
     await runtime?.stop();
     await new Promise(resolve => download.close(resolve));
