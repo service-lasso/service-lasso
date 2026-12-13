@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { launchSourceTui, tuiArguments, tuiRepository, execute } from '../scripts/source-tui.mjs';
+
+const sha = 'a'.repeat(40);
+async function fixture(t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'live-tui-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const calls = [];
+  const invoke = async (command, args, options) => {
+    calls.push({ command, args, options });
+    if (args.includes('--show-toplevel')) return path.join(root, 'local');
+    return args.includes('rev-parse') ? sha : '';
+  };
+  return { root, calls, invoke, api: 'http://127.0.0.1:19999', flags: [], environment: {}, report() {} };
+}
+test('every default launch fetches official develop then builds and runs exact source', async t => {
+  const f = await fixture(t);
+  await launchSourceTui(f);
+  await launchSourceTui(f);
+  const fetches = f.calls.filter(c => c.args.includes('fetch'));
+  assert.equal(fetches.length, 2);
+  assert.deepEqual(fetches[0].args.slice(-4), ['--no-tags', '--depth=1', tuiRepository, 'refs/heads/develop']);
+  assert.ok(f.calls.find(c => c.args.includes('checkout')).args.includes('FETCH_HEAD'));
+  const build = f.calls.find(c => c.command === 'go');
+  assert.equal(path.basename(build.options.cwd), 'source');
+  assert.equal(build.options.env.GOWORK, 'off');
+  assert.ok(build.args.includes('-mod=readonly'));
+  const builds = f.calls.filter(c => c.command === 'go');
+  assert.notEqual(builds[0].options.cwd, builds[1].options.cwd);
+  assert.deepEqual(f.calls.at(-1).args, ['--api', f.api, '--connect']);
+});
+test('explicit local root preserves edits without fetch or checkout', async t => {
+  const f = await fixture(t);
+  f.environment = { SERVICE_LASSO_TUI_SOURCE: 'local', SERVICE_LASSO_API_TOKEN: 'test-only' };
+  f.flags = ['--theme', 'high-contrast'];
+  await launchSourceTui(f);
+  assert.equal(f.calls.some(c => c.args.includes('fetch') || c.args.includes('checkout')), false);
+  assert.equal(f.calls.find(c => c.command === 'go').options.cwd, path.join(f.root, 'local'));
+  assert.deepEqual(f.calls.at(-1).args, [...f.flags, '--api', f.api]);
+});
+test('fetch and build failures stop before execution with no release fallback', async t => {
+  for (const failure of ['fetch', 'build']) {
+    const f = await fixture(t);
+    const original = f.invoke;
+    f.invoke = async (command, args, options) => {
+      if (args.includes(failure)) throw new Error('controlled failure');
+      return original(command, args, options);
+    };
+    await assert.rejects(launchSourceTui(f), /controlled failure/);
+    assert.equal(f.calls.some(c => c.command.endsWith('service-lasso-tui')), false);
+  }
+});
+test('explicit targets, credential selection and argv remain intact', () => {
+  const flags = ['--profile=remote', '--token-env', 'CUSTOM', 'literal;$(no-shell)'];
+  assert.deepEqual(tuiArguments(flags, {}, 'http://localhost'), flags);
+  assert.deepEqual(tuiArguments(['--version'], {}, 'http://localhost'), ['--version', '--api', 'http://localhost']);
+  assert.deepEqual(tuiArguments([], { SERVICE_LASSO_API_URL: 'https://remote', SERVICE_LASSO_API_TOKEN_ENV: 'CUSTOM', CUSTOM: 'test' }, 'http://localhost'), []);
+});
+test('child unsuccessful exit is retained', async () => {
+  await assert.rejects(execute(process.execPath, ['-e', 'process.exit(7)']), error => error.exitCode === 7);
+});

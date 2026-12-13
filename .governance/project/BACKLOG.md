@@ -20,6 +20,8 @@
 
 ## Source-checkout operator tools (#1977)
 
+- #2150 in_progress: SPEC-002 AC-4CG.1977 development override; fresh official TUI develop source launch, explicit local edits, safe authentication and Stack → Fleet proof.
+
 - #1977 in_progress: SPEC-002 AC-4CG.1977. Root setup/CLI/TUI commands, secure newcomer README and clean Core-connected source proofs; release distribution remains separate.
 - #1983 done: SPEC-002 AC-4CG.1983. Core #1987 landed startup diagnostics and passed focused postmerge verification.
 - #1984 done: SPEC-002 AC-4Z and AC-4CG.1984. Core #1986 landed default HTTP observation. Combined cadence and onboarded acceptance remain tracked by #1985.
