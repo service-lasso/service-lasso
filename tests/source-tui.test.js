@@ -63,3 +63,20 @@ test('explicit targets, credential selection and argv remain intact', () => {
 test('child unsuccessful exit is retained', async () => {
   await assert.rejects(execute(process.execPath, ['-e', 'process.exit(7)']), error => error.exitCode === 7);
 });
+test('only successful canonical source launch receives ordinary broker preparation', async t => {
+  const f = await fixture(t);
+  let prepared = 0;
+  f.prepareEnvironment = async (args, env) => { prepared++; return { ...env, SERVICE_LASSO_API_TOKEN: 'controlled-session' }; };
+  await launchSourceTui(f);
+  assert.equal(prepared, 1);
+  assert.equal(f.calls.at(-1).args.includes('--connect'), false);
+  f.environment.SERVICE_LASSO_TUI_SOURCE = 'local';
+  await launchSourceTui(f);
+  assert.equal(prepared, 1);
+  assert.equal(f.calls.at(-1).options.env.SERVICE_LASSO_API_TOKEN, undefined);
+});
+test('single-dash Go flags preserve explicit target and authentication', () => {
+  for (const flags of [['-api=https://remote', '-token-env=CUSTOM'], ['-profile', 'remote', '-connect']]) {
+    assert.deepEqual(tuiArguments(flags, {}, 'http://localhost'), flags);
+  }
+});
