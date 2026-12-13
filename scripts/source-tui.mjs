@@ -29,13 +29,13 @@ export function execute(command, args, options = {}) {
 }
 
 export function tuiArguments(flags, environment, api) {
-  const has = name => flags.some(flag => [name, name.replace(/^--/, '-')].some(form => flag === form || flag.startsWith(`${form}=`))); 
+  const has = name => flags.some(flag => [name, name.replace(/^--/, '-')].some(form => flag === form || flag.startsWith(`${form}=`)));
   const args = [...flags];
   if (!has('--api') && !has('--profile') && !has('--connections')
       && !environment.SERVICE_LASSO_API_URL && !environment.SERVICE_LASSO_API_PROFILE
       && !environment.SERVICE_LASSO_CONNECTIONS_CONFIG) args.push('--api', api);
   const tokenName = environment.SERVICE_LASSO_API_TOKEN_ENV || 'SERVICE_LASSO_API_TOKEN';
-  if (!has('--connect') && !has('--version') && !has('--help') && !has('-h')
+  if (!has('--profile') && !has('--connections') && !environment.SERVICE_LASSO_API_PROFILE && !environment.SERVICE_LASSO_CONNECTIONS_CONFIG && !has('--connect') && !has('--version') && !has('--help') && !has('-h')
       && !has('--token-env') && !environment[tokenName]) args.push('--connect');
   return args;
 }
@@ -45,6 +45,7 @@ export async function launchSourceTui({ root, api, flags, environment = process.
   await mkdir(cache, { recursive: true });
   const invocation = await mkdtemp(path.join(cache, 'run-'));
   try {
+  let gitOptions = { capture: true };
   const local = environment.SERVICE_LASSO_TUI_SOURCE;
   const source = local ? path.resolve(root, local) : path.join(invocation, 'source');
   if (local) {
@@ -54,12 +55,13 @@ export async function launchSourceTui({ root, api, flags, environment = process.
     await mkdir(source, { recursive: true });
     const gitEnvironment = { ...environment, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null', GIT_CONFIG_COUNT: '0' };
     for (const key of Object.keys(gitEnvironment)) if (/^GIT_(DIR|WORK_TREE|COMMON_DIR|CONFIG|CONFIG_PARAMETERS|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES)$/.test(key)) delete gitEnvironment[key];
-    await invoke('git', ['init', '--quiet', source], { env: gitEnvironment });
+    await invoke('git', ['init', '--template=', '--quiet', source], { env: gitEnvironment });
     // Pass the official URL directly: never trust a mutable cached remote URL.
     await invoke('git', ['-C', source, 'fetch', '--no-tags', '--depth=1', tuiRepository, 'refs/heads/develop'], { env: gitEnvironment });
-    await invoke('git', ['-C', source, 'checkout', '--detach', '--force', 'FETCH_HEAD']);
+    gitOptions = { env: gitEnvironment, capture: true };
+    await invoke('git', ['-C', source, 'checkout', '--detach', '--force', 'FETCH_HEAD'], { env: gitEnvironment });
   }
-  const commit = await invoke('git', ['-C', source, 'rev-parse', 'HEAD'], { capture: true });
+  const commit = await invoke('git', ['-C', source, 'rev-parse', 'HEAD'], gitOptions);
   if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('TUI source commit could not be resolved.');
   report(`TUI development source: ${source} @ ${commit}${local ? ' (local checkout; edits included)' : ' (official develop fetched now)'}`);
   const binary = path.join(invocation, process.platform === 'win32' ? 'service-lasso-tui.exe' : 'service-lasso-tui');

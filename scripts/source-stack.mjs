@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { launchSourceTui } from './source-tui.mjs';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
@@ -269,7 +270,7 @@ async function main(action, flags) {
           || env.SERVICE_LASSO_API_URL || env.SERVICE_LASSO_API_PROFILE || env.SERVICE_LASSO_CONNECTIONS_CONFIG;
         if (explicit) return effective;
         if (target.classification !== 'selected' || !target.selectedGenerationId || origin.protocol !== 'http:'
-            || !['127.0.0.1', 'localhost', '[::1]'].includes(origin.hostname) || origin.username || origin.password
+            || !(['localhost', '[::1]'].includes(origin.hostname) || (isIP(origin.hostname) === 4 && origin.hostname.startsWith('127.'))) || origin.username || origin.password
             || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Cannot verify the running loopback Core.');
         effective.SERVICE_LASSO_API_URL = origin.origin;
         if (process.platform === 'linux' && !env.SERVICE_LASSO_API_TOKEN && !env.SERVICE_LASSO_API_TOKEN_ENV) {
