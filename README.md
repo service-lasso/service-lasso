@@ -23,8 +23,12 @@ npm run tui        # in a second terminal, same folder
 `npm start` prints where Service Lasso is running. The very first time, it also
 shows a link to finish a one-time setup in your browser; on the first-run screen,
 use both copy buttons; Continue unlocks after both values are copied and you tick
-"I saved this token". After that, `npm run tui` opens the terminal UI already
-connected. `npm run cli` works the same way. Needs Node.js 22+ and Git.
+"I saved this token". Then `npm run tui` builds the latest official TUI `develop`
+source. On Linux the official source signs in through the existing same-user
+Core session; elsewhere use `--connect` to sign in, or export your
+ordinary operator token as `SERVICE_LASSO_API_TOKEN`. Needs Node.js 22+, Git and
+Go matching the TUI go.mod (currently 1.26.11); `SERVICE_LASSO_TUI_GO` may
+name an absolute Go executable. `npm run cli` uses the installed client.
 
 ## Install from a release
 
@@ -116,9 +120,21 @@ Run the TUI from the same checkout and workspace environment as Core:
 node dist/cli.js tui
 ```
 
-`npm run tui` is an alias for this command. The launcher finds the Core instance
+This command launches the installed release. The launcher finds the Core instance
 for the selected workspace, including on a custom port. On Linux with an
 onboarded Core running under the same user, it opens Stack automatically.
+For development, `npm run tui -- <flags>` fetches the official companion TUI
+`refs/heads/develop` on every launch, prints the resolved full commit, and builds
+it under ignored `.operator-tools/live-tui/`. Fetch/build errors stop the launch;
+there is no stale packaged fallback. It discovers this checkout's Core API and
+preserves flags and terminal IO. The canonical official source can use the existing Linux same-user session,
+with a loopback and generation check. Otherwise it adds `--connect` for interactive
+sign-in when no environment token is provided. Explicit local source never
+receives that automatic session.
+To work on local TUI edits, set `SERVICE_LASSO_TUI_SOURCE` to the root of that Git
+checkout. That explicit override builds its working tree without fetching or
+changing it. Packaged commands and release pins remain independent.
+
 For remote sign-in, use `node dist/cli.js tui --connect`, confirm the HTTPS target,
 then enter the OAuth bearer credential in the masked field. Existing named
 profiles, explicit URLs and environment credentials are also supported.

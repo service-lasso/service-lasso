@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+import { launchSourceTui } from './source-tui.mjs';
 import { spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
@@ -256,7 +258,36 @@ async function main(action, flags) {
     const state = await checkoutState().catch(() => ({ running: false }));
     if (!state.running) { console.error(messages.notRunning); process.exitCode = 1; return; }
     if (!state.ready) { console.error(messages.setup(state.adminUrl)); process.exitCode = 1; return; }
-    // Same launcher as a packaged install: the pinned, checksum-verified client
+    if (action === 'tui') {
+      try { await launchSourceTui({ root: repositoryRoot, api: state.url, flags, prepareEnvironment: async (args, env) => {
+        const effective = { ...env };
+        const core = await loadCore();
+        const config = core.config.resolveRuntimeConfig();
+        const discover = () => core.registry.discoverRuntimeLane(config);
+        const target = await discover();
+        const origin = new URL(target.endpoint || 'http://invalid');
+        const explicit = args.some(arg => /^--?(api|profile|connections|connect|help|h|version|V|token-env)(=|$)/.test(arg))
+          || env.SERVICE_LASSO_API_URL || env.SERVICE_LASSO_API_PROFILE || env.SERVICE_LASSO_CONNECTIONS_CONFIG;
+        if (explicit) return effective;
+        if (target.classification !== 'selected' || !target.selectedGenerationId || origin.protocol !== 'http:'
+            || !(['localhost', '[::1]'].includes(origin.hostname) || (isIP(origin.hostname) === 4 && origin.hostname.startsWith('127.'))) || origin.username || origin.password
+            || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Cannot verify the running loopback Core.');
+        effective.SERVICE_LASSO_API_URL = origin.origin;
+        if (process.platform === 'linux' && !env.SERVICE_LASSO_API_TOKEN && !env.SERVICE_LASSO_API_TOKEN_ENV) {
+          const auth = await import(pathToFileURL(path.join(repositoryRoot, 'dist/runtime/auth/local-tui-session.js')).href);
+          const token = await auth.requestLocalTuiSession({ workspaceRoot: path.resolve(config.workspaceRoot),
+            servicesRoot: path.resolve(config.servicesRoot), generationId: target.selectedGenerationId, origin: origin.origin }).catch(() => null);
+          const current = await discover();
+          if (current.classification !== 'selected' || current.selectedGenerationId !== target.selectedGenerationId
+              || current.endpoint !== target.endpoint) throw new Error('The owning Core generation changed before source TUI launch.');
+          if (token) effective.SERVICE_LASSO_API_TOKEN = token;
+        }
+        return effective;
+      } }); }
+      catch (error) { console.error(error.message); process.exitCode = error.exitCode ?? 1; }
+      return;
+    }
+    // CLI retains the packaged launcher: the pinned, checksum-verified client
     // attaches to the running Core through Core's local session.
     run([builtCli, action, ...flags], process.env);
     return;
