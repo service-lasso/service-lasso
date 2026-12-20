@@ -7,3 +7,11 @@ Match all seven IDs, filenames, sizes, tags and digests to GitHub. Verify
 the manifest, five native pairs, Linux version and Rust invocation, and
 reconcile both Core provider platform pins and generated catalog. Preserve
 CLI, historical and protected qualification records.
+
+## Released terminal proof
+
+The new Go Stack no longer displays the literal protocol version. Keep verifying
+the exact operator/v2 contract and owned stopped bundle-proof row over HTTP.
+Require both released clients to render that row and their live state, an
+unavailable state on the reserved endpoint, keyboard help and a clean quit
+on the actual terminal. Preserve the separate historical and scoped contracts.
