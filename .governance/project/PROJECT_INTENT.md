@@ -1857,3 +1857,5 @@ Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
 envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
 served stack uptime, restart, health history and check-sample contracts.
+
+#2171 · SPEC-2171 sections 1–3 · Prefer the paired Rust operator for local installed sessions, retaining Go compatibility.

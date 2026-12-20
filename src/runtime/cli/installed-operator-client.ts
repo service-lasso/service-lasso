@@ -51,7 +51,7 @@ function selectCheckoutTarget(client: InstalledOperatorClient, args: readonly st
   if (hasFlag(args, "--help", "-help", "-h", "--version", "-V") || env[providers[client].originEnv]) return false;
   if (hasFlag(args, "--connections", "--profile") || env.SERVICE_LASSO_API_PROFILE || env.SERVICE_LASSO_CONNECTIONS_CONFIG) return false;
   if (client === "tui") {
-    return !hasFlag(args, "--api", "-api", "-connections", "-profile", "--connect", "-connect");
+    return !hasFlag(args, "--api", "-api", "-connections", "-profile", "--connect", "-connect", "--demo", "--setup");
   }
   if (hasFlag(args, "--core-url", "--connection", "--token-env") || env.SERVICE_LASSO_CONNECTION) return false;
   const [group, action] = args.filter(arg => !arg.startsWith("-"));
@@ -240,12 +240,19 @@ export async function launchInstalledOperatorClient(
 
   const env = { ...process.env };
   const forwarded = [...(activated ? [] : definition.args ?? []), ...args];
+  // Only the verified checkout target may opt a plain session into Rust.
+  // Older pinned providers ignore this hint. Explicit flags retain their own semantics.
+  if (client === "tui") delete env.SERVICE_LASSO_TUI_CLIENT;
   if (selectCheckoutTarget(client, forwarded, env) && !(client === "cli" && await cliHasSavedTarget())) {
     const target = await checkoutTarget(config).catch(() => {
       throw new Error("Cannot verify the running Core for this checkout. Run service-lasso instance or select an explicit connection.");
     });
     if (target) {
       env[originEnv] = target.origin;
+      const origin = new URL(target.origin);
+      if (client === "tui" && !forwarded.length && origin.hostname !== "localhost" && origin.port) {
+        env.SERVICE_LASSO_TUI_CLIENT = "rust";
+      }
       const sessionEnv = client === "tui" ? "SERVICE_LASSO_API_TOKEN" : "SERVICE_LASSO_CORE_TOKEN";
       const explicitCredential = client === "tui"
         ? hasFlag(forwarded, "--token-env", "-token-env") || env.SERVICE_LASSO_API_TOKEN_ENV || env.SERVICE_LASSO_API_TOKEN
@@ -262,7 +269,10 @@ export async function launchInstalledOperatorClient(
         if (token) env[sessionEnv] = token;
       }
     }
-    else if (client === "tui") forwarded.unshift("--connect");
+    else if (client === "tui") {
+      const selector = forwarded[0] === "--rust" || forwarded[0] === "--go";
+      forwarded.splice(selector ? 1 : 0, 0, "--connect");
+    }
     else throw new Error("No running Core found for this checkout. Run service-lasso start or pass --core-url.");
   }
 
