@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import select
 import sys
 import time
@@ -24,10 +25,18 @@ def child_environment(api_url, api_token):
     return environment
 
 
+def terminal_text(text):
+    # ConPTY can split a single logical label across styled physical runs.
+    text = re.sub(r"\x1b\][^\x07]*?(?:\x07|\x1b\\)", "", text)
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    return text.replace("\r", "").replace("\n", "")
+
+
 def wait_for(process, text, expected, timeout_seconds):
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        if all(value in text for value in expected):
+        visible = terminal_text(text)
+        if all(value in visible for value in expected):
             return True, text
         readable, _, _ = select.select([process], [], [], min(0.1, max(0, deadline - time.monotonic())))
         if readable:
@@ -35,7 +44,8 @@ def wait_for(process, text, expected, timeout_seconds):
                 text += process.read()
             except EOFError:
                 break
-    return all(value in text for value in expected), text
+    visible = terminal_text(text)
+    return all(value in visible for value in expected), text
 
 
 def emit(result):
@@ -64,33 +74,54 @@ def main():
     api_url = os.environ.get("SERVICE_LASSO_API_URL")
     api_token = os.environ.get("SERVICE_LASSO_API_TOKEN")
 
+    for rust in ([False, True] if args.stable_ga else [False]):
+        if run_case(args, api_url, api_token, rust):
+            return 1
+    if args.mode == "unavailable":
+        emit({"ok": True, "mode": "unavailable", "startup": "unavailable", "navigation": "not_applicable", "exit": "q"})
+    else:
+        emit({"ok": True, "mode": "connected", "startup": "connected", "navigation": "help", "exit": "q"})
+    return 0
+
+
+def run_case(args, api_url, api_token, rust):
     stage = "setup"
     primary_stage = None
     process = None
     cleanup_failed = False
     try:
         stage = "launch"
-        process = PtyProcess.spawn([args.executable], cwd=os.path.dirname(args.executable), env=child_environment(api_url, api_token), dimensions=(40, 120), backend=Backend.ConPTY)
+        env = child_environment(api_url, api_token)
+        if rust:
+            env["SERVICE_LASSO_TUI_CLIENT"] = "rust"
+        process = PtyProcess.spawn([args.executable], cwd=os.path.dirname(args.executable), env=env, dimensions=(40, 120), backend=Backend.ConPTY)
         text = ""
         stage = "startup"
         if args.stable_ga:
-            expected = "Bundle proof" if args.mode == "connected" else "runtime connection failed"
-            startup_expected = ("Service Lasso", "operator/v2", expected)
+            startup_expected = ("1 Stack", "2 Dashboard", "3 Graph") if rust else ("Service Lasso", "Stack")
+            if args.mode == "connected":
+                startup_expected += ("Bundle proof", "bundle-proof", "Current" if rust else "live")
+            else:
+                startup_expected += ("Core inventory unavailable", "F5 retry") if rust else ("runtime connection failed",)
         else:
             expected = "Runtime identity:" if args.mode == "connected" else "Runtime API unavailable"
             startup_expected = ("Service Lasso TUI", expected)
         startup_ok, text = wait_for(process, text, startup_expected, 20)
         if not startup_ok:
             primary_stage = stage
-        if args.mode == "connected" and "Runtime API unavailable" in text:
+        if args.mode == "connected" and "Runtime API unavailable" in terminal_text(text):
             primary_stage = stage
         if primary_stage is None and args.mode == "connected":
             stage = "navigation"
             if not args.stable_ga:
                 process.write("d")
                 time.sleep(0.3)
+            # Capture the help text only after the initial frame.
+            text = ""
             process.write("?")
             navigation_expected = ("Keyboard help", "Esc / ?") if args.stable_ga else ("d dashboard", "esc back")
+            if rust:
+                navigation_expected = ("Keyboard and mouse", "Esc Close")
             navigation_ok, text = wait_for(process, text, navigation_expected, 10)
             if not navigation_ok:
                 primary_stage = stage
@@ -119,11 +150,7 @@ def main():
         emit({"ok": False, "stage": "cleanup", "primaryStage": primary_stage or "none"})
         return 1
     if primary_stage is not None:
-        return fail(primary_stage)
-    if args.mode == "unavailable":
-        emit({"ok": True, "mode": "unavailable", "startup": "unavailable", "navigation": "not_applicable", "exit": "q"})
-    else:
-        emit({"ok": True, "mode": "connected", "startup": "connected", "navigation": "help", "exit": "q"})
+        return fail("rust-" + primary_stage if rust else primary_stage)
     return 0
 
 

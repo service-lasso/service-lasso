@@ -1,5 +1,7 @@
 # Backlog
 
+- #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
+
 - #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.
   Five real closed Admin read projections; telemetry remains Core #1973.
 
@@ -19,6 +21,10 @@
 
 
 ## Source-checkout operator tools (#1977)
+
+- #2150 in_progress: SPEC-002 AC-4CG.1977 development override; fresh official TUI develop source launch, explicit local edits, safe authentication and Stack to Fleet proof.
+
+- #2167: SPEC-002 AC-4CG.1977 Rust default, Go compatibility, verified source Core navigation.
 
 - #1977 in_progress: SPEC-002 AC-4CG.1977. Root setup/CLI/TUI commands, secure newcomer README and clean Core-connected source proofs; release distribution remains separate.
 - #1983 done: SPEC-002 AC-4CG.1983. Core #1987 landed startup diagnostics and passed focused postmerge verification.
@@ -2089,3 +2095,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 | ISS-1869 | in_progress | Operator v2 managed terminal | SPEC-1869 TR-1..5 | Read-only leases, confirmed input and native PTY proof for TUI #189. |
 
 | ISS-1973 | in_progress | Read-only operator telemetry | SPEC-1973 TEL-1..4 | Closed real exporter/API counters and preserved stack/sample authorities, actual authenticated route and product proof. |
+
+- #2171 · SPEC-2171 sections 1–3 · Installed Rust selection, proof and immutable provider admission.

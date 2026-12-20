@@ -1388,7 +1388,12 @@ function printReadinessGateResult(result: ReadinessGateCliResult, asJson: boolea
 export async function runCli(argv: string[] = process.argv.slice(2)): Promise<void> {
   const client = argv[0];
   if (client === "cli" || client === "tui") {
-    process.exitCode = await launchInstalledOperatorClient(client, argv.slice(1));
+    try {
+      process.exitCode = await launchInstalledOperatorClient(client, argv.slice(1));
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 1;
+    }
     return;
   }
 

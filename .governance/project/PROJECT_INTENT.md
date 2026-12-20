@@ -1,5 +1,9 @@
 # Project Intent
 
+Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current official TUI develop on every invocation, with explicit local source override and ordinary interactive/environment authentication; packaged launches remain separate.
+
+Development #2167 / SPEC-002 AC-4CG.1977 selects the Rust operator for npm run tui and retains npm run tui:go for legacy operator workflows.
+
 Development for TUI #192 adds [AC-P192](../specs/operator-v2-selected/ADMIN-SOURCES-AMENDMENT.md) for Broker metadata, catalog install, and local instance selection through operator v2.
 
 Development #2065 implements Phase 1 real operator/v2 projections and metadata CAS under [AC-P2065](../specs/operator-v2-selected/PROJECTION-AMENDMENT.md), retaining existing source stores and secret-free closed DTOs. No release or deployment is part of this slice.
@@ -1853,3 +1857,5 @@ Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
 envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
 served stack uptime, restart, health history and check-sample contracts.
+
+#2171 · SPEC-2171 sections 1–3 · Prefer the paired Rust operator for local installed sessions, retaining Go compatibility.

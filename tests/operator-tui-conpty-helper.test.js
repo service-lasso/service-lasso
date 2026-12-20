@@ -331,6 +331,8 @@ test("ConPTY helper reports cleanup over a primary failure and proves cleanup on
     "import importlib.util, os, sys",
     `spec = importlib.util.spec_from_file_location('probe', r'${path.join(repoRoot, "scripts", "verify-operator-tui-conpty.py").replaceAll("\\", "\\\\")}')`,
     "probe = importlib.util.module_from_spec(spec); spec.loader.exec_module(probe)",
+    "assert probe.terminal_text('Key\\x1b[32mboard he\\r\\nlp\\x1b[0m') == 'Keyboard help'",
+    "assert probe.terminal_text('Esc \\x1b]0;hidden\\x07Close') == 'Esc Close'",
     `probe.wait_for = lambda *args: (${waitResult ? "True" : "False"}, '')`,
     "sys.argv = ['probe', '--executable', 'fixture.exe', '--mode', 'unavailable']",
     "raise SystemExit(probe.main())",

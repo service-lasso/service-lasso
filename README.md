@@ -10,6 +10,28 @@ Service Lasso installs, configures, starts, and monitors local services for you.
 
 Use it to bring up a local app stack or ship supporting services with a Node, web, or desktop app. Manage native service processes through the UI, CLI, or HTTP API.
 
+## Quick start
+
+```sh
+git clone https://github.com/service-lasso/service-lasso
+cd service-lasso
+npm ci
+npm start          # keep this running
+npm run tui        # in a second terminal, same folder
+```
+
+`npm start` prints where Service Lasso is running. The very first time, it also
+shows a link to finish a one-time setup in your browser; on the first-run screen,
+use both copy buttons; Continue unlocks after both values are copied and you tick
+"I saved this token". Then `npm run tui` builds the latest official TUI `develop`
+Rust operator from source. On Linux the official source signs in through the existing same-user
+Core session; elsewhere use `--connect` to sign in, or export your
+ordinary operator token as `SERVICE_LASSO_API_TOKEN`. Needs Node.js 22+, Git and
+stable Rust with Cargo (edition 2024). The first build can take a while.
+Use `npm run tui:go` for remote OAuth, saved profiles and Go-only operations.
+It needs Go matching the companion go.mod. `SERVICE_LASSO_TUI_GO` may
+name an absolute Go executable. `npm run cli` uses the installed client.
+
 ## Install from a release
 
 Each stable release on the [Releases page](https://github.com/service-lasso/service-lasso/releases/latest)
@@ -39,12 +61,13 @@ npm start
 
 Keep this terminal open. This builds Core and uses its owned baseline startup to
 install/configure the recommended services from `services/`, with persistent data
-in `workspace/`. The API defaults to **http://127.0.0.1:17883** with a fixed port;
-a conflicting listener is an error. Startup reports the actual API URL. First-use downloads can take several minutes. Unsupported provider
+in `workspace/`. Core prefers the API at **http://127.0.0.1:17883** and
+automatically picks another free port when that port is busy, so a second clone
+can run alongside an existing Core. Startup reports the actual API URL. First-use downloads can take several minutes. Unsupported provider
 artifacts are explicitly skipped; this is the real managed stack, not a fixture.
 
-Open **[Service Admin](http://127.0.0.1:17700/)** using the reported endpoint if it
-was allocated differently. Complete first-run setup and privately save its
+Open the **Service Admin** URL reported by startup (default
+**http://127.0.0.1:17700/**). Complete first-run setup and privately save its
 credentials and recovery information. Regular services wait for onboarding.
 Successful setup resumes the selected prepared baseline services automatically
 in the same runtime; no manual restart is needed. Saved autostart settings govern
@@ -66,18 +89,18 @@ npm restart
 Ctrl+C in the start terminal also shuts down the owned runtime. Stop/restart use
 Core's workspace ownership checks and retain data. Use the same
 `SERVICE_LASSO_WORKSPACE_ROOT` (and `SERVICE_LASSO_SERVICES_ROOT` if customized)
-for every command. `SERVICE_LASSO_PORT` changes the API port; point clients at that
-actual URL. Explicit root flags, for example `npm start -- --port 18080`, also work.
-The separate [demo commands](docs/demo/README.md) use their own demo workspace.
+for every command. `SERVICE_LASSO_PORT` sets the preferred API port; Core falls
+back to another free port when it is already in use, so point clients at the
+actual URL reported by startup. An explicit port, for example
+`npm start -- --port 18080`, is treated the same way. Pass
+`--port-policy fixed` if you require that exact port and want startup to fail
+instead of moving. The separate [demo commands](docs/demo/README.md) use their own
+demo workspace.
 
-If that fixed API port is occupied (including by another application), startup
-reports `service=runtime-api phase=port_selection` and fails without stopping or
-adopting the listener. Choose an unused port explicitly, for example
-`npm start -- --port 18080` or `SERVICE_LASSO_PORT=18080 npm start` in a
-Bash-compatible shell. Set the same port for `npm restart` and keep the same workspace
-for every command. The installed CLI and TUI find its running Core.
-Do not delete another instance's workspace or stop an unrelated process to clear
-this conflict.
+If another program or another checkout already holds the preferred port, Core
+simply chooses a free port and reports it. The running Core and its workspace are
+left alone; do not delete another instance's workspace or stop an unrelated
+process.
 
 Baseline failures name the service, lifecycle action, observed startup phase and a
 safe reason (for example `phase=health_check reason=required_readiness_failed`).
@@ -99,9 +122,29 @@ Run the TUI from the same checkout and workspace environment as Core:
 node dist/cli.js tui
 ```
 
-`npm run tui` is an alias for this command. The launcher finds the Core instance
+This command launches the installed release. The launcher finds the Core instance
 for the selected workspace, including on a custom port. On Linux with an
 onboarded Core running under the same user, it opens Stack automatically.
+For development, `npm run tui -- <flags>` fetches the official companion TUI
+`refs/heads/develop` on every launch, prints the resolved full commit, and builds
+it under ignored `.operator-tools/live-tui/`. Fetch/build errors stop the launch;
+there is no stale packaged fallback. It discovers this checkout's Core API and
+preserves flags and terminal IO. The canonical official source can use the existing Linux same-user session,
+with a loopback and generation check. Rust uses numeric loopback HTTP endpoints
+and tries Core's local identity when no credential is available. Press F6 or run
+`npm run tui -- --connect` for manual setup. Go retains automatic interactive
+sign-in when no environment token is provided. Explicit local source never
+receives that automatic session.
+To work on local TUI edits, set `SERVICE_LASSO_TUI_SOURCE` to the root of that Git
+checkout. That explicit override builds its working tree without fetching or
+changing it. Packaged commands and release pins remain independent.
+
+With a paired @tui release, `service-lasso tui` opens Rust for the detected
+local numeric loopback Core. The provider checks the Rust executable before
+launch. Use `service-lasso tui --go` for the compatibility client or
+`service-lasso tui --rust --demo` for offline exploration after installation.
+Older Go-only provider releases ignore the local Rust preference.
+
 For remote sign-in, use `node dist/cli.js tui --connect`, confirm the HTTPS target,
 then enter the OAuth bearer credential in the masked field. Existing named
 profiles, explicit URLs and environment credentials are also supported.

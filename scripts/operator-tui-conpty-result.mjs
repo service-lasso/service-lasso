@@ -22,6 +22,10 @@ const FAILURE_STAGES = new Set([
   "navigation",
   "exit",
   "cleanup",
+  "rust-launch",
+  "rust-startup",
+  "rust-navigation",
+  "rust-exit",
 ]);
 
 export function conptyProbeFailureStage(stdout) {

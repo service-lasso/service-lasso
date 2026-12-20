@@ -48,13 +48,25 @@ test("compression releases its actual gzip stream after a client disconnect", { 
 test("every copy of the six newly reported tooling roots uses its official patched release", () => {
   const patched = {
     compression: "1.8.2", joi: "17.13.9", katex: "0.18.2",
-    "postcss-selector-parser": "7.1.6", "source-map-js": "1.2.2", tinypool: "2.1.2",
+    "postcss-selector-parser": "7.1.6", "source-map-js": "1.3.0", tinypool: "2.1.2",
   };
   for (const [name, version] of Object.entries(patched)) {
     const copies = Object.entries(lock.packages).filter(([path]) =>
       path === `node_modules/${name}` || path.endsWith(`/node_modules/${name}`));
     assert.ok(copies.length > 0, `missing ${name}`);
     for (const [path, metadata] of copies) assert.equal(metadata.version, version, path);
+  }
+});
+
+// SPEC-VITE-1 / #2169: retain exact reviewed tooling identities.
+test("every Vite copy uses the official patched 8.4.4 release", () => {
+  const copies = Object.entries(lock.packages).filter(([path]) =>
+    path === "node_modules/vite" || path.endsWith("/node_modules/vite"));
+  assert.ok(copies.length > 0, "missing Vite");
+  for (const [path, metadata] of copies) {
+    assert.equal(metadata.version, "8.4.4", path);
+    assert.equal(metadata.resolved, "https://registry.npmjs.org/vite/-/vite-8.4.4.tgz", path);
+    assert.equal(metadata.integrity, "sha512-UTXAyqEBRcwJNo562rfFirbxBDHRJg7RbYGBdSDsBp+UyZQqc3aOX39Mi0ga4gPT8T0/9w8lMTaDC/RTaJO+RQ==", path);
   }
 });
 

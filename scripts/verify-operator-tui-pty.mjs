@@ -73,13 +73,14 @@ unavailable_url = sys.argv[4] if len(sys.argv) > 4 else "http://127.0.0.1:1"
 unavailable_token = os.environ.get("SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN", "fixture-unavailable-token-value")
 probe_home = sys.argv[5] if len(sys.argv) > 5 else os.getcwd()
 stable_ga = len(sys.argv) > 6 and sys.argv[6] == "stable-ga"
-def run_case(name, connected):
+def run_case(name, connected, rust=False):
     pid, fd = pty.fork()
     if pid == 0:
         fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
         env = {"PATH": os.environ.get("PATH", ""), "HOME": probe_home, "XDG_CONFIG_HOME": probe_home, "XDG_STATE_HOME": probe_home, "TERM": "xterm-256color"}
         env["SERVICE_LASSO_API_URL"] = api_url if connected else unavailable_url
         env["SERVICE_LASSO_API_TOKEN"] = connected_token if connected else unavailable_token
+        if rust: env["SERVICE_LASSO_TUI_CLIENT"] = "rust"
         os.execve(exe, [exe], env)
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
     status = None
@@ -99,10 +100,12 @@ def run_case(name, connected):
                 if all(needle in screen for needle in needles) and (not alternatives or any(needle in screen for needle in alternatives)): return True
         return False
     try:
-        required = [b"Service Lasso", b"operator/v2"] if stable_ga else [b"Service Lasso TUI"]
+        required = [b"Service Lasso", b"Stack"] if stable_ga else [b"Service Lasso TUI"]
         alternatives = ()
         if stable_ga:
-            if connected: required.append(b"Bundle proof")
+            if rust: required = [b"1 Stack", b"2 Dashboard", b"3 Graph"]
+            if connected: required.extend([b"Bundle proof", b"bundle-proof", b"Current" if rust else b"live"])
+            elif rust: required.extend([b"Core inventory unavailable", b"F5 retry"])
             else: required.append(b"runtime connection failed")
         else: required.append(b"Runtime identity:" if connected else b"Runtime API unavailable")
         if not read_until(required, 20, alternatives): raise RuntimeError(name + " startup state was not rendered")
@@ -113,6 +116,7 @@ def run_case(name, connected):
                 time.sleep(0.3)
             os.write(fd, b"?")
             expected_help = [b"Keyboard help", b"Esc / ?"] if stable_ga else [b"d dashboard", b"esc back"]
+            if rust: expected_help = [b"Keyboard and mouse", b"Esc Close"]
             if not read_until(expected_help, 10): raise RuntimeError(name + " keyboard navigation did not render help")
         if connected and stable_ga:
             os.write(fd, bytes([27]))
@@ -159,6 +163,9 @@ def run_case(name, connected):
             except OSError: pass
 run_case("safe_unavailable", False)
 run_case("connected_dashboard", True)
+if stable_ga:
+    run_case("rust_unavailable", False, True)
+    run_case("rust_connected", True, True)
 print(json.dumps({"ok": True, "platform": sys.argv[2], "safeStartup": "unavailable", "connectedDashboard": "rendered", "navigation": "help", "exit": "q"}))
 `, "utf8");
   const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, unavailableEndpoint.url, tempRoot, stableGa ? "stable-ga" : "historical"], { env: { PATH: process.env.PATH, SERVICE_LASSO_PTY_CONNECTED_TOKEN: connectedToken, SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN: unavailableToken } });
