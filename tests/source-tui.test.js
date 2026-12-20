@@ -25,16 +25,30 @@ test('every default launch fetches official develop then builds and runs exact s
   assert.equal(fetches.length, 2);
   assert.deepEqual(fetches[0].args.slice(-4), ['--no-tags', '--depth=1', tuiRepository, 'refs/heads/develop']);
   assert.ok(f.calls.find(c => c.args.includes('checkout')).args.includes('FETCH_HEAD'));
+  const builds = f.calls.filter(c => c.command === 'cargo');
+  assert.equal(builds.length, 2);
+  assert.notEqual(builds[0].options.cwd, builds[1].options.cwd);
+  const target = path.join(f.root, '.operator-tools', 'live-tui', 'rust', sha);
+  for (const build of builds) {
+    assert.equal(path.basename(build.options.cwd), 'rust');
+    assert.deepEqual(build.args, ['build', '--locked', '--release', '--bin', 'service-lasso-tui-rs', '--target-dir', target]);
+  }
+  assert.equal(f.calls.at(-1).command, path.join(target, 'release', 'service-lasso-tui-rs' + (process.platform === 'win32' ? '.exe' : '')));
+  assert.deepEqual(f.calls.at(-1).args, ['--api', f.api]);
+});
+test('explicit Go launch retains the old build and interactive sign-in', async t => {
+  const f = await fixture(t);
+  f.client = 'go';
+  await launchSourceTui(f);
   const build = f.calls.find(c => c.command === 'go');
   assert.equal(path.basename(build.options.cwd), 'source');
   assert.equal(build.options.env.GOWORK, 'off');
   assert.ok(build.args.includes('-mod=readonly'));
-  const builds = f.calls.filter(c => c.command === 'go');
-  assert.notEqual(builds[0].options.cwd, builds[1].options.cwd);
   assert.deepEqual(f.calls.at(-1).args, ['--api', f.api, '--connect']);
 });
-test('explicit local root preserves edits without fetch or checkout', async t => {
+test('explicit local Go root preserves edits without fetch or checkout', async t => {
   const f = await fixture(t);
+  f.client = 'go';
   f.environment = { SERVICE_LASSO_TUI_SOURCE: 'local', SERVICE_LASSO_API_TOKEN: 'test-only' };
   f.flags = ['--theme', 'high-contrast'];
   await launchSourceTui(f);
@@ -51,7 +65,7 @@ test('fetch and build failures stop before execution with no release fallback', 
       return original(command, args, options);
     };
     await assert.rejects(launchSourceTui(f), /controlled failure/);
-    assert.equal(f.calls.some(c => c.command.endsWith('service-lasso-tui')), false);
+    assert.ok(f.calls.every(c => ['git', 'cargo'].includes(c.command)));
   }
 });
 test('explicit targets, credential selection and argv remain intact', () => {
@@ -79,4 +93,29 @@ test('single-dash Go flags preserve explicit target and authentication', () => {
   for (const flags of [['-api=https://remote', '-token-env=CUSTOM'], ['-profile', 'remote', '-connect']]) {
     assert.deepEqual(tuiArguments(flags, {}, 'http://localhost'), flags);
   }
+});
+
+test('Rust local edits build privately and preserve explicit endpoint and credentials', async t => {
+  const f = await fixture(t);
+  f.environment = { SERVICE_LASSO_TUI_SOURCE: 'local', CUSTOM: 'test' };
+  f.flags = ['--api', 'http://127.0.0.1:12345', '--token-env', 'CUSTOM', '--no-mouse'];
+  await launchSourceTui(f);
+  const build = f.calls.find(c => c.command === 'cargo');
+  assert.equal(build.options.cwd, path.join(f.root, 'local', 'rust'));
+  assert.ok(!build.args.at(-1).includes(sha));
+  assert.equal(f.calls.some(c => c.args.includes('fetch') || c.args.includes('checkout')), false);
+  assert.deepEqual(f.calls.at(-1).args, f.flags);
+});
+test('Rust never silently substitutes the local Core for a Go profile', async t => {
+  const f = await fixture(t);
+  await assert.rejects(launchSourceTui({ ...f, flags: ['--profile=remote'] }), /npm run tui:go/);
+  await assert.rejects(launchSourceTui({ ...f, environment: { SERVICE_LASSO_CONNECTIONS_CONFIG: 'custom' } }), /npm run tui:go/);
+  assert.equal(f.calls.length, 0);
+});
+test('Rust demo and explicit environment targets do not receive an injected API argument', async t => {
+  const f = await fixture(t);
+  await launchSourceTui({ ...f, flags: ['--demo'] });
+  assert.deepEqual(f.calls.at(-1).args, ['--demo']);
+  await launchSourceTui({ ...f, environment: { SERVICE_LASSO_API_URL: 'http://127.0.0.1:17884' } });
+  assert.deepEqual(f.calls.at(-1).args, []);
 });

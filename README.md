@@ -24,10 +24,12 @@ npm run tui        # in a second terminal, same folder
 shows a link to finish a one-time setup in your browser; on the first-run screen,
 use both copy buttons; Continue unlocks after both values are copied and you tick
 "I saved this token". Then `npm run tui` builds the latest official TUI `develop`
-source. On Linux the official source signs in through the existing same-user
+Rust operator from source. On Linux the official source signs in through the existing same-user
 Core session; elsewhere use `--connect` to sign in, or export your
 ordinary operator token as `SERVICE_LASSO_API_TOKEN`. Needs Node.js 22+, Git and
-Go matching the TUI go.mod (currently 1.26.11); `SERVICE_LASSO_TUI_GO` may
+stable Rust with Cargo (edition 2024). The first build can take a while.
+Use `npm run tui:go` for remote OAuth, saved profiles and Go-only operations.
+It needs Go matching the companion go.mod. `SERVICE_LASSO_TUI_GO` may
 name an absolute Go executable. `npm run cli` uses the installed client.
 
 ## Install from a release
@@ -128,7 +130,9 @@ For development, `npm run tui -- <flags>` fetches the official companion TUI
 it under ignored `.operator-tools/live-tui/`. Fetch/build errors stop the launch;
 there is no stale packaged fallback. It discovers this checkout's Core API and
 preserves flags and terminal IO. The canonical official source can use the existing Linux same-user session,
-with a loopback and generation check. Otherwise it adds `--connect` for interactive
+with a loopback and generation check. Rust uses numeric loopback HTTP endpoints
+and tries Core's local identity when no credential is available. Press F6 or run
+`npm run tui -- --connect` for manual setup. Go retains automatic interactive
 sign-in when no environment token is provided. Explicit local source never
 receives that automatic session.
 To work on local TUI edits, set `SERVICE_LASSO_TUI_SOURCE` to the root of that Git

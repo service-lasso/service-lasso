@@ -78,6 +78,7 @@
     "verify:release-governance": "node scripts/validate-release-governance.mjs && node --test tests/release-governance.test.js",
     "cli": "node scripts/source-stack.mjs cli",
     "tui": "node scripts/source-stack.mjs tui",
+    "tui:go": "node scripts/source-stack.mjs tui:go",
     "serve": "npm run build && node --enable-source-maps dist/cli.js serve",
     "stop": "node scripts/source-stack.mjs stop",
     "restart": "node scripts/source-stack.mjs check && npm run build --silent && node scripts/source-stack.mjs restart",
