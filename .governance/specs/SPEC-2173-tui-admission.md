@@ -15,3 +15,7 @@ the exact operator/v2 contract and owned stopped bundle-proof row over HTTP.
 Require both released clients to render that row and their live state, an
 unavailable state on the reserved endpoint, keyboard help and a clean quit
 on the actual terminal. Preserve the separate historical and scoped contracts.
+
+Windows ConPTY may split labels with ANSI styling, cursor controls and physical
+wraps. Match the same required visible text after normalization. Keep stage
+diagnostics closed and distinguish Rust failures without exposing terminal data.

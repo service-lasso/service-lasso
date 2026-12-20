@@ -22,6 +22,7 @@ test('AC-1994 installed provider archives attach to the owning instance and reta
     console.log(JSON.stringify({
       args:process.argv.slice(2), cwd:process.cwd(),
       cli:process.env.SERVICE_LASSO_CORE_URL??null, tui:process.env.SERVICE_LASSO_API_URL??null,
+      client:process.env.SERVICE_LASSO_TUI_CLIENT??null,
       tty:Boolean(process.stdin.isTTY && process.stdout.isTTY),
       input:process.argv.includes('read-stdin') ? readFileSync(0,'utf8').trim() : null,
     }));
@@ -83,12 +84,27 @@ test('AC-1994 installed provider archives attach to the owning instance and reta
     const tui = success(launch(['tui']));
     assert.equal(tui.tui,origin);
     assert.deepEqual(tui.args,[]);
+    assert.equal(tui.client,'rust');
+    assert.equal(actual.client,null);
+    const go = success(launch(['tui','--go']));
+    assert.equal(go.client,null);
+    assert.equal(go.tui,origin);
+    assert.deepEqual(go.args,['--go']);
+    const saved = success(launch(['tui'],{SERVICE_LASSO_API_PROFILE:'work', SERVICE_LASSO_TUI_CLIENT:'rust'}));
+    assert.equal(saved.client,null);
+    assert.equal(saved.tui,null);
+    const demo = success(launch(['tui','--rust','--demo']));
+    assert.deepEqual(demo.args,['--rust','--demo']);
+    assert.equal(demo.tui,null);
     assert.equal(success(launch(['tui','--api=https://remote.example'])).tui,null);
     assert.equal(success(launch(['tui','--profile','work'])).tui,null);
     assert.equal(success(launch(['cli','--connection','work','instance','status'])).cli,null);
     assert.equal(success(launch(['cli','service','init','app','--dry-run'])).cli,null);
     const other = {SERVICE_LASSO_WORKSPACE_ROOT:path.join(tempRoot,'other')};
     assert.deepEqual(success(launch(['tui'],other)).args,['--connect']);
+    for (const selector of ['--rust','--go']) {
+      assert.deepEqual(success(launch(['tui',selector],other)).args,[selector,'--connect']);
+    }
     assert.match(launch(['cli','instance','status'],other).stderr,/No running Core found/);
 
     const sharedProfile = ['--connections', 'shared.json', '--profile', 'work', 'instance', 'status'];

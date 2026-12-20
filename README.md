@@ -139,6 +139,12 @@ To work on local TUI edits, set `SERVICE_LASSO_TUI_SOURCE` to the root of that G
 checkout. That explicit override builds its working tree without fetching or
 changing it. Packaged commands and release pins remain independent.
 
+With a paired @tui release, `service-lasso tui` opens Rust for the detected
+local numeric loopback Core. The provider checks the Rust executable before
+launch. Use `service-lasso tui --go` for the compatibility client or
+`service-lasso tui --rust --demo` for offline exploration after installation.
+Older Go-only provider releases ignore the local Rust preference.
+
 For remote sign-in, use `node dist/cli.js tui --connect`, confirm the HTTPS target,
 then enter the OAuth bearer credential in the masked field. Existing named
 profiles, explicit URLs and environment credentials are also supported.

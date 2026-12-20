@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 import select
 import sys
 import time
@@ -24,10 +25,18 @@ def child_environment(api_url, api_token):
     return environment
 
 
+def terminal_text(text):
+    # ConPTY can split a single logical label across styled physical runs.
+    text = re.sub(r"\x1b\][^\x07]*?(?:\x07|\x1b\\)", "", text)
+    text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", text)
+    return text.replace("\r", "").replace("\n", "")
+
+
 def wait_for(process, text, expected, timeout_seconds):
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
-        if all(value in text for value in expected):
+        visible = terminal_text(text)
+        if all(value in visible for value in expected):
             return True, text
         readable, _, _ = select.select([process], [], [], min(0.1, max(0, deadline - time.monotonic())))
         if readable:
@@ -35,7 +44,8 @@ def wait_for(process, text, expected, timeout_seconds):
                 text += process.read()
             except EOFError:
                 break
-    return all(value in text for value in expected), text
+    visible = terminal_text(text)
+    return all(value in visible for value in expected), text
 
 
 def emit(result):
@@ -99,13 +109,15 @@ def run_case(args, api_url, api_token, rust):
         startup_ok, text = wait_for(process, text, startup_expected, 20)
         if not startup_ok:
             primary_stage = stage
-        if args.mode == "connected" and "Runtime API unavailable" in text:
+        if args.mode == "connected" and "Runtime API unavailable" in terminal_text(text):
             primary_stage = stage
         if primary_stage is None and args.mode == "connected":
             stage = "navigation"
             if not args.stable_ga:
                 process.write("d")
                 time.sleep(0.3)
+            # Capture the help text only after the initial frame.
+            text = ""
             process.write("?")
             navigation_expected = ("Keyboard help", "Esc / ?") if args.stable_ga else ("d dashboard", "esc back")
             if rust:
@@ -138,7 +150,7 @@ def run_case(args, api_url, api_token, rust):
         emit({"ok": False, "stage": "cleanup", "primaryStage": primary_stage or "none"})
         return 1
     if primary_stage is not None:
-        return fail(primary_stage)
+        return fail("rust-" + primary_stage if rust else primary_stage)
     return 0
 
 
