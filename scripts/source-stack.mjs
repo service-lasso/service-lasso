@@ -254,19 +254,20 @@ async function announceWhenReady(child, announce) {
 async function main(action, flags) {
   if (!nodeSupported()) { console.error(messages.node(process.version)); process.exitCode = 1; return; }
   if (action === 'check') return;
-  if (action === 'tui' || action === 'cli') {
+  const isTui = action === 'tui' || action === 'tui:go';
+  if (isTui || action === 'cli') {
     const state = await checkoutState().catch(() => ({ running: false }));
     if (!state.running) { console.error(messages.notRunning); process.exitCode = 1; return; }
     if (!state.ready) { console.error(messages.setup(state.adminUrl)); process.exitCode = 1; return; }
-    if (action === 'tui') {
-      try { await launchSourceTui({ root: repositoryRoot, api: state.url, flags, prepareEnvironment: async (args, env) => {
+    if (isTui) {
+      try { await launchSourceTui({ client: action === 'tui:go' ? 'go' : 'rust', root: repositoryRoot, api: state.url, flags, prepareEnvironment: async (args, env) => {
         const effective = { ...env };
         const core = await loadCore();
         const config = core.config.resolveRuntimeConfig();
         const discover = () => core.registry.discoverRuntimeLane(config);
         const target = await discover();
         const origin = new URL(target.endpoint || 'http://invalid');
-        const explicit = args.some(arg => /^--?(api|profile|connections|connect|help|h|version|V|token-env)(=|$)/.test(arg))
+        const explicit = args.some(arg => /^--?(api|profile|connections|connect|setup|demo|help|h|version|V|token-env)(=|$)/.test(arg))
           || env.SERVICE_LASSO_API_URL || env.SERVICE_LASSO_API_PROFILE || env.SERVICE_LASSO_CONNECTIONS_CONFIG;
         if (explicit) return effective;
         if (target.classification !== 'selected' || !target.selectedGenerationId || origin.protocol !== 'http:'
