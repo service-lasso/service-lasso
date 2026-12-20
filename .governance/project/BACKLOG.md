@@ -1,5 +1,7 @@
 # Backlog
 
+- #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
+
 - #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.
   Five real closed Admin read projections; telemetry remains Core #1973.
 
