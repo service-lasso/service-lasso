@@ -12,6 +12,11 @@ async function fixture(t) {
   const calls = [];
   const invoke = async (command, args, options) => {
     calls.push({ command, args, options });
+    if (command === 'cargo') {
+      const name = 'service-lasso-tui-rs';
+      const executable = path.join(args.at(-1), options.env.CARGO_BUILD_TARGET || '', 'release', name + (process.platform === 'win32' ? '.exe' : ''));
+      return JSON.stringify({ reason: 'compiler-artifact', target: { name, kind: ['bin'] }, executable });
+    }
     if (args.includes('--show-toplevel')) return path.join(root, 'local');
     return args.includes('rev-parse') ? sha : '';
   };
@@ -31,7 +36,7 @@ test('every default launch fetches official develop then builds and runs exact s
   const target = path.join(f.root, '.operator-tools', 'live-tui', 'rust', sha);
   for (const build of builds) {
     assert.equal(path.basename(build.options.cwd), 'rust');
-    assert.deepEqual(build.args, ['build', '--locked', '--release', '--bin', 'service-lasso-tui-rs', '--target-dir', target]);
+    assert.deepEqual(build.args, ['build', '--locked', '--release', '--bin', 'service-lasso-tui-rs', '--message-format=json-render-diagnostics', '--target-dir', target]);
   }
   assert.equal(f.calls.at(-1).command, path.join(target, 'release', 'service-lasso-tui-rs' + (process.platform === 'win32' ? '.exe' : '')));
   assert.deepEqual(f.calls.at(-1).args, ['--api', f.api]);
@@ -118,4 +123,17 @@ test('Rust demo and explicit environment targets do not receive an injected API 
   assert.deepEqual(f.calls.at(-1).args, ['--demo']);
   await launchSourceTui({ ...f, environment: { SERVICE_LASSO_API_URL: 'http://127.0.0.1:17884' } });
   assert.deepEqual(f.calls.at(-1).args, []);
+});
+
+test('Rust runs the reported target-specific artifact and never guesses a stale path', async t => {
+  const f = await fixture(t);
+  f.environment.CARGO_BUILD_TARGET = 'host-triple';
+  await launchSourceTui(f);
+  assert.equal(path.basename(path.dirname(path.dirname(f.calls.at(-1).command))), 'host-triple');
+  let prepared = false;
+  f.prepareEnvironment = () => { prepared = true; };
+  const original = f.invoke;
+  f.invoke = (cmd, args, options) => cmd === 'cargo' ? '{"reason":"build-finished"}' : original(cmd, args, options);
+  await assert.rejects(launchSourceTui(f), /unique Rust TUI executable/);
+  assert.equal(prepared, false);
 });

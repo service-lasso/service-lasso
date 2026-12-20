@@ -9,7 +9,7 @@ export function execute(command, args, options = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, { ...options, stdio: options.capture ? ['ignore', 'pipe', 'inherit'] : 'inherit' });
     let output = '';
-    child.stdout?.on('data', chunk => { output += chunk; });
+    child.stdout?.setEncoding('utf8').on('data', chunk => { output += chunk; });
     const interrupt = () => child.kill('SIGINT');
     const terminate = () => child.kill('SIGTERM');
     process.on('SIGINT', interrupt);
@@ -85,9 +85,18 @@ export async function launchSourceTui({ client = 'rust', root, api, flags, envir
     // Cargo serializes concurrent builds. Never share artifacts with editable sources.
     const target = local ? path.join(invocation, 'target') : path.join(cache, 'rust', commit);
     const name = 'service-lasso-tui-rs';
-    await invoke('cargo', ['build', '--locked', '--release', '--bin', name, '--target-dir', target],
-      { cwd: path.join(source, 'rust'), env: environment });
-    binary = path.join(target, 'release', name + suffix);
+    const output = await invoke('cargo', ['build', '--locked', '--release', '--bin', name,
+      '--message-format=json-render-diagnostics', '--target-dir', target],
+      { cwd: path.join(source, 'rust'), env: environment, capture: true });
+    // Cargo configuration may insert a target triple. Never guess a cached executable.
+    const artifacts = output.split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line))
+      .filter(item => item.reason === 'compiler-artifact' && item.target?.name === name
+        && item.target.kind?.includes('bin') && item.executable);
+    binary = artifacts[0]?.executable;
+    if (artifacts.length !== 1 || !binary.startsWith(target + path.sep)
+        || path.normalize(binary) !== binary || path.basename(binary) !== name + suffix) {
+      throw new Error('Cargo did not report a unique Rust TUI executable inside the build directory.');
+    }
   }
   const launchEnvironment = !local && prepareEnvironment ? await prepareEnvironment(flags, environment) : environment;
   const argumentsFor = client === 'go' ? tuiArguments : rustArguments;
