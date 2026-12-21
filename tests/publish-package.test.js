@@ -1,14 +1,16 @@
 import test from "node:test";
+import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, mkdtemp, writeFile } from "node:fs/promises";
 import {
   createTemporaryOutputRoot,
   stagePublishedPackage,
-  verifyPublishedPackage,
+  verifyOrdinaryPackedPayload,
 } from "../scripts/publish-package-lib.mjs";
-import { createOperatorToolReleaseResponseFixture } from "./fixtures/operator-tool-release-response.mjs";
+import os from "node:os";
+import { runCommand, runNpmCommand } from "../scripts/release-artifact-lib.mjs";
 
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -17,14 +19,13 @@ const repoRoot = path.resolve(
 
 test("publishable core package can be staged and consumed by a temp project", async () => {
   const outputRoot = await createTemporaryOutputRoot("service-lasso-package-");
-  const operatorToolFixture = await createOperatorToolReleaseResponseFixture();
+  const consumerRoot = await mkdtemp(path.join(os.tmpdir(), "npm-catalog-test-"));
 
   try {
     const staged = await stagePublishedPackage({
       repoRoot,
       outputRoot,
       releaseMetadataToken: "test-release-metadata-token",
-      testOnlyOperatorToolFixture: operatorToolFixture,
     });
 
     assert.match(staged.artifactName, /^service-lasso-package-[0-9A-Za-z.-]+$/);
@@ -41,8 +42,11 @@ test("publishable core package can be staged and consumed by a temp project", as
     );
     assert.equal(stagedPackageJson.publishConfig.access, "public");
     assert.ok(stagedPackageJson.files.includes("sbom.cdx.json"));
-    assert.ok(stagedPackageJson.files.includes("operator-tools"));
-    assert.equal(staged.manifest.operatorToolsManifest, "operator-tools/manifest.json");
+    assert.ok(!stagedPackageJson.files.includes("operator-tools"));
+    assert.ok(stagedPackageJson.files.includes("services/@cli/service.json"));
+    assert.ok(stagedPackageJson.files.includes("services/@tui/service.json"));
+    assert.equal(staged.manifest.operatorToolsManifest, undefined);
+    assert.equal(staged.manifest.operatorCatalog, "services");
 
     const sbom = JSON.parse(
       await readFile(path.join(staged.artifactRoot, "sbom.cdx.json"), "utf8"),
@@ -53,21 +57,64 @@ test("publishable core package can be staged and consumed by a temp project", as
     assert.equal(sbom.metadata.component.version, stagedPackageJson.version);
     assert.ok(sbom.components.length > 0);
 
-    const verified = await verifyPublishedPackage({
-      repoRoot,
-      artifactRoot: staged.artifactRoot,
-      packageArchivePath: staged.packageArchivePath,
-      bootPort: 18192,
-    });
-
-    assert.equal(verified.artifactName, staged.artifactName);
-    assert.equal(verified.summary.ok, true);
-    assert.deepEqual(verified.summary.operatorTools, [
-      { command: "service-lassoctl", status: "available", receiptKind: "protected-immutable" },
-      { command: "service-lasso-tui", status: "available", receiptKind: "protected-immutable" },
-    ]);
-    assert.match(verified.summary.url, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const measured = await verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath: staged.packageArchivePath });
+    assert.equal(measured.catalogEntries, 2);
+    assert.ok(measured.packedBytes < 20 * 1024 * 1024);
+    await writeFile(path.join(consumerRoot, "package.json"), JSON.stringify({ private: true, type: "module" }));
+    await runNpmCommand(["install", "--no-audit", "--no-fund", staged.packageArchivePath], { cwd: consumerRoot });
+    const executable = path.join(consumerRoot, "node_modules", "@service-lasso", "service-lasso", "cli.js");
+    const version = await runCommand(process.execPath, [executable, "--version"], { cwd: consumerRoot });
+    assert.equal(version.stdout.trim(), stagedPackageJson.version);
+    for (const id of ["@cli", "@tui"]) {
+      assert.deepEqual(await readFile(path.join(consumerRoot, "node_modules", "@service-lasso", "service-lasso", "services", id, "service.json")), await readFile(path.join(repoRoot, "services", id, "service.json")));
+    }
+    const env = { ...process.env,
+      SERVICE_LASSO_INSTANCE_REGISTRY_PATH: path.join(consumerRoot, "instances.json"),
+      SERVICE_LASSO_HOST_PORT_REGISTRY_PATH: path.join(consumerRoot, "ports.json"),
+    };
+    delete env.SERVICE_LASSO_SERVICES_ROOT;
+    delete env.SERVICE_LASSO_WORKSPACE_ROOT;
+    const run = args => runCommand(process.execPath, [executable, ...args], { cwd: consumerRoot, env, timeout: 30_000 });
+    await run(["--help"]);
+    await assert.rejects(readFile(path.join(consumerRoot, "services/@cli/service.json")), { code: "ENOENT" });
+    const customRoot = path.join(consumerRoot, "custom");
+    await assert.rejects(run(["start", "--services-root", customRoot]), /servicesRoot does not exist/);
+    await assert.rejects(readFile(path.join(customRoot, "@cli/service.json")), { code: "ENOENT" });
+    const children = [];
+    async function start(action) {
+      const child = spawn(process.execPath, [executable, action, "--port-policy", "automatic"], { cwd: consumerRoot, env, stdio: ["ignore", "pipe", "pipe"] });
+      const closed = new Promise(resolve => child.once("close", resolve));
+      children.push({ child, closed });
+      return await new Promise((resolve, reject) => {
+        let output = "";
+        const timeout = setTimeout(() => reject(new Error("installed lifecycle startup timeout: " + output)), 30_000);
+        const fail = code => { clearTimeout(timeout); reject(new Error(`installed lifecycle exited ${code}: ${output}`)); };
+        child.once("exit", fail);
+        child.once("error", reject);
+        child.stderr.on("data", chunk => { output += chunk; });
+        child.stdout.on("data", chunk => {
+          output += chunk;
+          const match = /- api: (http:\/\/[^\s]+)/.exec(output);
+          if (match) { clearTimeout(timeout); child.removeListener("exit", fail); resolve(match[1]); }
+        });
+      });
+    }
+    try {
+      const origin = await start("start");
+      const health = await (await fetch(origin + "/api/health")).json();
+      assert.equal(health.api.version, stagedPackageJson.version);
+      for (const id of ["@cli", "@tui"]) {
+        assert.deepEqual(await readFile(path.join(consumerRoot, "services", id, "service.json")), await readFile(path.join(repoRoot, "services", id, "service.json")));
+        await assert.rejects(readFile(path.join(consumerRoot, "services", id, ".state", "install.json")), { code: "ENOENT" });
+      }
+      const restarted = await start("restart");
+      assert.equal((await fetch(restarted + "/api/health")).ok, true);
+      await run(["stop"]);
+    } finally {
+      for (const { child, closed } of children) { child.kill("SIGTERM"); await closed; }
+    }
   } finally {
     await rm(outputRoot, { recursive: true, force: true });
+    await rm(consumerRoot, { recursive: true, force: true });
   }
 });

@@ -36,7 +36,34 @@ CLI use from an installed package:
 npx service-lasso start --services-root ./services --workspace-root ./workspace --port 18090
 ```
 
-The npm package provides the runtime and CLI. Your app still provides its own `services/` manifests and workspace location.
+Ordinary npm packages include Core and the pinned `@cli` and `@tui` provider
+metadata. They contain no operator archives, including the portable CLI.
+For a fresh local installation, run:
+
+```powershell
+npx service-lasso start
+# In a second terminal in the same folder:
+npx service-lasso cli instance status --json
+npx service-lasso tui
+```
+
+The installed CLI adds missing provider metadata to the default `./services`
+root without replacing existing definitions or state. Core startup does not
+download or start operator clients. The first plain client invocation against
+the running Core acquires and verifies its pinned release through the existing
+provider lifecycle; later invocations reuse it. First preparation needs internet
+access. Help/version do not trigger preparation; use them after preparation.
+
+With only these two providers, installed npm `start`/`restart` runs Core without
+the starter baseline. An existing starter catalog retains normal baseline
+startup. Explicit `--services-root`, `SERVICE_LASSO_SERVICES_ROOT`, source
+checkouts and programmatic SDK usage retain their existing behavior: supply your
+own service catalog. Custom roots and existing local operator state are preserved.
+
+Package staging checks the actual packed catalog and rejects operator archives,
+missing or altered provider metadata, and payloads above 20 MiB compressed or
+80 MiB unpacked before publication. Protected/scoped packages retain their
+separate payload and qualification contracts.
 
 ## CLI
 

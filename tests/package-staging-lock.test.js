@@ -17,18 +17,10 @@ async function assertPackedOperatorTools(result, fixture, snapshotRoot) {
   assert.equal(archive.isFile(), true);
   await mkdir(snapshotRoot, { recursive: true });
   await tar.extract({ file: result.packageArchivePath, cwd: snapshotRoot });
-  const extractedRoot = path.join(snapshotRoot, "package", "operator-tools");
-  const manifest = JSON.parse(await readFile(path.join(extractedRoot, "manifest.json"), "utf8"));
-  assert.equal(manifest.schemaVersion, "service-lasso.operator-tools.v2");
-  assert.equal(manifest.tools.length, 2);
-  const cli = manifest.tools.find((tool) => tool.command === "service-lassoctl");
-  const tui = manifest.tools.find((tool) => tool.command === "service-lasso-tui");
-  assert.equal(createHash("sha256").update(await readFile(path.join(snapshotRoot, "package", cli.assets[0].relativePath))).digest("hex"), cli.assets[0].sha256);
-  for (const asset of tui.assets) {
-    const retained = await readFile(path.join(snapshotRoot, "package", asset.relativePath));
-    assert.equal(createHash("sha256").update(retained).digest("hex"), asset.sha256);
+  for (const id of ["@cli", "@tui"]) {
+    assert.deepEqual(await readFile(path.join(snapshotRoot, "package", "services", id, "service.json")), await readFile(path.join(repoRoot, "services", id, "service.json")));
   }
-  assert.equal(await readFile(path.join(snapshotRoot, "package", tui.checksumManifest.relativePath), "utf8"), fixture.release.assets.map((asset) => `${asset.sha256}  ${asset.name}`).join("\n") + "\n");
+  await assert.rejects(stat(path.join(snapshotRoot, "package", "operator-tools")), { code: "ENOENT" });
 }
 
 test("package staging serializes concurrent production staging calls that share an output root", async () => {

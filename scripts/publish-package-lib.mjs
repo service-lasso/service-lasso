@@ -12,6 +12,9 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
 import { assertScope } from "./ga-platform-scope-lib.mjs";
+import * as tar from "tar";
+import { createReadStream } from "node:fs";
+import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { getNpmCommand } from "./npm-command-lib.mjs";
 import {
@@ -29,6 +32,8 @@ import {
 import {
   consumeReleaseMetadataToken,
   stageOperatorTools,
+  assertStableProviderPins,
+  CURRENT_TUI_RELEASE,
   verifyRetainedOperatorTools,
 } from "./operator-tool-packaging-lib.mjs";
 
@@ -127,7 +132,7 @@ export async function withPackageStageLock(outputRoot, callback, resourceObserva
   }
 }
 
-function buildPublishedPackageJson(version, rootPackageJson) {
+function buildPublishedPackageJson(version, rootPackageJson, scoped) {
   return {
     name: "@service-lasso/service-lasso",
     version,
@@ -153,7 +158,7 @@ function buildPublishedPackageJson(version, rootPackageJson) {
       "cli.js",
       "publish-artifact.json",
       "sbom.cdx.json",
-      "operator-tools",
+      ...(scoped ? ["operator-tools"] : ["services/@cli/service.json", "services/@tui/service.json"]),
     ],
     engines: {
       node: ">=22",
@@ -182,9 +187,9 @@ async function copyPublishPath(repoRoot, artifactRoot, relativePath) {
   await cp(sourcePath, targetPath, { recursive: true });
 }
 
-async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorTools }) {
+async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorTools, scoped }) {
   const rootPackageJson = await readRootPackageJson(repoRoot);
-  const packageJson = buildPublishedPackageJson(version, rootPackageJson);
+  const packageJson = buildPublishedPackageJson(version, rootPackageJson, scoped);
   const manifest = {
     artifactName: getPublishedPackageArtifactName(version),
     packageName: packageJson.name,
@@ -202,7 +207,7 @@ async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorT
       "package.json",
       "publish-artifact.json",
       "sbom.cdx.json",
-      "operator-tools",
+      ...(scoped ? ["operator-tools"] : ["services/@cli/service.json", "services/@tui/service.json"]),
     ],
     entrypoints: {
       library: "index.js",
@@ -210,10 +215,15 @@ async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorT
       runtime: "dist/index.js",
     },
     operatorToolsManifest: operatorTools ? "operator-tools/manifest.json" : undefined,
-    notes: [
+    operatorCatalog: scoped ? undefined : "services",
+    notes: scoped ? [
       "This payload is self-contained and publishable to the public npm registry.",
       "Consumers must still provide servicesRoot and workspaceRoot at runtime.",
       "This does not bundle services, workspace data, or the starter repos.",
+    ] : [
+      "This payload is self-contained and publishable to the public npm registry.",
+      "Default installed npm startup discovers the shipped pinned operator providers.",
+      "Operator archives are acquired through Core providers; no workspace data or starter repos are bundled.",
     ],
   };
 
@@ -287,6 +297,120 @@ async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorT
   return manifest;
 }
 
+export const ORDINARY_NPM_MAX_PACKED_BYTES = 20 * 1024 * 1024;
+export const ORDINARY_NPM_MAX_UNPACKED_BYTES = 80 * 1024 * 1024;
+
+export async function verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath }) {
+  const packedBytes = (await stat(packageArchivePath)).size;
+  if (packedBytes > ORDINARY_NPM_MAX_PACKED_BYTES) throw new Error("ordinary npm packed-size limit exceeded");
+  const catalog = new Map();
+  let unpackedBytes = 0;
+  let failure;
+  const seen = new Set();
+  for await (const entry of tar.entries(createReadStream(packageArchivePath))) {
+    const name = entry.path;
+    if (seen.has(name)) failure = new Error("ordinary npm duplicate packed entry");
+    seen.add(name);
+    unpackedBytes += entry.size;
+    if (unpackedBytes > ORDINARY_NPM_MAX_UNPACKED_BYTES) throw new Error("ordinary npm unpacked-size limit exceeded");
+    if (!name.startsWith("package/") || name.split("/").includes("..") ||
+        !["File", "Directory"].includes(entry.type) || name.startsWith("package/operator-tools/") ||
+        /\.(?:zip|tgz|tar|tar\.gz)$/i.test(name)) failure = new Error(`ordinary npm forbidden packed payload: ${name}`);
+    if (name.startsWith("package/services/") && entry.type !== "Directory") {
+      if (!["package/services/@cli/service.json", "package/services/@tui/service.json"].includes(name)) {
+        failure = new Error(`ordinary npm unexpected catalog payload: ${name}`);
+      } else {
+        if (entry.size > 128 * 1024) throw new Error("ordinary npm catalog metadata is too large");
+        catalog.set(name, Buffer.from(await entry.bytes()));
+      }
+    }
+  }
+  if (failure) throw failure;
+  if (unpackedBytes > ORDINARY_NPM_MAX_UNPACKED_BYTES) throw new Error("ordinary npm unpacked-size limit exceeded");
+  for (const name of ["LICENSE", "README.md", "dist/index.js", "dist/cli.js", "index.js", "index.d.ts", "cli.js", "package.json", "publish-artifact.json", "sbom.cdx.json"]) {
+    if (!seen.has(`package/${name}`)) throw new Error(`ordinary npm missing required packed file: ${name}`);
+  }
+  await assertStableProviderPins(repoRoot);
+  for (const id of ["@cli", "@tui"]) {
+    const expected = await readFile(path.join(repoRoot, "services", id, "service.json"));
+    if (!catalog.get(`package/services/${id}/service.json`)?.equals(expected)) throw new Error(`ordinary npm missing or altered ${id} catalog metadata`);
+  }
+  return { packedBytes, unpackedBytes, catalogEntries: catalog.size };
+}
+
+async function verifyOrdinaryPublishedPackage({ repoRoot, stagedRoot, stagedArchivePath, resolvedVersion, artifactName, bootPort }) {
+  const payload = await verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath: stagedArchivePath });
+  const consumerRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-catalog-consumer-"));
+  const env = { ...process.env, HOME: path.join(consumerRoot, "home"), USERPROFILE: path.join(consumerRoot, "home"),
+    SERVICE_LASSO_INSTANCE_REGISTRY_PATH: path.join(consumerRoot, "instances.json"),
+    SERVICE_LASSO_HOST_PORT_REGISTRY_PATH: path.join(consumerRoot, "ports.json") };
+  for (const key of ["SERVICE_LASSO_SERVICES_ROOT", "SERVICE_LASSO_WORKSPACE_ROOT", "SERVICE_LASSO_CORE_URL", "SERVICE_LASSO_API_URL", "SERVICE_LASSO_CONNECTIONS_CONFIG", "SERVICE_LASSO_API_PROFILE", "SERVICE_LASSO_CONNECTION", "SERVICE_LASSO_API_TOKEN", "SERVICE_LASSO_CORE_TOKEN"]) delete env[key];
+  const cli = path.join(consumerRoot, "node_modules", "@service-lasso", "service-lasso", "cli.js");
+  const execute = args => runCommand(process.execPath, [cli, ...args], { cwd: consumerRoot, env, timeout: 180_000 });
+  let child;
+  let stopped;
+  try {
+    await mkdir(env.HOME);
+    await writeFile(path.join(consumerRoot, "package.json"), JSON.stringify({ name: "isolated-catalog-consumer", private: true, type: "module" }));
+    await runNpmCommand(["install", "--no-audit", "--no-fund", stagedArchivePath], { cwd: consumerRoot, env });
+    const version = await execute(["--version"]);
+    if (version.stdout.trim() !== resolvedVersion) throw new Error("ordinary installed Core version differs");
+    child = spawn(process.execPath, [cli, "serve", "--noautostart", "--port", String(bootPort), "--port-policy", "automatic"], { cwd: consumerRoot, env, stdio: ["ignore", "pipe", "pipe"] });
+    stopped = new Promise(resolve => child.once("close", resolve));
+    const origin = await new Promise((resolve, reject) => {
+      let output = "";
+      const timeout = setTimeout(() => reject(new Error("ordinary npm Core startup timed out")), 30_000);
+      const failed = code => { clearTimeout(timeout); reject(new Error(`ordinary npm Core exited ${code}: ${output}`)); };
+      child.once("error", error => { clearTimeout(timeout); reject(error); });
+      child.once("exit", failed);
+      child.stderr.on("data", chunk => { output += chunk; });
+      child.stdout.on("data", chunk => {
+        output += chunk;
+        const match = /- api: (http:\/\/[^\s]+)/.exec(output);
+        if (match) { clearTimeout(timeout); child.removeListener("exit", failed); resolve(match[1]); }
+      });
+    });
+    const first = await execute(["cli", "instance", "status", "--json"]);
+    if (!first.stderr.includes("Getting the CLI ready")) throw new Error("ordinary fresh CLI did not acquire through its provider");
+    const connected = JSON.parse(first.stdout);
+    if (connected.api?.version !== resolvedVersion) throw new Error("ordinary acquired CLI connected JSON version differs");
+    for (const [args, expected] of [
+      [["cli", "--core-url", "http://127.0.0.1:1", "instance", "status", "--json"], "core_unreachable"],
+      [["cli", "--core-url", origin, "operator", "run", "missing-service", "service_start", "--json"], "confirmation_required"],
+    ]) {
+      let denied = false;
+      try { await execute(args); } catch (error) { denied = error.message.includes(expected) && error.message.includes("exit code 1"); }
+      if (!denied) throw new Error(`ordinary acquired CLI missing safe denial: ${expected}`);
+    }
+    const reused = await execute(["cli", "instance", "status", "--json"]);
+    if (reused.stderr.includes("Getting the CLI ready")) throw new Error("ordinary CLI failed installed reuse");
+    // A non-interactive terminal may reject TUI entry after preparation. The
+    // following exact native version is the required executable success proof.
+    let tui;
+    try { tui = await execute(["tui", "--api", "http://127.0.0.1:1"]); }
+    catch (error) { tui = { stderr: error.message }; }
+    if (!tui.stderr.includes("Getting the TUI ready")) throw new Error("ordinary fresh TUI did not acquire through its provider");
+    const cliVersion = await execute(["cli", "--version"]);
+    const tuiVersion = await execute(["tui", "--version"]);
+    if (!tuiVersion.stdout.includes(CURRENT_TUI_RELEASE.targetCommit)) throw new Error("ordinary acquired TUI full source commit differs");
+    for (const id of ["@cli", "@tui"]) {
+      const source = JSON.parse(await readFile(path.join(repoRoot, "services", id, "service.json"), "utf8"));
+      const actual = id === "@cli" ? cliVersion.stdout : tuiVersion.stdout;
+      if (!actual.includes(source.version)) throw new Error(`ordinary acquired ${id} version differs`);
+      const expected = await readFile(path.join(repoRoot, "services", id, "service.json"));
+      if (!(await readFile(path.join(consumerRoot, "services", id, "service.json"))).equals(expected)) throw new Error("ordinary installed catalog differs");
+    }
+    return { artifactName, stagedRoot, stagedArchivePath, summary: { ok: true, url: origin, version: resolvedVersion,
+      cliVersion: version.stdout.trim(), acquiredVersions: { cli: cliVersion.stdout.trim(), tui: tuiVersion.stdout.trim() }, payload, operatorTools: ["service-lassoctl", "service-lasso-tui"].map(command => ({ command, status: "acquired", receiptKind: "pinned-provider" })) } };
+  } finally {
+    if (child) {
+      child.kill("SIGTERM");
+      await stopped;
+    }
+    await rm(consumerRoot, { recursive: true, force: true });
+  }
+}
+
 export async function stagePublishedPackage({
   repoRoot,
   outputRoot = path.join(repoRoot, "artifacts", "npm"),
@@ -319,20 +443,29 @@ export async function stagePublishedPackage({
         await copyPublishPath(repoRoot, artifactRoot, relativePath);
       }
 
-      await stageOperatorTools({
-        repoRoot,
-        artifactRoot,
-        releaseMetadataToken: metadataToken,
-        ...testOnlyOperatorToolFixture,
-        ...(scope ? { scope } : {}),
-      });
-      await verifyRetainedOperatorTools({ artifactRoot });
+      if (scope) {
+        await stageOperatorTools({
+          repoRoot,
+          artifactRoot,
+          releaseMetadataToken: metadataToken,
+          ...testOnlyOperatorToolFixture,
+          scope,
+        });
+        await verifyRetainedOperatorTools({ artifactRoot });
+
+      } else {
+        await assertStableProviderPins(repoRoot);
+        for (const id of ["@cli", "@tui"]) {
+          await copyPublishPath(repoRoot, artifactRoot, `services/${id}/service.json`);
+        }
+      }
 
       const manifest = await writePublishScaffold({
           repoRoot,
         artifactRoot,
         version: resolvedVersion,
-        operatorTools: true,
+        operatorTools: Boolean(scope),
+        scoped: Boolean(scope),
       });
 
       await writeArtifactSBOM({
@@ -360,6 +493,7 @@ export async function stagePublishedPackage({
 
       const packageArchivePath = path.join(artifactRoot, packageArchiveName);
       await stat(packageArchivePath);
+      if (!scope) await verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath });
 
       return {
         artifactName,
@@ -391,6 +525,8 @@ export async function verifyPublishedPackage({
       stagedRoot,
       "service-lasso-service-lasso-" + resolvedVersion + ".tgz",
     );
+
+  if (!scope) return verifyOrdinaryPublishedPackage({ repoRoot, stagedRoot, stagedArchivePath, resolvedVersion, artifactName, bootPort });
 
   await stat(path.join(stagedRoot, "package.json"));
   await stat(path.join(stagedRoot, "publish-artifact.json"));

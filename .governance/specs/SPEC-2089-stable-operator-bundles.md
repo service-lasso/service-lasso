@@ -11,16 +11,16 @@ receipt is distribution authority only; it never qualifies protected candidates.
 
 ## Requirements
 
-- GA-2089-1: Ordinary Core archive/npm staging uses source-owned exact immutable
+- GA-2089-1: Ordinary Core archive/npm provider metadata uses source-owned exact immutable
   non-draft, non-prerelease publication pins: repository, tag, full source commit,
   release ID and complete asset IDs, sizes and SHA-256. Verify the Git tag and
-  public release readback before accepting bytes; never acquire source builds.
-- GA-2089-2: Retain every platform archive, the CLI Node22 portable archive,
+  public release readback through the existing provider mechanism before accepting acquired bytes; never acquire source builds.
+- GA-2089-2: Ordinary npm/GitHub payloads carry only pinned @cli/@tui service.json catalog entries and acquire archives using the existing verified provider lifecycle (SPEC-2177 AC-2177-1..5 and SPEC-2178 AC-2178-1..3). Protected/scoped and historical payloads retain every platform archive, the CLI Node22 portable archive,
   SHA256SUMS.txt and service.json. Verify downloaded and retained byte digests,
   exact checksum inventory, canonical regular contained paths and closed receipt.
   Stable provider tag and local platform archive/digest must match Core services.
-- GA-2089-3: Actual clean Core archive consumers prove bundled native CLI/TUI
-  --version, exact TUI full source SHA, portable CLI version, connected CLI read,
+- GA-2089-3: Actual clean ordinary Core archive/npm consumers prove acquired native CLI/TUI
+  --version, exact TUI full source SHA, connected CLI read,
   safe unreachable error and explicit confirmation denial, and attached TUI
   unavailable/connected/help/quit. Keep native OS coverage and security guards.
 - GA-2089-4: Historical mutable receipts remain historical; stable receipts are
@@ -38,5 +38,5 @@ consumer proofs. Pin mismatch fails staging before download.
 ## Proof
 
 Targeted stable receipt/adversarial tests, existing historical/protected suites,
-ordinary release/npm consumer checks and actual extracted Linux bundled clients;
+ordinary release/npm consumer checks and actual acquired Linux clients;
 required CI and native Linux/macOS/Windows terminal lanes remain applicable.
