@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { extractPlatformReleaseArchive, runCommand, stageReleaseArtifact } from "./release-artifact-lib.mjs";
-import { verifyRetainedOperatorTools } from "./operator-tool-packaging-lib.mjs";
+import { extractPlatformReleaseArchive, installCatalogOperator, runCommand, stageReleaseArtifact } from "./release-artifact-lib.mjs";
 import { createOwnedUnavailableEndpoint } from "./operator-tui-conpty-endpoint.mjs";
 
 import { createGaProbeCatalog, verifyGaProbeCatalog, isolateGaProbeRegistries } from "./operator-tool-ga-probe.mjs";
@@ -21,7 +20,6 @@ if (!architecture) throw new Error(`unsupported TUI qualification architecture: 
 const platform = process.platform === "darwin" ? `darwin-${architecture}` : "linux-amd64";
 const tempRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-tui-pty-"));
 const outputRoot = path.join(tempRoot, "artifacts");
-const extractRoot = path.join(tempRoot, "tui");
 let extractedCoreArchive;
 const pythonProbe = path.join(tempRoot, "tui-pty-probe.py");
 let apiServer;
@@ -37,18 +35,9 @@ try {
   if (!coreArchive) throw new Error(`missing ${process.platform} Core release archive`);
   extractedCoreArchive = await extractPlatformReleaseArchive({ archivePath: coreArchive.archivePath, artifactName: staged.artifactName, platform: process.platform });
   const extractedCoreRoot = extractedCoreArchive.extractedRoot;
-  const verifiedOperatorTools = await verifyRetainedOperatorTools({ artifactRoot: extractedCoreRoot });
-  const operatorTools = verifiedOperatorTools.manifest;
-  const tui = operatorTools.tools.find((tool) => tool.command === "service-lasso-tui" && tool.status === "available");
-  const asset = tui?.assets?.find((candidate) => candidate.platform === platform);
-  if (!asset || !/^[A-Za-z0-9._-]+\.tar\.gz$/u.test(asset.name) || !/^[a-f0-9]{64}$/u.test(asset.sha256)) throw new Error(`missing exact ${platform} TUI archive in staged Core artifact`);
-  const stableGa = tui.receiptKind === "stable-ga";
-  const archivePath = path.join(extractedCoreRoot, asset.relativePath);
-  await mkdir(extractRoot, { recursive: true });
-  await runCommand("tar", ["-xzf", archivePath, "-C", extractRoot]);
-  const files = await readdir(extractRoot, { recursive: true });
-  const executable = files.find((entry) => entry === "service-lasso-tui");
-  if (!executable) throw new Error("TUI archive did not contain its expected executable");
+  const installedTui = await installCatalogOperator({ artifactRoot: extractedCoreRoot, id: "@tui" });
+  const stableGa = true;
+  const tuiExecutable = installedTui.executable;
   const connectedToken = randomBytes(32).toString("base64url");
   const unavailableToken = randomBytes(32).toString("base64url");
   unavailableEndpoint = await createOwnedUnavailableEndpoint();
@@ -168,7 +157,7 @@ if stable_ga:
     run_case("rust_connected", True, True)
 print(json.dumps({"ok": True, "platform": sys.argv[2], "safeStartup": "unavailable", "connectedDashboard": "rendered", "navigation": "help", "exit": "q"}))
 `, "utf8");
-  const probe = await runCommand("python3", [pythonProbe, path.join(extractRoot, executable), platform, apiServer.url, unavailableEndpoint.url, tempRoot, stableGa ? "stable-ga" : "historical"], { env: { PATH: process.env.PATH, SERVICE_LASSO_PTY_CONNECTED_TOKEN: connectedToken, SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN: unavailableToken } });
+  const probe = await runCommand("python3", [pythonProbe, tuiExecutable, platform, apiServer.url, unavailableEndpoint.url, tempRoot, stableGa ? "stable-ga" : "historical"], { env: { PATH: process.env.PATH, SERVICE_LASSO_PTY_CONNECTED_TOKEN: connectedToken, SERVICE_LASSO_PTY_UNAVAILABLE_TOKEN: unavailableToken } });
   const result = JSON.parse(probe.stdout.trim());
   if (!result?.ok) throw new Error("PTY probe did not report success");
   console.log(JSON.stringify({ ...result, evidence: "direct-pty", artifact: staged.artifactName, ...(catalogProof ? { catalogProof } : {}) }));
