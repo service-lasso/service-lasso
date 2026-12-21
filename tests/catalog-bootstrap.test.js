@@ -50,4 +50,9 @@ test('AC-2177-2 altered scaffold cannot opt in; linked destination directories a
   await symlink(outside, target, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(bootstrap(target), /real directory/);
   await assert.rejects(readFile(path.join(outside, '@cli/service.json')), { code: 'ENOENT' });
+  await rm(target);
+  await mkdir(target);
+  await symlink(outside, path.join(target, '@cli'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(bootstrap(target), /real directory/);
+  await assert.rejects(readFile(path.join(outside, 'service.json')), { code: 'ENOENT' });
 });

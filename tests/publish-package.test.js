@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFile, rm, mkdtemp, writeFile } from "node:fs/promises";
+import { readFile, rm, mkdtemp, writeFile, mkdir, copyFile } from "node:fs/promises";
 import {
   createTemporaryOutputRoot,
   stagePublishedPackage,
@@ -87,13 +87,13 @@ test("publishable core package can be staged and consumed by a temp project", as
       children.push({ child, closed });
       return await new Promise((resolve, reject) => {
         let output = "";
-        const timeout = setTimeout(() => reject(new Error("installed lifecycle startup timeout: " + output)), 30_000);
-        const fail = code => { clearTimeout(timeout); reject(new Error(`installed lifecycle exited ${code}: ${output}`)); };
+        const timeout = setTimeout(() => reject(new Error("installed lifecycle startup timeout")), 30_000);
+        const fail = code => { clearTimeout(timeout); reject(new Error(`installed lifecycle exited ${code} before readiness`)); };
         child.once("exit", fail);
         child.once("error", reject);
-        child.stderr.on("data", chunk => { output += chunk; });
+        child.stderr.resume();
         child.stdout.on("data", chunk => {
-          output += chunk;
+          output = (output + chunk).slice(-4096);
           const match = /- api: (http:\/\/[^\s]+)/.exec(output);
           if (match) { clearTimeout(timeout); child.removeListener("exit", fail); resolve(match[1]); }
         });
@@ -110,8 +110,18 @@ test("publishable core package can be staged and consumed by a temp project", as
       const restarted = await start("restart");
       assert.equal((await fetch(restarted + "/api/health")).ok, true);
       await run(["stop"]);
+      await mkdir(path.join(consumerRoot, "services", "@archive"), { recursive: true });
+      await copyFile(path.join(repoRoot, "services", "@archive", "service.json"), path.join(consumerRoot, "services", "@archive", "service.json"));
+      await assert.rejects(run(["start"]), /Baseline bootstrap requires service/);
     } finally {
-      for (const { child, closed } of children) { child.kill("SIGTERM"); await closed; }
+      for (const { child, closed } of children) {
+        child.kill("SIGTERM");
+        const force = setTimeout(() => child.kill("SIGKILL"), 5000);
+        let deadline;
+        try {
+          await Promise.race([closed, new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error("installed lifecycle child failed to close")), 10_000); })]);
+        } finally { clearTimeout(force); clearTimeout(deadline); }
+      }
     }
   } finally {
     await rm(outputRoot, { recursive: true, force: true });

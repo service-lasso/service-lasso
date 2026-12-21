@@ -313,7 +313,7 @@ export async function verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath
     seen.add(name);
     unpackedBytes += entry.size;
     if (unpackedBytes > ORDINARY_NPM_MAX_UNPACKED_BYTES) throw new Error("ordinary npm unpacked-size limit exceeded");
-    if (!name.startsWith("package/") || name.split("/").includes("..") ||
+    if (!name.startsWith("package/") || name.includes("\\") || name.split("/").includes("..") ||
         !["File", "Directory"].includes(entry.type) || name.startsWith("package/operator-tools/") ||
         /\.(?:zip|tgz|tar|tar\.gz)$/i.test(name)) failure = new Error(`ordinary npm forbidden packed payload: ${name}`);
     if (name.startsWith("package/services/") && entry.type !== "Directory") {
@@ -360,12 +360,12 @@ async function verifyOrdinaryPublishedPackage({ repoRoot, stagedRoot, stagedArch
     const origin = await new Promise((resolve, reject) => {
       let output = "";
       const timeout = setTimeout(() => reject(new Error("ordinary npm Core startup timed out")), 30_000);
-      const failed = code => { clearTimeout(timeout); reject(new Error(`ordinary npm Core exited ${code}: ${output}`)); };
+      const failed = code => { clearTimeout(timeout); reject(new Error(`ordinary npm Core exited ${code} before readiness`)); };
       child.once("error", error => { clearTimeout(timeout); reject(error); });
       child.once("exit", failed);
-      child.stderr.on("data", chunk => { output += chunk; });
+      child.stderr.resume();
       child.stdout.on("data", chunk => {
-        output += chunk;
+        output = (output + chunk).slice(-4096);
         const match = /- api: (http:\/\/[^\s]+)/.exec(output);
         if (match) { clearTimeout(timeout); child.removeListener("exit", failed); resolve(match[1]); }
       });
@@ -405,7 +405,13 @@ async function verifyOrdinaryPublishedPackage({ repoRoot, stagedRoot, stagedArch
   } finally {
     if (child) {
       child.kill("SIGTERM");
-      await stopped;
+      const force = setTimeout(() => child.kill("SIGKILL"), 10_000);
+      let deadline;
+      try {
+        await Promise.race([stopped, new Promise((_, reject) => {
+          deadline = setTimeout(() => reject(new Error("ordinary npm Core did not close after forced shutdown")), 15_000);
+        })]);
+      } finally { clearTimeout(force); clearTimeout(deadline); }
     }
     await rm(consumerRoot, { recursive: true, force: true });
   }
