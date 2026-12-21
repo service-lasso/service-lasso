@@ -686,6 +686,7 @@ export async function stageBundledReleaseArtifact({
   scope,
 } = {}) {
   if (scope) assertScope(scope);
+  if (!scope && serviceIds.some(id => id === "@cli" || id === "@tui")) throw new Error("ordinary bundled archives keep operator clients on demand; client pre-acquisition is prohibited");
   const metadataToken = releaseMetadataToken ?? consumeReleaseMetadataToken();
   const resolvedVersion = version ?? (await getReleaseVersion(repoRoot));
   const artifactName = getBundledArtifactName(resolvedVersion);

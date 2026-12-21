@@ -123,3 +123,9 @@ test("retained archive verification cannot opt out by omitting its receipt decla
     await assert.rejects(verifyPlatformReleaseArchive({ archivePath, artifactName, platform: "linux" }), /ENOENT|operator-tools/);
   } finally { await rm(outputRoot, { recursive: true, force: true }); }
 });
+
+
+test("ordinary bundled options cannot pre-acquire on-demand clients", async () => {
+  await assert.rejects(stageBundledReleaseArtifact({ repoRoot, serviceIds: ["@cli"] }), /client pre-acquisition is prohibited/);
+  await assert.rejects(stageBundledReleaseArtifact({ repoRoot, serviceIds: ["@tui"] }), /client pre-acquisition is prohibited/);
+});
