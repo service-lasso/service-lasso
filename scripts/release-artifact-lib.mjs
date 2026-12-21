@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   cp,
   mkdir,
+  lstat,
   mkdtemp,
   readFile,
   readdir,
@@ -12,7 +13,7 @@ import {
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ZipArchive,
   addLocalFileToArchive,
@@ -28,7 +29,7 @@ import {
   readRootPackageJson,
   RELEASE_VERSION_ENV,
 } from "./release-version-lib.mjs";
-import { consumeReleaseMetadataToken, stageOperatorTools, verifyRetainedOperatorTools } from "./operator-tool-packaging-lib.mjs";
+import { consumeReleaseMetadataToken, stageOperatorTools, verifyRetainedOperatorTools, assertStableProviderPins, CURRENT_CLI_RELEASE, CURRENT_TUI_RELEASE } from "./operator-tool-packaging-lib.mjs";
 
 export const RELEASE_FILES = [
   "LICENSE",
@@ -93,7 +94,7 @@ async function writeReleaseManifest({
   },
   notes = [
     "This artifact is a bounded runtime download, not a finished npm publish payload.",
-    "No service trees or workspace data are bundled into the artifact.",
+    "Only pinned on-demand client provider metadata is included; baseline service trees and workspace data are not bundled.",
     "The private core wrapper package remains a scaffold around the current built runtime.",
     "Production runtime dependencies are installed into node_modules so the staged artifact can boot directly.",
   ],
@@ -470,7 +471,7 @@ export async function createReleaseZipArchive(
   return archivePath;
 }
 
-export async function verifyReleaseZipArchive({ archivePath, artifactName }) {
+export async function verifyReleaseZipArchive({ archivePath, artifactName, requireCatalog = false }) {
   const extractionRoot = await mkdtemp(
     path.join(os.tmpdir(), "service-lasso-release-zip-"),
   );
@@ -532,9 +533,9 @@ export async function verifyReleaseZipArchive({ archivePath, artifactName }) {
         );
       }
     }
-    const verifiedOperatorTools = manifest.operatorToolsManifest === "operator-tools/manifest.json"
-      ? await verifyRetainedOperatorTools({ artifactRoot: extractedRoot })
-      : undefined;
+    const verifiedOperatorTools = requireCatalog
+      ? await verifyOperatorCatalog({ artifactRoot: extractedRoot })
+      : manifest.operatorToolsManifest === "operator-tools/manifest.json" ? await verifyRetainedOperatorTools({ artifactRoot: extractedRoot }) : undefined;
     const cli = await runCommand(
       process.execPath,
       [path.join(extractedRoot, manifest.entrypoints.cli), "--help"],
@@ -550,7 +551,7 @@ export async function verifyReleaseZipArchive({ archivePath, artifactName }) {
       verifiedEntrypoints,
       verifiedCorePackageFiles: RELEASE_CORE_PACKAGE_FILES,
       verifiedOperatorTools,
-      ...(process.platform === "win32" ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extractedRoot }) } : {}),
+      ...(requireCatalog && process.platform === "win32" ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extractedRoot }) } : {}),
       cli,
     };
   } finally {
@@ -577,14 +578,14 @@ export async function extractPlatformReleaseArchive({ archivePath, artifactName,
   }
 }
 
-export async function verifyPlatformReleaseArchive({ archivePath, artifactName, platform }) {
+export async function verifyPlatformReleaseArchive({ archivePath, artifactName, platform, requireCatalog = false }) {
   const extracted = await extractPlatformReleaseArchive({ archivePath, artifactName, platform });
   try {
     return {
       archivePath,
       platform,
-      ...(await verifyRetainedOperatorTools({ artifactRoot: extracted.extractedRoot })),
-      ...(platform === process.platform ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }) } : {}),
+      ...(await verifyArchiveOperatorMetadata({ artifactRoot: extracted.extractedRoot, requireCatalog })),
+      ...(requireCatalog && platform === process.platform ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }) } : {}),
     };
   } finally {
     await extracted.cleanup();
@@ -635,7 +636,8 @@ export async function stageReleaseArtifact({
   await runNpmCommand(["install", "--omit=dev"], {
     cwd: artifactRoot,
   });
-  await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
+  if (scope) await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, scope });
+  else await stageOperatorCatalog({ repoRoot, artifactRoot });
   await stagePtyHelpers({ artifactRoot, token: metadataToken });
 
   const manifest = await writeReleaseManifest({
@@ -643,8 +645,8 @@ export async function stageReleaseArtifact({
     artifactRoot,
     artifactName,
     version: resolvedVersion,
-    shippedFiles: [...RELEASE_FILES, "node_modules", "operator-tools", "native", "sbom.cdx.json"],
-    operatorTools: true,
+    shippedFiles: [...RELEASE_FILES, "node_modules", ...(scope ? ["operator-tools"] : OPERATOR_CATALOG_FILES), "native", "sbom.cdx.json"],
+    operatorTools: Boolean(scope),
   });
   const { sbom } = await writeArtifactSBOM({
     artifactRoot,
@@ -684,6 +686,7 @@ export async function stageBundledReleaseArtifact({
   scope,
 } = {}) {
   if (scope) assertScope(scope);
+  if (!scope && serviceIds.some(id => id === "@cli" || id === "@tui")) throw new Error("ordinary bundled archives keep operator clients on demand; client pre-acquisition is prohibited");
   const metadataToken = releaseMetadataToken ?? consumeReleaseMetadataToken();
   const resolvedVersion = version ?? (await getReleaseVersion(repoRoot));
   const artifactName = getBundledArtifactName(resolvedVersion);
@@ -701,7 +704,8 @@ export async function stageBundledReleaseArtifact({
     cwd: artifactRoot,
   });
 
-  await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, ...(scope ? { scope } : {}) });
+  if (scope) await stageOperatorTools({ repoRoot, artifactRoot, releaseMetadataToken: metadataToken, scope });
+  else await stageOperatorCatalog({ repoRoot, artifactRoot });
   await stagePtyHelpers({ artifactRoot, token: metadataToken });
 
   const bundledServices = await acquireBundledServices({
@@ -720,7 +724,7 @@ export async function stageBundledReleaseArtifact({
       ...RELEASE_FILES,
       "services",
       "node_modules",
-      "operator-tools",
+      ...(scope ? ["operator-tools"] : []),
       "native",
       "sbom.cdx.json",
     ],
@@ -729,7 +733,7 @@ export async function stageBundledReleaseArtifact({
       workspaceRoot: "provided by the operator/consumer at runtime",
     },
     bundledServices,
-    operatorTools: true,
+    operatorTools: Boolean(scope),
     notes: [
       "This artifact is a runnable Service Lasso runtime with the checked-in baseline services folder included.",
       "Baseline service release archives are already acquired under each service .state folder, so startup does not need to download them again.",
@@ -798,6 +802,7 @@ export async function verifyStagedArtifact({
       `${artifactName}-win32.zip`,
     ),
     artifactName,
+    requireCatalog: !scope,
   });
 
   const platformArchiveVerifications = await Promise.all(
@@ -805,6 +810,7 @@ export async function verifyStagedArtifact({
       archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${platform}.tar.gz`),
       artifactName,
       platform,
+      requireCatalog: !scope,
     })),
   );
 
@@ -997,16 +1003,13 @@ export async function verifyBundledStagedArtifact({
   resetLifecycleState();
   let stableOperatorVersions;
   if (!scope) {
-    if ((await verifyRetainedOperatorTools({ artifactRoot: stagedRoot })).manifest.schemaVersion !== "service-lasso.operator-tools.v4") throw new Error("ordinary bundled release requires stable GA operator receipt");
-    const extracted = await extractPlatformReleaseArchive({
-      archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${process.platform}.${process.platform === "win32" ? "zip" : "tar.gz"}`),
-      artifactName, platform: process.platform,
-    });
-    try {
-      stableOperatorVersions = await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot });
-      if (!Array.isArray(stableOperatorVersions) || stableOperatorVersions.length !== 2) throw new Error("bundled stable GA native version proof is incomplete");
-    }
-    finally { await extracted.cleanup(); }
+    await verifyOperatorCatalog({ artifactRoot: stagedRoot });
+    const verifications = await Promise.all(HISTORICAL_RELEASE_PLATFORMS.map(platform => verifyPlatformReleaseArchive({
+      archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${platform}.${platform === "win32" ? "zip" : "tar.gz"}`),
+      artifactName, platform, requireCatalog: true,
+    })));
+    stableOperatorVersions = verifications.find(row => row.platform === process.platform)?.stableOperatorVersions;
+    if (!Array.isArray(stableOperatorVersions) || stableOperatorVersions.length !== 2) throw new Error("bundled stable GA native version proof is incomplete");
   }
   return {
     artifactName,
@@ -1023,28 +1026,85 @@ export async function createTemporaryOutputRoot(
   return mkdtemp(path.join(os.tmpdir(), prefix));
 }
 
-// This consumer runs the producer's published native executables after clean
-// outer-Core extraction, never a local source build or an installed host tool.
-export async function verifyStableOperatorVersions({ artifactRoot }) {
-  const { manifest } = await verifyRetainedOperatorTools({ artifactRoot });
-  if (manifest.schemaVersion !== "service-lasso.operator-tools.v4") return undefined;
-  const root = await mkdtemp(path.join(os.tmpdir(), "service-lasso-ga-tools-"));
-  const result = [];
+export const OPERATOR_CATALOG_FILES = ["services/@cli/service.json", "services/@tui/service.json"];
+
+export async function stageOperatorCatalog({ repoRoot, artifactRoot }) {
+  // Bundled staging copies the baseline services tree first. Client payloads must
+  // never leak from a developer's acquired service state into the outer archive.
+  for (const id of ["@cli", "@tui"]) {
+    await rm(path.join(artifactRoot, "services", id), { recursive: true, force: true });
+  }
+  for (const relativePath of OPERATOR_CATALOG_FILES) await copyReleasePath(repoRoot, artifactRoot, relativePath);
+  return verifyOperatorCatalog({ artifactRoot, repoRoot });
+}
+
+export async function verifyOperatorCatalog({ artifactRoot, repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") }) {
+  // A retained receipt belongs to the separate historical/scoped contract.
+  if (await lstat(path.join(artifactRoot, "operator-tools")).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; })) throw new Error("ordinary archive must not embed operator-tools");
+  if (!(await lstat(path.join(artifactRoot, "services"))).isDirectory()) throw new Error("catalog services must be a regular directory");
+  const providers = [];
+  for (const id of ["@cli", "@tui"]) {
+    const root = path.join(artifactRoot, "services", id);
+    if (!(await lstat(root)).isDirectory() || !(await lstat(path.join(root, "service.json"))).isFile()) throw new Error("catalog metadata must be regular files and directories");
+    const entries = await readdir(root);
+    if (entries.length !== 1 || entries[0] !== "service.json") throw new Error(`ordinary archive provider ${id} must contain metadata only`);
+    const metadata = await readFile(path.join(root, "service.json"));
+    const canonical = await readFile(path.join(repoRoot, "services", id, "service.json"));
+    if (!metadata.equals(canonical)) throw new Error("ordinary catalog metadata differs from source pins");
+    const manifest = JSON.parse(metadata.toString("utf8"));
+    if (manifest.artifact.kind !== "archive" || manifest.actions || manifest.install || manifest.config || Object.values(manifest.artifact.platforms).some(row => !Array.isArray(row.args) || row.args.length !== 0)) throw new Error("ordinary catalog provider execution definition differs");
+    providers.push(manifest);
+  }
+  await assertStableProviderPins(artifactRoot);
+  return { catalogFiles: OPERATOR_CATALOG_FILES, providers };
+}
+
+async function verifyArchiveOperatorMetadata({ artifactRoot, requireCatalog }) {
+  if (requireCatalog) return verifyOperatorCatalog({ artifactRoot });
+  return verifyRetainedOperatorTools({ artifactRoot });
+}
+
+// Install through the extracted Core's existing provider flow. The caller owns
+// the extracted root, including its newly acquired .state, through settlement.
+export async function installCatalogOperator({ artifactRoot, id }) {
+  const load = relative => import(pathToFileURL(path.join(artifactRoot, "dist", "runtime", relative)).href);
+  const [{ discoverServices }, { createServiceRegistry }, { installService }, { resetLifecycleState }] = await Promise.all([
+    load("discovery/discoverServices.js"), load("manager/DependencyGraph.js"), load("lifecycle/actions.js"), load("lifecycle/store.js"),
+  ]);
+  const services = await discoverServices(path.join(artifactRoot, "services"));
+  const service = services.find(row => row.manifest.id === id);
+  if (!service) throw new Error(`catalog provider ${id} was not discovered`);
+  const registry = createServiceRegistry(services);
+  resetLifecycleState();
   try {
-    for (const tool of manifest.tools) {
-      const architecture = tool.command === "service-lasso-tui" && process.arch === "x64" ? "amd64" : process.arch;
-      const asset = tool.assets.find(row => row.platform === `${process.platform}-${architecture}`);
-      if (!asset) throw new Error("bundled stable GA native platform is unavailable");
-      const target = path.join(root, tool.command); await mkdir(target);
-      if (asset.name.endsWith(".zip")) await extractZipSafely(path.join(artifactRoot, asset.relativePath), target);
-      else await runCommand("tar", ["-xzf", path.join(artifactRoot, asset.relativePath), "-C", target]);
-      const executable = path.join(target, `${tool.command}${process.platform === "win32" ? ".exe" : ""}`);
-      const version = (await runCommand(executable, ["--version"], { cwd: target })).stdout.trim();
-      const expected = tool.command === "service-lasso-tui" ? `${tool.version} ${tool.targetCommit}` : tool.version;
-      if (version !== expected) throw new Error("bundled stable GA executable version differs from source pin");
-      result.push({ command: tool.command, platform: asset.platform, version, targetCommit: tool.targetCommit,
-        archiveSha256: asset.sha256, executableSha256: createHash("sha256").update(await readFile(executable)).digest("hex") });
-    }
-    return result;
-  } finally { await rm(root, { recursive: true, force: true }); }
+    const first = await installService(service, registry, { workspaceRoot: path.join(artifactRoot, ".qualification-workspace") });
+    if (!first.ok) throw new Error("catalog provider install failed");
+    const installed = first.state.installArtifacts.artifact;
+    if (!installed?.checksum || installed.checksum.expected !== installed.checksum.actual) throw new Error("catalog provider checksum proof absent");
+    const definition = service.manifest.artifact.platforms[`${process.platform}-${process.arch}`];
+    const archiveDigest = createHash("sha256").update(await readFile(installed.archivePath)).digest("hex");
+    if (archiveDigest !== definition.sha256 || installed.checksum.actual !== definition.sha256) throw new Error("catalog installed archive differs from platform pin");
+    const before = await stat(installed.archivePath);
+    const second = await installService(service, registry, { workspaceRoot: path.join(artifactRoot, ".qualification-workspace") });
+    if (!second.ok) throw new Error("catalog provider repeat install failed");
+    const reused = second.state.installArtifacts.artifact;
+    const after = await stat(reused.archivePath);
+    if (installed.archivePath !== reused.archivePath || before.mtimeMs !== after.mtimeMs || before.ino !== after.ino || reused.checksum.actual !== installed.checksum.actual) throw new Error("catalog provider archive was not reused");
+    const executable = path.resolve(installed.extractedPath, installed.command);
+    if (!executable.startsWith(`${path.resolve(installed.extractedPath)}${path.sep}`)) throw new Error("catalog command escapes installed provider");
+    return { executable, manifest: service.manifest, artifact: installed, reused: true };
+  } finally { resetLifecycleState(); }
+}
+
+export async function verifyStableOperatorVersions({ artifactRoot }) {
+  const result = [];
+  for (const [id, pin] of [["@cli", CURRENT_CLI_RELEASE], ["@tui", CURRENT_TUI_RELEASE]]) {
+    const installed = await installCatalogOperator({ artifactRoot, id });
+    const version = (await runCommand(installed.executable, ["--version"], { cwd: installed.artifact.extractedPath })).stdout.trim();
+    const expected = id === "@tui" ? `${pin.version} ${pin.targetCommit}` : pin.version;
+    if (version !== expected) throw new Error("catalog native executable version differs from source pin");
+    result.push({ command: id === "@cli" ? "service-lassoctl" : "service-lasso-tui", platform: `${process.platform}-${process.arch}`, version, targetCommit: pin.targetCommit,
+      archiveSha256: installed.artifact.checksum.actual, executableSha256: createHash("sha256").update(await readFile(installed.executable)).digest("hex"), reused: installed.reused });
+  }
+  return result;
 }

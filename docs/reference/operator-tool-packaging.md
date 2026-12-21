@@ -11,13 +11,23 @@ Core's `service-lasso` command remains the local-runtime command. The external t
 | Service Lasso CLI | `service-lassoctl` | automation-first Core API client | noninteractive; mutations require the client's explicit confirmation contract |
 | Service Lasso TUI | released platform executable | keyboard operator client | caller-owned attached terminal; never autostarted |
 
-Neither tool is a Core managed service. Do not add `service.json`, catalog it, supervise it, report Core lifecycle/health for it, or start a terminal session from Core.
+The clients use `@cli` and `@tui` provider service manifests for pinned artifact
+acquisition and verification. They remain on-demand operator clients: Core does
+not supervise their sessions or autostart a terminal. Ordinary npm and GitHub
+packages retain only `services/@cli/service.json` and `services/@tui/service.json`;
+they use Core's established install/checksum/reuse flow when requested. The
+current source pins live in those manifests and the reviewed stable catalog in
+`scripts/operator-tool-packaging-lib.mjs`. See [release asset policy](../release-asset-policy.md).
+
+The following retained-receipt sections describe historical candidate packaging
+and the separate protected scoped qualification contract. They do not describe
+ordinary Core distribution after #2177/#2178.
 
 ## Target platform contract
 
 The API CLI is a Node 22+ package and the operator-tools manifest explicitly declares its supported platforms (`win32`, `linux`, `darwin`). The CLI may be packaged only where the Core package supports that Node runtime. The TUI release inventory must contain `win32-amd64`, `linux-amd64`, `darwin-amd64`, and `darwin-arm64` assets. An unsupported platform must return a stable unavailable result before extraction or process launch.
 
-Core currently stages reviewed candidate releases `candidate-2026.9.30-0fa84ce` for the TUI and `cli-v0.1.0-dev.24d756e-candidate-24d756e` for the CLI. The TUI candidate is checksum-bound to source `0fa84ce38630e7f5b0066d2aaa103c55b0485c06`; its GitHub release API record is a mutable prerelease (`immutable: false`). Candidate releases are distribution evidence, not GA.
+Historical Core packaging staged reviewed candidate releases `candidate-2026.9.30-0fa84ce` for the TUI and `cli-v0.1.0-dev.24d756e-candidate-24d756e` for the CLI. The TUI candidate is checksum-bound to source `0fa84ce38630e7f5b0066d2aaa103c55b0485c06`; its GitHub release API record is a mutable prerelease (`immutable: false`). Candidate releases are distribution evidence, not GA.
 
 ## Release identity gate
 
