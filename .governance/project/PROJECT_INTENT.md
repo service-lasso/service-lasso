@@ -1859,3 +1859,9 @@ envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
 served stack uptime, restart, health history and check-sample contracts.
 
 #2171 · SPEC-2171 sections 1–3 · Prefer the paired Rust operator for local installed sessions, retaining Go compatibility.
+
+## Catalog-only operator distribution (#2177 / #2178)
+
+Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
+
+Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.

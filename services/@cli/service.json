@@ -16,18 +16,74 @@
       "win32-x64": {
         "assetName": "service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip",
         "archiveType": "zip",
-        "sha256": "69cdaa5fa90118e08c042a18d620df068e34ec09303ab2a28cccceccb9eb018c",
         "command": "./service-lassoctl.exe",
         "args": [],
-        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip"
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip",
+        "sha256": "69cdaa5fa90118e08c042a18d620df068e34ec09303ab2a28cccceccb9eb018c",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
+      },
+      "win32-arm64": {
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-win32-arm64.zip",
+        "archiveType": "zip",
+        "command": "./service-lassoctl.exe",
+        "args": [],
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-win32-arm64.zip",
+        "sha256": "71a86d03edd91bf52c9d2f643c44ecbd2fc86760e9a48eec4787993eb2774f64",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
       },
       "linux-x64": {
         "assetName": "service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
         "archiveType": "tar.gz",
-        "sha256": "3636327727c72e8eb0ce15565729e2d0b8392f03cbc1c14cadaea0433296498e",
         "command": "./service-lassoctl",
         "args": [],
-        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz"
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
+        "sha256": "3636327727c72e8eb0ce15565729e2d0b8392f03cbc1c14cadaea0433296498e",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
+      },
+      "linux-arm64": {
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-linux-arm64.tar.gz",
+        "archiveType": "tar.gz",
+        "command": "./service-lassoctl",
+        "args": [],
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-linux-arm64.tar.gz",
+        "sha256": "801028e3f81fbe819fc5d1bd1cbc7406e4ace13b8b436c14b3d0710710da038c",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
+      },
+      "darwin-arm64": {
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-darwin-arm64.tar.gz",
+        "archiveType": "tar.gz",
+        "command": "./service-lassoctl",
+        "args": [],
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-darwin-arm64.tar.gz",
+        "sha256": "e5f251ed7952ba01fda3652932f27bbacd083a73a527ebdb0ec87b89b529c8cb",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
+      },
+      "darwin-x64": {
+        "assetName": "service-lassoctl-2026.12.10-4a3ee47-darwin-x64.tar.gz",
+        "archiveType": "tar.gz",
+        "command": "./service-lassoctl",
+        "args": [],
+        "assetUrl": "https://github.com/service-lasso/service-lasso-cli/releases/download/2026.12.10-4a3ee47/service-lassoctl-2026.12.10-4a3ee47-darwin-x64.tar.gz",
+        "sha256": "75fdc63981c833165f512591f2d5030b7337b81c7479dcf6783b5ad389f51651",
+        "checksum": {
+          "algorithm": "sha256",
+          "assetName": "SHA256SUMS.txt"
+        }
       }
     }
   }

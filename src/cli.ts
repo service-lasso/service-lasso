@@ -1,3 +1,6 @@
+import { discoverServices } from "./runtime/discovery/discoverServices.js";
+import { resolveRuntimeConfig } from "./runtime/config.js";
+import { bootstrapInstalledCatalog } from "./runtime/catalog-bootstrap.js";
 import { launchInstalledOperatorClient } from "./runtime/cli/installed-operator-client.js";
 import { startupFailureMessage } from "./runtime/cli/startup-diagnostics.js";
 import { startRuntimeApp } from "./runtime/app.js";
@@ -1389,6 +1392,12 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   const client = argv[0];
   if (client === "cli" || client === "tui") {
     try {
+      const clientArgs = argv.slice(1);
+      const informational = clientArgs.some(arg => ["--help", "-help", "-h", "--version", "-V", "-v"].some(flag => arg === flag || arg.startsWith(flag + "=")))
+        || ["help", "version"].includes(clientArgs.find(arg => !arg.startsWith("-")) ?? "");
+      if (process.env.SERVICE_LASSO_SERVICES_ROOT === undefined && !informational) {
+        await bootstrapInstalledCatalog(resolveRuntimeConfig().servicesRoot);
+      }
       process.exitCode = await launchInstalledOperatorClient(client, argv.slice(1));
     } catch (error) {
       console.error(error instanceof Error ? error.message : String(error));
@@ -1408,6 +1417,15 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   if (parsed.command === "version") {
     console.log(runtimeVersion);
     return;
+  }
+
+  let catalogOnlyInstalledRoot = false;
+  if (["serve", "start", "restart", "install"].includes(parsed.command) && parsed.servicesRoot === undefined && process.env.SERVICE_LASSO_SERVICES_ROOT === undefined) {
+    const config = resolveRuntimeConfig();
+    if (await bootstrapInstalledCatalog(config.servicesRoot)) {
+      const services = await discoverServices(config.servicesRoot);
+      catalogOnlyInstalledRoot = services.length === 2 && services.every(service => ["@cli", "@tui"].includes(service.manifest.id));
+    }
   }
 
   if (parsed.command === "install") {
@@ -1680,7 +1698,7 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
       servicesRoot: parsed.servicesRoot,
       workspaceRoot: parsed.workspaceRoot,
       version: runtimeVersion,
-      includeBaseline: parsed.command !== "stop",
+      includeBaseline: parsed.command !== "stop" && !catalogOnlyInstalledRoot,
     });
     printLifecycleResult(result, parsed.json);
     if (!result.ok) {

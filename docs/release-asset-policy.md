@@ -93,20 +93,18 @@ full three-OS release target while leaving unqualified TAR transfer fail-closed.
 
 ## Stable bundled operator clients (#2089)
 
-Ordinary Core archives and npm payloads retain current reviewed GA clients under
-`operator-tools/manifest.json` (`service-lasso.operator-tools.v4`, `stable-ga`).
-The complete immutable upstream inventory includes native Windows, Linux and
-macOS archives, the Node22 portable CLI, each checksum manifest and service.json.
-Core's @cli/@tui provider tags and exposed platform digests must match this
-catalog before staging. All outer platform archives retain the same full client
-inventory; the build runner does not select binaries for other operating systems.
+Ordinary Core archives and npm payloads ship pinned client catalog metadata at
+`services/@cli/service.json` and `services/@tui/service.json`. They contain no
+`operator-tools` client payload inventory. Both bounded and bundled archives use
+Core's normal provider acquisition, pinned SHA-256 verification and archive reuse
+when a client is requested. Bundled baseline service acquisition does not acquire
+these on-demand clients.
 
-After publishing new client releases, update the source catalog and both service
-pins together in a reviewed Core PR, then verify checksums, native/portable
-versions and real Core consumers. The portable CLI archive has its package at
-the archive root: extract it and install production dependencies with
-`npm install --omit=dev --ignore-scripts --no-audit --no-fund --package-lock=false`.
-An npm tarball install expecting a `package/` prefix is not this archive format.
+After publishing new client releases, update the source catalog and service pins
+together in a reviewed Core PR. Clean archive verification installs the actual
+host client through the extracted Core provider, verifies native versions and
+repeat-install archive reuse. Ordinary Linux PTY and Windows ConPTY qualification
+exercise that installed TUI with the existing native behavior assertions.
 
 Historical mutable candidate receipts remain historical evidence. Protected
 scoped v3 qualification retains its existing immutable candidate admission and

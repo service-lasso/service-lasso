@@ -1,12 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
-import { createServer } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { extractZipSafely } from "../dist/runtime/files/safe-zip.js";
-import { extractPlatformReleaseArchive, stageReleaseArtifact } from "./release-artifact-lib.mjs";
-import { verifyRetainedOperatorTools } from "./operator-tool-packaging-lib.mjs";
+import { extractPlatformReleaseArchive, installCatalogOperator, stageReleaseArtifact } from "./release-artifact-lib.mjs";
 import { runConptyHelper } from "./operator-tui-conpty-runner.mjs";
 import { createOwnedUnavailableEndpoint } from "./operator-tui-conpty-endpoint.mjs";
 
@@ -21,7 +18,6 @@ if (process.arch !== "x64") throw new Error("Windows ConPTY qualification suppor
 
 const tempRoot = await mkdtemp(path.join(os.tmpdir(), "service-lasso-tui-conpty-"));
 const outputRoot = path.join(tempRoot, "artifacts");
-const tuiRoot = path.join(tempRoot, "tui");
 const helperPath = path.join(repoRoot, "scripts", "verify-operator-tui-conpty.py");
 let extractedCoreArchive;
 let apiServer;
@@ -50,17 +46,9 @@ try {
   if (!coreArchive) throw new Error("missing Windows Core release archive");
   extractedCoreArchive = await extractPlatformReleaseArchive({ archivePath: coreArchive.archivePath, artifactName: staged.artifactName, platform: "win32" });
   const coreRoot = extractedCoreArchive.extractedRoot;
-  const operatorTools = (await verifyRetainedOperatorTools({ artifactRoot: coreRoot })).manifest;
-  const tui = operatorTools.tools.find((tool) => tool.command === "service-lasso-tui" && tool.status === "available");
-  const asset = tui?.assets?.find((candidate) => candidate.platform === "win32-amd64");
-  if (!asset || !/^[A-Za-z0-9._-]+\.zip$/u.test(asset.name)) throw new Error("missing exact Windows TUI archive in extracted Core artifact");
-  await mkdir(tuiRoot, { recursive: true });
-  await extractZipSafely(path.join(coreRoot, asset.relativePath), tuiRoot);
-  const files = await readdir(tuiRoot, { recursive: true });
-  const executable = files.find((file) => file === "service-lasso-tui.exe");
-  if (!executable) throw new Error("Windows TUI archive did not contain its executable");
-  const tuiExecutable = path.join(tuiRoot, executable);
-  const stableGa = tui.receiptKind === "stable-ga";
+  const installedTui = await installCatalogOperator({ artifactRoot: coreRoot, id: "@tui" });
+  const tuiExecutable = installedTui.executable;
+  const stableGa = true;
   const unavailableUrl = await ownedLoopbackUnavailableEndpoint();
   const unavailableToken = randomBytes(32).toString("base64url");
   const safeProbe = await runConptyHelper({ helperPath, executable: tuiExecutable, mode: "unavailable", stableGa, apiUrl: unavailableUrl, apiToken: unavailableToken });
