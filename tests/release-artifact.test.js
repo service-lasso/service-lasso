@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFile, rm, stat } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import {
   createTemporaryOutputRoot,
   stageReleaseArtifact,
+  stageBundledReleaseArtifact,
+  verifyBundledStagedArtifact,
+  stageOperatorCatalog,
+  verifyOperatorCatalog,
   verifyStagedArtifact,
 } from "../scripts/release-artifact-lib.mjs";
 
@@ -29,10 +33,12 @@ test("bounded release artifact can be staged and verified", async () => {
       staged.manifest.entrypoints.corePackage,
       "packages/core/index.js",
     );
-    const operatorTools = JSON.parse(
-      await readFile(path.join(staged.artifactRoot, "operator-tools", "manifest.json"), "utf8"),
-    );
-    assert.deepEqual(operatorTools.tools.map((tool) => tool.status), ["available", "available"]);
+    await assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" });
+    for (const id of ["@cli", "@tui"]) {
+      const source = await readFile(path.join(repoRoot, "services", id, "service.json"), "utf8");
+      assert.equal(await readFile(path.join(staged.artifactRoot, "services", id, "service.json"), "utf8"), source);
+      await assert.rejects(stat(path.join(staged.artifactRoot, "services", id, ".state")), { code: "ENOENT" });
+    }
     assert.deepEqual(
       staged.platformArchives.map((archive) => archive.archiveName),
       [
@@ -58,9 +64,47 @@ test("bounded release artifact can be staged and verified", async () => {
     });
 
     assert.equal(verified.artifactName, staged.artifactName);
-    assert.deepEqual(verified.zipVerification.verifiedOperatorTools.manifest.tools.map((tool) => tool.command), ["service-lassoctl", "service-lasso-tui"]);
+    assert.deepEqual(verified.zipVerification.verifiedOperatorTools.providers.map((tool) => tool.id), ["@cli", "@tui"]);
     assert.deepEqual(verified.platformArchiveVerifications.map((verification) => verification.platform).sort(), ["darwin", "linux"]);
   } finally {
     await rm(outputRoot, { recursive: true, force: true });
   }
+});
+
+
+test("ordinary catalog staging removes acquired state and rejects pin drift or payloads", async () => {
+  const artifactRoot = await createTemporaryOutputRoot();
+  try {
+    await mkdir(path.join(artifactRoot, "services", "@tui", ".state"), { recursive: true });
+    await writeFile(path.join(artifactRoot, "services", "@tui", ".state", "foreign-payload"), "fixture");
+    await stageOperatorCatalog({ repoRoot, artifactRoot });
+    await assert.rejects(stat(path.join(artifactRoot, "services", "@tui", ".state")), { code: "ENOENT" });
+    const file = path.join(artifactRoot, "services", "@tui", "service.json");
+    const original = await readFile(file, "utf8");
+    for (const change of [
+      manifest => { manifest.artifact.platforms = {}; },
+      manifest => { Object.values(manifest.artifact.platforms)[0].assetUrl = "https://example.com/substituted"; },
+      manifest => { Object.values(manifest.artifact.platforms)[0].command = "./substituted"; },
+    ]) {
+      const manifest = JSON.parse(original); change(manifest);
+      await writeFile(file, JSON.stringify(manifest));
+      await assert.rejects(verifyOperatorCatalog({ artifactRoot }), /pins/);
+    }
+    await writeFile(file, original);
+    await mkdir(path.join(artifactRoot, "operator-tools"));
+    await assert.rejects(verifyOperatorCatalog({ artifactRoot }), /must not embed/);
+  } finally { await rm(artifactRoot, { recursive: true, force: true }); }
+});
+
+test("bundled outer archive retains client metadata and clean provider native acquisition", async () => {
+  const outputRoot = await createTemporaryOutputRoot();
+  try {
+    // Baseline service downloads are independent of the client distribution contract.
+    const staged = await stageBundledReleaseArtifact({ repoRoot, outputRoot, serviceIds: [] });
+    await assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" });
+    assert.equal(staged.manifest.operatorToolsManifest, undefined);
+    const verified = await verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [] });
+    assert.equal(verified.stableOperatorVersions.length, 2);
+    assert.ok(verified.stableOperatorVersions.every(row => row.reused && /^[a-f0-9]{64}$/.test(row.archiveSha256)));
+  } finally { await rm(outputRoot, { recursive: true, force: true }); }
 });

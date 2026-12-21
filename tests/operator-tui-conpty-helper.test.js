@@ -348,13 +348,19 @@ test("ConPTY helper reports cleanup over a primary failure and proves cleanup on
   assert.equal(succeeded.stdout.trim(), '{"ok":true,"mode":"unavailable","startup":"unavailable","navigation":"not_applicable","exit":"q"}');
 });
 
-test("terminal probes bind retained-tool verification to its owning module", async () => {
-  const operatorTools = await import("../scripts/operator-tool-packaging-lib.mjs");
-  assert.equal(typeof operatorTools.verifyRetainedOperatorTools, "function");
+test("ordinary terminal probes install catalog providers while scoped probes retain their verifier", async () => {
+  const release = await import("../scripts/release-artifact-lib.mjs");
+  assert.equal(typeof release.installCatalogOperator, "function");
   for (const probe of ["verify-operator-tui-conpty.mjs", "verify-operator-tui-pty.mjs"]) {
     const source = await readFile(path.join(repoRoot, "scripts", probe), "utf8");
+    assert.match(source, /installCatalogOperator.*from "\.\/release-artifact-lib\.mjs"/u);
+    assert.match(source, /await installCatalogOperator\(\{ artifactRoot: \w+, id: "@tui" \}\)/u);
+    assert.doesNotMatch(source, /verifyRetainedOperatorTools/u);
+  }
+  for (const probe of ["verify-operator-tui-conpty-scoped.mjs", "verify-operator-tui-pty-scoped.mjs"]) {
+    const source = await readFile(path.join(repoRoot, "scripts", probe), "utf8");
     assert.match(source, /import \{ verifyRetainedOperatorTools \} from "\.\/operator-tool-packaging-lib\.mjs"/u);
-    assert.doesNotMatch(source, /verifyRetainedOperatorTools \} from "\.\/release-artifact-lib\.mjs"/u);
+    assert.match(source, /requireProtected: true/u);
   }
 });
 
