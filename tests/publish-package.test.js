@@ -76,6 +76,7 @@ test("publishable core package can be staged and consumed by a temp project", as
     delete env.SERVICE_LASSO_WORKSPACE_ROOT;
     const run = args => runCommand(process.execPath, [executable, ...args], { cwd: consumerRoot, env, timeout: 30_000 });
     await run(["--help"]);
+    await assert.rejects(run(["tui", "--help=true"]));
     await assert.rejects(readFile(path.join(consumerRoot, "services/@cli/service.json")), { code: "ENOENT" });
     const customRoot = path.join(consumerRoot, "custom");
     await assert.rejects(run(["start", "--services-root", customRoot]), /servicesRoot does not exist/);

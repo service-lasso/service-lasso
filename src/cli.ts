@@ -1392,7 +1392,10 @@ export async function runCli(argv: string[] = process.argv.slice(2)): Promise<vo
   const client = argv[0];
   if (client === "cli" || client === "tui") {
     try {
-      if (process.env.SERVICE_LASSO_SERVICES_ROOT === undefined && !argv.slice(1).some(arg => ["--help", "-help", "-h", "--version", "-V", "-v", "help", "version"].includes(arg))) {
+      const clientArgs = argv.slice(1);
+      const informational = clientArgs.some(arg => ["--help", "-help", "-h", "--version", "-V", "-v"].some(flag => arg === flag || arg.startsWith(flag + "=")))
+        || ["help", "version"].includes(clientArgs.find(arg => !arg.startsWith("-")) ?? "");
+      if (process.env.SERVICE_LASSO_SERVICES_ROOT === undefined && !informational) {
         await bootstrapInstalledCatalog(resolveRuntimeConfig().servicesRoot);
       }
       process.exitCode = await launchInstalledOperatorClient(client, argv.slice(1));
