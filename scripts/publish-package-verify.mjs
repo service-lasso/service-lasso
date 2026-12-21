@@ -13,3 +13,5 @@ const verified = await verifyPublishedPackage({
 
 console.log(`[service-lasso] verified publishable package at ${verified.stagedRoot}`);
 console.log(`[service-lasso] verified consumer boot URL ${verified.summary.url}`);
+
+console.log(JSON.stringify(verified.summary));
