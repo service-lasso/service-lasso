@@ -81,6 +81,10 @@ test("publishable core package can be staged and consumed by a temp project", as
     const customRoot = path.join(consumerRoot, "custom");
     await assert.rejects(run(["start", "--services-root", customRoot]), /servicesRoot does not exist/);
     await assert.rejects(readFile(path.join(customRoot, "@cli/service.json")), { code: "ENOENT" });
+    env.SERVICE_LASSO_SERVICES_ROOT = customRoot;
+    await assert.rejects(run(["start"]), /servicesRoot does not exist/);
+    delete env.SERVICE_LASSO_SERVICES_ROOT;
+    await assert.rejects(readFile(path.join(consumerRoot, "services/@cli/service.json")), { code: "ENOENT" });
     const children = [];
     async function start(action) {
       const child = spawn(process.execPath, [executable, action, "--port-policy", "automatic"], { cwd: consumerRoot, env, stdio: ["ignore", "pipe", "pipe"] });
