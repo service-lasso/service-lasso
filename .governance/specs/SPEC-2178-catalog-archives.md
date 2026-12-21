@@ -25,7 +25,7 @@ macOS is deferred under current GA policy, not a pass.
 
 ## Development verification
 
-- Build passed on Linux Node 22.
+- Build passed on Linux Node 24.21.0.
 - Bounded and bundled outer archive staging, metadata-only inventories, invalid
   catalog/payload refusal, actual native CLI/TUI versions and archive reuse passed.
 - Release ZIP and stable retained inventory regressions passed (31/31 combined).
@@ -38,3 +38,10 @@ macOS is deferred under current GA policy, not a pass.
   source-wired and remains a hosted Windows proof obligation.
 - Bundled archive test deliberately excludes unrelated baseline downloads; this
   proves the client distribution boundary, not all baseline service acquisition.
+
+Distinct review correction: non-catalog platform verification always requires
+retained operator bytes, independent of archive-provided declarations. Both
+ordinary client metadata files must equal the trusted source bytes, including
+complete host platform membership. Omitted retained receipt and deleted-host
+regressions passed; review-fix archive selection passed 4/4 and the combined
+credential/archive/ZIP selection passed 18/18.

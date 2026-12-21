@@ -5,6 +5,8 @@ import { fileURLToPath } from "node:url";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import {
   createTemporaryOutputRoot,
+  createReleaseArchive,
+  verifyPlatformReleaseArchive,
   stageReleaseArtifact,
   stageBundledReleaseArtifact,
   verifyBundledStagedArtifact,
@@ -83,6 +85,7 @@ test("ordinary catalog staging removes acquired state and rejects pin drift or p
     const original = await readFile(file, "utf8");
     for (const change of [
       manifest => { manifest.artifact.platforms = {}; },
+      manifest => { delete manifest.artifact.platforms[Object.keys(manifest.artifact.platforms)[0]]; },
       manifest => { Object.values(manifest.artifact.platforms)[0].assetUrl = "https://example.com/substituted"; },
       manifest => { Object.values(manifest.artifact.platforms)[0].command = "./substituted"; },
     ]) {
@@ -106,5 +109,17 @@ test("bundled outer archive retains client metadata and clean provider native ac
     const verified = await verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [] });
     assert.equal(verified.stableOperatorVersions.length, 2);
     assert.ok(verified.stableOperatorVersions.every(row => row.reused && /^[a-f0-9]{64}$/.test(row.archiveSha256)));
+  } finally { await rm(outputRoot, { recursive: true, force: true }); }
+});
+
+
+test("retained archive verification cannot opt out by omitting its receipt declaration", async () => {
+  const outputRoot = await createTemporaryOutputRoot();
+  const artifactName = "service-lasso-retained-missing-receipt";
+  try {
+    await mkdir(path.join(outputRoot, artifactName));
+    await writeFile(path.join(outputRoot, artifactName, "release-artifact.json"), "{}");
+    const archivePath = await createReleaseArchive(outputRoot, artifactName);
+    await assert.rejects(verifyPlatformReleaseArchive({ archivePath, artifactName, platform: "linux" }), /ENOENT|operator-tools/);
   } finally { await rm(outputRoot, { recursive: true, force: true }); }
 });

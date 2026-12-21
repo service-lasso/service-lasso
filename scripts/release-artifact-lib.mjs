@@ -13,7 +13,7 @@ import {
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   ZipArchive,
   addLocalFileToArchive,
@@ -1034,10 +1034,10 @@ export async function stageOperatorCatalog({ repoRoot, artifactRoot }) {
     await rm(path.join(artifactRoot, "services", id), { recursive: true, force: true });
   }
   for (const relativePath of OPERATOR_CATALOG_FILES) await copyReleasePath(repoRoot, artifactRoot, relativePath);
-  return verifyOperatorCatalog({ artifactRoot });
+  return verifyOperatorCatalog({ artifactRoot, repoRoot });
 }
 
-export async function verifyOperatorCatalog({ artifactRoot }) {
+export async function verifyOperatorCatalog({ artifactRoot, repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..") }) {
   // A retained receipt belongs to the separate historical/scoped contract.
   if (await lstat(path.join(artifactRoot, "operator-tools")).then(() => true, error => { if (error.code === "ENOENT") return false; throw error; })) throw new Error("ordinary archive must not embed operator-tools");
   if (!(await lstat(path.join(artifactRoot, "services"))).isDirectory()) throw new Error("catalog services must be a regular directory");
@@ -1047,7 +1047,10 @@ export async function verifyOperatorCatalog({ artifactRoot }) {
     if (!(await lstat(root)).isDirectory() || !(await lstat(path.join(root, "service.json"))).isFile()) throw new Error("catalog metadata must be regular files and directories");
     const entries = await readdir(root);
     if (entries.length !== 1 || entries[0] !== "service.json") throw new Error(`ordinary archive provider ${id} must contain metadata only`);
-    const manifest = JSON.parse(await readFile(path.join(root, "service.json"), "utf8"));
+    const metadata = await readFile(path.join(root, "service.json"));
+    const canonical = await readFile(path.join(repoRoot, "services", id, "service.json"));
+    if (!metadata.equals(canonical)) throw new Error("ordinary catalog metadata differs from source pins");
+    const manifest = JSON.parse(metadata.toString("utf8"));
     if (manifest.artifact.kind !== "archive" || manifest.actions || manifest.install || manifest.config || Object.values(manifest.artifact.platforms).some(row => !Array.isArray(row.args) || row.args.length !== 0)) throw new Error("ordinary catalog provider execution definition differs");
     providers.push(manifest);
   }
@@ -1056,9 +1059,8 @@ export async function verifyOperatorCatalog({ artifactRoot }) {
 }
 
 async function verifyArchiveOperatorMetadata({ artifactRoot, requireCatalog }) {
-  const release = JSON.parse(await readFile(path.join(artifactRoot, "release-artifact.json"), "utf8"));
   if (requireCatalog) return verifyOperatorCatalog({ artifactRoot });
-  return release.operatorToolsManifest ? verifyRetainedOperatorTools({ artifactRoot }) : {};
+  return verifyRetainedOperatorTools({ artifactRoot });
 }
 
 // Install through the extracted Core's existing provider flow. The caller owns
