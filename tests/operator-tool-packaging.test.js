@@ -76,6 +76,7 @@ async function importFixtureStagers(root) {
 
   const publishSource = await readFile(path.join(scriptsRoot, "publish-package-lib.mjs"), "utf8");
   await writeFile(publishModulePath, publishSource
+    .replace('from "tar"', `from ${JSON.stringify(import.meta.resolve("tar"))}`)
     .replace("./ga-platform-scope-lib.mjs", pathToFileURL(path.join(scriptsRoot, "ga-platform-scope-lib.mjs")).href)
     .replace("./release-artifact-lib.mjs", releaseModuleUrl)
     .replace("./release-version-lib.mjs", pathToFileURL(path.join(scriptsRoot, "release-version-lib.mjs")).href)
@@ -186,7 +187,8 @@ test("workflow-projected metadata token stages package, normal, and bundled arti
     });
     assert.equal(process.env.SERVICE_LASSO_RELEASE_METADATA_TOKEN, undefined);
     const stagedPackage = await published;
-    assert.equal(stagedPackage.manifest.operatorToolsManifest, "operator-tools/manifest.json");
+    assert.equal(stagedPackage.manifest.operatorToolsManifest, undefined);
+    assert.equal(stagedPackage.manifest.operatorCatalog, "services");
 
     process.env.SERVICE_LASSO_RELEASE_METADATA_TOKEN = ` ${expectedToken} `;
     const releaseMetadataToken = consumeReleaseMetadataToken();
@@ -213,8 +215,8 @@ test("workflow-projected metadata token stages package, normal, and bundled arti
     const stagedBundled = await bundled;
     assert.equal(stagedBundled.manifest.operatorToolsManifest, undefined);
 
-    assert.deepEqual(metadataAuthorization, Array(4).fill("Bearer projected-read-token"));
-    assert.ok(assetAuthorization.length > 0);
+    assert.deepEqual(metadataAuthorization, []);
+    assert.equal(assetAuthorization.length, 0);
     assert.ok(assetAuthorization.every((authorization) => authorization === undefined));
   } finally {
     globalThis.fetch = originalFetch;
@@ -270,9 +272,10 @@ test("one consumed metadata credential survives artifact then package staging wi
     });
     assert.equal(process.env.SERVICE_LASSO_RELEASE_METADATA_TOKEN, undefined);
     const stagedPackage = await published;
-    assert.equal(stagedPackage.manifest.operatorToolsManifest, "operator-tools/manifest.json");
-    assert.equal(metadataAuthorization.length - firstStageMetadataCount, 4);
-    assert.ok(assetAuthorization.length > 0);
+    assert.equal(stagedPackage.manifest.operatorToolsManifest, undefined);
+    assert.equal(stagedPackage.manifest.operatorCatalog, "services");
+    assert.equal(metadataAuthorization.length - firstStageMetadataCount, 0);
+    assert.equal(assetAuthorization.length, 0);
     assert.ok(assetAuthorization.every(authorization => authorization === undefined));
     assert.equal(process.env.SERVICE_LASSO_RELEASE_METADATA_TOKEN, undefined);
   } finally {
