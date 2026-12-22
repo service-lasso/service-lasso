@@ -1,0 +1,360 @@
+//! Stable local listener and workspace owner. Policy children receive only sanitized requests.
+use anyhow::{Context, Result, bail, ensure};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::State,
+    http::{HeaderMap, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+};
+use lasso_api::{Decision, Query, Role};
+use lasso_native::runtime::{Request, Runtime};
+use lasso_process::{read_frame, write_frame};
+use serde_json::{Value as V, json};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::sync::oneshot;
+
+struct Engine {
+    child: Child,
+    tx: mpsc::SyncSender<Vec<u8>>,
+    rx: mpsc::Receiver<Vec<u8>>,
+    epoch: u64,
+}
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Engine {
+    fn new(path: &Path, epoch: u64) -> Result<Self> {
+        let mut child = Command::new(path)
+            .arg(epoch.to_string())
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let (send, rx) = mpsc::sync_channel(1);
+        let (tx, receive) = mpsc::sync_channel::<Vec<u8>>(1);
+        thread::spawn(move || {
+            while let Ok(frame) = read_frame(&mut output) {
+                if send.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
+        thread::spawn(move || {
+            while let Ok(bytes) = receive.recv() {
+                if input.write_all(&bytes).and_then(|_| input.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let engine = Self {
+            child,
+            tx,
+            rx,
+            epoch,
+        };
+        let ready: V = serde_json::from_slice(&engine.rx.recv_timeout(Duration::from_secs(4))?)?;
+        ensure!(
+            ready == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id()}),
+            "unexpected worker identity"
+        );
+        Ok(engine)
+    }
+    fn decide(&mut self, q: &Query) -> Result<Decision> {
+        let mut frame = Vec::new();
+        write_frame(&mut frame, q)?;
+        self.tx
+            .try_send(frame)
+            .map_err(|_| anyhow::anyhow!("worker channel closed"))?;
+        let d: Decision = serde_json::from_slice(&self.rx.recv_timeout(Duration::from_secs(3))?)?;
+        ensure!(
+            self.epoch == d.epoch && q.revision == d.revision && d.request_id == q.request_id,
+            "stale decision"
+        );
+        ensure!(
+            d.effect.is_none() || (d.status == 200 && d.effect == q.effect()),
+            "unauthorized effect"
+        );
+        ensure!(self.child.try_wait()?.is_none(), "revoked worker");
+        Ok(d)
+    }
+}
+fn hash(value: &[u8]) -> [u8; 32] {
+    Sha256::digest(value).into()
+}
+fn credential(name: &str) -> Result<[u8; 32]> {
+    let text = std::env::var(name)?;
+    ensure!(
+        (32..=512).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_graphic()),
+        "private synthetic credential required"
+    );
+    Ok(hash(text.as_bytes()))
+}
+struct Call {
+    method: String,
+    target: String,
+    body: V,
+    role: Role,
+    reply: oneshot::Sender<(u16, V)>,
+}
+#[derive(Clone)]
+struct App {
+    sender: mpsc::SyncSender<Call>,
+    admin: [u8; 32],
+    observer: [u8; 32],
+    host: String,
+}
+fn error(code: u16, message: &str) -> Response {
+    (
+        StatusCode::from_u16(code).unwrap(),
+        Json(json!({"error":message})),
+    )
+        .into_response()
+}
+async fn handler(
+    State(app): State<App>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    if headers.get("host").map(|v| v.as_bytes()) != Some(app.host.as_bytes())
+        || headers.contains_key("origin")
+        || uri.authority().is_some()
+    {
+        return error(403, "invalid_origin");
+    }
+    if uri.to_string().len() > 4096 || bytes.len() > 65536 {
+        return error(413, "request_limit");
+    }
+    let mut tokens = headers.get_all("x-service-lasso-admin-token").iter();
+    let token = hash(tokens.next().map_or(&[][..], |h| h.as_bytes()));
+    if tokens.next().is_some() {
+        return error(401, "ambiguous_identity");
+    }
+    let role = if bool::from(app.admin.ct_eq(&token)) {
+        Role::Admin
+    } else if bool::from(app.observer.ct_eq(&token)) {
+        Role::Observer
+    } else {
+        Role::Anonymous
+    };
+    if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
+        return error(401, "authentication_required");
+    }
+    let body = if bytes.is_empty() {
+        V::Null
+    } else {
+        if method != Method::POST
+            || headers
+                .get("content-type")
+                .and_then(|s| s.to_str().ok())
+                .and_then(|s| s.split(';').next())
+                != Some("application/json")
+        {
+            return error(415, "expected_json");
+        }
+        match lasso_state::decode_bounded_json(&bytes) {
+            Ok(v) => v,
+            Err(_) => return error(400, "invalid_request"),
+        }
+    };
+    let (reply, rx) = oneshot::channel();
+    if app
+        .sender
+        .try_send(Call {
+            role,
+            method: method.to_string(),
+            target: uri.to_string(),
+            body,
+            reply,
+        })
+        .is_err()
+    {
+        return error(503, "busy");
+    }
+    match rx.await {
+        Ok((status, value)) => (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(value),
+        )
+            .into_response(),
+        Err(_) => error(503, "unavailable"),
+    }
+}
+fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
+    let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
+    let mut services = Vec::new();
+    if call.role != Role::Anonymous {
+        let rows = rt.dispatch(Request {
+            action: "list".into(),
+            generation: None,
+            service_id: None,
+            offline: true,
+        })?;
+        for status in rows.as_array().context("status")? {
+            let id = status["serviceId"].as_str().context("service")?;
+            let m = &rt.inventory.services[id];
+            services.push(json!({"id":id,"name":m["name"],"description":m["description"].as_str().unwrap_or(""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","lifecycle":status}));
+        }
+    }
+    Ok(Query {
+        epoch,
+        revision: rt.revision(),
+        request_id,
+        role: call.role,
+        method: call.method.clone(),
+        target: call.target.clone(),
+        body: call.body.clone(),
+        services,
+        digest: rt.inventory.digest.clone(),
+        binding: format!(
+            "slrc_{:x}",
+            Sha256::digest(format!("{binding}:{:?}", call.role))
+        ),
+    })
+}
+fn execute(rt: &mut Runtime, d: Decision) -> Result<(u16, V)> {
+    let Some(e) = d.effect else {
+        return Ok((d.status, d.result));
+    };
+    let result = rt.dispatch(Request {
+        action: e.action.clone(),
+        generation: Some(d.revision),
+        service_id: Some(e.service_id.clone()),
+        offline: false,
+    });
+    match result {
+        Ok(mut result) => {
+            result["runtime"] =
+                json!({"pid":result["pid"],"ports":rt.inventory.services[&e.service_id]["ports"]});
+            Ok((
+                200,
+                json!({"ok":true,"action":e.action,"serviceId":e.service_id,"state":result}),
+            ))
+        }
+        Err(_) => Ok((
+            409,
+            json!({"error":"lifecycle_rejected","requestId":d.request_id}),
+        )),
+    }
+}
+fn actor(
+    mut rt: Runtime,
+    path: PathBuf,
+    mut engine: Engine,
+    rx: mpsc::Receiver<Call>,
+    stop: mpsc::Receiver<()>,
+    binding: String,
+) -> Result<()> {
+    let mut next = Instant::now();
+    let mut restarts = std::collections::VecDeque::new();
+    loop {
+        if stop.try_recv().is_ok() {
+            return rt.shutdown();
+        }
+        if Instant::now() >= next {
+            rt.tick()?;
+            next = Instant::now() + Duration::from_millis(250)
+        }
+        if engine.child.try_wait()?.is_some() {
+            while restarts
+                .front()
+                .is_some_and(|t: &Instant| t.elapsed() > Duration::from_secs(60))
+            {
+                restarts.pop_front();
+            }
+            if restarts.len() >= 5 {
+                bail!("worker restart limit")
+            }
+            restarts.push_back(Instant::now());
+            let epoch = engine.epoch.checked_add(1).context("epoch")?;
+            thread::sleep(Duration::from_millis(100 * restarts.len() as u64));
+            engine = Engine::new(&path, epoch)?;
+            println!(
+                "{}",
+                json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
+            );
+        }
+        let call = match rx.recv_timeout(Duration::from_millis(40)) {
+            Ok(c) => c,
+            Err(mpsc::RecvTimeoutError::Timeout) => continue,
+            Err(_) => return rt.shutdown(),
+        };
+        if call.reply.is_closed() {
+            continue;
+        }
+        let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        match engine.decide(&q) {
+            Ok(d) => {
+                if !call.reply.is_closed() {
+                    let _ = call.reply.send(execute(&mut rt, d)?);
+                }
+            }
+            Err(_) => {
+                let _ = engine.child.kill();
+                let _ = engine.child.wait();
+                let _ = call
+                    .reply
+                    .send((503, json!({"error":"worker_unavailable"})));
+            }
+        }
+    }
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    ensure!(
+        args.len() == 4 && args.iter().all(|p| p.is_absolute()),
+        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE"
+    );
+    let admin = credential("SERVICE_LASSO_API_TOKEN")?;
+    let observer = credential("LASSO_OBSERVER_TOKEN")?;
+    ensure!(admin != observer, "roles require distinct credentials");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let host = listener.local_addr()?.to_string();
+    let (sender, rx) = mpsc::sync_channel(16);
+    let (shutdown, stop) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = std::io::stdin().read_line(&mut String::new());
+        let _ = shutdown.send(());
+    });
+    let binding = args[0].canonicalize()?.to_string_lossy().into_owned();
+    let origin = host.clone();
+    let mut worker = tokio::task::spawn_blocking(move || {
+        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let engine = Engine::new(&args[3], 1)?;
+        println!(
+            "{}",
+            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":1})
+        );
+        actor(rt, args[3].clone(), engine, rx, stop, binding)
+    });
+    let app = Router::new()
+        .fallback(handler)
+        .layer(axum::extract::DefaultBodyLimit::max(65536))
+        .with_state(App {
+            sender,
+            admin,
+            observer,
+            host,
+        });
+    tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+}
