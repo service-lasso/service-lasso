@@ -221,3 +221,14 @@ fn per_stream_ordered_private_markers_and_many_rows() {
     assert_eq!(p.rows.len(), 25);
     assert_eq!(p.rows[24].text, "line 9999");
 }
+
+#[test]
+fn leap_seconds_are_not_javascript_captured_times() {
+    let bytes=b"{\"capturedAt\":\"2026-12-31T23:59:60.000Z\",\"level\":\"stdout\",\"message\":\"malformed time\"}\n";
+    assert_eq!(
+        build_page(&selection(&[]), &capture(bytes))
+            .unwrap_err()
+            .code,
+        "source_unavailable"
+    );
+}

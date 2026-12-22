@@ -229,7 +229,7 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
         partial = true;
     }
     text = complete.map(|i| &text[..i]).unwrap_or("");
-    let time_pattern = regex(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$");
+    let time_pattern = regex(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:[0-5][0-9]\.\d{3}Z$");
     let mut private_blocks = [false; 2];
     for (index, line) in text.split('\n').enumerate() {
         if line.trim().is_empty() {
