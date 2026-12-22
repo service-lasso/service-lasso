@@ -95,8 +95,16 @@ let port;
 async function probe(){
   const socket=createConnection({host:'127.0.0.1',port});
   try {
-    const [chunk]=await deadline(once(socket,'data'),1500);
-    assert.equal(chunk.toString(),'owned-health\n');
+    await deadline((async()=>{
+      const expected=Buffer.from('owned-health\n');
+      let offset=0;
+      for await (const chunk of socket){
+        assert.ok(offset+chunk.length<=expected.length);
+        assert.ok(chunk.equals(expected.subarray(offset,offset+chunk.length)));
+        offset+=chunk.length;
+      }
+      assert.equal(offset,expected.length);
+    })(),1500);
   } finally {socket.destroy();}
 }
 async function runNative(){
