@@ -183,3 +183,13 @@ fn host_secret_is_not_inherited() {
     owner.stop().unwrap();
     std::env::remove_var("LASSO_PROCESS_TEST_SECRET");
 }
+
+#[test]
+fn delayed_reply_poison_prevents_false_stop_success() {
+    let custodian = PathBuf::from(env!("CARGO_BIN_EXE_lasso-process-delayed-reply-fixture"));
+    let mut owner = OwnedService::start(&custodian, spec("sleep", None)).unwrap();
+    assert!(owner.status().unwrap_err().to_string().contains("deadline"));
+    assert!(owner.status().unwrap_err().to_string().contains("poisoned"));
+    assert!(owner.stop().is_err()); // Late status + custodian exit are not teardown proof.
+    assert!(owner.stop().is_err()); // Poison persists across idempotent stop calls.
+}

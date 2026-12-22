@@ -74,3 +74,8 @@ ports. Never unlink or replace this file during use. Unix rejects symlink leaves
 foreign owners and multiple hardlinks; Windows rejects reparse leaves. The parent
 policy must guarantee directory identity/containment (including ancestor paths).
 The lock carries no PID authority or durable generation; R4 owns those records.
+
+Any transport, malformed frame or reply deadline failure permanently poisons the
+owner and closes its command pipe. Delayed replies cannot become authority for a
+later request. Even if the custodian subsequently exits, repeated stop calls keep
+reporting unconfirmed teardown after poisoning. R4 must reconcile safely.

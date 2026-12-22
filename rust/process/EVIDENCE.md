@@ -10,7 +10,7 @@ existed. Existing #1718 dependency audit is unrelated and not treated as passing
 
 Verified:
 - cargo fmt --manifest-path rust/process/Cargo.toml --check
-- cargo test --locked --manifest-path rust/process/Cargo.toml: 8 real-process tests
+- cargo test --locked --manifest-path rust/process/Cargo.toml: 9 real-process tests
 - cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
 - cargo clippy --locked --target x86_64-pc-windows-gnu --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
 
@@ -35,3 +35,13 @@ sandbox); abrupt custodian SIGKILL on Unix requires safe R4 recovery. Preflight
 ports are not atomic handoff reservations. Kernel uninterruptible teardown is
 reported unconfirmed, never success. See README contract. No default adoption,
 publication, production handover or GA claim.
+
+Distinct review correction: a timed-out status could leave a delayed reply eligible
+for the next request. All channel/parse/deadline failures now permanently poison
+the owner and close its input. A real adversarial custodian delays a reply beyond
+five seconds; later status and repeated stop calls must fail even after it exits.
+Linux nine tests and both native-source lint targets re-pass on corrected source.
+Self-review also replaced capped Unix descendant reaping and direct-child-only
+Windows teardown with full subreaper/job completion before lease release. Signal
+state prevents numerical PGID reuse after leader reap. Parent reporting remains
+bounded and explicitly unconfirmed if native teardown cannot complete.

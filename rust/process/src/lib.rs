@@ -129,6 +129,7 @@ pub struct OwnedService {
     input: Option<ChildStdin>,
     replies: Receiver<io::Result<Reply>>,
     closed: bool,
+    poisoned: bool,
 }
 impl OwnedService {
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
@@ -169,6 +170,7 @@ impl OwnedService {
             input,
             replies,
             closed: false,
+            poisoned: false,
         };
         drop(reservations);
         owner.request(Request::Launch(Box::new(spec.clone())))?;
@@ -193,28 +195,42 @@ impl OwnedService {
         }
     }
     fn request(&mut self, request: Request) -> io::Result<Snapshot> {
-        let input = self
-            .input
-            .as_mut()
-            .ok_or_else(|| failure("custody closed"))?;
-        write_frame(input, &request)?;
-        let reply = self
-            .replies
-            .recv_timeout(Duration::from_secs(5))
-            .map_err(|_| failure("custody response deadline"))??;
-        if let Some(error) = reply.error {
-            return Err(failure(error));
+        if self.poisoned {
+            return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
-        reply
-            .snapshot
-            .ok_or_else(|| failure("missing custody snapshot"))
+        let result = (|| {
+            let input = self
+                .input
+                .as_mut()
+                .ok_or_else(|| failure("custody closed"))?;
+            write_frame(input, &request)?;
+            let reply = self
+                .replies
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| failure("custody response deadline"))??;
+            if let Some(error) = reply.error {
+                return Err(failure(error));
+            }
+            reply
+                .snapshot
+                .ok_or_else(|| failure("missing custody snapshot"))
+        })();
+        if result.is_err() {
+            self.poisoned = true;
+            self.input.take();
+        }
+        result
     }
     pub fn status(&mut self) -> io::Result<Snapshot> {
         self.request(Request::Status)
     }
     pub fn stop(&mut self) -> io::Result<()> {
         if self.closed {
-            return Ok(());
+            return if self.poisoned {
+                Err(failure("custody channel poisoned; teardown unconfirmed"))
+            } else {
+                Ok(())
+            };
         }
         let result = self.request(Request::Stop).map(|_| ());
         self.input.take();
