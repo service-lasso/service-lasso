@@ -33,7 +33,8 @@ result proves observed process liveness only. Early exit or health timeout tears
 down the entire owned group/job before returning a startup failure.
 
 Windows creates the service suspended, assigns it to a non-breakaway kill-on-close
-Job Object and resumes its primary thread only after assignment succeeds. Failure
+Job Object and resumes its primary thread only after assignment succeeds and the opened
+thread handle is verified to belong to the retained child. Failure
 kills/waits the still-suspended child. Closing or terminating the job stops all
 assigned descendants, including after the original service exits. Assignment
 failure under a restrictive outer job fails closed. Native Windows CI is required;

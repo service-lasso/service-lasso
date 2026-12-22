@@ -129,7 +129,10 @@ impl Tree {
             if entry.th32OwnerProcessID == child.id() {
                 let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
                 if !thread.is_null() {
-                    found = unsafe { ResumeThread(thread) } != u32::MAX;
+                    // Validate the opened object, not the earlier snapshot TID.
+                    if unsafe { GetProcessIdOfThread(thread) } == child.id() {
+                        found = unsafe { ResumeThread(thread) } != u32::MAX;
+                    }
                     unsafe { CloseHandle(thread) };
                 }
                 break;

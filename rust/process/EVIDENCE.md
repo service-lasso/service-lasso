@@ -96,3 +96,9 @@ budget. New actual health-late fixture verifies rejection plus listener cleanup.
 Local Linux15 tests and both source all-target clippy targets pass. Fresh current
 head hosted native/full gates remain required; no earlier green source qualifies
 these changed bytes.
+
+Windows handle audit added GetProcessIdOfThread validation on the actual opened
+thread handle before ResumeThread; the preceding ToolHelp snapshot identifier
+alone is not authority. Same native happy path, no foreign-thread operation.
+Linux15 and Linux/Windows source all-target clippy pass. Fresh hosted gates bind
+the exact successor; previous green runs remain distinct.
