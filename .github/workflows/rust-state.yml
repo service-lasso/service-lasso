@@ -1,0 +1,49 @@
+name: Rust state custody
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/state/**
+      - .github/workflows/rust-state.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/state/**
+      - .github/workflows/rust-state.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-state:
+    name: Native state (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record toolchains
+        run: |
+          rustc --version
+          cargo --version
+          node --version
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/state/Cargo.toml --check
+      - name: Native lease, kill, crash and reopen proofs
+        run: cargo test --locked --manifest-path rust/state/Cargo.toml -- --nocapture
+      - name: Build actual reference readers
+        run: |
+          npm ci
+          npm run build
+      - name: Compare existing formats without rewriting originals
+        shell: bash
+        run: |
+          binary=rust/state/target/debug/state-fixture
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          node rust/state/tests/reference-compatibility.mjs "$binary"
