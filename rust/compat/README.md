@@ -34,12 +34,14 @@ not an operator/v2 or production workspace format.
 
 ```json
 {
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
   "services": [{"id":"provider","name":"Provider"},
     {"id":"consumer","name":"Consumer","depend_on":["provider"]}],
   "platform": "linux", "arch": "x64", "serviceId": "consumer"
 }
 ```
 
+`schemaVersion` is mandatory; missing/unsupported versions are rejected visibly.
 `services` contains manifest objects, not discovery wrappers. Inputs are already
 sanitized planning snapshots; this is not a substitute for manifest discovery or
 validation. The reference wraps each manifest for the actual ServiceRegistry and

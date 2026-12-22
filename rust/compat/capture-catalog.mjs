@@ -13,5 +13,5 @@ for (const name of (await readdir(root)).sort()) {
   if (source.artifact?.platforms) manifest.artifact = { platforms: Object.fromEntries(Object.entries(source.artifact.platforms).map(([key, definition]) => [key, definition === null ? null : Object.fromEntries(['assetName', 'archiveType'].filter(field => definition[field] !== undefined).map(field => [field, definition[field]]))])) };
   services.push(manifest);
 }
-await writeFile(new URL('./fixtures/catalog.json', import.meta.url), JSON.stringify({ services, platform: 'linux', arch: 'x64' }, null, 2) + '\n');
+await writeFile(new URL('./fixtures/catalog.json', import.meta.url), JSON.stringify({ schemaVersion: 'service-lasso-rust-snapshot.v1', services, platform: 'linux', arch: 'x64' }, null, 2) + '\n');
 console.log(`Captured ${services.length} allowlisted catalog manifests in ${fileURLToPath(new URL('./fixtures/catalog.json', import.meta.url))}`);

@@ -7,6 +7,7 @@ const command = split === -1 ? [process.execPath, fileURLToPath(new URL('./refer
 const samples = 10;
 const catalog = JSON.parse(await readFile(new URL('./fixtures/catalog.json', import.meta.url), 'utf8'));
 const workloads = [['catalog', catalog], ...[10, 100, 1000].map(count => [`chain-${count}`, {
+  schemaVersion: 'service-lasso-rust-snapshot.v1',
   services: Array.from({ length: count }, (_, index) => ({ id: `service-${String(index).padStart(4, '0')}`, name: `Synthetic ${index}`, ...(index ? { depend_on: [`service-${String(index - 1).padStart(4, '0')}`] } : {}) })), platform: 'linux', arch: 'x64',
 }])];
 const percentile = (values, p) => [...values].sort((a,b)=>a-b)[Math.ceil(values.length * p)-1];

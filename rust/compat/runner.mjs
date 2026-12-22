@@ -27,17 +27,17 @@ export async function compareCandidate(command, request, { timeoutMs = 5000, max
     const before = await fingerprint(root), started = performance.now();
     const result = await new Promise((resolveResult, reject) => {
       const child = spawn(command[0], command.slice(1), { cwd: root, stdio: ['pipe', 'pipe', 'pipe'], detached: process.platform !== 'win32', env: { PATH: process.env.PATH, HOME: root, TMPDIR: root, TEMP: root, TMP: root } });
-      let stdout = '', stderr = '', bytes = 0, failure;
+      const stdout = [], stderr = []; let bytes = 0, failure;
       const stop = (message) => { failure ??= message; try { if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL'); else child.kill('SIGKILL'); } catch {} };
       const timer = setTimeout(() => stop('Candidate timeout'), timeoutMs);
       for (const [stream, field] of [[child.stdout, 'stdout'], [child.stderr, 'stderr']]) stream.on('data', chunk => {
         bytes += chunk.length;
         if (bytes > maxBytes) { stop('Candidate output limit'); return; }
-        if (field === 'stdout') stdout += chunk; else stderr += chunk;
+        if (field === 'stdout') stdout.push(chunk); else stderr.push(chunk);
       });
       child.on('error', error => { clearTimeout(timer); reject(error); });
       child.stdin.on('error', () => {});
-      child.on('close', (code, signal) => { clearTimeout(timer); resolveResult({ stdout, stderr, code, signal, failure }); });
+      child.on('close', (code, signal) => { clearTimeout(timer); resolveResult({ stdout: Buffer.concat(stdout).toString('utf8'), stderr: Buffer.concat(stderr).toString('utf8'), code, signal, failure }); });
       child.stdin.end(JSON.stringify(request));
     });
     const elapsedMs = performance.now() - started;

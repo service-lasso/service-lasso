@@ -1,4 +1,5 @@
 {
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
   "services": [
     {
       "id": "provider",

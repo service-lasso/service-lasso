@@ -3,6 +3,7 @@ import { selectArtifactPlatform } from '../../dist/runtime/setup/artifact-platfo
 
 const capture = (fn) => { try { return { ok: fn() }; } catch (error) { return { error: error.message }; } };
 export function plan(request) {
+  if (request.schemaVersion !== 'service-lasso-rust-snapshot.v1') throw new Error('Unsupported snapshot schemaVersion');
   const graph = new DependencyGraph(createServiceRegistry(request.services.map(manifest => ({ manifest }))));
   const response = {
     nodes: capture(() => graph.listNodes()),
@@ -20,6 +21,7 @@ export function plan(request) {
   return response;
 }
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
+  process.stdin.setEncoding('utf8');
   let input = ''; for await (const chunk of process.stdin) input += chunk;
   console.log(JSON.stringify(plan(JSON.parse(input))));
 }

@@ -7,9 +7,9 @@ import { compareCandidate } from './runner.mjs';
 
 const reference = fileURLToPath(new URL('./reference.mjs', import.meta.url));
 const load = async name => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
-const empty = { services: [], platform: 'linux', arch: 'x64' };
+const empty = { schemaVersion: 'service-lasso-rust-snapshot.v1', services: [], platform: 'linux', arch: 'x64' };
 const candidate = code => [process.execPath, '--input-type=module', '-e', code];
-const oracleCode = `import {plan} from ${JSON.stringify(new URL('./reference.mjs', import.meta.url).href)}; let input='';for await(const chunk of process.stdin)input+=chunk; const result=plan(JSON.parse(input));`;
+const oracleCode = `import {plan} from ${JSON.stringify(new URL('./reference.mjs', import.meta.url).href)}; process.stdin.setEncoding('utf8');let input='';for await(const chunk of process.stdin)input+=chunk; const result=plan(JSON.parse(input));`;
 
 for (const file of (await readdir(new URL('./fixtures/', import.meta.url))).filter(name => name.endsWith('.json')).sort()) {
   test(`R1 actual TypeScript subprocess parity: ${file}`, async () => {
@@ -55,4 +55,13 @@ test('R1 detects candidate writes and deleted fixture bytes', async () => {
 test('R1 fixture commands remain unexecuted', async () => {
   const request = { ...empty, services: [{ id: 'sentinel', name: 'Sentinel', executable: process.execPath, args: ['-e', "require('node:fs').writeFileSync('service-action.marker','started')"] }] };
   await compareCandidate([process.execPath, reference], request);
+});
+
+test('R1 rejects missing and unknown snapshot versions', () => {
+  assert.throws(() => plan({ services: [] }), /Unsupported snapshot schemaVersion/);
+  assert.throws(() => plan({ ...empty, schemaVersion: 'future' }), /Unsupported snapshot schemaVersion/);
+});
+test('R1 preserves UTF8 split between process output chunks', async () => {
+  const request = { ...empty, services: [{ id: '東京', name: 'Éclair' }] };
+  await compareCandidate(candidate(`${oracleCode}const bytes=Buffer.from(JSON.stringify(result));for(let i=0;i<bytes.length;i++){process.stdout.write(bytes.subarray(i,i+1));await new Promise(resolve=>setTimeout(resolve,1));}`), request);
 });
