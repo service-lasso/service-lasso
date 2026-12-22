@@ -1,0 +1,351 @@
+//! Exclusive workspace custody and journaled native state (SPEC-2202 R1).
+//!
+//! The lease coordinates native callers only. TypeScript writers must be stopped
+//! and reconciled by the migration owner before native mutation is admitted.
+mod io;
+mod json;
+mod legacy;
+#[cfg(windows)]
+mod windows;
+use cap_std::fs::Dir;
+use fs2::FileExt;
+pub use legacy::{Classification, Inspection, Policy, WORKSPACE_POLICIES};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+pub const MAX_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_NATIVE_BYTES: usize = 256 * 1024;
+const SCHEMA: &str = "service-lasso.native-state.v1";
+pub type Result<T> = std::result::Result<T, Error>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("workspace lease is already held")]
+    Busy,
+    #[error("unsafe, redirected or replaced state path")]
+    UnsafePath,
+    #[error("state owner or write permissions are untrusted")]
+    Owner,
+    #[error("state exceeds quota")]
+    Oversized,
+    #[error("invalid or corrupt state")]
+    Corrupt,
+    #[error("unsupported schema")]
+    Unsupported,
+    #[error("stale generation: expected {expected}, actual {actual}")]
+    Conflict { expected: u64, actual: u64 },
+    #[error("generation exhausted")]
+    Exhausted,
+    #[error("Windows {operation} failed ({code})")]
+    Windows { operation: &'static str, code: u32 },
+    #[error("state IO: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    #[serde(rename = "schemaVersion")]
+    schema_version: String,
+    pub generation: u64,
+    pub documents: BTreeMap<String, Value>,
+}
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self {
+            schema_version: SCHEMA.into(),
+            generation: 0,
+            documents: BTreeMap::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Change {
+    pub key: String,
+    /// `None` deletes a native document. Legacy files are never modified.
+    pub value: Option<Value>,
+}
+impl Change {
+    pub fn put(key: impl Into<String>, value: Value) -> Self {
+        Self {
+            key: key.into(),
+            value: Some(value),
+        }
+    }
+    pub fn delete(key: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            value: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    #[serde(rename = "schemaVersion")]
+    schema: String,
+    before: Snapshot,
+    after: Snapshot,
+}
+
+/// An exclusive native workspace lease. Dropping it (including OS process death)
+/// releases custody. The file is never unlinked, reclaimed by PID, or expired.
+/// Serialize access through a mutex when sharing the owner across threads:
+/// ```compile_fail
+/// fn shared<T: Sync>() {}
+/// shared::<lasso_state::Workspace>();
+/// ```
+pub struct Workspace {
+    path: PathBuf,
+    root: Dir,
+    state: Dir,
+    lease: std::fs::File,
+    // Recovery mutates private files even on a read; require one serialized owner.
+    _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
+}
+
+impl Workspace {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref().to_path_buf();
+        let root = io::root(&path)?;
+        let service = io::child(&root, ".service-lasso", true)?;
+        let state = io::child(&service, "native-state", true)?;
+        let lease = io::open(&state, "lease", true)?.into_std();
+        lease.try_lock_exclusive().map_err(|e| {
+            if e.kind() == std::io::ErrorKind::WouldBlock
+                || (e.raw_os_error().is_some()
+                    && e.raw_os_error() == fs2::lock_contended_error().raw_os_error())
+            {
+                Error::Busy
+            } else {
+                Error::Io(e)
+            }
+        })?;
+        let workspace = Self {
+            path,
+            root,
+            state,
+            lease,
+            _not_sync: std::marker::PhantomData,
+        };
+        workspace.recover()?;
+        Ok(workspace)
+    }
+
+    fn verify(&self) -> Result<()> {
+        let named_root = io::root(&self.path)?;
+        let service = io::child(&named_root, ".service-lasso", false)?;
+        let named_state = io::child(&service, "native-state", false)?;
+        if !io::same(&self.root.dir_metadata()?, &named_root.dir_metadata()?)
+            || !io::same(&self.state.dir_metadata()?, &named_state.dir_metadata()?)
+        {
+            return Err(Error::UnsafePath);
+        }
+        let named_lease = io::open(&self.state, "lease", false)?;
+        if !io::same(
+            &cap_std::fs::File::from_std(self.lease.try_clone()?).metadata()?,
+            &named_lease.metadata()?,
+        ) {
+            return Err(Error::UnsafePath);
+        }
+        Ok(())
+    }
+
+    fn current(&self) -> Result<Snapshot> {
+        match io::read(&self.state, "state.json")? {
+            Some(bytes) => decode_snapshot(&bytes),
+            None => Ok(Snapshot::default()),
+        }
+    }
+
+    /// Reopen recovery never rolls back an accepted generation. A fully staged
+    /// but unpublished generation is discarded. Ambiguous/corrupt journals block.
+    pub fn recover(&self) -> Result<()> {
+        self.verify()?;
+        let head = self.current()?;
+        let accepted = match io::read(&self.state, "accepted.json")? {
+            Some(bytes) => decode_snapshot(&bytes)?,
+            None => Snapshot::default(),
+        };
+        if let Some(bytes) = io::read(&self.state, "journal.json")? {
+            let value = json::parse_journal(&bytes)?;
+            let journal: Journal = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
+            validate_snapshot(&journal.before)?;
+            validate_snapshot(&journal.after)?;
+            if journal.schema != "service-lasso.native-journal.v1"
+                || journal.before.generation.checked_add(1) != Some(journal.after.generation)
+            {
+                return Err(Error::Corrupt);
+            }
+            if head != journal.before && head != journal.after {
+                return Err(Error::Corrupt);
+            }
+            if accepted != journal.before && accepted != head {
+                return Err(Error::Corrupt);
+            }
+            self.accept(&head)?;
+            // A published head is the commit point, including death before cleanup.
+            io::remove(&self.state, "candidate.json")?;
+            io::remove(&self.state, "journal.json")?;
+        } else {
+            if accepted != head {
+                return Err(Error::Corrupt);
+            }
+            io::remove(&self.state, "accepted.tmp")?;
+            if io::read(&self.state, "candidate.json")?.is_some() {
+                // Pre-journal candidates are never authoritative.
+                io::remove(&self.state, "candidate.json")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn accept(&self, head: &Snapshot) -> Result<()> {
+        io::remove(&self.state, "accepted.tmp")?;
+        let bytes = serde_json::to_vec(head).map_err(|_| Error::Corrupt)?;
+        io::write_new(&self.state, "accepted.tmp", &bytes)?;
+        self.state
+            .rename("accepted.tmp", &self.state, "accepted.json")?;
+        io::sync_dir(&self.state)
+    }
+
+    pub fn snapshot(&self) -> Result<Snapshot> {
+        self.recover()?;
+        self.current()
+    }
+    pub fn generation(&self) -> Result<u64> {
+        Ok(self.snapshot()?.generation)
+    }
+    pub fn read(&self, key: &str) -> Result<Option<Value>> {
+        if !io::safe_name(key) {
+            return Err(Error::UnsafePath);
+        }
+        Ok(self.snapshot()?.documents.get(key).cloned())
+    }
+
+    /// Atomically commits the complete native document set. Readers and writers
+    /// require the same exclusive lease, so no partially published set is visible.
+    pub fn commit(&mut self, expected_generation: u64, changes: Vec<Change>) -> Result<u64> {
+        self.commit_observed(expected_generation, changes, |_| {})
+    }
+
+    /// A synchronous observation seam for deterministic external process-kill
+    /// tests. The observer receives only phase names; it cannot alter IO results.
+    pub fn commit_observed(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        mut observe: impl FnMut(CommitPhase),
+    ) -> Result<u64> {
+        self.recover()?;
+        let before = self.current()?;
+        if expected_generation != before.generation {
+            return Err(Error::Conflict {
+                expected: expected_generation,
+                actual: before.generation,
+            });
+        }
+        let mut after = before.clone();
+        after.generation = before.generation.checked_add(1).ok_or(Error::Exhausted)?;
+        let mut seen = std::collections::BTreeSet::new();
+        for change in changes {
+            if !io::safe_name(&change.key) || !seen.insert(change.key.clone()) {
+                return Err(Error::UnsafePath);
+            }
+            match change.value {
+                Some(value) => {
+                    after.documents.insert(change.key, value);
+                }
+                None => {
+                    after.documents.remove(&change.key);
+                }
+            }
+        }
+        validate_snapshot(&after)?;
+        let candidate = serde_json::to_vec(&after).map_err(|_| Error::Corrupt)?;
+        let journal = Journal {
+            schema: "service-lasso.native-journal.v1".into(),
+            before,
+            after: after.clone(),
+        };
+        let bytes = serde_json::to_vec(&journal).map_err(|_| Error::Corrupt)?;
+        if bytes.len() > MAX_BYTES {
+            return Err(Error::Oversized);
+        }
+        io::write_new(&self.state, "candidate.json", &candidate)?;
+        observe(CommitPhase::CandidateSynced);
+        io::write_new(&self.state, "journal.json", &bytes)?;
+        observe(CommitPhase::JournalSynced);
+        self.verify()?;
+        self.state
+            .rename("candidate.json", &self.state, "state.json")?;
+        io::sync_dir(&self.state)?;
+        observe(CommitPhase::Published);
+        self.accept(&after)?;
+        observe(CommitPhase::Accepted);
+        io::remove(&self.state, "journal.json")?;
+        observe(CommitPhase::Cleaned);
+        Ok(after.generation)
+    }
+
+    /// Read-only inspection of existing Service Lasso formats. Never imports PID
+    /// authority or repairs originals. Every component is traversed without links.
+    pub fn inspect(&self, policy: &Policy) -> Inspection {
+        legacy::inspect(self, policy)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CommitPhase {
+    CandidateSynced,
+    JournalSynced,
+    Published,
+    Accepted,
+    Cleaned,
+}
+
+fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot> {
+    let value = json::parse(bytes, MAX_NATIVE_BYTES, 256)?;
+    let snapshot: Snapshot = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
+    validate_snapshot(&snapshot)?;
+    Ok(snapshot)
+}
+fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
+    if snapshot.schema_version != SCHEMA {
+        return Err(Error::Unsupported);
+    }
+    if snapshot.documents.len() > 128 || snapshot.documents.keys().any(|key| !io::safe_name(key)) {
+        return Err(Error::Corrupt);
+    }
+    let bytes = serde_json::to_vec(snapshot).map_err(|_| Error::Corrupt)?;
+    json::parse(&bytes, MAX_NATIVE_BYTES, 256)?;
+    Ok(())
+}
+
+impl Drop for Workspace {
+    fn drop(&mut self) {
+        let _ = FileExt::unlock(&self.lease);
+    }
+}
+
+/// Bounded, duplicate-rejecting JSON decoder for native manifest consumers.
+/// Limits: 4 MiB input, depth 32, 256 keys/object, 4096 items/array,
+/// 4096 characters/key, 1 MiB characters/string. Does not validate a manifest
+/// schema or authorize any command. Native state retains its stricter quotas.
+pub fn decode_bounded_json(bytes: &[u8]) -> Result<Value> {
+    json::parse_manifest(bytes)
+}
+
+/// Exclusively creates the final directory component with current-user ownership
+/// and private permissions, then acquires its lease. Existing directories are
+/// never adopted or modified. Parent components must be physical directories.
+pub fn create_private_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
+    io::create_private(path.as_ref())?;
+    Workspace::open(path)
+}
