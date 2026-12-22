@@ -1,0 +1,39 @@
+name: Rust catalog
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/catalog/**
+      - services/**/service.json
+      - .github/workflows/rust-catalog.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/catalog/**
+      - services/**/service.json
+      - .github/workflows/rust-catalog.yml
+permissions:
+  contents: read
+jobs:
+  catalog:
+    name: Native catalog (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record native toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Validate formatting
+        run: cargo fmt --manifest-path rust/catalog/Cargo.toml -- --check
+      - name: Prove catalog selection and failure behavior
+        run: cargo test --locked --manifest-path rust/catalog/Cargo.toml
+      - name: Prove real pinned native download and offline reuse
+        run: cargo test --locked --manifest-path rust/catalog/Cargo.toml --test catalog real_echo -- --ignored --nocapture
