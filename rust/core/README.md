@@ -18,10 +18,15 @@ The ignored Echo test downloads the catalog release. Plan and lock print JSON
 without acquiring artifacts. Supervise emits a generation and accepts one JSON
 request per line on inherited stdin. Use list, status, logs or health to inspect
 state. Supply serviceId and the latest generation for start, stop, restart,
-install or update. Closing the input requests teardown. An interrupted start
+install, configure or update. Closing the input requests teardown. An interrupted start
 is reconciled under the next lease. Uncertain custody blocks further mutations.
 
-Install is explicit. Start revalidates cached artifacts offline. To update,
+Install is explicit. Configure materializes declarations for an installed, stopped
+service without fetching or spawning. Repeat configuration verifies existing
+files and preserves data; it never repairs external changes. Status reports
+configured only when bounded declared files and native directories verify,
+without exposing their contents. Start reuses this same materialization path
+and revalidates cached artifacts offline. To update,
 stop the service, change only its version or same-repository artifact selection,
 refresh any supplied lock and request update. A failed acquisition preserves
 the prior selection. Restore the original manifest and lock before starting it.

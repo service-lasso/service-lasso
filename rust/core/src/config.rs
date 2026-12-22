@@ -270,6 +270,7 @@ impl Config {
         raw.iter().map(|arg| expand(arg, &self.env)).collect()
     }
     pub fn verify(&self, root: &Path) -> Result<()> {
+        plain(root, true)?;
         for (relative, expected) in &self.files {
             let mut dir = root.to_owned();
             for segment in relative.parent().context("missing parent")?.components() {
