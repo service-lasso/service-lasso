@@ -118,7 +118,10 @@ impl Workspace {
         let state = io::child(&service, "native-state", true)?;
         let lease = io::open(&state, "lease", true)?.into_std();
         lease.try_lock_exclusive().map_err(|e| {
-            if e.kind() == std::io::ErrorKind::WouldBlock {
+            if e.kind() == std::io::ErrorKind::WouldBlock
+                || (e.raw_os_error().is_some()
+                    && e.raw_os_error() == fs2::lock_contended_error().raw_os_error())
+            {
                 Error::Busy
             } else {
                 Error::Io(e)
