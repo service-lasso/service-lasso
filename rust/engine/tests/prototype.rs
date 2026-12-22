@@ -155,3 +155,11 @@ fn thousand_independent_and_chain_ordering() {
     ));
     assert_eq!(chain.global().unwrap(), expected);
 }
+#[test]
+fn stable_equivalent_unicode_and_signed_zero_ordering() {
+    let r = request(
+        json!([{"id":"é","name":"Composed","serviceorder":0.0},{"id":"é","name":"Decomposed","serviceorder":-0.0},{"id":"consumer","name":"Consumer","depend_on":["é","é","é"]}]),
+    );
+    assert_eq!(r.dependencies("consumer").unwrap(), vec!["é", "é"]);
+    assert_eq!(r.global().unwrap(), vec!["é", "é", "consumer"]);
+}

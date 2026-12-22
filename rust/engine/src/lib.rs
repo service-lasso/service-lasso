@@ -110,7 +110,8 @@ impl Request {
     fn sort(&self, ids: &mut [String]) {
         ids.sort_by(|a, b| {
             self.order(a)
-                .total_cmp(&self.order(b))
+                .partial_cmp(&self.order(b))
+                .unwrap()
                 .then_with(|| locale(a, b))
         })
     }
@@ -133,7 +134,8 @@ impl Request {
                     .collect();
                 candidates.sort_by(|a, b| {
                     self.order(id(a))
-                        .total_cmp(&self.order(id(b)))
+                        .partial_cmp(&self.order(id(b)))
+                        .unwrap()
                         .then_with(|| locale(id(a), id(b)))
                 });
                 let pins = strings(&s["depend_on"]);
@@ -175,7 +177,8 @@ impl Request {
                 .map(|p| string(&p["serviceId"]).to_owned()),
         );
         self.sort(&mut ids);
-        ids.dedup();
+        let mut seen = HashSet::new();
+        ids.retain(|id| seen.insert(id.clone()));
         Ok(ids)
     }
     pub fn edges(&self) -> Result<Vec<V>> {
@@ -211,7 +214,8 @@ impl Request {
         let mut ranked: Vec<_> = (0..count).collect();
         let compare = |a: usize, b: usize| {
             orders[a]
-                .total_cmp(&orders[b])
+                .partial_cmp(&orders[b])
+                .unwrap()
                 .then_with(|| locale(id(&self.services[a]), id(&self.services[b])))
         };
         ranked.sort_by(|a, b| compare(*a, *b));
