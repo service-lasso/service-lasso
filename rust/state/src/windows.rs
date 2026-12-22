@@ -5,22 +5,17 @@ use std::{
     ptr,
 };
 use windows_sys::Win32::{
-    Foundation::{CloseHandle, INVALID_HANDLE_VALUE, LocalFree},
+    Foundation::{CloseHandle, LocalFree},
     Security::{
         ACCESS_ALLOWED_ACE, ACE_HEADER,
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            GetSecurityInfo, SE_FILE_OBJECT, SetSecurityInfo,
+            GetSecurityInfo, SE_FILE_OBJECT,
         },
-        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetSecurityDescriptorDacl,
-        GetSecurityDescriptorOwner, GetTokenInformation, IsWellKnownSid,
-        OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER,
-        TokenUser, WinLocalSystemSid,
+        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetTokenInformation, IsWellKnownSid,
+        OWNER_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER, TokenUser, WinLocalSystemSid,
     },
-    Storage::FileSystem::{
-        FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        READ_CONTROL, ReOpenFile, WRITE_DAC, WRITE_OWNER,
-    },
+    Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE},
     System::Threading::{GetCurrentProcess, OpenProcessToken},
 };
 
@@ -70,29 +65,56 @@ fn check_status(status: u32) -> Result<()> {
     if status == 0 {
         Ok(())
     } else {
-        Err(std::io::Error::from_raw_os_error(status as i32).into())
+        Err(Error::Windows {
+            operation: "GetSecurityInfo(owner,DACL)",
+            code: status,
+        })
     }
 }
 
-pub(crate) fn secure_new(file: &std::fs::File) -> Result<()> {
-    // Only called for an object this operation created exclusively. ReOpenFile
-    // requests security rights on that same held object without resolving a path.
+pub(crate) fn create(
+    parent: &std::fs::File,
+    name: &std::ffi::OsStr,
+    directory: bool,
+) -> Result<std::fs::File> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::{
+        Wdk::{
+            Foundation::OBJECT_ATTRIBUTES,
+            Storage::FileSystem::{
+                FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN_REPARSE_POINT,
+                FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+            },
+        },
+        Win32::{
+            Foundation::{RtlNtStatusToDosError, UNICODE_STRING},
+            Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE},
+            System::IO::IO_STATUS_BLOCK,
+        },
+    };
+    // FILE_CREATE is exclusive. The explicit descriptor is supplied to the
+    // original kernel creation relative to the held parent, with no reopen,
+    // ambient pathname, temporary broad ACL, or token mutation.
     unsafe {
-        let reopened = ReOpenFile(
-            file.as_raw_handle(),
-            READ_CONTROL | WRITE_DAC | WRITE_OWNER,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-            FILE_FLAG_BACKUP_SEMANTICS,
-        );
-        if reopened == INVALID_HANDLE_VALUE {
-            return Err(std::io::Error::last_os_error().into());
+        let mut wide: Vec<u16> = name.encode_wide().collect();
+        if wide.is_empty() || wide.len() > 32767 || wide.iter().any(|c| [0, 47, 92, 58].contains(c))
+        {
+            return Err(Error::UnsafePath);
         }
-        let reopened = std::fs::File::from_raw_handle(reopened);
+        let length = u16::try_from(wide.len() * 2).map_err(|_| Error::UnsafePath)?;
+        let mut unicode = UNICODE_STRING {
+            Length: length,
+            MaximumLength: length,
+            Buffer: wide.as_mut_ptr(),
+        };
         let storage = user()?;
         let sid = (*(storage.as_ptr().cast::<TOKEN_USER>())).User.Sid;
         let mut sid_text = ptr::null_mut();
         if ConvertSidToStringSidW(sid, &mut sid_text) == 0 {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(crate::Error::Windows {
+                operation: "ConvertSidToStringSidW",
+                code: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32,
+            });
         }
         let _sid_text = Local(sid_text.cast());
         let mut len = 0;
@@ -112,33 +134,59 @@ pub(crate) fn secure_new(file: &std::fs::File) -> Result<()> {
             ptr::null_mut(),
         ) == 0
         {
-            return Err(std::io::Error::last_os_error().into());
+            return Err(crate::Error::Windows {
+                operation: "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                code: std::io::Error::last_os_error().raw_os_error().unwrap_or(0) as u32,
+            });
         }
         let _descriptor = Local(descriptor);
-        let mut owner = ptr::null_mut();
-        let mut defaulted = 0;
-        let mut acl = ptr::null_mut();
-        let mut present = 0;
-        if GetSecurityDescriptorOwner(descriptor, &mut owner, &mut defaulted) == 0
-            || GetSecurityDescriptorDacl(descriptor, &mut present, &mut acl, &mut defaulted) == 0
-            || present == 0
-            || acl.is_null()
-        {
-            return Err(Error::Owner);
+        let attributes = OBJECT_ATTRIBUTES {
+            Length: std::mem::size_of::<OBJECT_ATTRIBUTES>() as u32,
+            RootDirectory: parent.as_raw_handle(),
+            ObjectName: &mut unicode,
+            Attributes: 0x40,
+            SecurityDescriptor: descriptor.cast(),
+            SecurityQualityOfService: ptr::null_mut(),
+        };
+        let mut status_block: IO_STATUS_BLOCK = std::mem::zeroed();
+        let mut handle = ptr::null_mut();
+        let status = NtCreateFile(
+            &mut handle,
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+            &attributes,
+            &mut status_block,
+            ptr::null(),
+            FILE_ATTRIBUTE_NORMAL,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_CREATE,
+            FILE_OPEN_REPARSE_POINT
+                | FILE_SYNCHRONOUS_IO_NONALERT
+                | if directory {
+                    FILE_DIRECTORY_FILE
+                } else {
+                    FILE_NON_DIRECTORY_FILE
+                },
+            ptr::null(),
+            0,
+        );
+        if status < 0 {
+            let code = RtlNtStatusToDosError(status);
+            if code == 80 || code == 183 {
+                return Err(std::io::Error::from_raw_os_error(code as i32).into());
+            }
+            return Err(crate::Error::Windows {
+                operation: if directory {
+                    "NtCreateFile(private directory)"
+                } else {
+                    "NtCreateFile(private file)"
+                },
+                code,
+            });
         }
-        check_status(SetSecurityInfo(
-            reopened.as_raw_handle(),
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION
-                | DACL_SECURITY_INFORMATION
-                | PROTECTED_DACL_SECURITY_INFORMATION,
-            owner,
-            ptr::null_mut(),
-            acl,
-            ptr::null_mut(),
-        ))?;
+        let file = std::fs::File::from_raw_handle(handle);
+        validate(&file)?;
+        Ok(file)
     }
-    validate(file)
 }
 
 pub(crate) fn validate(file: &std::fs::File) -> Result<()> {

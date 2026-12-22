@@ -50,7 +50,8 @@ Unix also denies group/world-writable selected roots and state artifacts.
 Windows requires the current-user owner SID and rejects mutation rights for
 other users/groups (SYSTEM is trusted); unknown ACE types fail closed. Newly
 created native objects receive an explicit current-user owner and protected
-per-user DACL using held handles, without changing any process token. Existing
+per-user DACL in the original exclusive NtCreateFile call relative to the held
+parent. No security-rights reopen or process-token change is required. Existing
 roots are never repaired or adopted by this operation. Neither same-user
 malicious mutation nor a privileged administrator is a protected trust boundary.
 

@@ -47,40 +47,49 @@ fn traverse(path: &Path) -> Result<Dir> {
 pub(crate) fn create_private(path: &Path) -> Result<()> {
     let parent = traverse(path.parent().ok_or(Error::UnsafePath)?)?;
     let name = path.file_name().ok_or(Error::UnsafePath)?;
-    parent.create_dir(name)?;
-    let held = parent.open_dir_nofollow(name)?;
-    secure_new(&directory_file(&held)?)?;
+    let held = new_directory(&parent, name)?;
     owner(&held.try_clone()?.into_std_file())?;
     sync_dir(&parent)
 }
 
+fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
+    #[cfg(windows)]
+    {
+        Ok(Dir::from_std_file(crate::windows::create(
+            &parent.try_clone()?.into_std_file(),
+            name,
+            true,
+        )?))
+    }
+    #[cfg(unix)]
+    {
+        parent.create_dir(name)?;
+        let held = parent.open_dir_nofollow(name)?;
+        secure_new(&held.open(".")?.into_std())?;
+        sync_dir(parent)?;
+        Ok(held)
+    }
+}
+
 pub(crate) fn child(dir: &Dir, name: &str, create: bool) -> Result<Dir> {
-    let mut created = false;
-    if create {
-        match dir.create_dir(name) {
-            Ok(()) => {
-                created = true;
-                #[cfg(unix)]
-                {
-                    use cap_std::fs::PermissionsExt;
-                    dir.set_permissions(name, cap_std::fs::Permissions::from_mode(0o700))?;
-                }
-                sync_dir(dir)?;
+    let existing = || {
+        dir.open_dir_nofollow(name).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::NotFound {
+                Error::Io(e)
+            } else {
+                Error::UnsafePath
             }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(e.into()),
+        })
+    };
+    let child = if create {
+        match new_directory(dir, name.as_ref()) {
+            Ok(child) => child,
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => existing()?,
+            Err(e) => return Err(e),
         }
-    }
-    let child = dir.open_dir_nofollow(name).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            Error::Io(e)
-        } else {
-            Error::UnsafePath
-        }
-    })?;
-    if created {
-        secure_new(&directory_file(&child)?)?;
-    }
+    } else {
+        existing()?
+    };
     owner(&child.try_clone()?.into_std_file())?;
     Ok(child)
 }
@@ -129,29 +138,24 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
             return Err(Error::UnsafePath);
         }
     }
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .write(create)
-        .create_new(create)
-        .follow(FollowSymlinks::No)
-        .nonblock(true);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let (file, created) = match dir.open_with(name, &options) {
-        Ok(file) => (file, create),
-        Err(e) if create && e.kind() == std::io::ErrorKind::AlreadyExists => {
-            options.create_new(false);
-            (dir.open_with(name, &options)?, false)
-        }
-        Err(e) => return Err(e.into()),
+    let existing = || {
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .write(create)
+            .follow(FollowSymlinks::No)
+            .nonblock(true);
+        dir.open_with(name, &options).map_err(Error::Io)
     };
-    if created {
-        secure_new(&file.try_clone()?.into_std())?;
-    }
+    let file = if create {
+        match new_file(dir, name) {
+            Ok(file) => file,
+            Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::AlreadyExists => existing()?,
+            Err(e) => return Err(e),
+        }
+    } else {
+        existing()?
+    };
     let meta = file.metadata()?;
     if !regular(&meta) || !same(&meta, &dir.symlink_metadata(name)?) {
         return Err(Error::UnsafePath);
@@ -186,18 +190,7 @@ pub(crate) fn write_new(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     if bytes.len() > MAX_BYTES {
         return Err(Error::Oversized);
     }
-    let mut options = OpenOptions::new();
-    options
-        .write(true)
-        .create_new(true)
-        .follow(FollowSymlinks::No);
-    #[cfg(unix)]
-    {
-        use cap_std::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let mut file = dir.open_with(name, &options)?;
-    secure_new(&file.try_clone()?.into_std())?;
+    let mut file = new_file(dir, name)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     sync_dir(dir)
@@ -243,22 +236,16 @@ pub(crate) fn owner(file: &std::fs::File) -> Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 fn secure_new(file: &std::fs::File) -> Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(std::fs::Permissions::from_mode(
-            if file.metadata()?.is_dir() {
-                0o700
-            } else {
-                0o600
-            },
-        ))?;
-    }
-    #[cfg(windows)]
-    {
-        crate::windows::secure_new(file)?;
-    }
+    use std::os::unix::fs::PermissionsExt;
+    file.set_permissions(std::fs::Permissions::from_mode(
+        if file.metadata()?.is_dir() {
+            0o700
+        } else {
+            0o600
+        },
+    ))?;
     Ok(())
 }
 #[cfg(windows)]
@@ -266,13 +253,28 @@ fn windows_owner(file: &std::fs::File) -> Result<()> {
     crate::windows::validate(file)
 }
 
-fn directory_file(dir: &Dir) -> Result<std::fs::File> {
-    #[cfg(unix)]
-    {
-        Ok(dir.open(".")?.into_std())
+fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+    if !safe_name(name) {
+        return Err(Error::UnsafePath);
     }
     #[cfg(windows)]
     {
-        Ok(dir.try_clone()?.into_std_file())
+        Ok(cap_std::fs::File::from_std(crate::windows::create(
+            &dir.try_clone()?.into_std_file(),
+            name.as_ref(),
+            false,
+        )?))
+    }
+    #[cfg(unix)]
+    {
+        use cap_std::fs::OpenOptionsExt;
+        let mut options = OpenOptions::new();
+        options
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .follow(FollowSymlinks::No);
+        Ok(dir.open_with(name, &options)?)
     }
 }

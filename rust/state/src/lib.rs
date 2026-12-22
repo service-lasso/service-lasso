@@ -40,6 +40,8 @@ pub enum Error {
     Conflict { expected: u64, actual: u64 },
     #[error("generation exhausted")]
     Exhausted,
+    #[error("Windows {operation} failed ({code})")]
+    Windows { operation: &'static str, code: u32 },
     #[error("state IO: {0}")]
     Io(#[from] std::io::Error),
 }
