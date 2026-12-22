@@ -12,6 +12,12 @@ use std::{
 };
 
 pub(crate) fn root(path: &Path) -> Result<Dir> {
+    let dir = traverse(path)?;
+    owner(&dir.try_clone()?.into_std_file())?;
+    Ok(dir)
+}
+
+fn traverse(path: &Path) -> Result<Dir> {
     if !path.is_absolute() {
         return Err(Error::UnsafePath);
     }
@@ -35,14 +41,25 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
     for name in names {
         dir = dir.open_dir_nofollow(name).map_err(|_| Error::UnsafePath)?;
     }
-    owner(&dir.try_clone()?.into_std_file())?;
     Ok(dir)
 }
 
+pub(crate) fn create_private(path: &Path) -> Result<()> {
+    let parent = traverse(path.parent().ok_or(Error::UnsafePath)?)?;
+    let name = path.file_name().ok_or(Error::UnsafePath)?;
+    parent.create_dir(name)?;
+    let held = parent.open_dir_nofollow(name)?;
+    secure_new(&directory_file(&held)?)?;
+    owner(&held.try_clone()?.into_std_file())?;
+    sync_dir(&parent)
+}
+
 pub(crate) fn child(dir: &Dir, name: &str, create: bool) -> Result<Dir> {
+    let mut created = false;
     if create {
         match dir.create_dir(name) {
             Ok(()) => {
+                created = true;
                 #[cfg(unix)]
                 {
                     use cap_std::fs::PermissionsExt;
@@ -61,6 +78,9 @@ pub(crate) fn child(dir: &Dir, name: &str, create: bool) -> Result<Dir> {
             Error::UnsafePath
         }
     })?;
+    if created {
+        secure_new(&directory_file(&child)?)?;
+    }
     owner(&child.try_clone()?.into_std_file())?;
     Ok(child)
 }
@@ -113,7 +133,7 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
     options
         .read(true)
         .write(create)
-        .create(create)
+        .create_new(create)
         .follow(FollowSymlinks::No)
         .nonblock(true);
     #[cfg(unix)]
@@ -121,7 +141,17 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
         use cap_std::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let file = dir.open_with(name, &options)?;
+    let (file, created) = match dir.open_with(name, &options) {
+        Ok(file) => (file, create),
+        Err(e) if create && e.kind() == std::io::ErrorKind::AlreadyExists => {
+            options.create_new(false);
+            (dir.open_with(name, &options)?, false)
+        }
+        Err(e) => return Err(e.into()),
+    };
+    if created {
+        secure_new(&file.try_clone()?.into_std())?;
+    }
     let meta = file.metadata()?;
     if !regular(&meta) || !same(&meta, &dir.symlink_metadata(name)?) {
         return Err(Error::UnsafePath);
@@ -167,6 +197,7 @@ pub(crate) fn write_new(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
         options.mode(0o600);
     }
     let mut file = dir.open_with(name, &options)?;
+    secure_new(&file.try_clone()?.into_std())?;
     file.write_all(bytes)?;
     file.sync_all()?;
     sync_dir(dir)
@@ -212,55 +243,36 @@ pub(crate) fn owner(file: &std::fs::File) -> Result<()> {
     Ok(())
 }
 
-#[cfg(windows)]
-fn windows_owner(file: &std::fs::File) -> Result<()> {
-    use std::{os::windows::io::AsRawHandle, ptr};
-    use windows_sys::Win32::{
-        Foundation::{CloseHandle, LocalFree},
-        Security::{
-            Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
-            EqualSid, GetTokenInformation, OWNER_SECURITY_INFORMATION, TOKEN_QUERY, TOKEN_USER,
-            TokenUser,
-        },
-        System::Threading::{GetCurrentProcess, OpenProcessToken},
-    };
-    unsafe {
-        let mut sid = ptr::null_mut();
-        let mut descriptor = ptr::null_mut();
-        if GetSecurityInfo(
-            file.as_raw_handle(),
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION,
-            &mut sid,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut descriptor,
-        ) != 0
-        {
-            return Err(Error::Owner);
-        }
-        let mut token = ptr::null_mut();
-        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-            LocalFree(descriptor);
-            return Err(Error::Owner);
-        }
-        let mut length = 0;
-        GetTokenInformation(token, TokenUser, ptr::null_mut(), 0, &mut length);
-        let mut storage = vec![0usize; (length as usize).div_ceil(std::mem::size_of::<usize>())];
-        let ok = GetTokenInformation(
-            token,
-            TokenUser,
-            storage.as_mut_ptr().cast(),
-            length,
-            &mut length,
-        ) != 0
-            && EqualSid(sid, (*(storage.as_ptr().cast::<TOKEN_USER>())).User.Sid) != 0;
-        CloseHandle(token);
-        LocalFree(descriptor);
-        if !ok {
-            return Err(Error::Owner);
-        }
+fn secure_new(file: &std::fs::File) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        file.set_permissions(std::fs::Permissions::from_mode(
+            if file.metadata()?.is_dir() {
+                0o700
+            } else {
+                0o600
+            },
+        ))?;
+    }
+    #[cfg(windows)]
+    {
+        crate::windows::secure_new(file)?;
     }
     Ok(())
+}
+#[cfg(windows)]
+fn windows_owner(file: &std::fs::File) -> Result<()> {
+    crate::windows::validate(file)
+}
+
+fn directory_file(dir: &Dir) -> Result<std::fs::File> {
+    #[cfg(unix)]
+    {
+        Ok(dir.open(".")?.into_std())
+    }
+    #[cfg(windows)]
+    {
+        Ok(dir.try_clone()?.into_std_file())
+    }
 }

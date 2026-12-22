@@ -5,6 +5,8 @@
 mod io;
 mod json;
 mod legacy;
+#[cfg(windows)]
+mod windows;
 use cap_std::fs::Dir;
 use fs2::FileExt;
 pub use legacy::{Classification, Inspection, Policy, WORKSPACE_POLICIES};
@@ -333,4 +335,12 @@ impl Drop for Workspace {
 /// schema or authorize any command. Native state retains its stricter quotas.
 pub fn decode_bounded_json(bytes: &[u8]) -> Result<Value> {
     json::parse_manifest(bytes)
+}
+
+/// Exclusively creates the final directory component with current-user ownership
+/// and private permissions, then acquires its lease. Existing directories are
+/// never adopted or modified. Parent components must be physical directories.
+pub fn create_private_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
+    io::create_private(path.as_ref())?;
+    Workspace::open(path)
 }

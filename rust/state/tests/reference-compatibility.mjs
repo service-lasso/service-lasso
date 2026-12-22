@@ -13,10 +13,13 @@ import { readRuntimeEndpointAllocationPlan } from '../../../dist/runtime/ports/a
 const binary = path.resolve(process.argv[2]);
 const now = '2026-12-23T00:00:00.000Z';
 for (const version of [1, 2]) {
-  const root = await mkdtemp(path.join(tmpdir(), 'lasso-native-reference-'));
+  const parent = await mkdtemp(path.join(tmpdir(), 'lasso-native-reference-'));
+  const root = path.join(parent, 'workspace');
   try {
+    const created = spawnSync(binary, [root, 'create'], { encoding: 'utf8', timeout: 10_000 });
+    assert.equal(created.status, 0, created.stderr);
     await chmod(root, 0o700);
-    await mkdir(path.join(root, '.service-lasso'), { mode: 0o700 });
+    await mkdir(path.join(root, '.service-lasso'), { mode: 0o700, recursive: true });
     await mkdir(path.join(root, 'runtime'), { mode: 0o700 });
     const identity = { workspaceId: 'slw_' + createHash('sha256').update(root).digest('hex').slice(0, 16), canonicalWorkspaceRoot: root };
     const envelope = (kind, payload) => version === 2 ? { schemaVersion: `service-lasso.${kind}.v2`, version, ...identity, ...payload } : { version, ...payload };
@@ -29,6 +32,15 @@ for (const version of [1, 2]) {
       ['runtime/endpoint-allocation.json', envelope('endpoint-allocation', { allocationId: 'allocation', laneId: 'lane', servicesRoot: instance.servicesRoot, workspaceRoot: root, phase: 'released', endpoints: [] })],
     ].map(([file, value]) => [file, JSON.stringify(value)]);
     for (const [file, bytes] of documents) await writeFile(path.join(root, file), bytes, { mode: 0o600 });
+    if (process.platform === 'win32') {
+      // The elevated hosted runner defaults new objects to Administrators.
+      // Prepare only these disposable fixture documents with the current user
+      // owner; production's strict owner/ACL guard remains unchanged.
+      const setup = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+        '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; Get-ChildItem -LiteralPath $env:LASSO_REFERENCE_ROOT -Recurse | ForEach-Object { $acl=Get-Acl -LiteralPath $_.FullName; $acl.SetOwner($sid); Set-Acl -LiteralPath $_.FullName -AclObject $acl }'],
+        { encoding: 'utf8', timeout: 30_000, env: { ...process.env, LASSO_REFERENCE_ROOT: root } });
+      assert.equal(setup.status, 0, setup.stderr);
+    }
     assert.deepEqual((await readProcessOwnershipRegistry(root)).entries, []);
     assert.deepEqual((await readRuntimeGenerationRegistry(root)).generations, []);
     assert.equal((await readRuntimeInstanceState({ workspaceRoot: root })).instanceId, instance.instanceId);
@@ -39,5 +51,5 @@ for (const version of [1, 2]) {
     assert.deepEqual(JSON.parse(native.stdout), Array(5).fill(version === 2 ? 'Current' : 'Legacy'));
     for (const [file, bytes] of documents) assert.equal(await readFile(path.join(root, file), 'utf8'), bytes);
     console.log(`PASS reference/native v${version}: five actual readers, custom roots, originals unchanged`);
-  } finally { await rm(root, { recursive: true, force: true }); }
+  } finally { await rm(parent, { recursive: true, force: true }); }
 }

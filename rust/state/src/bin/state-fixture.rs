@@ -14,6 +14,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             "usage: state-fixture ABSOLUTE_DISPOSABLE_ROOT hold|commit|inspect [phase]".into(),
         );
     }
+    if args[2] == "create" {
+        drop(lasso_state::create_private_workspace(&args[1])?);
+        return Ok(());
+    }
     let mut workspace = Workspace::open(&args[1])?;
     match args[2].as_str() {
         "hold" => wait(),

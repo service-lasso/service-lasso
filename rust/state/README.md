@@ -47,8 +47,11 @@ Capability-held directories, nofollow component traversal, regular singly-linked
 files, owner checks, safe names, identity checks and bounded JSON reject
 redirects, special files, replaced roots, duplicate keys and unknown schemas.
 Unix also denies group/world-writable selected roots and state artifacts.
-Windows validates current-token owner SID and rejects reparse points; deployment
-ACL admission remains the migration owner's responsibility. Neither same-user
+Windows requires the current-user owner SID and rejects mutation rights for
+other users/groups (SYSTEM is trusted); unknown ACE types fail closed. Newly
+created native objects receive an explicit current-user owner and protected
+per-user DACL using held handles, without changing any process token. Existing
+roots are never repaired or adopted by this operation. Neither same-user
 malicious mutation nor a privileged administrator is a protected trust boundary.
 
 `inspect(&WORKSPACE_POLICIES[i])` reads the five existing ownership, generation,
@@ -73,3 +76,10 @@ interrupted private files. Put it behind a mutex to share it between threads.
 consumers: 4 MiB input, depth 32, 256 keys/object, 4096 items/array, 4096
 characters/key and 1 MiB characters/string. It grants no schema/command authority;
 native state keeps its stricter 256 KiB/depth8/array256/string4096 quotas.
+
+`create_private_workspace(absolute_path)` creates the final directory component
+exclusively with private current-user ownership/permissions and returns its held
+lease. Parent components must already exist and must not redirect. An existing
+final directory is an error; use `Workspace::open` only after its strict authority
+checks pass. This helper supports ordinary Windows clients and elevated hosted
+fixtures without accepting a shared Administrators owner or modifying tokens.

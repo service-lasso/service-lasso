@@ -7,17 +7,38 @@ use std::{
     process::{Child, Command, Stdio},
 };
 use tempfile::TempDir;
-fn temp() -> TempDir {
-    let dir = TempDir::new().unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700)).unwrap();
+struct Root {
+    _parent: TempDir,
+    path: std::path::PathBuf,
+}
+impl Root {
+    fn path(&self) -> &std::path::Path {
+        &self.path
     }
-    dir
+}
+fn temp() -> Root {
+    let parent = TempDir::new().unwrap();
+    let path = parent.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&path).unwrap());
+    Root {
+        _parent: parent,
+        path,
+    }
 }
 fn write(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     fs::write(&path, bytes)?;
+    #[cfg(windows)]
+    {
+        let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
+            "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $acl=Get-Acl -LiteralPath $env:LASSO_FIXTURE_FILE; $acl.SetOwner($sid); Set-Acl -LiteralPath $env:LASSO_FIXTURE_FILE -AclObject $acl"])
+            .env("LASSO_FIXTURE_FILE",path.as_ref()).output()?;
+        if !setup.status.success() {
+            return Err(std::io::Error::other(
+                String::from_utf8_lossy(&setup.stderr).into_owned(),
+            ));
+        }
+    }
+
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -25,10 +46,10 @@ fn write(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io:
     }
     Ok(())
 }
-fn native(root: &TempDir, name: &str) -> std::path::PathBuf {
+fn native(root: &Root, name: &str) -> std::path::PathBuf {
     root.path().join(".service-lasso/native-state").join(name)
 }
-fn child(root: &TempDir, command: &str, phase: &str) -> Child {
+fn child(root: &Root, command: &str, phase: &str) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_state-fixture"))
         .args([root.path().to_str().unwrap(), command, phase])
         .stdout(Stdio::piped())
@@ -318,4 +339,33 @@ fn manifest_decoder_rejects_duplicates_and_separates_manifest_state_quotas() {
             .is_err()
     );
     assert_eq!(state.generation().unwrap(), 0);
+}
+
+#[test]
+fn private_creation_is_exclusive_and_never_adopts_existing_roots() {
+    let parent = TempDir::new().unwrap();
+    let path = parent.path().join("owned");
+    drop(lasso_state::create_private_workspace(&path).unwrap());
+    let before = fs::read(path.join(".service-lasso/native-state/lease")).unwrap();
+    assert!(lasso_state::create_private_workspace(&path).is_err());
+    assert_eq!(
+        fs::read(path.join(".service-lasso/native-state/lease")).unwrap(),
+        before
+    );
+    assert!(lasso_state::create_private_workspace(std::path::Path::new("relative")).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
+    let root = temp();
+    let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
+        "$ErrorActionPreference='Stop'; $acl=Get-Acl -LiteralPath $env:LASSO_FIXTURE_ROOT; $everyone=New-Object System.Security.Principal.SecurityIdentifier 'S-1-1-0'; $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($everyone,'FullControl','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $env:LASSO_FIXTURE_ROOT -AclObject $acl"])
+        .env("LASSO_FIXTURE_ROOT",root.path()).output().unwrap();
+    assert!(
+        setup.status.success(),
+        "{}",
+        String::from_utf8_lossy(&setup.stderr)
+    );
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
 }
