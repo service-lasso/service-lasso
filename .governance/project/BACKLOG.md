@@ -1,5 +1,14 @@
 # Backlog
 
+- #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
+- #2203 · SPEC-2202 R1 · Durable state and lease.
+- #2204 · SPEC-2202 R2 · Verified catalog installs.
+- #2205 · SPEC-2202 R3 · Native service tree custody.
+- #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
+- #2207 · SPEC-2202 R5 · Client and authorization parity.
+- #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
+- #2209 · SPEC-2202 R7 · Reversible adoption qualification.
+
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
