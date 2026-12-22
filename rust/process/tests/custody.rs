@@ -9,10 +9,10 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-// Free loopback ports are released before explicit service launch. Isolate the
-// allocator across tests; each scenario still exercises its own concurrent actors.
-static NETWORK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
-fn network_fixture() -> std::sync::MutexGuard<'static, ()> {
+// A concurrent fork can retain even CLOEXEC listener descriptors until exec.
+// Isolate all fixture allocation/spawning; preserve each scenario's concurrent actors.
+static FIXTURE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn fixture_scope() -> std::sync::MutexGuard<'static, ()> {
     NETWORK_TESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -61,7 +61,7 @@ fn wait_closed(address: SocketAddr) {
 }
 #[test]
 fn tree_restart_and_unrelated_safety() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let unrelated_port = address();
     let mut unrelated =
         OwnedService::start(&custodian(), spec("health", Some(unrelated_port))).unwrap();
@@ -81,6 +81,7 @@ fn tree_restart_and_unrelated_safety() {
 }
 #[test]
 fn bounded_dual_stream_output() {
+    let _fixture = fixture_scope();
     let mut owner = OwnedService::start(&custodian(), spec("flood", None)).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     loop {
@@ -96,7 +97,7 @@ fn bounded_dual_stream_output() {
 }
 #[test]
 fn failed_health_and_collision() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let port = address();
     let mut s = spec("tree", Some(port));
     s.health.as_mut().unwrap().expected = b"wrong-health\n".to_vec();
@@ -109,7 +110,7 @@ fn failed_health_and_collision() {
 }
 #[test]
 fn exited_leader_retains_descendant_custody() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let port = address();
     let mut s = spec("orphan", Some(port));
     s.health = None;
@@ -123,7 +124,7 @@ fn exited_leader_retains_descendant_custody() {
 }
 #[test]
 fn abrupt_owner_death_cleans_tree() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let port = address();
     let mut owner = Command::new(fixture())
         .arg("owner")
@@ -150,7 +151,7 @@ fn abrupt_owner_death_cleans_tree() {
 }
 #[test]
 fn refusal_and_send_contract() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     fn assert_send<T: Send>() {}
     assert_send::<OwnedService>();
     let mut s = spec("health", None);
@@ -161,6 +162,7 @@ fn refusal_and_send_contract() {
 
 #[test]
 fn exclusive_lease_without_ports() {
+    let _fixture = fixture_scope();
     let path = std::env::temp_dir().join(format!(
         "lasso-process-{}-{}.lease",
         std::process::id(),
@@ -182,6 +184,7 @@ fn exclusive_lease_without_ports() {
 }
 #[test]
 fn host_secret_is_not_inherited() {
+    let _fixture = fixture_scope();
     std::env::set_var("LASSO_PROCESS_TEST_SECRET", "host-secret-must-not-inherit");
     let mut owner = OwnedService::start(&custodian(), spec("env", None)).unwrap();
     let until = Instant::now() + Duration::from_secs(3);
@@ -200,6 +203,7 @@ fn host_secret_is_not_inherited() {
 
 #[test]
 fn delayed_reply_poison_prevents_false_stop_success() {
+    let _fixture = fixture_scope();
     let custodian = PathBuf::from(env!("CARGO_BIN_EXE_lasso-process-delayed-reply-fixture"));
     let mut owner = OwnedService::start(&custodian, spec("sleep", None)).unwrap();
     assert!(owner.status().unwrap_err().to_string().contains("deadline"));
@@ -211,6 +215,7 @@ fn delayed_reply_poison_prevents_false_stop_success() {
 #[cfg(target_os = "linux")]
 #[test]
 fn dirty_marker_survives_custodian_death_and_refuses_portless_relaunch() {
+    let _fixture = fixture_scope();
     let path = std::env::temp_dir().join(format!(
         "lasso-dirty-{}-{}.lease",
         std::process::id(),
@@ -241,7 +246,7 @@ fn dirty_marker_survives_custodian_death_and_refuses_portless_relaunch() {
 
 #[test]
 fn health_failure_clears_only_after_confirmed_tree_cleanup() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let path = std::env::temp_dir().join(format!(
         "lasso-failed-health-{}-{}.lease",
         std::process::id(),
@@ -280,7 +285,7 @@ fn fixture_env() -> BTreeMap<String, String> {
 }
 #[test]
 fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let port = address();
     let mut s = spec("tree-delayed", Some(port));
     s.health = None;
@@ -309,8 +314,9 @@ fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
 
 #[test]
 fn partial_health_response_obeys_total_deadline() {
+    let _fixture = fixture_scope();
     use std::io::Write;
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
@@ -355,6 +361,7 @@ fn partial_health_response_obeys_total_deadline() {
 
 #[test]
 fn standalone_probe_enforces_bounds_before_network_io() {
+    let _fixture = fixture_scope();
     let mut health = TcpHealth {
         address: "127.0.0.1:9".parse().unwrap(),
         expected: vec![],
@@ -370,7 +377,7 @@ fn standalone_probe_enforces_bounds_before_network_io() {
 
 #[test]
 fn valid_health_reply_after_startup_deadline_is_rejected() {
-    let _network = network_fixture();
+    let _fixture = fixture_scope();
     let port = address();
     let mut launch = spec("health-late", Some(port));
     launch.startup_timeout_ms = 20;

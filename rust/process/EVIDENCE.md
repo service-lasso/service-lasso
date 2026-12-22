@@ -109,3 +109,14 @@ as well as THREAD_SUSPEND_RESUME. This follows the documented GetProcessIdOfThre
 handle-rights contract: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessidofthread
 Real Windows execution is required for the successor before landing; cross
 compilation alone does not verify handle access behavior.
+
+Native7b09 Windows ownership/query-rights job passed. Linux job157898987760
+failed only diagnostic preflight AddrInUse again (14/15 passed), despite network
+serialization. Prior root-cause claim was incomplete: non-network tests still
+forked concurrently. A controlled owned socket/fork proof produced
+{"cloexec":true,"bind_while_fork_copy_alive":98,"bind_after_child_exit":"ok"}.
+CLOEXEC applies at exec; a concurrent fork temporarily retains the descriptor.
+All fixture allocation/spawning tests now share one scope mutex; explicit
+within-scenario unrelated services and contention remain concurrent. No retry,
+timeout extension or assertion removal. The exact local ancestry check also
+failed after adoption landed, so this correction includes current develop sync.
