@@ -80,60 +80,9 @@ fn exercise(near_limit: bool) {
         json!({"id":"db","name":"DB","executable":tool("fixture"),"args":["sleep"]}).to_string(),
     )
     .unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
-    cmd.env_clear()
-        .env("PATH", "")
-        .env("SERVICE_LASSO_API_TOKEN", ADMIN)
-        .env("LASSO_OBSERVER_TOKEN", OBSERVER);
-    #[cfg(windows)]
-    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
-    let child = cmd
-        .arg(&root)
-        .arg(services)
-        .arg(tool("custodian"))
-        .arg(env!("CARGO_BIN_EXE_lasso-api"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut owner = Owner {
-        child,
-        root: Some(dir),
-    };
-    let output = owner.child.stdout.take().unwrap();
-    let (send, recv) = std::sync::mpsc::sync_channel(1);
-    std::thread::spawn(move || {
-        let mut events = BufReader::new(output);
-        loop {
-            let mut line = String::new();
-            if !matches!(events.by_ref().take(8192).read_line(&mut line), Ok(1..)) {
-                return;
-            }
-            let _ = send.try_send(line);
-        }
-    });
-    let line = recv.recv_timeout(Duration::from_secs(15)).unwrap();
-    let ready: Value = serde_json::from_str(&line).unwrap();
-    let address = ready["api"]
-        .as_str()
-        .unwrap()
-        .strip_prefix("http://127.0.0.1:")
-        .unwrap();
-    let host = format!("127.0.0.1:{}", address.parse::<u16>().unwrap());
+    let (mut owner, host) = launch(dir);
     let request = |path: &str, token: &str, extra: &str, body: &str, status: u16| {
-        let mut socket = TcpStream::connect(&host).unwrap();
-        socket
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
-        let verb = if body.is_empty() { "GET" } else { "POST" };
-        write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
-        let mut out = String::new();
-        socket.read_to_string(&mut out).unwrap();
-        for hidden in [ADMIN, OBSERVER, "do-not-project-this"] {
-            assert!(!out.contains(hidden));
-        }
-        assert!(out.starts_with(&format!("HTTP/1.1 {status} ")), "{out}");
-        serde_json::from_str::<Value>(out.split_once("\r\n\r\n").unwrap().1).unwrap()
+        send(&host, path, token, extra, body, status)
     };
     let start = "/api/services/demo/start";
     let confirm = r#"{"confirm":true}"#;
@@ -301,3 +250,66 @@ fn exercise(near_limit: bool) {
     assert_eq!(record["operation"]["targets"], json!(["demo"]));
     assert_eq!(record["operation"], operation);
 }
+
+fn launch(dir: tempfile::TempDir) -> (Owner, String) {
+    let root = dir.path().join("workspace");
+    let services = dir.path().join("services");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
+    cmd.env_clear()
+        .env("PATH", "")
+        .env("SERVICE_LASSO_API_TOKEN", ADMIN)
+        .env("LASSO_OBSERVER_TOKEN", OBSERVER);
+    #[cfg(windows)]
+    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    let child = cmd
+        .arg(&root)
+        .arg(services)
+        .arg(tool("custodian"))
+        .arg(env!("CARGO_BIN_EXE_lasso-api"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut owner = Owner {
+        child,
+        root: Some(dir),
+    };
+    let output = owner.child.stdout.take().unwrap();
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut events = BufReader::new(output);
+        loop {
+            let mut line = String::new();
+            if !matches!(events.by_ref().take(8192).read_line(&mut line), Ok(1..)) {
+                return;
+            }
+            let _ = send.try_send(line);
+        }
+    });
+    let line = recv.recv_timeout(Duration::from_secs(15)).unwrap();
+    let ready: Value = serde_json::from_str(&line).unwrap();
+    let address = ready["api"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://127.0.0.1:")
+        .unwrap();
+    let host = format!("127.0.0.1:{}", address.parse::<u16>().unwrap());
+    (owner, host)
+}
+fn send(host: &str, path: &str, token: &str, extra: &str, body: &str, status: u16) -> Value {
+    let mut socket = TcpStream::connect(host).unwrap();
+    socket
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let verb = if body.is_empty() { "GET" } else { "POST" };
+    write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+    let mut out = String::new();
+    socket.read_to_string(&mut out).unwrap();
+    for hidden in [ADMIN, OBSERVER, "do-not-project-this"] {
+        assert!(!out.contains(hidden));
+    }
+    assert!(out.starts_with(&format!("HTTP/1.1 {status} ")), "{out}");
+    serde_json::from_str::<Value>(out.split_once("\r\n\r\n").unwrap().1).unwrap()
+}
+#[path = "gateway/configure.rs"]
+mod configure;

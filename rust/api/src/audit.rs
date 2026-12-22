@@ -56,7 +56,12 @@ pub fn search(q: &Query, args: &V) -> Result<V, &'static str> {
         let rev = row["revision"].as_u64().ok_or(UNAVAILABLE)?;
         let action = row["action"]
             .as_str()
-            .filter(|a| matches!(*a, "start" | "stop" | "restart" | "install" | "update"))
+            .filter(|a| {
+                matches!(
+                    *a,
+                    "start" | "stop" | "restart" | "install" | "update" | "configure"
+                )
+            })
             .ok_or(UNAVAILABLE)?;
         let service = row["serviceId"]
             .as_str()

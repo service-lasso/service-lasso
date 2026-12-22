@@ -81,9 +81,12 @@ impl Query {
             .strip_prefix("/api/services/")?
             .split_once('/')?;
         let id = id.replace("%40", "@");
-        if !matches!(action, "start" | "stop" | "restart" | "install")
-            || !self.services.iter().any(|s| s["id"] == id)
-        {
+        let action = match action {
+            "config" => "configure",
+            "start" | "stop" | "restart" | "install" => action,
+            _ => return None,
+        };
+        if !self.services.iter().any(|s| s["id"] == id) {
             return None;
         }
         Some(Effect {

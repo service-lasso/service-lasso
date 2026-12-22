@@ -73,6 +73,7 @@ async function action(api,verb,key){
   const response=await fetch(api+'/api/services/counter/'+verb,{method:'POST',headers,body:'{"confirm":true}',redirect:'error',signal:AbortSignal.timeout(20000)});
   const result=await response.json();
   assert.equal(response.status,200,verb+' '+JSON.stringify(result).slice(0,500));
+  return result;
 }
 async function reference(n){
   const api=await startApiServer({workspaceRoot:legacy,servicesRoot:services,port:0,version:'0.1.0'});
@@ -93,7 +94,11 @@ async function gateway(run){
     const [line]=await once(lines,'line',{signal:AbortSignal.timeout(10000)});
     const {api,event}=JSON.parse(line);
     assert.equal(event,'ready');assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
-    if(run){
+    if(!run){
+      const {state}=await action(api,'config',key);
+      assert.equal(state.configured,true);
+      assert.equal(state.running,false);
+    }else{
       await action(api,'start',key);
       try{await changed(run,2);}finally{await action(api,'stop',key);}
     }
@@ -122,7 +127,8 @@ try{
     await gateway();
     const digest=hash(JSON.stringify({counter:manifest}));
     const next=join(native,'.service-lasso/native-state/services/run/counter',digest,'data');
-    await mkdir(next,{recursive:true,mode:0o700});
+    assert.ok((await lstat(next)).isDirectory());
+    assert.deepEqual(await readdir(next),[]);
     await writeFile(join(next,'counter'),original,{flag:'wx'});
     await gateway(next);
     assert.equal(await read(next),record(2));

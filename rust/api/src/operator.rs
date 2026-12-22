@@ -15,7 +15,7 @@ pub const ACTIONS: [&str; 8] = [
 ];
 pub fn verb(s: &str) -> Option<&str> {
     s.strip_prefix("service_")
-        .filter(|a| matches!(*a, "start" | "stop" | "restart"))
+        .filter(|a| matches!(*a, "start" | "stop" | "restart" | "configure"))
 }
 pub fn route(q: &Query) -> Option<(String, &str)> {
     if q.role == Role::Admin && q.method == "GET" {
@@ -59,13 +59,22 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
 pub fn available() -> V {
     json!({"supported":true,"available":true,"reasonCode":null})
 }
+pub fn can_configure(q: &Query, id: &str) -> bool {
+    q.services.iter().find(|s| s["id"] == id).is_some_and(|s| {
+        let state = &s["lifecycle"];
+        state["installed"] == true && state["running"] == false && state["retryPending"] == false
+    })
+}
 pub fn availability(q: &Query, id: &str) -> V {
     let mut caps = vec![];
     let mut bindings = vec![];
     for action in ACTIONS {
-        let enabled = verb(action).is_some();
+        let configuring = action == "service_configure";
+        let enabled = verb(action).is_some() && (!configuring || can_configure(q, id));
         let state = if enabled {
             available()
+        } else if configuring {
+            json!({"supported":true,"available":false,"reasonCode":"dependency_blocked"})
         } else {
             json!({"supported":true,"available":false,"reasonCode":"source_unavailable"})
         };

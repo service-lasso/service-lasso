@@ -53,8 +53,11 @@ def session(warm):
         base = ready["api"]
         if not warm:
             action(base, "start", 409)
+            action(base, "config", 409)
         installed = action(base, "install")
         assert installed["reused"] is warm
+        configured = action(base, "config")
+        assert configured["configured"] and not configured["running"]
         state = action(base, "start")
         assert state["healthy"]
         port = manifest["ports"]["health"]

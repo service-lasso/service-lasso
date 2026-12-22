@@ -69,7 +69,7 @@ try {
     assert.equal((await auditor.callTool({name:'service_lasso_list_services',arguments:{}})).isError,true);
     const read=args=>auditor.callTool({name:search,arguments:args});
     assert.equal((await read({})).structuredContent.pagination.total,0);
-    for (const action of ['start','stop']) {
+    for (const action of ['config','start','stop']) {
       const target=new URL('/api/services/demo/'+action,url);
       const headers={'content-type':'application/json','idempotency-key':sentinel+action};
       const request=credential=>fetch(target,{method:'POST',headers:{...headers,authorization:'Bearer '+credential},body:'{"confirm":true}'});
@@ -94,13 +94,17 @@ try {
       }
     }
     const first=(await read({serviceId:'demo',limit:1})).structuredContent;
-    assert.deepEqual(first.pagination,{total:2,limit:1,nextCursor:'1'});
+    assert.deepEqual(first.pagination,{total:3,limit:1,nextCursor:'1'});
     assert.equal(first.events[0].action,'stop');
+    const configured=(await read({action:'configure'})).structuredContent;
+    assert.equal(configured.pagination.total,1);
+    assert.equal(configured.events[0].outcome,'success');
+    assert.ok(!JSON.stringify(configured).includes(sentinel));
     assert.equal(first.chainStatus,'unavailable');
     assert.equal((await read({cursor:'1'})).structuredContent.events[0].action,'start');
     assert.equal((await read({action:'start',outcome:'success',query:'DEMO'})).structuredContent.pagination.total,1);
     assert.equal((await read({since:'2100-01-01T00:00:00Z'})).structuredContent.pagination.total,0);
-    for (const invalid of [{cursor:'03'},{cursor:'3'},{limit:0},{extra:true},{serviceId:'absent'},{since:'bad'}]){
+    for (const invalid of [{cursor:'03'},{cursor:'4'},{limit:0},{extra:true},{serviceId:'absent'},{since:'bad'}]){
       assert.equal((await read(invalid)).isError,true);
     }
     for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));

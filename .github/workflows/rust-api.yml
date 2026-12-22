@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/api/**
+      - rust/adoption/**
       - rust/core/**
       - rust/catalog/**
       - rust/engine/**
@@ -57,3 +58,4 @@ jobs:
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
+          node rust/adoption/portable.mjs "$CARGO_TARGET_DIR/debug"
