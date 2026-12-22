@@ -147,7 +147,17 @@ async fn handler(
         return error(413, "request_limit");
     }
     let mut tokens = headers.get_all("x-service-lasso-admin-token").iter();
-    let token = hash(tokens.next().map_or(&[][..], |h| h.as_bytes()));
+    let mut bearer = headers.get_all("authorization").iter();
+    let standard = bearer.next();
+    let local = tokens.next();
+    if bearer.next().is_some() || (standard.is_some() && local.is_some()) {
+        return error(401, "ambiguous_identity");
+    }
+    let token = hash(if let Some(raw) = standard {
+        raw.as_bytes().strip_prefix(b"Bearer ").unwrap_or_default()
+    } else {
+        local.map_or(&[][..], |h| h.as_bytes())
+    });
     if tokens.next().is_some() {
         return error(401, "ambiguous_identity");
     }

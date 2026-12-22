@@ -23,6 +23,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
     parser.add_argument("--tui", type=Path, required=True)
+    parser.add_argument("--cli", type=Path)
     args = parser.parse_args()
     bins = args.bin.resolve()
     tui = args.tui.resolve(strict=True)
@@ -102,6 +103,17 @@ def main():
             request(path + "stop", admin, confirm, 409, key="test-restart")
             require(request("/api/operator/v2/services", observer)["data"]["rows"][0]["running"]
                     == "yes", "missing live observation")
+            if args.cli:
+                for command in [["instance","status"],["operator","discovery"],["operator","services"],
+                                ["operator","detail","demo"],["operator","availability","demo"],["service","list"]]:
+                    result = sp.run([args.cli.resolve(strict=True),"--core-url",api,*command,"--json"],
+                                    cwd=tmp, env=dict(HOME=tmp, PATH="", SERVICE_LASSO_CORE_TOKEN=observer),
+                                    text=True, capture_output=True, timeout=10)
+                    safe(result.stderr)
+                    require(result.returncode == 0, f"CLI {command} failed")
+                    response = json.loads(safe(result.stdout))
+                    require(response and response.get("ok", True), f"CLI {command} result")
+                    print("CLI PASS", command)
             tm("new-session", "-d", "-x", "160", "-y", "45", "-c", tmp, "-s", "proof",
                "exec " + shlex.quote(str(tui)) + " --api " + shlex.quote(api) +
                " --token-env SERVICE_LASSO_API_TOKEN")

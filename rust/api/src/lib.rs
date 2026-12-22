@@ -1,6 +1,6 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
 mod mcp;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
@@ -11,7 +11,7 @@ pub enum Role {
     Observer,
     Admin,
 }
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Query {
     pub epoch: u64,
@@ -111,6 +111,31 @@ impl Query {
         if path == "/api/services" {
             return Ok(self.response(200, json!({"services":self.services})));
         }
+        if let Some(remaining) = path.strip_prefix("/api/operator/v2/services/") {
+            let (sid, sub) = remaining.split_once('/').unwrap_or((remaining, ""));
+            let id = sid.replace("%40", "@");
+            let Some(s) = self.services.iter().find(|s| s["id"] == id) else {
+                return Ok(self.reject(404, "unknown_service"));
+            };
+            let data = match sub {
+                "" => {
+                    let mut view = self.clone();
+                    view.services = vec![s.clone()];
+                    view.target = "/api/operator/v2/services".into();
+                    let page = view.decide()?;
+                    let summary = page.result["data"]["rows"][0].clone();
+                    let available = json!({"available":true,"supported":true,"reasonCode":null});
+                    let dependencies=s["dependencies"].as_array().into_iter().flatten().map(|dep|json!({"fromServiceId":dep,"toServiceId":id,"kind":"service","state":if self.services.iter().any(|item|item["id"]==*dep){"satisfied"}else{"blocked"}})).collect::<Vec<_>>();
+                    let endpoints=s["ports"].as_object().into_iter().flatten().filter(|(_,n)|n.as_u64().is_some_and(|v|(1..65536).contains(&v))).map(|(label,port)|json!({"label":label,"port":port,"protocol":"tcp","availability":available})).collect::<Vec<_>>();
+                    json!({"summary":summary,"provider":{"role":if s["role"]=="provider"{"provider"}else{"service"},"availability":available},"dependencies":dependencies,"endpoints":endpoints,"variableMetadata":[],"setupMetadata":[],"actionMetadata":[]})
+                }
+                "lifecycle-availability" => {
+                    json!({"serviceId":id,"definitionRevision":null,"generation":null,"modelEpoch":null,"capabilities":[],"mutationBindings":[],"availability":{"supported":false,"available":false,"reasonCode":"unsupported_capability"}})
+                }
+                _ => return Ok(self.reject(404, "unsupported_route")),
+            };
+            return Ok(self.response(200,json!({"contractVersion":"service-lasso-operator.v2","requestId":self.request_id,"generatedAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"data":data})));
+        }
         if !path.starts_with("/api/operator/v2/") {
             return Ok(self.reject(404, "unsupported_route"));
         }
@@ -139,11 +164,19 @@ impl Query {
                     data["snapshotId"] = json!(format!("native-{}-{}", self.epoch, self.revision));
                     data["sourceRevision"] = json!(self.digest);
                     data["expiresAt"] = json!(
-                        (chrono::Utc::now() + chrono::Duration::seconds(60))
-                            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+                        (chrono::DateTime::from_timestamp(
+                            (chrono::Utc::now().timestamp() / 60 + 2) * 60,
+                            0
+                        )
+                        .context("snapshot clock")?)
+                        .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
                     );
                 }
                 if path.ends_with("/discovery") {
+                    data["supportedJourneys"] = json!(["overview", "graph", "detail"]);
+                    let mut entry = data["capabilities"][0].clone();
+                    entry["id"] = json!("read_detail");
+                    data["capabilities"].as_array_mut().unwrap().push(entry);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }
@@ -156,6 +189,8 @@ impl Query {
                         };
                         let state = &service["lifecycle"];
                         if path.ends_with("/services") {
+                            row["capabilityIds"] =
+                                json!(["read_overview", "read_graph", "read_detail"]);
                             row["definitionRevision"] = json!(self.digest);
                             row["generation"] = json!(self.revision.to_string());
                             row["modelEpoch"] = json!(self.epoch.to_string());
