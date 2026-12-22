@@ -92,6 +92,8 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
     let stack = Stack::new();
     let mut rt = stack.open().unwrap();
     assert!(stack.open().is_err());
+    assert_eq!(rt.workspace_root(), stack.root);
+    assert!(rt.private_output("web").is_err());
     let foreign = TcpListener::bind(("127.0.0.1", stack.port)).unwrap();
     assert!(call(&mut rt, "start", "web").is_err());
     assert!(!rt.running("db"));
@@ -101,6 +103,10 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
     let first = call(&mut rt, "start", "web").unwrap();
     assert!(rt.running("db"));
     assert_eq!(first["healthy"], true);
+    assert_eq!(
+        rt.private_output("web").unwrap().pid,
+        first["pid"].as_u64().unwrap() as u32
+    );
     assert_eq!(call(&mut rt, "start", "web").unwrap()["pid"], first["pid"]);
     assert!(
         rt.dispatch(

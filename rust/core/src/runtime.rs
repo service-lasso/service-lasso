@@ -66,6 +66,7 @@ pub struct Runtime {
     revision: u64,
     live: BTreeMap<String, Running>,
     base: PathBuf,
+    workspace_root: PathBuf,
     custodian: PathBuf,
     order: Vec<String>,
     retry: BTreeMap<String, Instant>,
@@ -152,6 +153,7 @@ impl Runtime {
             saved,
             revision,
             base,
+            workspace_root: root.to_owned(),
             order,
             inventory,
             custodian: custodian.to_owned(),
@@ -619,6 +621,18 @@ impl Runtime {
     pub fn audit(&self) -> &std::collections::VecDeque<V> {
         &self.saved.audit
     }
+    /// Only the supervisor may consume this snapshot. Project and redact before transport.
+    pub fn private_output(&mut self, id: &str) -> Result<lasso_process::Snapshot> {
+        Ok(self
+            .live
+            .get_mut(id)
+            .context("no active process")?
+            .process
+            .status()?)
+    }
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
+    }
     pub fn dispatch(&mut self, request: Request) -> Result<V> {
         let id = request.service_id.as_deref().unwrap_or("");
         if request.action == "list" {
@@ -634,12 +648,7 @@ impl Runtime {
         match request.action.as_str() {
             "status" | "health" => return self.status(id),
             "logs" => {
-                let s = self
-                    .live
-                    .get_mut(id)
-                    .context("no active process")?
-                    .process
-                    .status()?;
+                let s = self.private_output(id)?;
                 // Raw output is private to the local owner pipe. It must never be forwarded as API output.
                 return Ok(
                     json!({"stdout":String::from_utf8_lossy(&s.stdout),"stderr":String::from_utf8_lossy(&s.stderr),"stdoutDropped":s.stdout_dropped,"stderrDropped":s.stderr_dropped}),
