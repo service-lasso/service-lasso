@@ -79,7 +79,7 @@ fn offer(root: &Path, key: &Ed25519KeyPair, sequence: u64, bytes: &[u8]) -> Stri
         .unwrap()
         .as_secs();
     let host = lasso_updater::host();
-    let payload = json!({"product":"service-lasso-core-api","channel":"stable","sequence":sequence,"version":sequence.to_string(),"sourceCommit":"a".repeat(40),"repository":"service-lasso/service-lasso","host":host,"stateSchema":1,"protocol":1,"issued":now,"expires":now+600,"size":bytes.len(),"sha256":digest,"url":format!("https://github.com/service-lasso/service-lasso/releases/download/{sequence}/lasso-api-{host}")}).to_string();
+    let payload = json!({"product":"service-lasso-core-api","channel":"stable","sequence":sequence,"version":sequence.to_string(),"sourceCommit":"a".repeat(40),"repository":"service-lasso/service-lasso","host":host,"stateSchema":1,"protocol":1,"issued":now,"expires":now+600,"size":bytes.len(),"sha256":digest,"url":format!("https://github.com/service-lasso/service-lasso/releases/download/{sequence}/lasso-api-{host}{}", std::env::consts::EXE_SUFFIX)}).to_string();
     let envelope = json!({"key":"fixture","signature":key.sign(payload.as_bytes()).as_ref(),"payload":payload});
     if sequence > 1 {
         fs::write(root.join(format!("{digest}.download")), bytes).unwrap();
