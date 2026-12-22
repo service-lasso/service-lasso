@@ -121,6 +121,7 @@ struct App {
     admin: [u8; 32],
     observer: [u8; 32],
     host: String,
+    mcp: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -150,7 +151,23 @@ async fn handler(
     if tokens.next().is_some() {
         return error(401, "ambiguous_identity");
     }
-    let role = if bool::from(app.admin.ct_eq(&token)) {
+    let role = if uri.path() == "/api/mcp" {
+        let mut auth = headers.get_all("authorization").iter();
+        let supplied = auth
+            .next()
+            .and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
+        if let (Some(actual), Some(expected)) = (supplied, app.mcp) {
+            if auth.next().is_some()
+                || headers.contains_key("x-service-lasso-admin-token")
+                || !bool::from(expected.ct_eq(&hash(actual)))
+            {
+                return error(401, "authentication_required");
+            }
+            Role::McpReader
+        } else {
+            return error(401, "authentication_required");
+        }
+    } else if bool::from(app.admin.ct_eq(&token)) {
         Role::Admin
     } else if bool::from(app.observer.ct_eq(&token)) {
         Role::Observer
@@ -232,7 +249,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
-            services.push(json!({"id":id,"name":m["name"],"description":m["description"].as_str().unwrap_or(""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","lifecycle":status}));
+            services.push(json!({"id":id,"name":m["name"],"description":m["description"].as_str().unwrap_or(""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":m["role"].as_str().unwrap_or("service"),"version":m["version"].as_str(),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
         }
     }
     Ok(Query {
@@ -367,6 +384,13 @@ async fn main() -> Result<()> {
     );
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
+    let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
+        .map(|_| credential("LASSO_MCP_READ_TOKEN"))
+        .transpose()?;
+    ensure!(
+        mcp != Some(observer) && mcp != Some(admin),
+        "MCP requires a distinct identity"
+    );
     ensure!(admin != observer, "roles require distinct credentials");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
@@ -400,6 +424,7 @@ async fn main() -> Result<()> {
             sender,
             admin,
             observer,
+            mcp,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}

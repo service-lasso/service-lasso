@@ -1,4 +1,5 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+mod mcp;
 use anyhow::{Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
 use serde::{Deserialize, Serialize};
@@ -6,6 +7,7 @@ use serde_json::{Value as V, json};
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
 pub enum Role {
     Anonymous,
+    McpReader,
     Observer,
     Admin,
 }
@@ -84,6 +86,13 @@ impl Query {
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if self.role == Role::McpReader || path == "/api/mcp" {
+            if self.role != Role::McpReader || self.method != "POST" || self.target != "/api/mcp" {
+                return Ok(self.reject(403, "permission_denied"));
+            }
+            let (status, v) = mcp::respond(self);
+            return Ok(self.response(status, v));
         }
         if self.method == "POST" {
             if self.role != Role::Admin {

@@ -1,0 +1,203 @@
+//! Closed read routes on the separate MCP identity. Only implemented tools are advertised.
+use super::Query;
+use serde_json::{Value as V, json};
+use std::sync::LazyLock;
+static CONTRACT: LazyLock<V> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
+});
+const TOOLS: [&str; 3] = [
+    "service_lasso_list_services",
+    "service_lasso_get_service",
+    "service_lasso_get_health",
+];
+const RESOURCES: [&str; 2] = ["servicelasso://services", "servicelasso://health"];
+const TEMPLATES: [&str; 2] = [
+    "servicelasso://services/{serviceId}",
+    "servicelasso://services/{serviceId}/health",
+];
+
+fn supported(group: &str, key: &str, names: &[&str]) -> V {
+    V::Array(
+        CONTRACT[group]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| names.contains(&t[key].as_str().unwrap_or("")))
+            .cloned()
+            .collect(),
+    )
+}
+fn detail(q: &Query, s: &V) -> V {
+    let dependents: Vec<_> = q
+        .services
+        .iter()
+        .filter(|item| {
+            item["dependencies"]
+                .as_array()
+                .is_some_and(|v| v.contains(&s["id"]))
+        })
+        .map(|item| &item["id"])
+        .collect();
+    let state = &s["lifecycle"];
+    json!({"id":s["id"],"name":s["name"],"description":s["description"].as_str().filter(|v|!v.is_empty()),"version":s["version"],"role":s["role"],"enabled":s["enabled"],"lifecycle":{"installed":state["installed"],"configured":state["configured"],"running":state["running"]},"dependencies":s["dependencies"],"dependents":dependents,"providerRequirements":s["providerRequirements"],"ports":s["ports"]})
+}
+fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
+    let Some(obj) = args.as_object() else {
+        return Err("invalid_request");
+    };
+    let mut result = json!({"contractVersion":"service-lasso-mcp.v1","generatedAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"safety":{"redacted":true,"mutating":false}});
+    if name == TOOLS[0] {
+        if obj
+            .keys()
+            .any(|k| !matches!(k.as_str(), "cursor" | "limit"))
+        {
+            return Err("invalid_request");
+        }
+        let cursor = match obj.get("cursor") {
+            None => 0,
+            Some(v) => {
+                let s = v.as_str().ok_or("invalid_cursor")?;
+                let n = s.parse::<usize>().map_err(|_| "invalid_cursor")?;
+                if n.to_string() != s || n > q.services.len() {
+                    return Err("invalid_cursor");
+                }
+                n
+            }
+        };
+        let limit = match obj.get("limit") {
+            None => 50,
+            Some(v) => v
+                .as_u64()
+                .filter(|l| (1..=100).contains(l))
+                .ok_or("invalid_request")? as usize,
+        };
+        let end = (cursor + limit).min(q.services.len());
+        result["services"] = V::Array(
+            q.services[cursor..end]
+                .iter()
+                .map(|s| detail(q, s))
+                .collect(),
+        );
+        result["pagination"] = json!({"limit":limit,"total":q.services.len(),"nextCursor":(end<q.services.len()).then(||end.to_string())});
+        result["safety"]["omittedSensitiveFields"] = json!([
+            "manifest and service paths",
+            "manifest.env",
+            "manifest.globalenv",
+            "manifest.broker secret payloads"
+        ]);
+    } else {
+        if obj.keys().any(|k| k != "serviceId") {
+            return Err("invalid_request");
+        }
+        let one = if let Some(id) = obj.get("serviceId") {
+            Some(
+                q.services
+                    .iter()
+                    .find(|s| s["id"] == *id)
+                    .ok_or("unknown_service")?,
+            )
+        } else {
+            None
+        };
+        if name == TOOLS[1] {
+            result["service"] = detail(q, one.ok_or("invalid_request")?);
+            result["safety"]["omittedSensitiveFields"] = json!([
+                "manifest and service paths",
+                "environment and config values",
+                "process command lines"
+            ]);
+        } else if name == TOOLS[2] {
+            let rows:Vec<_>=q.services.iter().filter(|s|one.is_none_or(|v|v["id"]==s["id"])).map(|s|{
+    let state=&s["lifecycle"];
+    json!({"serviceId":s["id"],"running":state["running"],"health":{"type":"aggregate","healthy":state["healthy"],"detail":if state["healthy"]==true{"ready"}else{"not ready"},"checks":[]}})
+   }).collect();
+            let healthy = rows
+                .iter()
+                .filter(|s| s["health"]["healthy"] == true)
+                .count();
+            result["summary"] =
+                json!({"total":rows.len(),"healthy":healthy,"unhealthy":rows.len()-healthy});
+            result["services"] = V::Array(rows);
+        } else {
+            return Err("unsupported_tool");
+        }
+    }
+    Ok(result)
+}
+fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
+    if uri == RESOURCES[0] {
+        return payload(q, TOOLS[0], &json!({}));
+    }
+    if uri == RESOURCES[1] {
+        return payload(q, TOOLS[2], &json!({}));
+    }
+    let rest = uri
+        .strip_prefix("servicelasso://services/")
+        .ok_or("unsupported_resource")?;
+    let (id, name) = if let Some(id) = rest.strip_suffix("/health") {
+        (id, TOOLS[2])
+    } else {
+        (rest, TOOLS[1])
+    };
+    payload(q, name, &json!({"serviceId":id.replace("%40","@")}))
+}
+pub fn respond(q: &Query) -> (u16, V) {
+    let b = &q.body;
+    let id = &b["id"];
+    let failure = |code: i32, message: &str| {
+        (
+            200,
+            json!({"jsonrpc":"2.0","id":id,"error":{"code":code,"message":message}}),
+        )
+    };
+    if b["jsonrpc"] != "2.0"
+        || !b["method"].is_string()
+        || !(id.is_null() || id.is_string() || id.is_i64())
+    {
+        return failure(-32600, "Invalid JSON-RPC request");
+    }
+    let p = &b["params"];
+    let result = match b["method"].as_str().unwrap() {
+        "initialize" => {
+            let mut init = CONTRACT["init"].clone();
+            if CONTRACT["versions"]
+                .as_array()
+                .unwrap()
+                .contains(&p["protocolVersion"])
+            {
+                init["protocolVersion"] = p["protocolVersion"].clone()
+            }
+            init
+        }
+        "notifications/initialized" => return (202, V::Null),
+        "ping" => json!({}),
+        "tools/list" => json!({"tools":supported("tools","name",&TOOLS)}),
+        "resources/list" => json!({"resources":supported("resources","uri",&RESOURCES)}),
+        "resources/templates/list" => {
+            json!({"resourceTemplates":supported("templates","uriTemplate",&TEMPLATES)})
+        }
+        "tools/call" => match payload(
+            q,
+            p["name"].as_str().unwrap_or(""),
+            p.get("arguments").unwrap_or(&json!({})),
+        ) {
+            Ok(v) => {
+                json!({"content":[{"type":"text","text":v.to_string()}],"structuredContent":v})
+            }
+            Err(code) => {
+                json!({"isError":true,"content":[{"type":"text","text":json!({"contractVersion":"service-lasso-mcp.v1","error":{"code":code,"message":"Read unavailable"},"safety":{"mutating":false,"redacted":true}}).to_string()}]})
+            }
+        },
+        "resources/read" => {
+            let uri = p["uri"].as_str().unwrap_or("");
+            match resource(q, uri) {
+                Ok(v) => {
+                    json!({"contents":[{"uri":uri,"mimeType":"application/json","text":v.to_string()}]})
+                }
+                Err(_) => return failure(-32000, "Resource unavailable"),
+            }
+        }
+        _ => return failure(-32601, "Unsupported MCP method"),
+    };
+    (200, json!({"jsonrpc":"2.0","id":id,"result":result}))
+}
