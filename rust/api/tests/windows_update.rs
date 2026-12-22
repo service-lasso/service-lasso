@@ -104,9 +104,9 @@ fn signed_notification_activation_rollback_and_offline_recovery_preserve_service
     let root = dir.path().join("installation");
     let workspace = dir.path().join("workspace");
     let catalog = dir.path().join("catalog");
-    for p in [&root, &workspace, &catalog.join("demo")] {
-        fs::create_dir_all(p).unwrap();
-    }
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    drop(lasso_state::create_private_workspace(&workspace).unwrap());
+    fs::create_dir_all(catalog.join("demo")).unwrap();
     let bins = PathBuf::from(env!("CARGO_BIN_EXE_lasso-api"))
         .parent()
         .unwrap()
