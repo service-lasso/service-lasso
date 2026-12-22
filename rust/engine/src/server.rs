@@ -4,7 +4,7 @@ use serde_json::{Value as V, json};
 use std::{
     io::{Read, Write},
     net::TcpListener,
-    time::Duration,
+    time::{Duration, Instant},
 };
 const PREFIX: &str = "/api/operator/v2";
 fn availability() -> V {
@@ -168,9 +168,14 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
         let Ok(mut stream) = stream else { continue };
         stream.set_read_timeout(Some(Duration::from_secs(2)))?;
         stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let deadline = Instant::now() + Duration::from_secs(2);
         let mut bytes = Vec::new();
         let mut byte = [0];
         while bytes.len() < 16384 {
+            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                break;
+            };
+            stream.set_read_timeout(Some(remaining))?;
             match stream.read(&mut byte) {
                 Ok(1) => {
                     bytes.push(byte[0]);

@@ -64,7 +64,7 @@ fn http(api: &str, method: &str, path: &str, auth: bool) -> (u16, Value) {
 #[test]
 fn actual_loopback_auth_pages_graph_and_denials() {
     let path = std::env::temp_dir().join(format!("lasso-engine-test-{}.json", std::process::id()));
-    std::fs::write(&path,json!({"schemaVersion":"service-lasso-rust-snapshot.v1","services":[{"id":"db","name":"DB"},{"id":"web","name":"Web","depend_on":["db"]}],"platform":"linux","arch":"x64"}).to_string()).unwrap();
+    std::fs::write(&path,json!({"schemaVersion":"service-lasso-rust-snapshot.v1","services":[{"id":"@db","name":"DB"},{"id":"web","name":"Web","depend_on":["@db"]}],"platform":"linux","arch":"x64"}).to_string()).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"))
         .args(["serve", path.to_str().unwrap()])
         .env("LASSO_PROTOTYPE_TOKEN", "fixture-only")
@@ -78,13 +78,38 @@ fn actual_loopback_auth_pages_graph_and_denials() {
     let ready: Value = serde_json::from_str(&line).unwrap();
     let api = ready["api"].as_str().unwrap();
     let checks = std::panic::catch_unwind(|| {
+        let mut partial = TcpStream::connect(api.strip_prefix("http://").unwrap()).unwrap();
+        partial.write_all(b"GET /").unwrap();
+        let trickle = std::thread::spawn(move || {
+            for _ in 0..10 {
+                std::thread::sleep(std::time::Duration::from_millis(300));
+                if partial.write_all(b"x").is_err() {
+                    break;
+                }
+            }
+        });
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        let deadline_start = std::time::Instant::now();
+        assert_eq!(http(api, "GET", "/api/operator/v2/services", true).0, 200);
+        assert!(
+            deadline_start.elapsed() < std::time::Duration::from_millis(3500),
+            "partial client blocked the next read past the absolute deadline"
+        );
+        trickle.join().unwrap();
+        let (_, runtime) = http(
+            api,
+            "GET",
+            "/api/operator/v2/stack-runtime?serviceId=%40db",
+            true,
+        );
+        assert_eq!(runtime["data"]["rows"][0]["serviceId"], "@db");
         assert_eq!(http(api, "GET", "/api/operator/v2/services", false).0, 401);
         assert_eq!(
             http(api, "POST", "/api/operator/v2/services/web/start", true).0,
             405
         );
         let (_, p) = http(api, "GET", "/api/operator/v2/services?limit=1", true);
-        assert_eq!(p["data"]["rows"][0]["serviceId"], "db");
+        assert_eq!(p["data"]["rows"][0]["serviceId"], "@db");
         assert_eq!(p["data"]["rows"][0]["running"], "unknown");
         assert_eq!(p["data"]["nextCursor"], "p-1");
         let (_, p) = http(
@@ -95,7 +120,7 @@ fn actual_loopback_auth_pages_graph_and_denials() {
         );
         assert_eq!(p["data"]["rows"][0]["serviceId"], "web");
         let (_, g) = http(api, "GET", "/api/operator/v2/graph", true);
-        assert_eq!(g["data"]["rows"][1]["edges"][0]["fromServiceId"], "db");
+        assert_eq!(g["data"]["rows"][1]["edges"][0]["fromServiceId"], "@db");
         assert_eq!(
             http(api, "GET", "/api/operator/v2/services/web/logs", true).0,
             404

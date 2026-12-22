@@ -53,7 +53,7 @@ Only overview and graph capabilities are advertised. All non-GET requests are
 uses snapshot-local offsets. Graph fragments contain at most 16 incoming edges.
 
 The server binds only `127.0.0.1:0`; no remote bind option exists. Headers are
-bounded to 16 KiB, requests have two-second read/write timeouts, responses are
+bounded to 16 KiB, header reading has an absolute two-second deadline and writes have two-second timeouts, responses are
 bounded to 256 KiB. It handles one request at a time and is unsuitable for
 production or denial-of-service resistance. The reconciliation bindings are
 synthetic prototype values, not durable workspace identities. No lifecycle,
@@ -76,7 +76,7 @@ node rust/compat/benchmark.mjs -- /absolute/path/lasso-engine-prototype plan
 
 Native tests exercise dependency failures, disabled providers, platform
 boundaries and actual loopback authentication, pagination, graph direction and
-write denial with a disposable server. The separately owned external harness
+write denial, encoded service IDs and a slow partial-header deadline with a disposable server. The separately owned external harness
 compares the actual TypeScript implementation. Existing TUI and three-platform
 qualification are separate integration evidence; passing these tests does not
 qualify production migration, process ownership, releases or updates.
