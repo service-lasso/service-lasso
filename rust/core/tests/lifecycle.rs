@@ -304,3 +304,34 @@ fn unconfirmed_portless_tree_blocks_reopen() {
     assert!(s.open().is_err());
     assert_eq!(fs::read(&marker).unwrap(), b"active-custody-v1\n");
 }
+
+#[test]
+fn replay_after_lost_ack_and_crash_never_repeats_restart() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let request = |rt: &Runtime, action: &str| {
+        serde_json::from_value(json!({"action":action,"serviceId":"db","generation":rt.revision()}))
+            .unwrap()
+    };
+    call(&mut rt, "start", "db").unwrap();
+    let key = "a".repeat(64);
+    let receipt = rt.execute_once(request(&rt, "restart"), &key).unwrap();
+    let revision = rt.revision();
+    assert_eq!(
+        rt.execute_once(request(&rt, "restart"), &key).unwrap(),
+        receipt
+    );
+    assert_eq!(rt.revision(), revision);
+    assert!(rt.execute_once(request(&rt, "stop"), &key).is_err());
+    assert_eq!(rt.audit().len(), 1);
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let pid = call(&mut rt, "status", "db").unwrap()["pid"].clone();
+    assert_eq!(
+        rt.execute_once(request(&rt, "restart"), &key).unwrap(),
+        receipt
+    );
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
+    assert_eq!(rt.audit().len(), 1);
+    rt.shutdown().unwrap();
+}

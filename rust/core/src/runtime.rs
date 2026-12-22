@@ -33,8 +33,23 @@ struct Saved {
     suspended: BTreeSet<String>,
     #[serde(default)]
     owners: BTreeMap<String, u32>,
+    #[serde(default)]
+    launches: BTreeMap<String, u64>,
+    #[serde(default)]
+    receipts: BTreeMap<String, Receipt>,
+    #[serde(default)]
+    audit: std::collections::VecDeque<V>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {
+    service: String,
+    action: String,
+    digest: String,
+    outcome: Option<String>,
 }
 struct Running {
+    since: Instant,
     process: OwnedService,
     config: Config,
     failures: u64,
@@ -290,11 +305,16 @@ impl Runtime {
         }
         self.persist("owned_readiness_proven", Some(id))?;
         self.retry.remove(id);
+        let launches = self.saved.launches.entry(id.into()).or_default();
+        *launches = launches
+            .checked_add(1)
+            .context("launch counter exhausted")?;
         self.live.insert(
             id.into(),
             Running {
                 process,
                 config: cfg,
+                since: Instant::now(),
                 failures: 0,
                 probe_at: Instant::now()
                     + Duration::from_secs(
@@ -376,15 +396,96 @@ pub struct Request {
 }
 impl Runtime {
     fn status(&mut self, id: &str) -> Result<V> {
+        let installed = self.inventory.services[id].get("artifact").is_none()
+            || self.saved.installed.contains_key(id);
+        let configured = self
+            .base
+            .join("run")
+            .join(id)
+            .join(&self.inventory.digest)
+            .is_dir();
+        let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
         let Some(r) = self.live.get_mut(id) else {
             return Ok(
-                json!({"serviceId":id,"running":false,"healthy":false,"retryPending":self.retry.contains_key(id)}),
+                json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"running":false,"healthy":false,"retryPending":self.retry.contains_key(id)}),
             );
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.checks.iter().all(|c|c.check()),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.checks.iter().all(|c|c.check()),"exitCode":s.exit_code}),
         )
+    }
+    /// Reserve a request before process effects. A lost response never grants
+    /// permission to repeat an ambiguous effect after recovery.
+    pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+        ensure!(
+            !self.blocked && request.generation == Some(self.revision),
+            "stale generation"
+        );
+        ensure!(
+            key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "expected scoped operation digest"
+        );
+        let action = request.action.clone();
+        ensure!(
+            matches!(
+                action.as_str(),
+                "start" | "stop" | "restart" | "install" | "update"
+            ),
+            "unsupported effect"
+        );
+        let id = request.service_id.clone().context("service id")?;
+        ensure!(self.inventory.services.contains_key(&id), "unknown service");
+        if let Some(r) = self.saved.receipts.get(key) {
+            ensure!(
+                r.service == id && r.action == action && r.digest == self.inventory.digest,
+                "operation conflict"
+            );
+            return match &r.outcome {
+                Some(result) if result != "failed" => Ok(serde_json::from_str(result)?),
+                Some(_) => bail!("previously rejected operation"),
+                None => bail!("operation pending reconciliation"),
+            };
+        }
+        ensure!(
+            self.saved.receipts.len() < 128,
+            "operation ledger full, archival required"
+        );
+        self.saved.receipts.insert(
+            key.into(),
+            Receipt {
+                service: id.clone(),
+                action: action.clone(),
+                digest: self.inventory.digest.clone(),
+                outcome: None,
+            },
+        );
+        self.persist("operation_reserved", Some(&id))?;
+        request.generation = Some(self.revision);
+        let result = self.dispatch(request);
+        self.saved.receipts.get_mut(key).unwrap().outcome = Some(match &result {
+            Ok(v) => serde_json::to_string(v)?,
+            Err(_) => "failed".into(),
+        });
+        self.record_effect(&id, &action, key, result.is_ok())?;
+        result
+    }
+    pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
+        ensure!(
+            self.inventory.services.contains_key(id)
+                && matches!(action, "start" | "stop" | "restart" | "install" | "update")
+                && key.len() <= 64
+                && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid audit fields"
+        );
+        if self.saved.audit.len() >= 128 {
+            self.saved.audit.pop_front();
+        }
+        self.saved.audit.push_back(json!({"at":chrono::Utc::now().to_rfc3339(),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision}));
+        self.persist("operation_recorded", Some(id))
+    }
+    pub fn audit(&self) -> &std::collections::VecDeque<V> {
+        &self.saved.audit
     }
     pub fn dispatch(&mut self, request: Request) -> Result<V> {
         let id = request.service_id.as_deref().unwrap_or("");
