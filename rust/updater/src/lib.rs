@@ -12,6 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod retention;
 const KEY: &str = "core-update-v1";
 const MAX: u64 = 256 * 1024 * 1024;
 
@@ -271,10 +272,12 @@ impl Updater {
     }
     pub fn stage(&mut self, e: &Envelope, source: impl Read) -> Result<PathBuf> {
         let r = self.observe(e)?;
+        self.clear_stage()?;
         if self.path(&r).try_exists()? {
             return self.verified(&r);
         }
-        let mut file = tempfile::NamedTempFile::new_in(&self.base)?;
+        self.reserve_version(&r)?;
+        let mut file = self.begin_stage()?;
         let size = std::io::copy(&mut source.take(r.size + 1), file.as_file_mut())?;
         ensure!(size == r.size, "incomplete or oversized download");
         file.flush()?;
@@ -291,9 +294,16 @@ impl Updater {
                 .set_permissions(fs::Permissions::from_mode(0o500))?
         }
         file.as_file().sync_all()?;
-        file.persist_noclobber(self.path(&r))?;
+        // The final digest must be in custody even if the host exits
+        // directly after the no-clobber publication.
+        self.remember(&r)?;
+        if let Err(error) = file.persist_noclobber(self.path(&r)) {
+            self.disown(&r)?;
+            return Err(error.error.into());
+        }
         #[cfg(unix)]
         fs::File::open(&self.base)?.sync_all()?;
+        self.clear_stage()?;
         self.verified(&r)
     }
     pub fn download(&mut self, e: &Envelope) -> Result<PathBuf> {
@@ -449,6 +459,7 @@ impl Updater {
         if !policy.permits(&r.version, now()?, false) {
             return Ok(Outcome::Available(r.version));
         }
+        self.clear_stage()?;
         if self.path(&r).try_exists()? {
             self.stage(offer, std::io::empty())?;
         } else {
