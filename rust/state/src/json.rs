@@ -30,7 +30,7 @@ impl<'de> Deserialize<'de> for Strict {
                     .ok_or_else(|| E::custom("non-finite number"))
             }
             fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Strict, E> {
-                if v.chars().count() > 4096 {
+                if v.chars().count() > 1024 * 1024 {
                     return Err(E::custom("string quota"));
                 }
                 Ok(Strict(v.into()))
@@ -78,11 +78,17 @@ pub(crate) fn parse(bytes: &[u8], max_bytes: usize, max_array: usize) -> Result<
         return Err(Error::Oversized);
     }
     let Strict(value) = serde_json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
-    bounds(&value, 0, max_array, 8)?;
+    bounds(&value, 0, max_array, 8, 4096)?;
     Ok(value)
 }
 
-fn bounds(value: &Value, depth: usize, max_array: usize, max_depth: usize) -> Result<()> {
+fn bounds(
+    value: &Value,
+    depth: usize,
+    max_array: usize,
+    max_depth: usize,
+    max_string: usize,
+) -> Result<()> {
     if depth > max_depth {
         return Err(Error::Corrupt);
     }
@@ -92,14 +98,15 @@ fn bounds(value: &Value, depth: usize, max_array: usize, max_depth: usize) -> Re
                 return Err(Error::Corrupt);
             }
             for value in values {
-                bounds(value, depth + 1, max_array, max_depth)?;
+                bounds(value, depth + 1, max_array, max_depth, max_string)?;
             }
         }
         Value::Object(values) => {
             for value in values.values() {
-                bounds(value, depth + 1, max_array, max_depth)?;
+                bounds(value, depth + 1, max_array, max_depth, max_string)?;
             }
         }
+        Value::String(value) if value.chars().count() > max_string => return Err(Error::Corrupt),
         _ => (),
     }
     Ok(())
@@ -110,6 +117,15 @@ pub(crate) fn parse_journal(bytes: &[u8]) -> Result<Value> {
         return Err(Error::Oversized);
     }
     let Strict(value) = serde_json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
-    bounds(&value, 0, 256, 10)?;
+    bounds(&value, 0, 256, 10, 4096)?;
+    Ok(value)
+}
+
+pub(crate) fn parse_manifest(bytes: &[u8]) -> Result<Value> {
+    if bytes.len() > crate::MAX_BYTES {
+        return Err(Error::Oversized);
+    }
+    let Strict(value) = serde_json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
+    bounds(&value, 0, 4096, 32, 1024 * 1024)?;
     Ok(value)
 }

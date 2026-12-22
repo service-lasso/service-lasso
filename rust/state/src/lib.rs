@@ -92,11 +92,18 @@ struct Journal {
 
 /// An exclusive native workspace lease. Dropping it (including OS process death)
 /// releases custody. The file is never unlinked, reclaimed by PID, or expired.
+/// Serialize access through a mutex when sharing the owner across threads:
+/// ```compile_fail
+/// fn shared<T: Sync>() {}
+/// shared::<lasso_state::Workspace>();
+/// ```
 pub struct Workspace {
     path: PathBuf,
     root: Dir,
     state: Dir,
     lease: std::fs::File,
+    // Recovery mutates private files even on a read; require one serialized owner.
+    _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
 
 impl Workspace {
@@ -118,6 +125,7 @@ impl Workspace {
             root,
             state,
             lease,
+            _not_sync: std::marker::PhantomData,
         };
         workspace.recover()?;
         Ok(workspace)
@@ -317,4 +325,12 @@ impl Drop for Workspace {
     fn drop(&mut self) {
         let _ = FileExt::unlock(&self.lease);
     }
+}
+
+/// Bounded, duplicate-rejecting JSON decoder for native manifest consumers.
+/// Limits: 4 MiB input, depth 32, 256 keys/object, 4096 items/array,
+/// 4096 characters/key, 1 MiB characters/string. Does not validate a manifest
+/// schema or authorize any command. Native state retains its stricter quotas.
+pub fn decode_bounded_json(bytes: &[u8]) -> Result<Value> {
+    json::parse_manifest(bytes)
 }

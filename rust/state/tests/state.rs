@@ -289,3 +289,33 @@ fn rejects_native_windows_junction_ancestor() {
     assert!(Workspace::open(&link).is_err());
     fs::remove_dir(link).unwrap();
 }
+
+#[test]
+fn manifest_decoder_rejects_duplicates_and_separates_manifest_state_quotas() {
+    use lasso_state::decode_bounded_json;
+    assert!(decode_bounded_json(br#"{"nested":{"a":1,"a":2}}"#).is_err());
+    let large = serde_json::to_vec(&json!({"inline": "x".repeat(100_000)})).unwrap();
+    assert!(decode_bounded_json(&large).is_ok());
+    assert!(decode_bounded_json(&vec![b' '; lasso_state::MAX_BYTES + 1]).is_err());
+    let mut deep = json!(true);
+    for _ in 0..32 {
+        deep = json!([deep]);
+    }
+    assert!(decode_bounded_json(&serde_json::to_vec(&deep).unwrap()).is_ok());
+    deep = json!([deep]);
+    assert!(decode_bounded_json(&serde_json::to_vec(&deep).unwrap()).is_err());
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    assert!(
+        state
+            .commit(
+                0,
+                vec![Change::put(
+                    "manifest",
+                    serde_json::from_slice(&large).unwrap()
+                )]
+            )
+            .is_err()
+    );
+    assert_eq!(state.generation().unwrap(), 0);
+}

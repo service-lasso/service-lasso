@@ -66,3 +66,10 @@ Proofs: `cargo test --locked --manifest-path rust/state/Cargo.toml`, then after
 Use `.exe` on Windows. All roots and processes in these proofs are disposable.
 The reference comparison uses the actual five TypeScript readers and native
 inspection on identical current/legacy documents, checking original bytes.
+
+The owner is `Send` but deliberately `!Sync`: read/recovery methods can clean
+interrupted private files. Put it behind a mutex to share it between threads.
+`decode_bounded_json` provides a separate duplicate-rejecting decoder for manifest
+consumers: 4 MiB input, depth 32, 256 keys/object, 4096 items/array, 4096
+characters/key and 1 MiB characters/string. It grants no schema/command authority;
+native state keeps its stricter 256 KiB/depth8/array256/string4096 quotas.
