@@ -35,12 +35,7 @@ impl Stack {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspace");
-        fs::create_dir(&root).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap()
-        }
+        drop(lasso_state::create_private_workspace(&root).unwrap());
         let services = dir.path().join("services");
         let port = listener().local_addr().unwrap().port();
         put(
