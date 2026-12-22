@@ -54,6 +54,19 @@ fn confirmed_configuration_survives_reopen_and_preserves_drift() {
     let (mut restored, host) = launch(owner.root.take().unwrap());
     let replay = send(&host, &execute, ADMIN, "", &valid, 200);
     assert_eq!(op["data"]["operation"], replay["data"]["operation"]);
+    send(&host, "/api/services/demo/start", ADMIN, "", confirm, 200);
+    let blocked = &send(&host, &availability, ADMIN, "", "", 200)["data"]["mutationBindings"];
+    let binding = blocked
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|binding| binding["actionId"] == "service_configure")
+        .unwrap();
+    assert_eq!(binding["availability"]["available"], false);
+    assert!(binding["expectedRevision"].is_null());
+    send(&host, &preview, ADMIN, "", &request, 409);
+    send(&host, route, ADMIN, "", confirm, 409);
+    send(&host, "/api/services/demo/stop", ADMIN, "", confirm, 200);
     fs::write(&path, "operator edit").unwrap();
     send(&host, route, ADMIN, "", confirm, 409);
     assert_eq!(fs::read_to_string(&path).unwrap(), "operator edit");
