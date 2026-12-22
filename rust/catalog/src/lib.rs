@@ -64,6 +64,14 @@ fn safe_path(s: &str) -> Result<PathBuf> {
             || matches!(
                 stem.as_str(),
                 "CON"
+                    | "CONIN$"
+                    | "CONOUT$"
+                    | "COM¹"
+                    | "COM²"
+                    | "COM³"
+                    | "LPT¹"
+                    | "LPT²"
+                    | "LPT³"
                     | "PRN"
                     | "AUX"
                     | "NUL"
@@ -620,10 +628,15 @@ fn verify_architecture(command: &Path, host: &Host) -> Result<()> {
 fn extract(bytes: &[u8], kind: &str, root: &Path) -> Result<()> {
     let mut names = std::collections::HashSet::new();
     let mut total = 0u64;
+    let mut count = 0usize;
     let mut member =
         |name: &str, size: u64, directory: bool, reader: &mut dyn Read, mode: u32| -> Result<()> {
-            if names.len() >= MAX_ENTRIES {
+            count += 1;
+            if count > MAX_ENTRIES {
                 return Err(invalid("too many archive entries"));
+            }
+            if directory && size != 0 {
+                return Err(invalid("directory with payload"));
             }
             if directory && matches!(name, "." | "./") {
                 return Ok(());
@@ -683,7 +696,7 @@ fn extract(bytes: &[u8], kind: &str, root: &Path) -> Result<()> {
     } else {
         let decoder = flate2::read::GzDecoder::new(bytes);
         let mut archive = tar::Archive::new(decoder);
-        for entry in archive.entries()? {
+        for entry in archive.entries()?.raw(true) {
             let mut entry = entry?;
             let ty = entry.header().entry_type();
             if !ty.is_file() && !ty.is_dir() {
@@ -936,5 +949,37 @@ mod tests {
         let i = Installer::new(root.path()).unwrap();
         assert!(i.acquire(&s, true, true).is_err());
         assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
+    }
+    #[test]
+    fn tar_extension_header_fails_without_consuming_payload() {
+        let root = tempfile::tempdir().unwrap();
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut builder = tar::Builder::new(gzip);
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::XHeader);
+        header.set_path("metadata").unwrap();
+        header.set_size(4);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append(&header, &b"junk"[..]).unwrap();
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        assert!(extract(&bytes, "tar.gz", root.path()).is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+    }
+    #[test]
+    fn repeated_root_entries_obey_raw_count_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        let mut builder = tar::Builder::new(gzip);
+        for _ in 0..=MAX_ENTRIES {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(tar::EntryType::Directory);
+            h.set_size(0);
+            h.set_mode(0o755);
+            h.set_cksum();
+            builder.append_data(&mut h, "./", std::io::empty()).unwrap();
+        }
+        let bytes = builder.into_inner().unwrap().finish().unwrap();
+        assert!(extract(&bytes, "tar.gz", root.path()).is_err());
     }
 }
