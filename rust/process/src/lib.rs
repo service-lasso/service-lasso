@@ -256,10 +256,30 @@ impl Drop for OwnedService {
 }
 pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
     use std::io::Read;
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| failure("invalid health deadline"))?;
     let mut stream = TcpStream::connect_timeout(&health.address, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
     let mut actual = vec![0; health.expected.len()];
-    stream.read_exact(&mut actual)?;
+    let mut offset = 0;
+    while offset < actual.len() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "health deadline"));
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let count = stream.read(&mut actual[offset..])?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "incomplete health identity",
+            ));
+        }
+        offset += count;
+    }
+    if Instant::now() > deadline {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "health deadline"));
+    }
     if actual != health.expected {
         return Err(failure("health identity mismatch"));
     }

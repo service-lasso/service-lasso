@@ -76,3 +76,10 @@ Network tests now hold one shared isolation mutex for their entire scenario;
 within-scenario concurrent unrelated owners and lease contention remain unchanged.
 No assertion, service deadline or negative control is removed or retried away.
 Linux12 and both source clippy targets pass after fixture isolation correction.
+
+Final deadline review found that read_exact with a per-read socket timeout could
+renew the health budget on partial progress. Probe now carries one absolute
+Instant deadline through connect and all reads. Owned local partial-response
+regression proves partial progress cannot renew that budget. Prior native12/11
+successes remain recorded but do not qualify changed probe bytes. Linux13 and
+Linux/Windows source clippy pass on corrected source; fresh gates required.

@@ -306,3 +306,49 @@ fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
         ready
     );
 }
+
+#[test]
+fn partial_health_response_obeys_total_deadline() {
+    use std::io::Write;
+    let _network = network_fixture();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let server = thread::spawn(move || {
+        for _ in 0..100 {
+            match listener.accept() {
+                Ok((mut stream, _)) => {
+                    for _ in 0..16 {
+                        if stream.write_all(b"x").is_err() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(15));
+                    }
+                    return;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(5))
+                }
+                Err(_) => return,
+            }
+        }
+    });
+    let began = Instant::now();
+    let result = lasso_process::probe(
+        &TcpHealth {
+            address,
+            expected: vec![b'x'; 16],
+        },
+        Duration::from_millis(50),
+    );
+    let elapsed = began.elapsed();
+    server.join().unwrap();
+    assert!(
+        result.is_err(),
+        "partial progress must not renew health budget"
+    );
+    assert!(
+        elapsed < Duration::from_millis(250),
+        "health reporting exceeded total budget: {elapsed:?}"
+    );
+}
