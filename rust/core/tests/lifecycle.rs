@@ -427,6 +427,7 @@ fn unsupported_launch_requirements_block_before_dependency_effects() {
         "execservice",
         "healthcheck",
         "hooks",
+        "doctor",
     ] {
         let mut manifest =
             json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"]});
@@ -442,4 +443,30 @@ fn unsupported_launch_requirements_block_before_dependency_effects() {
             );
         }
     }
+}
+
+#[test]
+fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
+    let s = Stack::new();
+    let mut ws = lasso_state::Workspace::open(&s.root).unwrap();
+    ws.commit(
+        ws.generation().unwrap(),
+        vec![lasso_state::Change::put(
+            "other",
+            json!(vec!["x".repeat(3900); 64]),
+        )],
+    )
+    .unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    let pid = call(&mut rt, "start", "db").unwrap()["pid"].clone();
+    let revision = rt.revision();
+    let value = json!({"bounded":vec!["y".repeat(3900);4]});
+    assert!(!rt.operations_fit(&value, 0).unwrap());
+    assert!(rt.commit_operations(revision, value).is_err());
+    assert_eq!(rt.revision(), revision);
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
+    assert!(rt.operations().unwrap().is_none());
+    call(&mut rt, "stop", "db").unwrap();
+    rt.shutdown().unwrap();
 }

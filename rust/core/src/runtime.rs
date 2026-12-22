@@ -200,15 +200,30 @@ impl Runtime {
         ensure!(!self.blocked, "reopen required");
         Ok(self.workspace.read("operator-operations-v1")?)
     }
+    /// Estimate against every document under this lease. Reserve room for
+    /// the effect receipt, audit, terminal transition and per-service state.
+    pub fn operations_fit(&self, value: &V, reserve: usize) -> Result<bool> {
+        ensure!(!self.blocked, "reopen required");
+        let mut snapshot = self.workspace.snapshot()?;
+        ensure!(
+            snapshot.generation == self.revision,
+            "stale operator generation"
+        );
+        snapshot.generation = u64::MAX;
+        snapshot
+            .documents
+            .insert("operator-operations-v1".into(), value.clone());
+        Ok(value.is_object()
+            && snapshot.documents.len() <= 128
+            && serde_json::to_vec(&snapshot)?.len().saturating_add(reserve)
+                <= lasso_state::MAX_NATIVE_BYTES)
+    }
     pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
         ensure!(
             !self.blocked && expected == self.revision,
             "stale operator generation"
         );
-        ensure!(
-            value.is_object() && serde_json::to_vec(&value)?.len() <= 256 * 1024,
-            "invalid operation state"
-        );
+        ensure!(self.operations_fit(&value, 0)?, "invalid operation state");
         let next = self
             .workspace
             .commit(expected, vec![Change::put("operator-operations-v1", value)]);
@@ -780,6 +795,7 @@ fn validate_policy(v: &V) -> Result<()> {
         "requires",
         "portmapping",
         "hooks",
+        "doctor",
         "setup",
         "commandline",
         "outputvarregex",
