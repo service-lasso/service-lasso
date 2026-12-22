@@ -79,3 +79,13 @@ Any transport, malformed frame or reply deadline failure permanently poisons the
 owner and closes its command pipe. Delayed replies cannot become authority for a
 later request. Even if the custodian subsequently exits, repeated stop calls keep
 reporting unconfirmed teardown after poisoning. R4 must reconcile safely.
+
+The lease is also a fail-closed dirty marker. Under its exclusive lock the file
+must be empty; the custodian writes and syncs a nonempty marker before spawn.
+Only confirmed complete tree termination truncates and syncs it empty, including
+Drop and failed readiness cleanup. Abrupt custodian death leaves it nonempty even
+when the OS lock releases. Future launches refuse that service regardless of
+ports. R4 must perform explicit safe reconciliation; marker/PID text never grants
+termination authority. A failed spawn or marker write may conservatively require
+reconciliation even when no service launched. Do not automatically delete or
+reset this marker. Unix also syncs the containing directory before spawning.

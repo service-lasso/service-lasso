@@ -109,7 +109,7 @@ fn run() -> io::Result<()> {
         _ => return Err(io::Error::other("missing launch")),
     };
     spec.validate()?;
-    let _lease = match &spec.lease_path {
+    let lease = match &spec.lease_path {
         Some(path) => Some(lease(path)?),
         None => None,
     };
@@ -117,15 +117,22 @@ fn run() -> io::Result<()> {
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
-    let mut tree = Tree::spawn(&spec)?;
-    let out = capture(tree.child().stdout.take().unwrap(), spec.log_capacity);
-    let err = capture(tree.child().stderr.take().unwrap(), spec.log_capacity);
+    let tree = Tree::spawn(&spec)?;
+    let mut active = ActiveCustody { tree, lease };
+    let out = capture(
+        active.tree.child().stdout.take().unwrap(),
+        spec.log_capacity,
+    );
+    let err = capture(
+        active.tree.child().stderr.take().unwrap(),
+        spec.log_capacity,
+    );
     let stdout = io::stdout();
     let mut writer = stdout.lock();
     write_frame(
         &mut writer,
         &Reply {
-            snapshot: Some(snapshot(&mut tree, &out, &err)?),
+            snapshot: Some(snapshot(&mut active.tree, &out, &err)?),
             error: None,
         },
     )?;
@@ -134,13 +141,13 @@ fn run() -> io::Result<()> {
             Ok(Ok(Request::Status)) => write_frame(
                 &mut writer,
                 &Reply {
-                    snapshot: Some(snapshot(&mut tree, &out, &err)?),
+                    snapshot: Some(snapshot(&mut active.tree, &out, &err)?),
                     error: None,
                 },
             )?,
             Ok(Ok(Request::Stop)) => {
-                tree.stop()?;
-                let mut status = snapshot_stopped(&mut tree, &out, &err);
+                active.shutdown()?;
+                let mut status = snapshot_stopped(&mut active.tree, &out, &err);
                 status.running = false;
                 write_frame(
                     &mut writer,
@@ -151,7 +158,7 @@ fn run() -> io::Result<()> {
                 )?;
                 return Ok(());
             }
-            _ => return tree.stop(),
+            _ => return active.shutdown(),
         }
     }
 }
@@ -197,7 +204,7 @@ fn lease(path: &std::path::Path) -> io::Result<std::fs::File> {
         use std::os::windows::fs::OpenOptionsExt;
         options.custom_flags(0x00200000);
     }
-    let file = options.open(path)?;
+    let mut file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
         return Err(io::Error::other("lease must be regular file"));
@@ -217,5 +224,37 @@ fn lease(path: &std::path::Path) -> io::Result<std::fs::File> {
         }
     }
     file.try_lock_exclusive()?;
+    if file.metadata()?.len() != 0 {
+        return Err(io::Error::other(
+            "dirty service custody marker; safe reconciliation required",
+        ));
+    }
+    use std::io::Write;
+    file.write_all(b"active-custody-v1\n")?;
+    file.sync_all()?;
+    #[cfg(unix)]
+    if let Some(parent) = path.parent() {
+        std::fs::File::open(parent)?.sync_all()?;
+    }
     Ok(file)
+}
+
+struct ActiveCustody {
+    tree: Tree,
+    lease: Option<std::fs::File>,
+}
+impl ActiveCustody {
+    fn shutdown(&mut self) -> io::Result<()> {
+        self.tree.stop()?;
+        if let Some(lease) = &self.lease {
+            lease.set_len(0)?;
+            lease.sync_all()?;
+        }
+        Ok(())
+    }
+}
+impl Drop for ActiveCustody {
+    fn drop(&mut self) {
+        let _ = self.shutdown();
+    }
 }

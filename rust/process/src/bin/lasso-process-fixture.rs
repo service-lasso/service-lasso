@@ -50,6 +50,12 @@ fn main() {
             }
             sleep();
         }
+        #[cfg(target_os = "linux")]
+        Some("custodian-crash") => {
+            // This fixture targets only its own dedicated creator, then exits.
+            unsafe { libc::kill(libc::getppid(), libc::SIGKILL) };
+            thread::sleep(Duration::from_millis(150));
+        }
         Some("env") => {
             println!(
                 "{}",

@@ -10,7 +10,7 @@ existed. Existing #1718 dependency audit is unrelated and not treated as passing
 
 Verified:
 - cargo fmt --manifest-path rust/process/Cargo.toml --check
-- cargo test --locked --manifest-path rust/process/Cargo.toml: 9 real-process tests
+- cargo test --locked --manifest-path rust/process/Cargo.toml: 11 real-process tests (10 cross-platform plus Linux custodian-death case)
 - cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
 - cargo clippy --locked --target x86_64-pc-windows-gnu --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
 
@@ -49,3 +49,11 @@ bounded and explicitly unconfirmed if native teardown cannot complete.
 Post-review API check removed public raw Tree/Child access. The OS custody module
 is private to the companion binary; only OwnedService is public ownership. This
 prevents library callers from reaping a Unix leader ahead of group teardown.
+
+Coordinator integration review requested durable fail-closed portless recovery.
+The service lease now syncs a nonempty dirty marker before any launch and clears
+it only after full verified tree teardown. Added failed-health and Drop clearing
+proofs, plus Linux fixture that kills only its creator custodian and then exits
+itself; the stale marker must remain and refuse portless relaunch after lock
+release. No orphan service is adopted or killed using saved PIDs. Linux 11 tests,
+formatting and Linux/Windows source clippy pass after this change.

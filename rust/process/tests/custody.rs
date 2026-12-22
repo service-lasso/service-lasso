@@ -162,8 +162,9 @@ fn exclusive_lease_without_ports() {
     assert!(OwnedService::start(&custodian(), s.clone()).is_err());
     assert!(first.status().unwrap().running);
     first.stop().unwrap();
-    let mut second = OwnedService::start(&custodian(), s).unwrap();
-    second.stop().unwrap();
+    let second = OwnedService::start(&custodian(), s).unwrap();
+    drop(second);
+    assert!(std::fs::read(&path).unwrap().is_empty());
     std::fs::remove_file(path).unwrap();
 }
 #[test]
@@ -192,4 +193,61 @@ fn delayed_reply_poison_prevents_false_stop_success() {
     assert!(owner.status().unwrap_err().to_string().contains("poisoned"));
     assert!(owner.stop().is_err()); // Late status + custodian exit are not teardown proof.
     assert!(owner.stop().is_err()); // Poison persists across idempotent stop calls.
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dirty_marker_survives_custodian_death_and_refuses_portless_relaunch() {
+    let path = std::env::temp_dir().join(format!(
+        "lasso-dirty-{}-{}.lease",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut s = spec("custodian-crash", None);
+    s.lease_path = Some(path.clone());
+    if let Ok(mut owner) = OwnedService::start(&custodian(), s) {
+        thread::sleep(Duration::from_millis(300));
+        assert!(owner.status().is_err());
+        assert!(owner.stop().is_err());
+    }
+    thread::sleep(Duration::from_millis(300)); // Fixture voluntarily self-terminates; no orphan control.
+    assert!(!std::fs::read(&path).unwrap().is_empty());
+    let mut next = spec("sleep", None);
+    next.lease_path = Some(path.clone());
+    assert!(OwnedService::start(&custodian(), next)
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("dirty"));
+    assert!(!std::fs::read(&path).unwrap().is_empty());
+    std::fs::remove_file(path).unwrap(); // Owned fixture evidence, service already self-terminated.
+}
+
+#[test]
+fn health_failure_clears_only_after_confirmed_tree_cleanup() {
+    let path = std::env::temp_dir().join(format!(
+        "lasso-failed-health-{}-{}.lease",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let port = address();
+    let mut s = spec("tree", Some(port));
+    s.lease_path = Some(path.clone());
+    s.startup_timeout_ms = 100;
+    s.health.as_mut().unwrap().expected = b"wrong-health\n".to_vec();
+    assert!(OwnedService::start(&custodian(), s).is_err());
+    wait_closed(port);
+    assert!(std::fs::read(&path).unwrap().is_empty());
+    let mut next = spec("sleep", None);
+    next.lease_path = Some(path.clone());
+    let owner = OwnedService::start(&custodian(), next).unwrap();
+    drop(owner);
+    assert!(std::fs::read(&path).unwrap().is_empty());
+    std::fs::remove_file(path).unwrap();
 }
