@@ -18,7 +18,7 @@ const work=join(root,'work'), services=join(root,'services');
 await mkdir(work,{mode:0o700});
 await mkdir(join(services,'demo'),{recursive:true});
 await writeFile(join(services,'demo','service.json'), JSON.stringify({
-  id:'demo', name:'Demo '+root, description:work+' token='+sentinel, version:bin+'/fixture', executable:join(bin,'lasso-process-fixture'),args:['sleep'],
+  id:'demo', name:'Demo '+root, description:work+' token='+sentinel, version:bin+'/fixture', executable:join(bin,'examples','log-emitter'),args:[],
   env:{PRIVATE_VALUE:sentinel}
 }));
 const proc=spawn(join(bin,'lasso-gateway'),[work,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
@@ -75,6 +75,23 @@ try {
       const request=credential=>fetch(target,{method:'POST',headers:{...headers,authorization:'Bearer '+credential},body:'{"confirm":true}'});
       assert.equal((await request(audit)).status,401);
       assert.equal((await request(admin)).status,200);
+      if (action==='start') {
+        const logs=new URL('/api/operator/v2/services/demo/logs',url);
+        const page=async (suffix='')=>{
+          const response=await fetch(logs.href+suffix,{headers:{authorization:'Bearer '+admin}});
+          assert.equal(response.status,200);
+          const body=await response.json();
+          assert.ok(!JSON.stringify(body).includes(sentinel));
+          return body.data.rows;
+        };
+        let rows=[];
+        for(let i=0;i<60 && rows.length<2;i++){
+          await new Promise(resolve=>setTimeout(resolve,50));
+          rows=await page();
+        }
+        assert.deepEqual(rows.map(row=>row.text),['[REDACTED]','[REDACTED]']);
+        assert.deepEqual(await page('?search='+sentinel.slice(0,12)),[]);
+      }
     }
     const first=(await read({serviceId:'demo',limit:1})).structuredContent;
     assert.deepEqual(first.pagination,{total:2,limit:1,nextCursor:'1'});
