@@ -386,3 +386,6 @@ fn valid_health_reply_after_startup_deadline_is_rejected() {
     );
     wait_closed(port);
 }
+
+#[path = "custody/output.rs"]
+mod output;

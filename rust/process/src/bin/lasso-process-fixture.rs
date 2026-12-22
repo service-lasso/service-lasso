@@ -48,6 +48,15 @@ fn main() {
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
+        Some("capture") => {
+            print!("split ");
+            std::io::stdout().flush().unwrap();
+            thread::sleep(Duration::from_millis(30));
+            eprintln!("diagnostic");
+            println!("output");
+            println!("last");
+            sleep();
+        }
         Some("flood") => {
             let bytes = [b'x'; 4096];
             for _ in 0..512 {

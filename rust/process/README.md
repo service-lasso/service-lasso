@@ -97,3 +97,12 @@ before network access and accepts only a positive total budget of at most 30 sec
 The startup deadline begins before custodian creation. Launch/status replies and
 each health probe share its remaining budget; a valid identity arriving after
 that deadline is rejected. Cleanup has its separate bounded reporting budget.
+
+Snapshots also contain an optional private window of complete timestamped
+lines. This supplements the existing raw rings. Each stream has an 8 KiB
+assembly limit. A malformed or oversized line suppresses that stream for
+the rest of the run because it may contain a partial secret marker. The
+combined window retains at most 256 events and 64 KiB of estimated encoded
+events. Sequence follows observation by the custodian. No cross-pipe write
+ordering is inferred. Rotation increments a drop counter. Output still
+requires the supervisor's operator redaction before display or search.
