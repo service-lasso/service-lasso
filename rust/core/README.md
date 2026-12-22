@@ -41,3 +41,11 @@ setup, hooks, interactive input and legacy health checks. Such services can
 still be inventoried. Direct execution requires an explicitly supported
 manifest. HTTP readiness uses one deadline across connect, write and all
 partial reads. A service cannot extend its budget by trickling status bytes.
+
+The native run directory supplies SERVICE_ROOT and SERVICE_PATH. Its data
+and .state directories supply SERVICE_DATA_PATH and SERVICE_STATE_ROOT.
+These variables are reserved and available during manifest expansion. The
+supervisor checks both directories for redirects before launch and keeps
+the original run directory across inventory changes. This contract isolates
+native writes from the source catalog. Legacy service data still needs a
+verified migration before any production handover.

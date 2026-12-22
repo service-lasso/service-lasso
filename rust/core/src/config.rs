@@ -97,9 +97,29 @@ pub struct Config {
     files: BTreeMap<PathBuf, String>,
 }
 impl Config {
+    #[cfg(test)]
     pub fn parse(v: &Value) -> Result<Self> {
+        Self::with_root(v, None)
+    }
+    pub(crate) fn with_root(v: &Value, root: Option<&Path>) -> Result<Self> {
         let id = v["id"].as_str().context("id")?;
         let mut env = BTreeMap::from([("SERVICE_ID".to_string(), id.to_owned())]);
+        if let Some(root) = root {
+            ensure!(root.is_absolute(), "absolute run directory required");
+            for (key, path) in [
+                ("SERVICE_ROOT", root.to_owned()),
+                ("SERVICE_PATH", root.to_owned()),
+                ("SERVICE_DATA_PATH", root.join("data")),
+                ("SERVICE_STATE_ROOT", root.join(".state")),
+            ] {
+                env.insert(
+                    key.into(),
+                    path.to_str()
+                        .context("non-Unicode service root")?
+                        .to_owned(),
+                );
+            }
+        }
         // Windows requires SystemRoot for ordinary nested child creation.
         // Never inherit the caller's entire environment or search path.
         #[cfg(windows)]

@@ -477,3 +477,80 @@ fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
     call(&mut rt, "stop", "db").unwrap();
     rt.shutdown().unwrap();
 }
+
+#[test]
+fn data_worker() {
+    if std::env::var("SERVICE_ID").as_deref() != Ok("writer") {
+        return;
+    }
+    let cwd = std::env::current_dir().unwrap();
+    for (key, path) in [
+        ("SERVICE_ROOT", cwd.clone()),
+        ("SERVICE_PATH", cwd.clone()),
+        ("SERVICE_DATA_PATH", cwd.join("data")),
+        ("SERVICE_STATE_ROOT", cwd.join(".state")),
+    ] {
+        assert_eq!(
+            PathBuf::from(std::env::var_os(key).unwrap())
+                .canonicalize()
+                .unwrap(),
+            path.canonicalize().unwrap()
+        );
+    }
+    let data = PathBuf::from(std::env::var_os("SERVICE_DATA_PATH").unwrap());
+    assert_eq!(
+        fs::read_to_string("runtime/location").unwrap(),
+        data.to_str().unwrap()
+    );
+    let marker = data.join("accepted");
+    if marker.exists() {
+        assert_eq!(fs::read(&marker).unwrap(), b"service-owned");
+    } else {
+        fs::write(marker, b"service-owned").unwrap();
+    }
+    fs::write(".state/ready", b"ok").unwrap();
+    thread::sleep(Duration::from_secs(30));
+}
+#[test]
+fn data_root_is_persistent_private_and_reserved() {
+    let s = Stack::new();
+    let mut manifest = json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","data_worker"],"config":{"files":[{"path":"runtime/location","content":"${SERVICE_DATA_PATH}"}]}});
+    put(&s.services, "writer", manifest.clone());
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/writer")
+        .join(&rt.inventory.digest);
+    for _ in 0..2 {
+        call(&mut rt, "start", "writer").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join(".state/ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            fs::read(cwd.join("data/accepted")).unwrap(),
+            b"service-owned"
+        );
+        assert!(!s.services.join("writer/data").exists());
+        call(&mut rt, "stop", "writer").unwrap();
+        fs::remove_file(cwd.join(".state/ready")).unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        rt = s.open().unwrap();
+    }
+    #[cfg(unix)]
+    {
+        fs::rename(cwd.join("data"), cwd.join("kept")).unwrap();
+        std::os::unix::fs::symlink(s.services.join("writer"), cwd.join("data")).unwrap();
+        assert!(call(&mut rt, "start", "writer").is_err());
+        assert!(!s.services.join("writer/accepted").exists());
+    }
+    drop(rt);
+    manifest["env"] = json!({"SERVICE_DATA_PATH":"other"});
+    manifest["depend_on"] = json!(["db"]);
+    put(&s.services, "writer", manifest);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "writer").is_err());
+    assert!(!rt.running("db"));
+}

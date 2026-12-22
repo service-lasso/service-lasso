@@ -373,12 +373,22 @@ impl Runtime {
         };
         Ok((program, args))
     }
+    fn config_for_run(&self, id: &str) -> Result<Config> {
+        let key = self
+            .saved
+            .data_paths
+            .get(id)
+            .unwrap_or(&self.inventory.digest);
+        part(key)?;
+        let cwd = self.base.join("run").join(id).join(key);
+        Config::with_root(&self.inventory.services[id], Some(&cwd))
+    }
     fn launch(&mut self, id: &str) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
         self.persist("preflight_reconciliation", Some(id))?;
-        let cfg = Config::parse(&self.inventory.services[id])?;
+        let cfg = self.config_for_run(id)?;
         validate_policy(&self.inventory.services[id])?;
         let (program, args) = self.command(id)?;
         let held: Vec<_> = cfg
@@ -402,6 +412,15 @@ impl Runtime {
         }
         plain(&cwd, true)?;
         cfg.verify(&cwd)?;
+        for name in ["data", ".state"] {
+            let path = cwd.join(name);
+            match fs::create_dir(&path) {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e.into()),
+            }
+            plain(&path, true)?;
+        }
         let spec = LaunchSpec {
             program,
             args: cfg.args(&args)?,
@@ -457,6 +476,7 @@ impl Runtime {
         // Check every target before any dependency gets a process or files.
         for key in &plan {
             validate_policy(&self.inventory.services[key])?;
+            self.config_for_run(key)?;
         }
         let mut started = Vec::<String>::new();
         for key in plan {
