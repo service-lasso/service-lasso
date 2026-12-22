@@ -184,6 +184,9 @@ impl Operations {
         if b["definitionRevision"] != q.digest || b["expectedRevision"] != q.digest {
             return Ok(reject(409, "revision_conflict"));
         }
+        if action == "configure" && !lasso_api::operator::can_configure(q, id) {
+            return Ok(reject(409, "dependency_blocked"));
+        }
         if self.plans.len() >= 64 {
             return Ok(reject(429, "preview_limit"));
         }
@@ -200,7 +203,12 @@ impl Operations {
         }
         let expires = stamp(120);
         let plan = nonce()?;
-        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[format!("{action}_runtime")],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let effect = if action == "configure" {
+            "materialize_config".to_owned()
+        } else {
+            format!("{action}_runtime")
+        };
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {

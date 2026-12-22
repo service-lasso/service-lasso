@@ -96,3 +96,13 @@ only the gateway, API and custodian to a fresh private installation. It
 selects disposable loopback ports, verifies cold download and reuse after
 reopening, kills only the owned API worker and checks Echo health and
 process identity across recovery. Python is the external test controller.
+
+With an installed and stopped service, the owner can use
+`POST /api/services/{id}/config` with `{"confirm":true}`. This materializes
+declared files without starting the service. The operator v2
+`service_configure` preview identifies a single target and the
+`materialize_config` effect. Confirmation and replay use the existing
+operation ledger. Configuration refuses to overwrite changed declarations.
+Review external edits before retrying. Audit search uses action `configure`
+and omits file contents. Existing operation readers must understand
+`service_configure` before opening a ledger that includes this action.
