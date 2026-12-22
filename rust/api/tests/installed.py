@@ -41,45 +41,54 @@ def healthy(port):
 
 
 def session(warm):
-    with subprocess.Popen(
+    owner = subprocess.Popen(
         [bin_dir / "lasso-gateway", workspace, catalog,
          bin_dir / "lasso-process-custodian", bin_dir / "lasso-api"],
         cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         env={"PATH": str(bin_dir), "SERVICE_LASSO_API_TOKEN": admin,
              "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)}
-    ) as owner:
+    )
+    try:
+        ready = event(owner)
+        base = ready["api"]
+        if not warm:
+            action(base, "start", 409)
+        installed = action(base, "install")
+        assert installed["reused"] is warm
+        state = action(base, "start")
+        assert state["healthy"]
+        port = manifest["ports"]["health"]
+        healthy(port)
+        pid = ready["pid"]
+        with os.fdopen(os.pidfd_open(pid), "rb", buffering=0) as worker:
+            children = [int(child) for path in Path(f"/proc/{owner.pid}/task").glob("*/children")
+                        for child in path.read_text().split()]
+            assert pid in children
+            signal.pidfd_send_signal(worker.fileno(), signal.SIGKILL)
+        recovered = event(owner)
+        assert recovered["event"] == "recovered" and recovered["pid"] != pid
+        healthy(port)
+        req = Request(base + "/api/services", headers={"Authorization": "Bearer " + admin})
+        with urlopen(req, timeout=5) as response:
+            assert json.load(response)["services"][0]["lifecycle"]["pid"] == state["pid"]
+        restarted = action(base, "restart")
+        assert restarted["healthy"] and restarted["pid"] != state["pid"]
+        healthy(port)
+        assert not action(base, "stop")["running"]
+        return {"reused": warm, "sha256": installed["sha256"], "service": state["pid"],
+                "worker": pid, "recovered": recovered["pid"], "restart": restarted["pid"]}
+    finally:
+        owner.stdin.close()
         try:
-            ready = event(owner)
-            base = ready["api"]
-            if not warm:
-                action(base, "start", 409)
-            installed = action(base, "install")
-            assert installed["reused"] is warm
-            state = action(base, "start")
-            assert state["healthy"]
-            port = manifest["ports"]["health"]
-            healthy(port)
-            pid = ready["pid"]
-            with os.fdopen(os.pidfd_open(pid), "rb", buffering=0) as worker:
-                children = [int(child) for path in Path(f"/proc/{owner.pid}/task").glob("*/children")
-                            for child in path.read_text().split()]
-                assert pid in children
-                signal.pidfd_send_signal(worker.fileno(), signal.SIGKILL)
-            recovered = event(owner)
-            assert recovered["event"] == "recovered" and recovered["pid"] != pid
-            healthy(port)
-            req = Request(base + "/api/services", headers={"Authorization": "Bearer " + admin})
-            with urlopen(req, timeout=5) as response:
-                assert json.load(response)["services"][0]["lifecycle"]["pid"] == state["pid"]
-            restarted = action(base, "restart")
-            assert restarted["healthy"] and restarted["pid"] != state["pid"]
-            healthy(port)
-            assert not action(base, "stop")["running"]
-            return {"reused": warm, "sha256": installed["sha256"], "service": state["pid"],
-                    "worker": pid, "recovered": recovered["pid"], "restart": restarted["pid"]}
+            status = owner.wait(timeout=25)
+        except subprocess.TimeoutExpired:
+            owner.kill()
+            owner.wait(timeout=10)
+            raise
         finally:
-            owner.stdin.close()
-            assert owner.wait(timeout=25) == 0
+            owner.stdout.close()
+        if status:
+            raise RuntimeError(f"gateway exited with status {status}")
 
 
 if __name__ == "__main__":
@@ -89,8 +98,8 @@ if __name__ == "__main__":
     manifest = json.loads((Path(__file__).resolve().parents[3] /
                            "services/echo-service/service.json").read_text())
     admin = secrets.token_hex(32)
-    with tempfile.TemporaryDirectory(prefix="native-echo-") as directory:
-        root = Path(directory)
+    root = Path(tempfile.mkdtemp(prefix="native-echo-"))
+    try:
         bin_dir, workspace, catalog = root / "bin", root / "workspace", root / "catalog"
         for folder in [bin_dir, workspace, catalog / "echo-service"]:
             folder.mkdir(mode=0o700, parents=True)
@@ -108,3 +117,8 @@ if __name__ == "__main__":
         cold, warm = session(False), session(True)
         assert cold["sha256"] == warm["sha256"]
         print(json.dumps({"binaries": hashes, "cold": cold, "warm": warm}))
+    except BaseException:
+        print("Retained failed installation", root, file=sys.stderr)
+        raise
+    else:
+        shutil.rmtree(root)
