@@ -1,0 +1,264 @@
+//! Core-owned status reads. No URL, arbitrary method, filesystem reader or proxy.
+use http_body_util::{BodyExt, Empty};
+use hyper::{Request, body::Bytes, client::conn::http1, header::HeaderValue};
+use hyper_util::rt::TokioIo;
+use serde::{Deserialize, Serialize};
+use std::{net::Ipv4Addr, time::Duration};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    InvalidConfiguration,
+    Unavailable,
+    Timeout,
+    Denied,
+    InvalidResponse,
+    TooLarge,
+}
+use Error::*;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    LoopbackHttp,
+    UnixSocket,
+    WindowsNamedPipe,
+}
+pub enum Ipc<'a> {
+    Loopback,
+    Unix(&'a str),
+    Pipe(&'a str),
+}
+#[derive(Default)]
+pub struct Options<'a> {
+    pub pipe: Option<&'a str>,
+    pub socket: Option<&'a str>,
+    pub operator: Option<Ipc<'a>>,
+    pub running: bool,
+    pub runtime_port: Option<u16>,
+    pub manifest_port: Option<u16>,
+}
+enum Endpoint {
+    Tcp(u16),
+    Unix(String),
+    Pipe(String),
+}
+pub struct Target(Endpoint);
+impl Target {
+    pub fn kind(&self) -> Kind {
+        match self.0 {
+            Endpoint::Tcp(_) => Kind::LoopbackHttp,
+            Endpoint::Unix(_) => Kind::UnixSocket,
+            Endpoint::Pipe(_) => Kind::WindowsNamedPipe,
+        }
+    }
+}
+pub fn resolve(o: Options<'_>) -> Result<Target, Error> {
+    let explicit = |s: &&str| !s.trim().is_empty();
+    let pref = o
+        .pipe
+        .filter(explicit)
+        .map(|s| Ipc::Pipe(s.trim()))
+        .or_else(|| o.socket.filter(explicit).map(|s| Ipc::Unix(s.trim())))
+        .or(o.operator)
+        .unwrap_or(Ipc::Loopback);
+    Ok(Target(match pref {
+        Ipc::Loopback => {
+            let configured = o.manifest_port.filter(|p| *p > 0);
+            let live = o.runtime_port.filter(|p| *p > 0);
+            Endpoint::Tcp(
+                (if o.running {
+                    live.or(configured)
+                } else {
+                    configured.or(live)
+                })
+                .ok_or(InvalidConfiguration)?,
+            )
+        }
+        Ipc::Unix(s) => {
+            if !s.starts_with('/')
+                || s.starts_with("//")
+                || s.len() < 2
+                || s.chars().any(char::is_control)
+                || s.split('/').any(|p| p == ".." || p == ".")
+            {
+                return Err(InvalidConfiguration);
+            }
+            Endpoint::Unix(s.to_owned())
+        }
+        Ipc::Pipe(s) => {
+            let name = s
+                .strip_prefix(r"\\.\pipe\")
+                .or_else(|| s.strip_prefix("//./pipe/"))
+                .ok_or(InvalidConfiguration)?;
+            if name.is_empty()
+                || name.len() > 240
+                || name
+                    .split(['\\', '/'])
+                    .any(|p| p.is_empty() || p == "." || p == "..")
+                || name.chars().any(|c| c.is_control() || c == ':')
+            {
+                return Err(InvalidConfiguration);
+            }
+            Endpoint::Pipe(format!(r"\\.\pipe\{}", name.replace('/', "\\")))
+        }
+    }))
+}
+
+pub enum Auth {
+    TokenHeader,
+    Bearer,
+}
+pub struct Client {
+    target: Target,
+    header: HeaderValue,
+    auth: Auth,
+    deadline: Duration,
+}
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    pub ready: bool,
+    pub key_available: bool,
+    pub secret_count: u64,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Reply {
+    service_id: String,
+    outcome: String,
+    key: Key,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Key {
+    available: bool,
+    secret_count: u64,
+}
+impl Client {
+    pub fn new(target: Target, auth: Auth, token: &str, deadline: Duration) -> Result<Self, Error> {
+        let token = token.trim();
+        if !(16..=4096).contains(&token.len())
+            || !token.bytes().all(|b| b.is_ascii_graphic())
+            || !(Duration::from_millis(100)..=Duration::from_secs(30)).contains(&deadline)
+        {
+            return Err(InvalidConfiguration);
+        }
+        let mut header = match auth {
+            Auth::TokenHeader => HeaderValue::from_str(token),
+            Auth::Bearer => HeaderValue::from_str(&format!("Bearer {token}")),
+        }
+        .map_err(|_| InvalidConfiguration)?;
+        header.set_sensitive(true);
+        Ok(Self {
+            target,
+            auth,
+            header,
+            deadline,
+        })
+    }
+    pub async fn status(&self) -> Result<Status, Error> {
+        tokio::time::timeout(self.deadline, self.connect())
+            .await
+            .map_err(|_| Timeout)?
+    }
+    async fn connect(&self) -> Result<Status, Error> {
+        match &self.target.0 {
+            Endpoint::Tcp(port) => {
+                self.exchange(
+                    tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, *port))
+                        .await
+                        .map_err(|_| Unavailable)?,
+                )
+                .await
+            }
+            Endpoint::Unix(path) => {
+                #[cfg(unix)]
+                return self
+                    .exchange(
+                        tokio::net::UnixStream::connect(path)
+                            .await
+                            .map_err(|_| Unavailable)?,
+                    )
+                    .await;
+                #[cfg(not(unix))]
+                {
+                    let _ = path;
+                    Err(InvalidConfiguration)
+                }
+            }
+            Endpoint::Pipe(path) => {
+                #[cfg(windows)]
+                return self
+                    .exchange(
+                        tokio::net::windows::named_pipe::ClientOptions::new()
+                            .open(path)
+                            .map_err(|_| Unavailable)?,
+                    )
+                    .await;
+                #[cfg(not(windows))]
+                {
+                    let _ = path;
+                    Err(InvalidConfiguration)
+                }
+            }
+        }
+    }
+    async fn exchange<T: AsyncRead + AsyncWrite + Unpin>(&self, io: T) -> Result<Status, Error> {
+        let (mut sender, connection) = http1::Builder::new()
+            .max_buf_size(32768)
+            .handshake(TokioIo::new(io))
+            .await
+            .map_err(|_| Unavailable)?;
+        let request = Request::get("/v1/management/lifecycle/status")
+            .header("host", "127.0.0.1")
+            .header("connection", "close")
+            .header("accept", "application/json")
+            .header(
+                match self.auth {
+                    Auth::TokenHeader => "x-secretsbroker-token",
+                    Auth::Bearer => "authorization",
+                },
+                self.header.clone(),
+            )
+            .body(Empty::<Bytes>::new())
+            .map_err(|_| InvalidConfiguration)?;
+        let receive = async move {
+            let response = sender
+                .send_request(request)
+                .await
+                .map_err(|_| Unavailable)?;
+            match response.status().as_u16() {
+                200 => (),
+                401 | 403 => return Err(Denied),
+                _ => return Err(InvalidResponse),
+            }
+            let mut data = Vec::new();
+            let mut body = response.into_body();
+            while let Some(frame) = body.frame().await {
+                let chunk = frame
+                    .map_err(|_| InvalidResponse)?
+                    .into_data()
+                    .map_err(|_| InvalidResponse)?;
+                if data.len() + chunk.len() > 1_048_576 {
+                    return Err(TooLarge);
+                }
+                data.extend_from_slice(&chunk);
+            }
+            let r: Reply = serde_json::from_slice(&data).map_err(|_| InvalidResponse)?;
+            if r.service_id != "@secretsbroker"
+                || !matches!(r.outcome.as_str(), "ready" | "unavailable")
+                || r.key.secret_count > 9_007_199_254_740_991
+            {
+                return Err(InvalidResponse);
+            }
+            Ok(Status {
+                ready: r.outcome == "ready",
+                key_available: r.key.available,
+                secret_count: r.key.secret_count,
+            })
+        };
+        tokio::pin!(receive);
+        // One deadline owns both futures. Cancellation drops the physical connection.
+        tokio::select! {out=&mut receive=>out,_=connection=>receive.await}
+    }
+}
