@@ -163,3 +163,140 @@ fn stable_equivalent_unicode_and_signed_zero_ordering() {
     assert_eq!(r.dependencies("consumer").unwrap(), vec!["é", "é"]);
     assert_eq!(r.global().unwrap(), vec!["é", "é", "consumer"]);
 }
+
+// SPEC-2194 R1: actual owned child, authenticated identity, private parent EOF.
+#[test]
+fn supervised_identity_and_eof_lifetime() {
+    use std::time::{Duration, Instant};
+    for partial in [false, true] {
+        let path = std::env::temp_dir().join(format!(
+            "lasso-supervised-{}-{partial}.json",
+            std::process::id()
+        ));
+        std::fs::write(&path, json!({"schemaVersion":"service-lasso-rust-snapshot.v1","services":[],"platform":"linux","arch":"x64"}).to_string()).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"))
+            .args(["supervised", path.to_str().unwrap(), "18446744073709551615"])
+            .env("LASSO_PROTOTYPE_TOKEN", "fixture-only")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            tx.send(line).unwrap();
+            let mut tail = String::new();
+            reader.read_to_string(&mut tail).unwrap();
+            tail
+        });
+        let checks = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let line = rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("bounded readiness");
+            assert!(!line.contains("fixture-only"));
+            let ready: Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(ready.as_object().unwrap().len(), 4);
+            assert_eq!(ready["generation"], u64::MAX);
+            assert_eq!(ready["pid"], child.id());
+            assert_eq!(ready["mode"], "supervised");
+            let api = ready["api"].as_str().unwrap();
+            assert!(api.starts_with("http://127.0.0.1:"));
+            assert_ne!(api.rsplit(':').next().unwrap(), "0");
+            assert_eq!(
+                http(api, "GET", "/__lasso/health", false),
+                (401, json!({"error":"authentication_required"}))
+            );
+            assert_eq!(http(api, "POST", "/__lasso/health", true).0, 405);
+            assert_eq!(
+                http(api, "GET", "/__lasso/health", true),
+                (
+                    200,
+                    json!({"generation":u64::MAX,"pid":child.id(),"ready":true})
+                )
+            );
+            assert_eq!(http(api, "GET", "/api/operator/v2/services", true).0, 200);
+            let mut socket = if partial {
+                Some(TcpStream::connect(api.strip_prefix("http://").unwrap()).unwrap())
+            } else {
+                None
+            };
+            if let Some(socket) = &mut socket {
+                socket.write_all(b"GET /").unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            let started = Instant::now();
+            drop(child.stdin.take());
+            loop {
+                if let Some(status) = child.try_wait().unwrap() {
+                    assert!(status.success());
+                    break;
+                }
+                assert!(
+                    started.elapsed() < Duration::from_secs(2),
+                    "EOF failed to end actual process"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            assert!(
+                TcpStream::connect(api.strip_prefix("http://").unwrap()).is_err(),
+                "listener survived process exit"
+            );
+        }));
+        if child.try_wait().unwrap().is_none() {
+            child.kill().unwrap();
+        }
+        child.wait().unwrap();
+        let tail = reader.join().unwrap();
+        let mut stderr = String::new();
+        child
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
+        std::fs::remove_file(path).unwrap();
+        checks.unwrap();
+        assert!(tail.is_empty());
+        assert!(stderr.is_empty());
+    }
+}
+
+#[test]
+fn supervised_rejects_invalid_startup_without_readiness_or_secrets() {
+    let path = std::env::temp_dir().join(format!(
+        "lasso-invalid-supervised-{}.json",
+        std::process::id()
+    ));
+    std::fs::write(&path, "{}").unwrap();
+    for generation in ["0", "-1", "+1", "1.0", "18446744073709551616", "", "1"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"))
+            .args(["supervised", path.to_str().unwrap(), generation])
+            .env("LASSO_PROTOTYPE_TOKEN", "fixture-secret-must-not-appear")
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).contains("fixture-secret-must-not-appear")
+        );
+    }
+    std::fs::write(&path, json!({"schemaVersion":"service-lasso-rust-snapshot.v1","services":[],"platform":"linux","arch":"x64"}).to_string()).unwrap();
+    for token in [None, Some(""), Some("invalid token")] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"));
+        command
+            .args(["supervised", path.to_str().unwrap(), "1"])
+            .env_remove("LASSO_PROTOTYPE_TOKEN");
+        if let Some(token) = token {
+            command.env("LASSO_PROTOTYPE_TOKEN", token);
+        }
+        let output = command.output().unwrap();
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("invalid token"));
+    }
+    std::fs::remove_file(path).unwrap();
+}

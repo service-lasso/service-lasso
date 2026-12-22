@@ -18,6 +18,22 @@ require `x-service-lasso-admin-token`. Stop the foreground server with Ctrl-C.
 No discovery file or token is written. Do not use real credentials or workspace
 exports. Authentication credentials are accepted only through the environment.
 
+## Supervised mode (SPEC-2194 R1, #2195)
+
+A trusted parent may launch `supervised SNAPSHOT GENERATION` with a piped stdin
+and `LASSO_PROTOTYPE_TOKEN` in the environment. GENERATION is a positive decimal
+u64. The sanitized snapshot and token must validate before readiness. The one
+stdout JSON line contains exactly `api`, `mode: "supervised"`, numeric
+`generation`, and the actual process `pid`. No token is printed.
+
+Authenticated `GET /__lasso/health` returns exactly `{generation,pid,ready:true}`;
+unauthenticated reads deny identity and non-GET requests are denied. Ordinary
+`serve` has no health identity. Operator projections are unchanged. Closing the
+parent's stdin pipe ends the process naturally, including while a client holds
+an incomplete request; other stdin bytes are ignored. The parent must retain
+its child handle and pipe rather than adopting a PID. Readiness identifies this
+snapshot process only, not a production Core service or its dependencies.
+
 ## Snapshot contract v1
 
 Input is one UTF-8 JSON object, at most 4 MiB and 1,000 unique services:
