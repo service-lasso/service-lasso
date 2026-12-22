@@ -289,8 +289,15 @@ impl Operations {
                 operation,
             },
         );
-        // Reserve space for the terminal status even if all targets have long IDs.
-        if serde_json::to_vec(&self.records)?.len() > 255 * 1024 {
+        // Include existing workspace documents, generation growth and the
+        // largest potential lifecycle delta for the confirmed targets.
+        let reserve = 8192
+            + self.records[&key]
+                .confirmed_targets
+                .iter()
+                .map(|id| 512 + 8 * id.len())
+                .sum::<usize>();
+        if !rt.operations_fit(&serde_json::to_value(&self.records)?, reserve)? {
             self.records.remove(&key);
             return Ok(reject(409, "operation_capacity"));
         }

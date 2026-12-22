@@ -1,4 +1,5 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+mod dashboard;
 mod dependencies;
 mod mcp;
 pub mod operator;
@@ -112,6 +113,9 @@ impl Query {
         }
         if self.method != "GET" {
             return Ok(self.reject(405, "method_not_allowed"));
+        }
+        if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
+            return Ok(dashboard::read(self));
         }
         if path == "/api/services" {
             return Ok(self.response(200, json!({"services":self.services})));

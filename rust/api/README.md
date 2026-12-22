@@ -42,3 +42,11 @@ reports unknown_after_crash on reopen. These three synchronous actions cannot
 be cancelled once admitted. Their terminal cancel response is too_late.
 Other action bindings remain unavailable. The bounded operation ledger
 refuses new keys at capacity. No automatic archival is enabled.
+
+Service Admin summary, service list and detail are read-only development
+projections. Verify with the catalog-pinned client against real loopback
+requests using a synthetic tab credential. Browser login, favorites,
+ingress, declared isolation, logs, variables and action controls still
+require integration. Native MCP advertises only service list/detail, health
+and dependency status, with matching resource reads. Its runtime status
+descriptor requires capabilities that are not all available yet.

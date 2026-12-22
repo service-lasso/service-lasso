@@ -50,9 +50,27 @@ impl Drop for Owner {
 }
 #[test]
 fn native_gateway_ownership_authorization_and_replay() {
+    exercise(false)
+}
+#[test]
+fn full_workspace_refuses_operation_and_keeps_service() {
+    exercise(true)
+}
+fn exercise(near_limit: bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("workspace");
-    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let mut ws = lasso_state::create_private_workspace(&root).unwrap();
+    if near_limit {
+        ws.commit(
+            ws.generation().unwrap(),
+            vec![lasso_state::Change::put(
+                "existing",
+                json!(vec!["x".repeat(3950); 64]),
+            )],
+        )
+        .unwrap();
+    }
+    drop(ws);
     let services = dir.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
     fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","depend_on":["db"],"executable":tool("fixture"),"args":["sleep"],"env":{"SENSITIVE":"do-not-project-this"}}).to_string()).unwrap();
@@ -142,6 +160,15 @@ fn native_gateway_ownership_authorization_and_replay() {
         false
     );
     let first = request(start, ADMIN, "", confirm, 200);
+    let dashboard = request("/api/dashboard", OBSERVER, "", "", 200);
+    assert_eq!(dashboard["summary"]["servicesRunning"], 2);
+    let detail = request("/api/dashboard/services/demo", OBSERVER, "", "", 200);
+    assert_eq!(detail["service"]["dependencies"][0]["id"], "db");
+    assert_eq!(
+        detail["service"]["runtimeHealth"]["pid"],
+        first["state"]["pid"]
+    );
+    request("/api/dashboard/services", "invalid", "", "", 401);
     let key = "Idempotency-Key: guarded-restart\r\n";
     let restart = "/api/services/demo/restart";
     let result = request(restart, ADMIN, key, confirm, 200);
@@ -150,6 +177,8 @@ fn native_gateway_ownership_authorization_and_replay() {
     assert_eq!(request(restart, ADMIN, key, confirm, 200), result);
     request("/api/services/demo/stop", ADMIN, key, confirm, 409);
     request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+    let stable =
+        near_limit.then(|| request(start, ADMIN, "", confirm, 200)["state"]["pid"].clone());
     let base = "/api/operator/v2/services/demo";
     let grant = request(
         &format!("{base}/lifecycle-availability"),
@@ -171,6 +200,25 @@ fn native_gateway_ownership_authorization_and_replay() {
     let submit = |s: &Value, status| {
         request(&execute, ADMIN, "", &s.to_string(), status)["data"]["operation"].clone()
     };
+    if let Some(pid) = stable {
+        let response = request(&execute, ADMIN, "", &submission.to_string(), 409);
+        assert_eq!(response["error"], "operation_capacity");
+        assert_eq!(
+            request("/api/dashboard/services/demo", OBSERVER, "", "", 200)["service"]["runtimeHealth"]
+                ["pid"],
+            pid
+        );
+        request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+        assert!(owner.close());
+        assert!(
+            lasso_state::Workspace::open(&root)
+                .unwrap()
+                .read("operator-operations-v1")
+                .unwrap()
+                .is_none()
+        );
+        return;
+    }
     let operation = submit(&submission, 200);
     assert_eq!(operation["status"], "succeeded");
     assert_eq!(submit(&submission, 200), operation);

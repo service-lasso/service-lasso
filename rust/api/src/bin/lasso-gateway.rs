@@ -309,6 +309,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 None
             };
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
+                services.last_mut().unwrap()["customIsolation"] = json!(true);
+            }
             if let Some(port) = occupied {
                 services.last_mut().unwrap()["occupiedPort"] = json!(port);
             }
