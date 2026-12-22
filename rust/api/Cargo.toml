@@ -24,4 +24,5 @@ axum = {version="0.8",default-features=false,features=["http1","tokio","json"]}
 tokio = {version="1",features=["rt-multi-thread","macros","net","sync","time"]}
 getrandom = "0.4"
 [dev-dependencies]
+ring = "0.17"
 tempfile = "3"
