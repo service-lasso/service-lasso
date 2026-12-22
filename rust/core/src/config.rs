@@ -81,6 +81,14 @@ impl Config {
     pub fn parse(v: &Value) -> Result<Self> {
         let id = v["id"].as_str().context("id")?;
         let mut env = BTreeMap::from([("SERVICE_ID".to_string(), id.to_owned())]);
+        // Windows requires SystemRoot for ordinary nested child creation.
+        // Never inherit the caller's entire environment or search path.
+        #[cfg(windows)]
+        {
+            let root = std::env::var("SystemRoot").context("missing Windows SystemRoot")?;
+            ensure!(Path::new(&root).is_absolute(), "invalid Windows SystemRoot");
+            env.insert("SystemRoot".into(), root);
+        }
         let mut ports = Vec::new();
         if let Some(p) = v.get("ports") {
             for (key, value) in p.as_object().context("invalid ports")? {
@@ -108,7 +116,13 @@ impl Config {
                 let n = pending.len();
                 for (k, val) in pending.clone() {
                     ensure!(
-                        !k.is_empty() && !k.contains(['=', '\0']) && !env.contains_key(&k),
+                        !k.is_empty()
+                            && !k.contains(['=', '\0'])
+                            && !env.keys().any(|name| if cfg!(windows) {
+                                name.eq_ignore_ascii_case(&k)
+                            } else {
+                                name == &k
+                            }),
                         "invalid or reserved variable"
                     );
                     if let Ok(value) = expand(val.as_str().context("non-string variable")?, &env) {
