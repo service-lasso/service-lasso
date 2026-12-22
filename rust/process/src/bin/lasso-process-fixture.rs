@@ -18,7 +18,10 @@ fn sleep() {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
-        Some("tree") => {
+        Some("tree" | "tree-delayed") => {
+            if args[1] == "tree-delayed" {
+                thread::sleep(Duration::from_millis(250));
+            }
             let child = Command::new(std::env::current_exe().unwrap())
                 .arg("leaf")
                 .arg(&args[2])
@@ -77,7 +80,7 @@ fn main() {
                 lease_path: None,
                 args: vec!["tree".into(), args[3].clone()],
                 cwd: std::env::current_dir().unwrap(),
-                env: BTreeMap::new(),
+                env: fixture_env(),
                 ports: vec![args[3].parse().unwrap()],
                 health: Some(lasso_process::TcpHealth {
                     address: args[3].parse().unwrap(),
@@ -94,5 +97,18 @@ fn main() {
             owner.stop().unwrap();
         }
         _ => sleep(),
+    }
+}
+
+fn fixture_env() -> BTreeMap<String, String> {
+    #[cfg(windows)]
+    {
+        let root =
+            std::env::var("SystemRoot").expect("Windows fixture requires explicit SystemRoot");
+        BTreeMap::from([("SystemRoot".into(), root)])
+    }
+    #[cfg(not(windows))]
+    {
+        BTreeMap::new()
     }
 }

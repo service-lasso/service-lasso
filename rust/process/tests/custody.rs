@@ -31,7 +31,7 @@ fn spec(mode: &str, port: Option<SocketAddr>) -> LaunchSpec {
         lease_path: None,
         args,
         cwd: std::env::current_dir().unwrap(),
-        env: BTreeMap::new(),
+        env: fixture_env(),
         ports: port.into_iter().collect(),
         health: port.map(|address| TcpHealth {
             address,
@@ -250,4 +250,44 @@ fn health_failure_clears_only_after_confirmed_tree_cleanup() {
     drop(owner);
     assert!(std::fs::read(&path).unwrap().is_empty());
     std::fs::remove_file(path).unwrap();
+}
+
+fn fixture_env() -> BTreeMap<String, String> {
+    #[cfg(windows)]
+    {
+        let root =
+            std::env::var("SystemRoot").expect("Windows fixture requires explicit SystemRoot");
+        BTreeMap::from([("SystemRoot".into(), root)])
+    }
+    #[cfg(not(windows))]
+    {
+        BTreeMap::new()
+    }
+}
+#[test]
+fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
+    let port = address();
+    let mut s = spec("tree-delayed", Some(port));
+    s.health = None;
+    let mut owner = OwnedService::start(&custodian(), s).unwrap();
+    thread::sleep(Duration::from_millis(600));
+    let state = owner.status().unwrap();
+    let ready = lasso_process::probe(
+        &TcpHealth {
+            address: port,
+            expected: b"owned-health\n".to_vec(),
+        },
+        Duration::from_millis(100),
+    );
+    owner.stop().unwrap();
+    wait_closed(port);
+    assert!(
+        state.running && ready.is_ok(),
+        "owned fixture running={} exit={:?} stdout={} stderr={} health={:?}",
+        state.running,
+        state.exit_code,
+        String::from_utf8_lossy(&state.stdout),
+        String::from_utf8_lossy(&state.stderr),
+        ready
+    );
 }

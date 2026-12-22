@@ -57,3 +57,13 @@ proofs, plus Linux fixture that kills only its creator custodian and then exits
 itself; the stale marker must remain and refuse portless relaunch after lock
 release. No orphan service is adopted or killed using saved PIDs. Linux 11 tests,
 formatting and Linux/Windows source clippy pass after this change.
+
+Native Windows first run 51116752733/job157851391312 at 9931cc9d INVALIDATED:
+8/10 pass; tree_restart_and_unrelated_safety exited before readiness and
+abrupt_owner_death_cleans_tree timed out. Direct health, floods, lease, inherited
+output and failure tests passed. Do not treat cross compilation as native proof.
+Next bounded diagnostic: explicitly supply Windows SystemRoot in trusted fixture
+launch maps (still cleared host environment), add delayed nested-child fixture
+with bounded synthetic-only stdout/stderr/exit diagnostics. No timeout extension
+or assertion removal. Linux12 and both source clippy targets pass; whether this
+addresses Windows failure remains pending native replay.
