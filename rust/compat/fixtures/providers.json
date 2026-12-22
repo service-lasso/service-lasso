@@ -1,0 +1,36 @@
+{
+  "services": [
+    {
+      "id": "disabled",
+      "name": "disabled",
+      "enabled": false,
+      "provides": {
+        "db": "9"
+      }
+    },
+    {
+      "id": "old",
+      "name": "old",
+      "provides": {
+        "db": "1"
+      }
+    },
+    {
+      "id": "selected",
+      "name": "selected",
+      "provides": {
+        "db": "2"
+      }
+    },
+    {
+      "id": "consumer",
+      "name": "consumer",
+      "requires": {
+        "db": ">=2"
+      }
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "consumer"
+}

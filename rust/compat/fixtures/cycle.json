@@ -1,0 +1,22 @@
+{
+  "services": [
+    {
+      "id": "a",
+      "name": "a",
+      "depend_on": [
+        "b"
+      ]
+    },
+    {
+      "id": "b",
+      "name": "b",
+      "depend_on": [
+        "a"
+      ]
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "a",
+  "providerServiceId": "a"
+}

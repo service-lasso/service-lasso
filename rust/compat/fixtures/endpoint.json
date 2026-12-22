@@ -1,0 +1,51 @@
+{
+  "services": [
+    {
+      "id": "provider",
+      "name": "provider"
+    },
+    {
+      "id": "consumer",
+      "name": "consumer",
+      "depend_on": [
+        "provider"
+      ],
+      "env": {
+        "URL": "${endpoint.api.url}"
+      },
+      "config": {
+        "files": [
+          {
+            "path": "synthetic.txt",
+            "content": "${endpoint.api.port}"
+          }
+        ]
+      }
+    },
+    {
+      "id": "downstream",
+      "name": "downstream",
+      "depend_on": [
+        "consumer"
+      ]
+    },
+    {
+      "id": "unchanged",
+      "name": "unchanged",
+      "depend_on": [
+        "provider"
+      ],
+      "env": {
+        "URL": "${endpoint.admin.url}"
+      }
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "provider",
+  "providerServiceId": "provider",
+  "changedEndpointIds": [
+    " api ",
+    "api"
+  ]
+}

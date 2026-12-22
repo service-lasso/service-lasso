@@ -1,0 +1,11 @@
+{
+  "services": [
+    {
+      "id": "known",
+      "name": "known"
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "absent"
+}

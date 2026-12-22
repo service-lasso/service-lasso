@@ -1,0 +1,384 @@
+{
+  "services": [
+    {
+      "id": "@archive",
+      "name": "Archive Utility Provider",
+      "enabled": false,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-archive-7zip-26.01-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-archive-7zip-26.01-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-archive-7zip-26.01-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@caddy",
+      "name": "Lasso Caddy Protocol Translator",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-caddy-2.11.7-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-caddy-2.11.7-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-caddy-2.11.7-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@cli",
+      "name": "Service Lasso CLI",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32-x64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-win32-x64.zip",
+            "archiveType": "zip"
+          },
+          "win32-arm64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-win32-arm64.zip",
+            "archiveType": "zip"
+          },
+          "linux-x64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-linux-x64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "linux-arm64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-linux-arm64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-arm64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-darwin-arm64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-x64": {
+            "assetName": "service-lassoctl-2026.12.10-4a3ee47-darwin-x64.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@java",
+      "name": "Java Runtime",
+      "enabled": true,
+      "provides": {
+        "java": "17.0.18+8"
+      },
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-java-17.0.18+8-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-java-17.0.18+8-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-java-17.0.18+8-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@localcert",
+      "name": "Core Local Certificate Utility",
+      "enabled": true,
+      "depend_on": [
+        "@java"
+      ],
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-localcert-0.1.0-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-localcert-0.1.0-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-localcert-0.1.0-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@nginx",
+      "name": "NGINX",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-nginx-1.30.0-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-nginx-1.30.0-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-nginx-1.30.0-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@node",
+      "name": "Node Runtime",
+      "enabled": true,
+      "provides": {
+        "node": "v24.15.0"
+      },
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-node-v24.15.0-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-node-v24.15.0-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-node-v24.15.0-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@python",
+      "name": "Python Runtime",
+      "enabled": false,
+      "provides": {
+        "python": "3.11.5"
+      },
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-python-3.11.5-win32.zip",
+            "archiveType": "zip"
+          }
+        }
+      }
+    },
+    {
+      "id": "@secretsbroker",
+      "name": "Service Lasso Secrets Broker",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "secretsbroker-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "secretsbroker-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "secretsbroker-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@serviceadmin",
+      "name": "Core Service Admin",
+      "enabled": true,
+      "depend_on": [
+        "@node"
+      ],
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "@serviceadmin-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "@serviceadmin-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "@serviceadmin-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@traefik",
+      "name": "Traefik Router",
+      "enabled": true,
+      "depend_on": [
+        "@localcert",
+        "@nginx"
+      ],
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-traefik-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-traefik-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-traefik-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "@tui",
+      "name": "Service Lasso TUI",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32-x64": {
+            "assetName": "service-lasso-tui-2026.12.20-124c24d-win32-amd64.zip",
+            "archiveType": "zip"
+          },
+          "linux-x64": {
+            "assetName": "service-lasso-tui-2026.12.20-124c24d-linux-amd64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "linux-arm64": {
+            "assetName": "service-lasso-tui-2026.12.20-124c24d-linux-arm64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-arm64": {
+            "assetName": "service-lasso-tui-2026.12.20-124c24d-darwin-arm64.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-x64": {
+            "assetName": "service-lasso-tui-2026.12.20-124c24d-darwin-amd64.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "echo-service",
+      "name": "Echo Service",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "echo-service-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "echo-service-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-arm64": {
+            "assetName": "echo-service-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "echo-tui",
+      "name": "Echo TUI",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "echo-service-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "echo-service-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "echo-service-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "node-sample-service",
+      "name": "Node Sample Service",
+      "enabled": true,
+      "depend_on": [
+        "@node"
+      ]
+    },
+    {
+      "id": "openobserve",
+      "name": "OpenObserve",
+      "enabled": true,
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-openobserve-v0.10.8-rc4-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-openobserve-v0.10.8-rc4-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin-arm64": {
+            "assetName": "lasso-openobserve-v0.10.8-rc4-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    },
+    {
+      "id": "php",
+      "name": "PHP Runtime",
+      "enabled": true,
+      "provides": {
+        "php": "8.3.32"
+      },
+      "artifact": {
+        "platforms": {
+          "win32": {
+            "assetName": "lasso-php-8.3.32-win32.zip",
+            "archiveType": "zip"
+          },
+          "linux": {
+            "assetName": "lasso-php-8.3.32-linux.tar.gz",
+            "archiveType": "tar.gz"
+          },
+          "darwin": {
+            "assetName": "lasso-php-8.3.32-darwin.tar.gz",
+            "archiveType": "tar.gz"
+          }
+        }
+      }
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64"
+}
