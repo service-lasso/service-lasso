@@ -124,6 +124,7 @@ struct App {
     observer: [u8; 32],
     host: String,
     mcp: Option<[u8; 32]>,
+    audit: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -164,17 +165,18 @@ async fn handler(
         return error(401, "ambiguous_identity");
     }
     let role = if uri.path() == "/api/mcp" {
-        let mut auth = headers.get_all("authorization").iter();
-        let supplied = auth
-            .next()
-            .and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
-        if let (Some(actual), Some(expected)) = (supplied, app.mcp) {
-            if auth.next().is_some()
-                || headers.contains_key("x-service-lasso-admin-token")
-                || !bool::from(expected.ct_eq(&hash(actual)))
-            {
-                return error(401, "authentication_required");
-            }
+        if standard.is_none() {
+            return error(401, "authentication_required");
+        }
+        if app
+            .audit
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::AuditReader
+        } else if app
+            .mcp
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
             Role::McpReader
         } else {
             return error(401, "authentication_required");
@@ -279,7 +281,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.role != Role::Anonymous {
+    if call.role == Role::AuditReader {
+        services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
+    } else if call.role != Role::Anonymous {
         let rows = rt.dispatch(Request {
             action: "list".into(),
             generation: None,
@@ -326,6 +330,14 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         target: call.target.clone(),
         body: call.body.clone(),
         services,
+        audit: if call.role == Role::AuditReader
+            && call.body["method"] == "tools/call"
+            && call.body["params"]["name"] == "service_lasso_audit_search"
+        {
+            rt.audit().iter().map(|row|json!({"at":row["at"],"revision":row["revision"],"ok":row["ok"],"serviceId":row["serviceId"],"action":row["action"]})).collect()
+        } else {
+            vec![]
+        },
         digest: rt.inventory.digest.clone(),
         binding: format!(
             "slrc_{:x}",
@@ -510,6 +522,13 @@ async fn main() -> Result<()> {
         mcp != Some(observer) && mcp != Some(admin),
         "MCP requires a distinct identity"
     );
+    let audit = std::env::var_os("LASSO_MCP_AUDIT_TOKEN")
+        .map(|_| credential("LASSO_MCP_AUDIT_TOKEN"))
+        .transpose()?;
+    ensure!(
+        audit.is_none_or(|a| a != admin && a != observer && Some(a) != mcp),
+        "audit requires a distinct identity"
+    );
     ensure!(admin != observer, "roles require distinct credentials");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
@@ -553,6 +572,7 @@ async fn main() -> Result<()> {
             admin,
             observer,
             mcp,
+            audit,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}

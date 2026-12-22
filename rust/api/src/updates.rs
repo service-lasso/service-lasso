@@ -76,6 +76,7 @@ impl Supervisor for Trial<'_> {
                 services: Vec::new(),
                 digest: String::new(),
                 binding: String::new(),
+                audit: vec![],
             };
             let d = engine.decide(&q)?;
             ensure!(

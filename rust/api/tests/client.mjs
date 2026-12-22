@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 const bin=resolve(process.argv[2]);
 const root=await mkdtemp(join(tmpdir(),'native-client-'));
 const key=()=>randomBytes(32).toString('hex');
-const admin=key(), observer=key(), token=key(), sentinel=key();
+const admin=key(), observer=key(), token=key(), audit=key(), sentinel=key();
 const work=join(root,'work'), services=join(root,'services');
 await mkdir(work,{mode:0o700});
 await mkdir(join(services,'demo'),{recursive:true});
@@ -22,7 +22,7 @@ await writeFile(join(services,'demo','service.json'), JSON.stringify({
   env:{PRIVATE_VALUE:sentinel}
 }));
 const proc=spawn(join(bin,'lasso-gateway'),[work,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
-  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_READ_TOKEN:token},
+  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_READ_TOKEN:token,LASSO_MCP_AUDIT_TOKEN:audit},
   stdio:['pipe','pipe','inherit']
 });
 const exit=once(proc,'exit');
@@ -59,7 +59,36 @@ try {
   const service=JSON.parse(requested.contents[0].text).service;
   assert.equal(service.lifecycle.running,false);
   for(const field of ['name','description','version'])assert.equal(service[field],'[REDACTED]');
-  console.log('PASS unchanged MCP SDK, 4 read tools, resource reads, denied mutation and redaction');
+  const search='service_lasso_audit_search';
+  assert.equal((await client.callTool({name:search,arguments:{}})).isError,true);
+  const auditor=new Client({name:'native-audit',version:'1.0.0'});
+  await auditor.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+audit}}}));
+  try {
+    assert.deepEqual((await auditor.listTools()).tools.map(t=>t.name),[search]);
+    assert.deepEqual((await auditor.listResources()).resources,[]);
+    assert.equal((await auditor.callTool({name:'service_lasso_list_services',arguments:{}})).isError,true);
+    const read=args=>auditor.callTool({name:search,arguments:args});
+    assert.equal((await read({})).structuredContent.pagination.total,0);
+    for (const action of ['start','stop']) {
+      const target=new URL('/api/services/demo/'+action,url);
+      const headers={'content-type':'application/json','idempotency-key':sentinel+action};
+      const request=credential=>fetch(target,{method:'POST',headers:{...headers,authorization:'Bearer '+credential},body:'{"confirm":true}'});
+      assert.equal((await request(audit)).status,401);
+      assert.equal((await request(admin)).status,200);
+    }
+    const first=(await read({serviceId:'demo',limit:1})).structuredContent;
+    assert.deepEqual(first.pagination,{total:2,limit:1,nextCursor:'1'});
+    assert.equal(first.events[0].action,'stop');
+    assert.equal(first.chainStatus,'unavailable');
+    assert.equal((await read({cursor:'1'})).structuredContent.events[0].action,'start');
+    assert.equal((await read({action:'start',outcome:'success',query:'DEMO'})).structuredContent.pagination.total,1);
+    assert.equal((await read({since:'2100-01-01T00:00:00Z'})).structuredContent.pagination.total,0);
+    for (const invalid of [{cursor:'03'},{cursor:'3'},{limit:0},{extra:true},{serviceId:'absent'},{since:'bad'}]){
+      assert.equal((await read(invalid)).isError,true);
+    }
+    for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));
+  } finally {await auditor.close();}
+  console.log('PASS unchanged MCP SDK, four reads, separate audit search, pagination, denied access and redaction');
 } finally {
   await client.close();
   proc.stdin.end();

@@ -50,3 +50,13 @@ ingress, declared isolation, logs, variables and action controls still
 require integration. Native MCP advertises only service list/detail, health
 and dependency status, with matching resource reads. Its runtime status
 descriptor requires capabilities that are not all available yet.
+
+A separate optional LASSO_MCP_AUDIT_TOKEN enables only the MCP audit search
+tool. It must be distinct from all other identities. The ordinary MCP reader
+cannot list or invoke this tool. The source is the last 128 persisted native
+owner lifecycle receipts. Event IDs derive from workspace revisions. Actor,
+source and status describe the native effect and its success or rejection,
+independent of the enclosing HTTP operation. No idempotency key is sent to
+the worker. The receipt store has no Audit hash chain, so the projection
+reports unavailable chain verification. Legacy and service-specific Audit
+stores and permission-denial history remain outside this projection.

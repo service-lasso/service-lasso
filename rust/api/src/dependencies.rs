@@ -144,6 +144,7 @@ mod tests {
             body: V::Null,
             digest: String::new(),
             binding: String::new(),
+            audit: vec![],
             services: vec![
                 json!({"id":"db","enabled":true,"dependencies":[],"occupiedPort":4321,"lifecycle":{"installed":true,"configured":true,"running":false}}),
                 json!({"id":"web","enabled":true,"dependencies":["db"],"lifecycle":{"installed":true,"configured":true,"running":false}}),

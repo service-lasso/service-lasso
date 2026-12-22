@@ -1,4 +1,5 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+mod audit;
 mod dashboard;
 mod dependencies;
 mod mcp;
@@ -11,6 +12,7 @@ use serde_json::{Value as V, json};
 pub enum Role {
     Anonymous,
     McpReader,
+    AuditReader,
     Observer,
     Admin,
 }
@@ -25,6 +27,8 @@ pub struct Query {
     pub target: String,
     pub body: V,
     pub services: Vec<V>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audit: Vec<V>,
     pub digest: String,
     pub binding: String,
 }
@@ -90,8 +94,11 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
-        if self.role == Role::McpReader || path == "/api/mcp" {
-            if self.role != Role::McpReader || self.method != "POST" || self.target != "/api/mcp" {
+        if matches!(self.role, Role::McpReader | Role::AuditReader) || path == "/api/mcp" {
+            if !matches!(self.role, Role::McpReader | Role::AuditReader)
+                || self.method != "POST"
+                || self.target != "/api/mcp"
+            {
                 return Ok(self.reject(403, "permission_denied"));
             }
             let (status, v) = mcp::respond(self);
