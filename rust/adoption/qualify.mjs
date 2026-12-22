@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
-import {once} from 'node:events';
+
 import {chmod,copyFile,cp,lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
-import {createInterface} from 'node:readline';
+
 import {startApiServer} from '../../dist/server/index.js';
 import {getWorkspaceLifecycleLockPath,withWorkspaceLifecycleLock} from '../../dist/runtime/process/registry.js';
 
@@ -42,27 +42,76 @@ async function reference(){
     return (await result.json()).services.map(({id,name})=>({id,name}));
   } finally {await api.stop();}
 }
+let disposable=false;
+async function deadline(promise,ms=10000){
+  let timer;
+  try {
+    return await Promise.race([promise,new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(new Error('native process deadline')),ms);
+    })]);
+  } finally {clearTimeout(timer);}
+}
+function own(proc){
+  const state={proc,stderr:'',bytes:0};
+  const closed=new Promise(resolve=>{
+    proc.once('close',code=>resolve(code));
+    proc.once('error',()=>resolve(null));
+  });
+  proc.stdin.on('error',()=>{});
+  proc.stderr.on('data',chunk=>{
+    state.bytes+=chunk.length;
+    if(state.bytes<=8192) state.stderr+=chunk.toString('utf8');
+  });
+  const ready=new Promise(resolve=>{
+    let line=Buffer.alloc(0),done=false;
+    proc.stdout.on('data',chunk=>{
+      if(done)return;
+      const end=chunk.indexOf(10);
+      const bytes=end<0?chunk:chunk.subarray(0,end);
+      if(line.length+bytes.length>16384){done=true;resolve(null);return;}
+      line=Buffer.concat([line,bytes]);
+      if(end>=0){done=true;resolve(line.toString('utf8'));}
+    });
+    proc.stdout.once('end',()=>resolve(null));
+  });
+  return Object.assign(state,{closed,ready});
+}
+async function stop(owner){
+  owner.proc.stdin.end();
+  try {return await deadline(owner.closed);}
+  catch(error){
+    if(owner.proc.exitCode===null && owner.proc.signalCode===null)owner.proc.kill('SIGKILL');
+    try {await deadline(owner.closed,3000);}
+    finally {
+      for(const pipe of owner.proc.stdio)pipe?.destroy();
+      owner.proc.unref();
+    }
+    throw error;
+  }
+}
 async function runNative(){
   const admin=token();
   const args=[native,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
   const env={PATH:bin,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:token()};
   const start=()=>spawn(join(bin,'lasso-gateway'),args,{env,cwd:native,stdio:['pipe','pipe','pipe']});
-  const proc=start(), closed=once(proc,'exit');
-  const errors=[];proc.stderr.on('data',chunk=>errors.push(chunk));
+  const owner=own(start());
+  let contender;
   try {
-    const [line]=await once(createInterface({input:proc.stdout}),'line',{signal:AbortSignal.timeout(10000)});
-    const {api}=JSON.parse(line);
+    const line=await deadline(owner.ready);
+    assert.ok(line,'missing or excessive readiness');
+    const {api,event}=JSON.parse(line);
+    assert.equal(event,'ready');
+    const url=new URL(api);
+    assert.ok(url.protocol==='http:' && url.hostname==='127.0.0.1' && Number(url.port)>0 && api===url.origin,'invalid local endpoint');
     const get=async (path,mutate=false)=>{
-      const resp=await fetch(api+path,{headers:{'x-service-lasso-admin-token':admin,'content-type':'application/json'},
+      const resp=await fetch(api+path,{redirect:'error',headers:{'x-service-lasso-admin-token':admin,'content-type':'application/json'},
         method:mutate?'POST':'GET',body:mutate?'{"confirm":true}':undefined,signal:AbortSignal.timeout(10000)});
       assert.equal(resp.status,200);
       return resp.json();
     };
-    const other=start();
-    const otherExit=once(other,'exit',{signal:AbortSignal.timeout(10000)});
-    other.stdin.end();
-    const [code]=await otherExit;
-    assert.ok(code>0,'second supervisor admitted');
+    contender=own(start());
+    const code=await deadline(contender.closed);
+    assert.ok(code>0 && contender.bytes<=8192 && contender.stderr.includes('workspace lease is already held'),'missing lease denial');
     report.checks.push('second native owner refused');
     const rows=(await get('/api/services')).services.map(({id,name})=>({id,name}));
     assert.deepEqual(rows,report.before);
@@ -80,10 +129,10 @@ async function runNative(){
     report.checks.push('same service identity over 100 reads');
     assert.equal((await get('/api/services/demo/stop',true)).state.running,false);
   } finally {
-    proc.stdin.end();
-    const [code]=await closed;
-    assert.equal(code,0,'native owner did not close cleanly');
-    assert.equal(errors.length,0,'native stderr during handover');
+    const results=await Promise.allSettled([stop(owner),...(contender?[stop(contender)]:[])]);
+    assert.ok(results.every(r=>r.status==='fulfilled'),'unconfirmed shutdown');
+    assert.equal(results[0].value,0,'native owner did not close cleanly');
+    assert.equal(owner.bytes,0,'native stderr during handover');
   }
 }
 try {
@@ -109,7 +158,8 @@ try {
     assert.deepEqual(await tree(backup),snapshot);
     report.backupFiles=Object.keys(snapshot).length;
     const catalog=await tree(services);
-    await Promise.all([runNative(),assert.rejects(withWorkspaceLifecycleLock(work,async()=>assert.fail('concurrent writer admitted')),/Timed out waiting for workspace lifecycle lock/)]);
+    const results=await Promise.allSettled([runNative(),assert.rejects(withWorkspaceLifecycleLock(work,async()=>assert.fail('concurrent writer admitted')),/Timed out waiting for workspace lifecycle lock/)]);
+    for(const r of results)if(r.status==="rejected")throw r.reason;
     assert.deepEqual(await tree(work),snapshot);
     assert.deepEqual(await tree(services),catalog);
     assert.deepEqual(await tree(backup),snapshot);
@@ -119,6 +169,8 @@ try {
   assert.deepEqual(report.after,report.before);
   report.checks.push('original owner reopens with same service identities');
   console.log(JSON.stringify(report,null,2));
+  disposable=true;
 } finally {
-  await rm(root,{recursive:true,force:true});
+  if(disposable)await rm(root,{recursive:true,force:true});
+  else console.error('Preserved failed rehearsal',root);
 }
