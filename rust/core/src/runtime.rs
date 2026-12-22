@@ -67,6 +67,7 @@ pub struct Runtime {
     live: BTreeMap<String, Running>,
     base: PathBuf,
     workspace_root: PathBuf,
+    physical_root: PathBuf,
     custodian: PathBuf,
     order: Vec<String>,
     retry: BTreeMap<String, Instant>,
@@ -154,6 +155,7 @@ impl Runtime {
             revision,
             base,
             workspace_root: root.to_owned(),
+            physical_root: absolute,
             order,
             inventory,
             custodian: custodian.to_owned(),
@@ -629,6 +631,9 @@ impl Runtime {
             .context("no active process")?
             .process
             .status()?)
+    }
+    pub fn physical_root(&self) -> &Path {
+        &self.physical_root
     }
     pub fn workspace_root(&self) -> &Path {
         &self.workspace_root

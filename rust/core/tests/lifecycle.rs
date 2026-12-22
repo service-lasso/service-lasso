@@ -93,6 +93,7 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
     let mut rt = stack.open().unwrap();
     assert!(stack.open().is_err());
     assert_eq!(rt.workspace_root(), stack.root);
+    assert_eq!(rt.physical_root(), stack.root.canonicalize().unwrap());
     assert!(rt.private_output("web").is_err());
     let foreign = TcpListener::bind(("127.0.0.1", stack.port)).unwrap();
     assert!(call(&mut rt, "start", "web").is_err());
