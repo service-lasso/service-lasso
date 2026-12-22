@@ -127,7 +127,13 @@ impl Tree {
         let mut next = unsafe { Thread32First(snapshot, &mut entry) };
         while next != 0 {
             if entry.th32OwnerProcessID == child.id() {
-                let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+                let thread = unsafe {
+                    OpenThread(
+                        THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION,
+                        0,
+                        entry.th32ThreadID,
+                    )
+                };
                 if !thread.is_null() {
                     // Validate the opened object, not the earlier snapshot TID.
                     if unsafe { GetProcessIdOfThread(thread) } == child.id() {

@@ -102,3 +102,10 @@ thread handle before ResumeThread; the preceding ToolHelp snapshot identifier
 alone is not authority. Same native happy path, no foreign-thread operation.
 Linux15 and Linux/Windows source all-target clippy pass. Fresh hosted gates bind
 the exact successor; previous green runs remain distinct.
+
+Distinct reviewer caught missing query access on the new Windows thread handle
+check before acceptance. OpenThread now requests THREAD_QUERY_LIMITED_INFORMATION
+as well as THREAD_SUSPEND_RESUME. This follows the documented GetProcessIdOfThread
+handle-rights contract: https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getprocessidofthread
+Real Windows execution is required for the successor before landing; cross
+compilation alone does not verify handle access behavior.
