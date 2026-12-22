@@ -682,13 +682,16 @@ fn extract(bytes: &[u8], kind: &str, root: &Path) -> Result<()> {
             return Err(invalid("too many entries"));
         }
         for i in 0..archive.len() {
-            let mut entry = archive.by_index(i)?;
+            let mut entry = archive.by_index_with_options(
+                i,
+                zip::read::ZipReadOptions::new().enforce_header_consistency(true),
+            )?;
             let mode = entry.unix_mode().unwrap_or(0o100644);
             let ty = mode & 0o170000;
             if ty != 0 && ty != 0o100000 && ty != 0o040000 {
                 return Err(invalid("unsupported zip member type"));
             }
-            let name = entry.name().to_owned();
+            let name = entry.name()?.into_owned();
             let size = entry.size();
             let dir = entry.is_dir();
             member(&name, size, dir, &mut entry, mode)?;
@@ -982,5 +985,14 @@ mod tests {
         }
         let bytes = builder.into_inner().unwrap().finish().unwrap();
         assert!(extract(&bytes, "tar.gz", root.path()).is_err());
+    }
+    #[test]
+    fn zip_inconsistent_local_and_central_names_rejected() {
+        let root = tempfile::tempdir().unwrap();
+        let mut bytes = zip_bytes("safe/file", b"payload");
+        assert_eq!(&bytes[30..39], b"safe/file");
+        bytes[30..39].copy_from_slice(b"../escape");
+        assert!(extract(&bytes, "zip", root.path()).is_err());
+        assert!(!root.path().parent().unwrap().join("escape").exists());
     }
 }

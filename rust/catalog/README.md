@@ -71,3 +71,12 @@ offline denial, malicious members, invalid archives, symlinks, native machine
 mismatch, locking, interrupted-staging recovery and receipt/file corruption.
 Fault injection is local fixture evidence; real native downloads are separate
 Windows/Linux CI steps. No release or live workspace proof is implied.
+
+Dependency review: the initial ZIP 2.6.1 candidate was rejected for
+[GHSA-m665-v7pm-7grj](https://github.com/advisories/GHSA-m665-v7pm-7grj),
+[GHSA-q7v9-x93c-xqv3](https://github.com/advisories/GHSA-q7v9-x93c-xqv3) and
+[GHSA-8hxf-qr8p-62x4](https://github.com/advisories/GHSA-8hxf-qr8p-62x4).
+The direct dependency and lock now use ZIP 9.10.1, above the advisory fixes
+(9.0.5 / 9.0.0). Extraction explicitly enables full local/central header
+consistency. A malformed dual-name fixture is rejected and the existing
+unsafe-member, symlink and real native archive controls remain required.
