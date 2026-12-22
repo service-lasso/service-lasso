@@ -28,7 +28,9 @@ unsafe reference keys are forbidden recursively, and numbers are exact integers
 within ±(2^53−1). Objects/arrays support nested safe metadata to depth 8; max 64
 object members and 256 array entries. Other key collation or floating point
 encodings fail explicitly. Strings retain Unicode and standard JSON escaping.
-Unknown schema fields fail explicitly. Limits: 8MiB input, 4096 events,
+Unknown schema fields fail explicitly. Record padding accepts only JSON whitespace
+(space, tab and CR around LF-separated records); other padding is rejected.
+Raw line bounds apply before trimming. Limits: 8MiB input, 4096 events,
 64KiB line, and 4096 bytes per required string. Diagnostics contain fixed error
 classifications only. Hashes provide reference compatibility and tamper evidence,
 not signatures or an authenticity boundary.

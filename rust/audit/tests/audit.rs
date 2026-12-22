@@ -86,3 +86,21 @@ fn r5_128_lifecycle_records() {
             .is_none()
     );
 }
+
+#[test]
+fn r5_rejects_non_json_padding_and_bounds_raw_lines() {
+    let bytes = plan_append("", event("one")).unwrap().line.unwrap();
+    let nel = format!("\u{0085}{bytes}");
+    assert_eq!(verify_jsonl(&nel).unwrap_err(), AuditError::Json);
+    assert_eq!(
+        plan_append(&nel, event("one")).unwrap_err(),
+        AuditError::Json
+    );
+    let oversized = " ".repeat(lasso_audit::MAX_LINE_BYTES + 1);
+    assert_eq!(verify_jsonl(&oversized).unwrap_err(), AuditError::Bounds);
+    assert_eq!(
+        verify_jsonl(&format!("{oversized}{bytes}")).unwrap_err(),
+        AuditError::Bounds
+    );
+    assert_eq!(verify_jsonl(&format!(" \t\r{bytes}")).unwrap().len(), 1);
+}

@@ -51,6 +51,8 @@ try {
   native({existing:bytes,event:different},false);
   native({existing:bytes.replace('Started','Tampered')},false);
   native({existing:bytes+'{bad json\n'},false);
+  native({existing:'\u0085'+bytes},false);
+  native({existing:'\u0085'+bytes,event:payload(reference[0])},false);
   for(const metadata of [{token:'sensitive'}, {CamelCase:1}, {'é':1}, {value:1.25}]) {
     const diagnostic=native({existing:'',event:{...payload(reference[0]),metadata}},false);
     assert.ok(!diagnostic.includes('sensitive'));

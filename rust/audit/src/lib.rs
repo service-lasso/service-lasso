@@ -321,7 +321,16 @@ pub fn verify_jsonl(existing: &str) -> Result<Vec<Value>, AuditError> {
     let mut ids = HashSet::new();
     let mut previous = Value::Null;
     let mut chain = None;
-    for line in existing.lines().map(str::trim).filter(|s| !s.is_empty()) {
+    for raw_line in existing.split('\n') {
+        if raw_line.len() > MAX_LINE_BYTES {
+            return Err(AuditError::Bounds);
+        }
+        // Deliberately narrow to JSON whitespace. Rust trim also removes NEL,
+        // which ECMAScript trim/JSON.parse do not accept as record padding.
+        let line = raw_line.trim_matches([' ', '\t', '\r']);
+        if line.is_empty() {
+            continue;
+        }
         if events.len() >= MAX_EVENTS {
             return Err(AuditError::Bounds);
         }
