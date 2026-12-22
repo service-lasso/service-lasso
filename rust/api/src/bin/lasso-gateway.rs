@@ -377,6 +377,7 @@ fn actor(
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut fenced = false;
+    let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
     let mut retry_at = Instant::now();
@@ -421,15 +422,32 @@ fn actor(
                 }
             }
         }
-        let call = match rx.recv_timeout(Duration::from_millis(40)) {
-            Ok(c) => c,
-            Err(mpsc::RecvTimeoutError::Timeout) => continue,
-            Err(_) => return rt.shutdown(),
+        // Hold at most one interrupted read through one normal recovery
+        // attempt. Rebuild it from current state and a fresh nonce. Mutations
+        // never enter this path, even with an idempotency key.
+        let replayed = interrupted_read.is_some();
+        let call = if let Some(call) = interrupted_read.take() {
+            call
+        } else {
+            match rx.recv_timeout(Duration::from_millis(40)) {
+                Ok(c) => c,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => return rt.shutdown(),
+            }
         };
         if call.reply.is_closed() {
             continue;
         }
+        let retryable = !replayed
+            && !fenced
+            && call.method == "GET"
+            && restarts.len() < 5
+            && Instant::now() >= retry_at;
         if fenced || engine.child.try_wait()?.is_some() {
+            if retryable {
+                interrupted_read = Some(call);
+                continue;
+            }
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
@@ -458,9 +476,17 @@ fn actor(
                     let _ = call.reply.send(reply);
                 }
             }
-            Err(_) => {
+            Err(err) => {
+                let disconnected = matches!(
+                    err.downcast_ref::<mpsc::RecvTimeoutError>(),
+                    Some(mpsc::RecvTimeoutError::Disconnected)
+                ) || engine.child.try_wait()?.is_some();
                 let _ = engine.child.kill();
                 let _ = engine.child.wait();
+                if retryable && disconnected {
+                    interrupted_read = Some(call);
+                    continue;
+                }
                 let _ = call
                     .reply
                     .send((503, json!({"error":"worker_unavailable"})));

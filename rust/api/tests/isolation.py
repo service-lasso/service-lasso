@@ -16,7 +16,7 @@ def require(condition, message):
         raise AssertionError(message)
 
 
-def main():
+def main(disconnect):
     bins = Path(sys.argv[1]).resolve()
     root = Path(tempfile.mkdtemp(prefix="native-isolation-"))
     work = root / "workspace"
@@ -49,7 +49,19 @@ def main():
         current = event()
         api = current["api"]
         service = request("/api/services/demo/start", True)["state"]["pid"]
-        for fault in ["epoch", "revision", "identity", "effect", "timeout"]:
+        if disconnect:
+            require(request("/api/health?fault=disconnect")["status"] == "ok", "read failed")
+            require(event()["epoch"] == 2, "read recovery failed")
+            try:
+                request("/api/services/demo/restart", True)
+                raise AssertionError("write was replayed")
+            except HTTPError as error:
+                require(error.code == 503, "wrong mutation rejection")
+            require(event()["epoch"] == 3, "mutation recovery failed")
+            require(request("/api/services")["services"][0]["lifecycle"]["pid"] == service,
+                    "mutation changed service")
+            print("PASS one GET reissue, no automatic POST replay")
+        for fault in [] if disconnect else ["epoch", "revision", "identity", "effect", "timeout"]:
             try:
                 request("/api/health?fault=" + fault)
                 raise AssertionError("accepted invalid reply")
@@ -81,4 +93,5 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(False)
+    main(True)

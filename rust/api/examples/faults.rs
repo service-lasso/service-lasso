@@ -13,6 +13,8 @@ fn main() -> anyhow::Result<()> {
         let q: Query = serde_json::from_slice(&frame)?;
         let mut answer = q.decide()?;
         match q.target.as_str() {
+            "/api/health?fault=disconnect" if epoch == 1 => std::process::exit(9),
+            "/api/services/demo/restart" if epoch == 2 => std::process::exit(9),
             "/api/health?fault=epoch" => answer.epoch += 1,
             "/api/health?fault=revision" => answer.revision += 1,
             "/api/health?fault=identity" => answer.request_id.clear(),
