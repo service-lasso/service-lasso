@@ -122,7 +122,10 @@ Native proof with both actual binaries built:
 python3 rust/supervisor/tests/real_recovery.py SUPERVISOR ENGINE
 ```
 
-This proves external OS kill recovery, stable authenticated API, continuous
+Linux proves external kill through a pidfd after validating the actual engine
+executable and supervisor parent. Windows drives the supervisor crash command,
+which terminates its retained owned child handle; it is separately labeled as
+controlled crash evidence. Both hosts prove stable authenticated API, continuous
 worker observations, distinct nonempty inventories, successful activation,
 malformed-snapshot and incompatible-binary rollback to the immediately prior
 selection, failed automatic-start exhaustion, failed fallback, stale mutation

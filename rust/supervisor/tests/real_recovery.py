@@ -48,7 +48,7 @@ def gone(address):
 class Session:
     def __init__(self, supervisor, engine, snapshot):
         env = dict(os.environ, LASSO_PROTOTYPE_TOKEN=TOKEN,
-                   SERVICE_LASSO_API_TOKEN='must-not-leak', LASSO_RECOVERY_DELAY_MS='100')
+                   SERVICE_LASSO_API_TOKEN='must-not-leak', LASSO_RECOVERY_DELAY_MS='300')
         self.child = subprocess.Popen([supervisor, 'recover', engine, str(snapshot)],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True, env=env)
@@ -104,13 +104,23 @@ def contains(api, name, count):
     assert len(value['data']['rows']) == count, value
 
 
-def external_kill(pid):
-    # PID belongs to the just-spawned, still-owned child announced by supervisor.
-    # Test driver only; runtime authority uses retained Child handles exclusively.
+def kill_owned_engine(session, engine):
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/PID', str(pid), '/F'], check=True, capture_output=True)
-    else:
-        os.kill(pid, signal.SIGKILL)
+        # Windows tests the runtime's retained Child-handle kill path. The Linux
+        # driver below separately proves external, uncommanded death detection.
+        session.command('crash')
+        return 'owned-handle-crash-control'
+    pid = session.current['enginePid']
+    descriptor = os.pidfd_open(pid)
+    try:
+        assert Path(os.readlink(f'/proc/{pid}/exe')).resolve() == Path(engine).resolve()
+        status = Path(f'/proc/{pid}/status').read_text()
+        parent = next(line for line in status.splitlines() if line.startswith('PPid:'))
+        assert int(parent.split()[1]) == session.child.pid, 'foreign engine parent'
+        signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+    finally:
+        os.close(descriptor)
+    return 'external-validated-pidfd-kill'
 
 
 def proof(supervisor, engine):
@@ -152,7 +162,7 @@ def proof(supervisor, engine):
                 began=time.monotonic()
                 contains(api,'alpha',1)
                 assert time.monotonic()-began<1.5
-            external_kill(first['enginePid'])
+            kill_owned_engine(s, engine)
             s.event('recovering')
             assert http(api)[0] == 503
             second=s.event('recovered')
@@ -193,7 +203,7 @@ def proof(supervisor, engine):
         assert observations and not errors, errors
         gone(api.removeprefix('http://'))
         gone(service_address)
-        print(json.dumps(dict(proof='external-kill-activation-rollback',host=os.name,observations=len(observations),events=[e['event'] for e in s.history])))
+        print(json.dumps(dict(proof='kill-activation-rollback',killMode='owned-handle-control' if os.name == 'nt' else 'external-validated-pidfd',host=os.name,observations=len(observations),events=[e['event'] for e in s.history])))
 
         # Failed restarts have their own consecutive budget, not only frequency.
         volatile=root/'volatile.json'
@@ -202,7 +212,7 @@ def proof(supervisor, engine):
         first=s.current
         try:
             volatile.unlink()
-            external_kill(first['enginePid'])
+            kill_owned_engine(s, engine)
             exhausted=s.event('exhausted',timeout=15)
             assert exhausted['enginePid'] is None
             assert http(exhausted['api'])[0]==503

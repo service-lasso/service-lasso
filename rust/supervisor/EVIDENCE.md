@@ -38,7 +38,7 @@ process or listener is intended to survive a run. No live workspace is accessed.
 
 Local Linux proofs on 23 December 2026 use the actual #2195 supervised engine
 and this crate's recovery executable. The four original native ownership tests
-remain unchanged and pass. `real_recovery.py` directly passes external SIGKILL
+remain unchanged and pass. `real_recovery.py` directly passes external validated-pidfd SIGKILL
 recovery, successful distinct-inventory activation, malformed-snapshot and
 incompatible-executable rollback to the immediately prior healthy inventory,
 stale crash denial, partial-client bound, authenticated read-only stable proxy,
@@ -57,3 +57,8 @@ before explicit teardown. These failures are not represented as runtime passes.
 Build artifacts `/tmp/2196-target` belong to this issue owner; preserve through
 postmerge verification then remove only the owned disposable build directory.
 No live workspace, production service or release was accessed.
+
+Native proof custody: Linux validates the exact executable and supervisor PPid
+after opening a pidfd, then signals that retained kernel handle. Windows uses
+the private crash command and the runtime-owned Child handle; no Windows external
+kill claim is made. Transition test delay is 300 ms for stable 503 observation.
