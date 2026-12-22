@@ -33,3 +33,9 @@ jobs:
         run: cargo fmt --manifest-path rust/operator-logs/Cargo.toml -- --check
       - name: Prove captured logs and redaction failure behavior
         run: cargo test --locked --manifest-path rust/operator-logs/Cargo.toml
+      - name: Compare complete wire pages with TypeScript reference
+        if: runner.os == 'Linux'
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          node rust/operator-logs/tests/differential.mjs

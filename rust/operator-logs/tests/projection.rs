@@ -195,3 +195,29 @@ fn controls_and_private_blocks_fail_closed() {
         "source_unavailable"
     );
 }
+
+#[test]
+fn per_stream_ordered_private_markers_and_many_rows() {
+    let messages = [
+        ("stdout", "-----BEGIN PRIVATE KEY-----"),
+        ("stderr", "-----BEGIN PRIVATE KEY-----"),
+        ("stdout", "-----END PRIVATE KEY-----"),
+        ("stderr", "neverExposeB"),
+        (
+            "stderr",
+            "-----END PRIVATE KEY----- -----BEGIN PRIVATE KEY-----",
+        ),
+        ("stderr", "neverExposeC"),
+        ("stderr", "-----END PRIVATE KEY-----"),
+        ("stdout", "safe"),
+    ];
+    let bytes=messages.iter().map(|(level,message)| format!("{}\n",serde_json::json!({"capturedAt":"2026-12-23T00:00:00.000Z","level":level,"message":message}))).collect::<String>().into_bytes();
+    let p = build_page(&selection(&[]), &capture(&bytes)).unwrap();
+    assert_eq!(p.rows[3].text, "[REDACTED]");
+    assert_eq!(p.rows[5].text, "[REDACTED]");
+    assert_eq!(p.rows[7].text, "safe");
+    let bytes = records(10_000);
+    let p = build_page(&selection(&[]), &capture(&bytes)).unwrap();
+    assert_eq!(p.rows.len(), 25);
+    assert_eq!(p.rows[24].text, "line 9999");
+}

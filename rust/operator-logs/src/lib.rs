@@ -5,6 +5,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::sync::{LazyLock, Mutex};
 pub const MAX_WINDOW_BYTES: usize = 1024 * 1024;
 #[derive(Debug)]
 pub struct Selection<'a> {
@@ -74,11 +75,17 @@ fn expired() -> LogError {
 fn digest(bytes: impl AsRef<[u8]>) -> String {
     format!("{:x}", Sha256::digest(bytes.as_ref()))
 }
+fn regex(pattern: &str) -> Regex {
+    static CACHE: LazyLock<Mutex<std::collections::HashMap<String, Regex>>> =
+        LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+    let mut cache = CACHE.lock().expect("regex cache");
+    cache
+        .entry(pattern.to_owned())
+        .or_insert_with(|| Regex::new(pattern).expect("constant pattern"))
+        .clone()
+}
 fn replace(text: &str, pattern: &str, replacement: &str) -> String {
-    Regex::new(pattern)
-        .expect("constant pattern")
-        .replace_all(text, replacement)
-        .into_owned()
+    regex(pattern).replace_all(text, replacement).into_owned()
 }
 fn safe(text: &str, service_root: &str, workspace_root: Option<&str>) -> (String, bool) {
     let mut text = replace(text, "\u{1b}\\[[0-?]*[ -/]*[@-~]", "");
@@ -152,7 +159,7 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
     if !["combined", "stdout", "stderr"].contains(&stream)
         || search.len() > 256
         || search.chars().any(|c| c <= '\u{1f}' || c == '\u{7f}')
-        || !Regex::new(r"^[1-9][0-9]?$").unwrap().is_match(limit_text)
+        || !regex(r"^[1-9][0-9]?$").is_match(limit_text)
     {
         return Err(invalid());
     }
@@ -183,7 +190,7 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
     let mut end = None;
     let mut expires = s.now_ms.checked_add(60000).ok_or_else(invalid)?;
     if !cursor.is_empty() {
-        if cursor.len() > 128 || !Regex::new(r"^[A-Za-z0-9_-]+$").unwrap().is_match(cursor) {
+        if cursor.len() > 128 || !regex(r"^[A-Za-z0-9_-]+$").is_match(cursor) {
             return Err(invalid());
         }
         let bytes = URL_SAFE_NO_PAD.decode(cursor).map_err(|_| invalid())?;
@@ -222,8 +229,8 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
         partial = true;
     }
     text = complete.map(|i| &text[..i]).unwrap_or("");
-    let time_pattern = Regex::new(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$").unwrap();
-    let mut private_block = false;
+    let time_pattern = regex(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$");
+    let mut private_blocks = [false; 2];
     for (index, line) in text.split('\n').enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -254,14 +261,12 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
         count += 1;
         let clean = replace(message, "\u{1b}\\[[0-?]*[ -/]*[@-~]", "");
         let clean: String = clean.chars().filter(|c| !c.is_control()).collect();
-        let begins = Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
-            .unwrap()
-            .is_match(&clean);
-        let ends = Regex::new(r"-----END [A-Z ]*PRIVATE KEY-----")
-            .unwrap()
-            .is_match(&clean);
-        let withhold = private_block || begins;
-        private_block = (private_block || begins) && !ends;
+        let state = &mut private_blocks[usize::from(level == "stderr")];
+        let mut withhold = *state;
+        for marker in regex(r"-----(?:BEGIN|END) [A-Z ]*PRIVATE KEY-----").find_iter(&clean) {
+            withhold = true;
+            *state = marker.as_str().starts_with("-----BEGIN");
+        }
         let (text, truncated) = if withhold {
             ("[REDACTED]".to_owned(), false)
         } else {
