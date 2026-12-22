@@ -1,0 +1,252 @@
+//! Explicit trusted process launch and private-pipe custody. No PID adoption API.
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::{self, BufRead, BufReader, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::{Duration, Instant},
+};
+pub mod custody;
+pub const MAX_FRAME: usize = 1024 * 1024;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LaunchSpec {
+    pub program: PathBuf,
+    pub lease_path: Option<PathBuf>,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: BTreeMap<String, String>,
+    pub ports: Vec<SocketAddr>,
+    pub health: Option<TcpHealth>,
+    pub log_capacity: usize,
+    pub startup_timeout_ms: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TcpHealth {
+    pub address: SocketAddr,
+    pub expected: Vec<u8>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub pid: u32,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub stdout_dropped: u64,
+    pub stderr_dropped: u64,
+}
+#[derive(Serialize, Deserialize)]
+pub enum Request {
+    Launch(Box<LaunchSpec>),
+    Status,
+    Stop,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Reply {
+    pub snapshot: Option<Snapshot>,
+    pub error: Option<String>,
+}
+pub fn failure(s: impl Into<String>) -> io::Error {
+    io::Error::other(s.into())
+}
+pub fn read_frame(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut result = Vec::new();
+    loop {
+        let bytes = reader.fill_buf()?;
+        if bytes.is_empty() {
+            return Err(failure("custody pipe EOF"));
+        }
+        let count = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map(|p| p + 1)
+            .unwrap_or(bytes.len());
+        if result.len() + count > MAX_FRAME {
+            return Err(failure("custody frame exceeds bound"));
+        }
+        result.extend_from_slice(&bytes[..count]);
+        reader.consume(count);
+        if result.last() == Some(&b'\n') {
+            return Ok(result);
+        }
+    }
+}
+pub fn write_frame(writer: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() >= MAX_FRAME {
+        return Err(failure("custody frame exceeds bound"));
+    }
+    writer.write_all(&bytes)?;
+    writer.write_all(b"\n")?;
+    writer.flush()
+}
+impl LaunchSpec {
+    pub fn validate(&self) -> io::Result<()> {
+        if self.lease_path.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return Err(failure("absolute trusted lease path required"));
+        }
+        if !self.program.is_absolute()
+            || !self.program.is_file()
+            || !self.cwd.is_absolute()
+            || !self.cwd.is_dir()
+        {
+            return Err(failure("absolute existing program and cwd required"));
+        }
+        if !(1..=65536).contains(&self.log_capacity)
+            || !(1..=30000).contains(&self.startup_timeout_ms)
+            || self.args.len() > 1024
+            || self.env.len() > 1024
+            || self.ports.len() > 32
+        {
+            return Err(failure("launch bounds exceeded"));
+        }
+        if self
+            .ports
+            .iter()
+            .any(|p| !p.ip().is_loopback() || p.port() == 0)
+        {
+            return Err(failure("explicit loopback nonzero ports required"));
+        }
+        if let Some(h) = &self.health {
+            if !h.address.ip().is_loopback()
+                || h.address.port() == 0
+                || h.expected.is_empty()
+                || h.expected.len() > 4096
+            {
+                return Err(failure("bounded loopback health identity required"));
+            }
+        }
+        Ok(())
+    }
+}
+/// Move this owner into the supervisor actor. Dropping it revokes the pipe lease.
+pub struct OwnedService {
+    child: Child,
+    input: Option<ChildStdin>,
+    replies: Receiver<io::Result<Reply>>,
+    closed: bool,
+}
+impl OwnedService {
+    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        spec.validate()?;
+        if !custodian.is_absolute() {
+            return Err(failure("absolute trusted custodian required"));
+        }
+        // Keep all successful reservations until the collision check is complete.
+        let reservations: Vec<_> = spec
+            .ports
+            .iter()
+            .map(TcpListener::bind)
+            .collect::<io::Result<_>>()?;
+        let mut child = Command::new(custodian)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take();
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| failure("missing custody output"))?;
+        let (tx, replies) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let reply = read_frame(&mut reader)
+                    .and_then(|v| serde_json::from_slice(&v).map_err(Into::into));
+                let failed = reply.is_err();
+                if tx.send(reply).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        let mut owner = Self {
+            child,
+            input,
+            replies,
+            closed: false,
+        };
+        drop(reservations);
+        owner.request(Request::Launch(Box::new(spec.clone())))?;
+        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        loop {
+            let status = owner.status()?;
+            if !status.running {
+                return Err(failure("service exited before readiness"));
+            }
+            let healthy = match &spec.health {
+                None => true,
+                Some(h) => probe(h, Duration::from_millis(50)).is_ok(),
+            };
+            if healthy {
+                return Ok(owner);
+            }
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("service readiness deadline"));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+    fn request(&mut self, request: Request) -> io::Result<Snapshot> {
+        let input = self
+            .input
+            .as_mut()
+            .ok_or_else(|| failure("custody closed"))?;
+        write_frame(input, &request)?;
+        let reply = self
+            .replies
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| failure("custody response deadline"))??;
+        if let Some(error) = reply.error {
+            return Err(failure(error));
+        }
+        reply
+            .snapshot
+            .ok_or_else(|| failure("missing custody snapshot"))
+    }
+    pub fn status(&mut self) -> io::Result<Snapshot> {
+        self.request(Request::Status)
+    }
+    pub fn stop(&mut self) -> io::Result<()> {
+        if self.closed {
+            return Ok(());
+        }
+        let result = self.request(Request::Stop).map(|_| ());
+        self.input.take();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if self.child.try_wait()?.is_some() {
+                self.closed = true;
+                return result;
+            }
+            if Instant::now() >= deadline {
+                return Err(failure("custodian teardown deadline; custody retained"));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+impl Drop for OwnedService {
+    fn drop(&mut self) {
+        if !self.closed {
+            let _ = self.stop();
+            self.input.take();
+        }
+    }
+}
+pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
+    use std::io::Read;
+    let mut stream = TcpStream::connect_timeout(&health.address, timeout)?;
+    stream.set_read_timeout(Some(timeout))?;
+    let mut actual = vec![0; health.expected.len()];
+    stream.read_exact(&mut actual)?;
+    if actual != health.expected {
+        return Err(failure("health identity mismatch"));
+    }
+    Ok(())
+}

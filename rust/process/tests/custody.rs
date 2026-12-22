@@ -1,0 +1,185 @@
+//! SPEC-2202 R3 real-process proofs on native Windows and Linux.
+use lasso_process::{LaunchSpec, OwnedService, TcpHealth};
+use std::{
+    collections::BTreeMap,
+    io::{BufRead, BufReader},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+fn custodian() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_lasso-process-custodian"))
+}
+fn fixture() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_lasso-process-fixture"))
+}
+fn address() -> SocketAddr {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+}
+fn spec(mode: &str, port: Option<SocketAddr>) -> LaunchSpec {
+    let mut args = vec![mode.into()];
+    if let Some(p) = port {
+        args.push(p.to_string());
+    }
+    LaunchSpec {
+        program: fixture(),
+        lease_path: None,
+        args,
+        cwd: std::env::current_dir().unwrap(),
+        env: BTreeMap::new(),
+        ports: port.into_iter().collect(),
+        health: port.map(|address| TcpHealth {
+            address,
+            expected: b"owned-health\n".to_vec(),
+        }),
+        log_capacity: 1024,
+        startup_timeout_ms: 1500,
+    }
+}
+fn wait_closed(address: SocketAddr) {
+    let until = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < until {
+        if TcpStream::connect_timeout(&address, Duration::from_millis(40)).is_err() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    panic!("owned listener survived cleanup");
+}
+#[test]
+fn tree_restart_and_unrelated_safety() {
+    let unrelated_port = address();
+    let mut unrelated =
+        OwnedService::start(&custodian(), spec("health", Some(unrelated_port))).unwrap();
+    let port = address();
+    for _ in 0..2 {
+        let mut owned = OwnedService::start(&custodian(), spec("tree", Some(port))).unwrap();
+        assert!(owned.status().unwrap().running);
+        assert!(TcpStream::connect(port).is_ok());
+        owned.stop().unwrap();
+        owned.stop().unwrap();
+        wait_closed(port);
+        assert!(unrelated.status().unwrap().running);
+        assert!(TcpStream::connect(unrelated_port).is_ok());
+    }
+    unrelated.stop().unwrap();
+    wait_closed(unrelated_port);
+}
+#[test]
+fn bounded_dual_stream_output() {
+    let mut owner = OwnedService::start(&custodian(), spec("flood", None)).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let s = owner.status().unwrap();
+        assert!(s.stdout.len() <= 1024 && s.stderr.len() <= 1024);
+        if s.stdout_dropped > 100000 && s.stderr_dropped > 100000 {
+            break;
+        }
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(10));
+    }
+    owner.stop().unwrap();
+}
+#[test]
+fn failed_health_and_collision() {
+    let port = address();
+    let mut s = spec("tree", Some(port));
+    s.health.as_mut().unwrap().expected = b"wrong-health\n".to_vec();
+    s.startup_timeout_ms = 150;
+    assert!(OwnedService::start(&custodian(), s).is_err());
+    wait_closed(port);
+    let listener = TcpListener::bind(port).unwrap();
+    assert!(OwnedService::start(&custodian(), spec("health", Some(port))).is_err());
+    drop(listener);
+}
+#[test]
+fn exited_leader_retains_descendant_custody() {
+    let port = address();
+    let mut s = spec("orphan", Some(port));
+    s.health = None;
+    let result = OwnedService::start(&custodian(), s);
+    if let Ok(mut owner) = result {
+        thread::sleep(Duration::from_millis(100));
+        assert!(!owner.status().unwrap().running);
+        owner.stop().unwrap();
+    }
+    wait_closed(port);
+}
+#[test]
+fn abrupt_owner_death_cleans_tree() {
+    let port = address();
+    let mut owner = Command::new(fixture())
+        .arg("owner")
+        .arg(custodian())
+        .arg(port.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = owner.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let result = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send((result, line));
+    });
+    let (result, line) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    result.unwrap();
+    assert!(line.starts_with("owner-ready:"), "{line}");
+    assert!(TcpStream::connect(port).is_ok());
+    owner.kill().unwrap();
+    owner.wait().unwrap();
+    wait_closed(port);
+}
+#[test]
+fn refusal_and_send_contract() {
+    fn assert_send<T: Send>() {}
+    assert_send::<OwnedService>();
+    let mut s = spec("health", None);
+    s.program = PathBuf::from("unproven-pid-123");
+    assert!(OwnedService::start(&custodian(), s).is_err());
+    assert!(OwnedService::start(&custodian(), spec("exit", Some(address()))).is_err());
+}
+
+#[test]
+fn exclusive_lease_without_ports() {
+    let path = std::env::temp_dir().join(format!(
+        "lasso-process-{}-{}.lease",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    let mut s = spec("sleep", None);
+    s.lease_path = Some(path.clone());
+    let mut first = OwnedService::start(&custodian(), s.clone()).unwrap();
+    assert!(OwnedService::start(&custodian(), s.clone()).is_err());
+    assert!(first.status().unwrap().running);
+    first.stop().unwrap();
+    let mut second = OwnedService::start(&custodian(), s).unwrap();
+    second.stop().unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+#[test]
+fn host_secret_is_not_inherited() {
+    std::env::set_var("LASSO_PROCESS_TEST_SECRET", "host-secret-must-not-inherit");
+    let mut owner = OwnedService::start(&custodian(), spec("env", None)).unwrap();
+    let until = Instant::now() + Duration::from_secs(3);
+    loop {
+        let status = owner.status().unwrap();
+        if !status.stdout.is_empty() {
+            assert_eq!(status.stdout, b"absent\n");
+            break;
+        }
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(10));
+    }
+    owner.stop().unwrap();
+    std::env::remove_var("LASSO_PROCESS_TEST_SECRET");
+}
