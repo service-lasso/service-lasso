@@ -1,5 +1,10 @@
 # Backlog
 
+- #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
+- #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
+- #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
+- #2188 · SPEC-2185 R3 · Disposable supervisor and continuity tests.
+
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 
 - #2066 / TUI #190 in_progress. SPEC-2066-admin-read-projections AP-1..8.
