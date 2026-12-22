@@ -1,0 +1,303 @@
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::Path,
+    process::{Command, Stdio},
+    time::Duration,
+};
+const ADMIN: &str = "isolated-test-owner-00000000000000000000";
+const OBSERVER: &str = "isolated-test-observer-00000000000000000";
+fn tool(name: &str) -> std::path::PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_lasso-gateway")).with_file_name(format!(
+        "lasso-process-{name}{}",
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+struct Owner {
+    child: std::process::Child,
+    root: Option<tempfile::TempDir>,
+}
+impl Owner {
+    fn close(&mut self) -> bool {
+        drop(self.child.stdin.take());
+        for _ in 0..500 {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Err(_) => return false,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        let _ = self.child.kill();
+        for _ in 0..100 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20))
+        }
+        false
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        if !self.close()
+            && let Some(root) = self.root.take()
+        {
+            eprintln!("Unconfirmed shutdown, retained {:?}", root.keep());
+        }
+    }
+}
+#[test]
+fn native_gateway_ownership_authorization_and_replay() {
+    exercise(false)
+}
+#[test]
+fn full_workspace_refuses_operation_and_keeps_service() {
+    exercise(true)
+}
+fn exercise(near_limit: bool) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let mut ws = lasso_state::create_private_workspace(&root).unwrap();
+    if near_limit {
+        ws.commit(
+            ws.generation().unwrap(),
+            vec![lasso_state::Change::put(
+                "existing",
+                json!(vec!["x".repeat(3950); 64]),
+            )],
+        )
+        .unwrap();
+    }
+    drop(ws);
+    let services = dir.path().join("services");
+    fs::create_dir_all(services.join("demo")).unwrap();
+    fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","depend_on":["db"],"executable":tool("fixture"),"args":["capture"],"env":{"SENSITIVE":"do-not-project-this"}}).to_string()).unwrap();
+    fs::create_dir_all(services.join("db")).unwrap();
+    fs::write(
+        services.join("db/service.json"),
+        json!({"id":"db","name":"DB","executable":tool("fixture"),"args":["sleep"]}).to_string(),
+    )
+    .unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
+    cmd.env_clear()
+        .env("PATH", "")
+        .env("SERVICE_LASSO_API_TOKEN", ADMIN)
+        .env("LASSO_OBSERVER_TOKEN", OBSERVER);
+    #[cfg(windows)]
+    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    let child = cmd
+        .arg(&root)
+        .arg(services)
+        .arg(tool("custodian"))
+        .arg(env!("CARGO_BIN_EXE_lasso-api"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut owner = Owner {
+        child,
+        root: Some(dir),
+    };
+    let output = owner.child.stdout.take().unwrap();
+    let (send, recv) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let mut events = BufReader::new(output);
+        loop {
+            let mut line = String::new();
+            if !matches!(events.by_ref().take(8192).read_line(&mut line), Ok(1..)) {
+                return;
+            }
+            let _ = send.try_send(line);
+        }
+    });
+    let line = recv.recv_timeout(Duration::from_secs(15)).unwrap();
+    let ready: Value = serde_json::from_str(&line).unwrap();
+    let address = ready["api"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://127.0.0.1:")
+        .unwrap();
+    let host = format!("127.0.0.1:{}", address.parse::<u16>().unwrap());
+    let request = |path: &str, token: &str, extra: &str, body: &str, status: u16| {
+        let mut socket = TcpStream::connect(&host).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let verb = if body.is_empty() { "GET" } else { "POST" };
+        write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut out = String::new();
+        socket.read_to_string(&mut out).unwrap();
+        for hidden in [ADMIN, OBSERVER, "do-not-project-this"] {
+            assert!(!out.contains(hidden));
+        }
+        assert!(out.starts_with(&format!("HTTP/1.1 {status} ")), "{out}");
+        serde_json::from_str::<Value>(out.split_once("\r\n\r\n").unwrap().1).unwrap()
+    };
+    let start = "/api/services/demo/start";
+    let confirm = r#"{"confirm":true}"#;
+    request(start, "unknown", "", confirm, 401);
+    request(start, OBSERVER, "", confirm, 403);
+    request(
+        start,
+        ADMIN,
+        "Origin: https://example.invalid\r\n",
+        confirm,
+        403,
+    );
+    request(
+        start,
+        ADMIN,
+        "Authorization: Bearer other\r\n",
+        confirm,
+        401,
+    );
+    request(start, ADMIN, "", r#"{"confirm":false,"confirm":true}"#, 400);
+    request(start, ADMIN, "", "{}", 400);
+    assert_eq!(
+        request("/api/services", OBSERVER, "", "", 200)["services"][0]["lifecycle"]["running"],
+        false
+    );
+    let stopped = "/api/operator/v2/services/demo/logs";
+    request(&format!("{stopped}?stream=declared"), ADMIN, "", "", 409);
+    request(
+        &format!("{stopped}?stream=stdout&stream=stderr"),
+        ADMIN,
+        "",
+        "",
+        400,
+    );
+    request(&format!("{stopped}?invalid=1"), ADMIN, "", "", 400);
+    request(stopped, ADMIN, "", "", 503);
+    let first = request(start, ADMIN, "", confirm, 200);
+    let logs = "/api/operator/v2/services/demo/logs";
+    request(logs, OBSERVER, "", "", 403);
+    request(&format!("{logs}?limit=1&limit=2"), ADMIN, "", "", 400);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let page = loop {
+        let v = request(logs, ADMIN, "", "", 200);
+        if v["data"]["rows"].as_array().unwrap().len() == 3 {
+            break v;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        page["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["text"] == "split output")
+    );
+    let stderr = request(
+        &format!("{logs}?stream=stderr&search=diag"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    assert_eq!(stderr["data"]["rows"][0]["text"], "diagnostic");
+    let first_page = request(&format!("{logs}?limit=1"), ADMIN, "", "", 200);
+    let cursor = first_page["data"]["nextCursor"].as_str().unwrap();
+    let next = request(
+        &format!("{logs}?limit=1&cursor={cursor}"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    assert_eq!(next["data"]["snapshotId"], first_page["data"]["snapshotId"]);
+    assert_ne!(next["data"]["rows"], first_page["data"]["rows"]);
+    request(
+        &format!("{logs}?stream=stderr&cursor={cursor}"),
+        ADMIN,
+        "",
+        "",
+        410,
+    );
+    let dashboard = request("/api/dashboard", OBSERVER, "", "", 200);
+    assert_eq!(dashboard["summary"]["servicesRunning"], 2);
+    let detail = request("/api/dashboard/services/demo", OBSERVER, "", "", 200);
+    assert_eq!(detail["service"]["dependencies"][0]["id"], "db");
+    assert_eq!(
+        detail["service"]["runtimeHealth"]["pid"],
+        first["state"]["pid"]
+    );
+    request("/api/dashboard/services", "invalid", "", "", 401);
+    let key = "Idempotency-Key: guarded-restart\r\n";
+    let restart = "/api/services/demo/restart";
+    let result = request(restart, ADMIN, key, confirm, 200);
+    assert!(result["state"]["pid"].is_number());
+    assert_ne!(first["state"]["pid"], result["state"]["pid"]);
+    assert_eq!(request(restart, ADMIN, key, confirm, 200), result);
+    request("/api/services/demo/stop", ADMIN, key, confirm, 409);
+    request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+    let stable =
+        near_limit.then(|| request(start, ADMIN, "", confirm, 200)["state"]["pid"].clone());
+    let base = "/api/operator/v2/services/demo";
+    let grant = request(
+        &format!("{base}/lifecycle-availability"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    let rev = &grant["data"]["definitionRevision"];
+    let preview = format!("{base}/preview");
+    let execute = format!("{base}/execute");
+    let body=json!({"actionId":"service_start","definitionRevision":rev,"expectedRevision":rev,"input":{}}).to_string();
+    request(&preview, OBSERVER, "", &body, 403);
+    let plan = request(&preview, ADMIN, "", &body, 200)["data"].clone();
+    assert_eq!(plan["targets"], json!(["db", "demo"]));
+    let mut submission = json!({"planId":plan["planId"],"confirmationId":plan["confirmation"]["id"],"confirmationResponse":"wrong","expectedRevision":rev,"idempotencyKey":"operator-test-request"});
+    request(&execute, ADMIN, "", &submission.to_string(), 409);
+    submission["confirmationResponse"] = plan["confirmation"]["phraseKey"].clone();
+    let submit = |s: &Value, status| {
+        request(&execute, ADMIN, "", &s.to_string(), status)["data"]["operation"].clone()
+    };
+    if let Some(pid) = stable {
+        let response = request(&execute, ADMIN, "", &submission.to_string(), 409);
+        assert_eq!(response["error"], "operation_capacity");
+        assert_eq!(
+            request("/api/dashboard/services/demo", OBSERVER, "", "", 200)["service"]["runtimeHealth"]
+                ["pid"],
+            pid
+        );
+        request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+        assert!(owner.close());
+        assert!(
+            lasso_state::Workspace::open(&root)
+                .unwrap()
+                .read("operator-operations-v1")
+                .unwrap()
+                .is_none()
+        );
+        return;
+    }
+    let operation = submit(&submission, 200);
+    assert_eq!(operation["status"], "succeeded");
+    assert_eq!(submit(&submission, 200), operation);
+    let path = format!(
+        "/api/operator/v2/operations/{}",
+        operation["operationId"].as_str().unwrap()
+    );
+    assert_eq!(
+        request(&path, ADMIN, "", "", 200)["data"]["operation"],
+        operation
+    );
+    assert_eq!(
+        request(&format!("{path}/cancel"), ADMIN, "", "{}", 200)["data"]["status"],
+        "too_late"
+    );
+    submission["idempotencyKey"] = json!("fresh-request");
+    submit(&submission, 409);
+    request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+    assert!(owner.close());
+    let lease = lasso_state::Workspace::open(&root).unwrap();
+    let ledger = lease.read("operator-operations-v1").unwrap().unwrap();
+    let record = ledger.as_object().unwrap().values().next().unwrap();
+    assert_eq!(record["confirmed_targets"], json!(["db", "demo"]));
+    assert_eq!(record["operation"]["targets"], json!(["demo"]));
+    assert_eq!(record["operation"], operation);
+}

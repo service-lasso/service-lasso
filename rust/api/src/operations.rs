@@ -1,0 +1,342 @@
+use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
+use chrono::{SecondsFormat, TimeDelta, Utc};
+use lasso_api::operator::{availability, available, verb};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+#[path = "logs.rs"]
+mod logs;
+type Reply = (u16, V);
+fn stamp(seconds: i64) -> String {
+    (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+fn reject(code: u16, name: &str) -> Reply {
+    (code, json!({"error":name,"code":name}))
+}
+fn envelope(q: &Query, data: V) -> Reply {
+    (
+        200,
+        json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),
+    )
+}
+fn nonce() -> Result<String> {
+    let mut b = [0; 16];
+    getrandom::fill(&mut b).map_err(|_| anyhow::anyhow!("entropy"))?;
+    Ok(format!("{:032x}", u128::from_be_bytes(b)))
+}
+struct Plan {
+    deadline: Instant,
+    binding: String,
+    revision: u64,
+    epoch: u64,
+    preview: V,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    binding: String,
+    fingerprint: String,
+    // Public operations address only the requested service, as required
+    // by the v2 contract. Preserve the full preview for owner audit.
+    confirmed_targets: Vec<String>,
+    operation: V,
+}
+fn hex(value: &str, len: usize) -> bool {
+    value.len() == len && value.bytes().all(|c| c.is_ascii_hexdigit())
+}
+impl Record {
+    fn valid(&self) -> bool {
+        let v = &self.operation;
+        let service = v["serviceId"].as_str().unwrap_or_default();
+        let state = match v["status"].as_str() {
+            Some("running") => v["phase"] == "preflight" && v["outcome"].is_null(),
+            Some("succeeded") => v["phase"] == "completed" && v["outcome"] == "succeeded",
+            Some("failed" | "unknown_after_crash") => {
+                v["phase"] == v["status"] && v["outcome"] == v["status"]
+            }
+            _ => false,
+        };
+        v.as_object()
+            .is_some_and(|o| o.len() == 12 && o.contains_key("outcome"))
+            && state
+            && v["cancellationSupported"] == false
+            && self
+                .binding
+                .strip_prefix("slrc_")
+                .is_some_and(|h| hex(h, 64))
+            && hex(&self.fingerprint, 64)
+            && v["operationId"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("mcp-operation-"))
+                .is_some_and(|s| hex(s, 32))
+            && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
+            && v["actionId"].as_str().and_then(verb).is_some()
+            && !service.is_empty()
+            && service.len() <= 256
+            && service
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
+            && v["targets"] == json!([service])
+            && self.confirmed_targets.len() <= 256
+            && self.confirmed_targets.last().is_some_and(|s| s == service)
+            && (v["actionId"] == "service_start" || self.confirmed_targets.len() == 1)
+            && self
+                .confirmed_targets
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == self.confirmed_targets.len()
+            && self.confirmed_targets.iter().all(|id| {
+                !id.is_empty()
+                    && id.len() <= 256
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
+            })
+            && ["createdAt", "updatedAt", "expiresAt"].iter().all(|k| {
+                v[k].as_str()
+                    .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok())
+            })
+    }
+}
+pub struct Operations {
+    plans: BTreeMap<String, Plan>,
+    records: BTreeMap<String, Record>,
+}
+impl Operations {
+    pub fn open(rt: &mut Runtime) -> Result<Self> {
+        let mut ops = Self {
+            plans: BTreeMap::new(),
+            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))?,
+        };
+        ensure!(
+            ops.records.len() <= 128 && ops.records.iter().all(|(k, r)| hex(k, 64) && r.valid()),
+            "invalid operator ledger"
+        );
+        // Never reissue an ambiguous invocation after loss of the supervisor.
+        let mut changed = false;
+        for r in ops.records.values_mut() {
+            if r.operation["status"] == "running" {
+                finish(&mut r.operation, "unknown_after_crash");
+                changed = true;
+            }
+        }
+        if changed {
+            ops.save(rt)?;
+        }
+        Ok(ops)
+    }
+    fn save(&self, rt: &mut Runtime) -> Result<()> {
+        ensure!(
+            self.records.values().all(Record::valid),
+            "invalid operator record"
+        );
+        rt.commit_operations(rt.revision(), serde_json::to_value(&self.records)?)
+    }
+    pub fn handle(&mut self, rt: &mut Runtime, q: &Query, id: &str, action: &str) -> Result<Reply> {
+        ensure!(rt.revision() == q.revision, "stale operation");
+        self.plans.retain(|_, p| {
+            p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
+        });
+        match action {
+            "logs" => Ok(logs::read(rt, q, id)),
+            "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
+            "preview" => self.preview(rt, q, id),
+            "execute" => self.execute(rt, q, id),
+            "read" | "cancel" => {
+                let Some(r) = self
+                    .records
+                    .values()
+                    .find(|r| r.binding == q.binding && r.operation["operationId"] == id)
+                else {
+                    return Ok(reject(404, "operation_not_found"));
+                };
+                let op = &r.operation;
+                Ok(envelope(
+                    q,
+                    if action == "read" {
+                        json!({"operation":op})
+                    } else {
+                        json!({"operationId":id,"actionId":op["actionId"],"status":"too_late"})
+                    },
+                ))
+            }
+            _ => Ok(reject(400, "invalid_request")),
+        }
+    }
+    fn preview(&mut self, rt: &Runtime, q: &Query, id: &str) -> Result<Reply> {
+        let b = &q.body;
+        let Some(action) = b["actionId"].as_str().and_then(verb) else {
+            return Ok(reject(400, "invalid_request"));
+        };
+        if !b.as_object().is_some_and(|o| {
+            o.keys().all(|k| {
+                matches!(
+                    k.as_str(),
+                    "actionId" | "expectedRevision" | "definitionRevision" | "input"
+                )
+            }) && o.get("input").is_none_or(|v| *v == json!({}))
+        }) {
+            return Ok(reject(400, "invalid_request"));
+        }
+        if b["definitionRevision"] != q.digest || b["expectedRevision"] != q.digest {
+            return Ok(reject(409, "revision_conflict"));
+        }
+        if self.plans.len() >= 64 {
+            return Ok(reject(429, "preview_limit"));
+        }
+        let targets = if action == "start" {
+            let Ok(order) = rt.inventory.order(id) else {
+                return Ok(reject(409, "dependency_blocked"));
+            };
+            order
+        } else {
+            vec![id.to_string()]
+        };
+        if targets.len() > 256 {
+            return Ok(reject(409, "dependency_limit"));
+        }
+        let expires = stamp(120);
+        let plan = nonce()?;
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[format!("{action}_runtime")],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        self.plans.insert(
+            plan,
+            Plan {
+                deadline: Instant::now() + Duration::from_secs(120),
+                binding: q.binding.clone(),
+                revision: q.revision,
+                epoch: q.epoch,
+                preview: preview.clone(),
+            },
+        );
+        Ok(envelope(q, preview))
+    }
+    fn execute(&mut self, rt: &mut Runtime, q: &Query, id: &str) -> Result<Reply> {
+        let b = &q.body;
+        if b.as_object().is_none_or(|o| o.len() != 5)
+            || [
+                "idempotencyKey",
+                "confirmationId",
+                "confirmationResponse",
+                "expectedRevision",
+                "planId",
+            ]
+            .iter()
+            .any(|k| {
+                !b[k].as_str().is_some_and(|s| {
+                    !s.is_empty()
+                        && s.len() <= 128
+                        && s.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
+                })
+            })
+        {
+            return Ok(reject(400, "invalid_request"));
+        }
+        let key = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&(
+                "operator",
+                &q.binding,
+                &b["idempotencyKey"]
+            ))?)
+        );
+        let fingerprint = format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&(
+                id,
+                &b["planId"],
+                &b["confirmationId"],
+                &b["confirmationResponse"],
+                &b["expectedRevision"]
+            ))?)
+        );
+        if let Some(r) = self.records.get(&key) {
+            if r.binding != q.binding || r.fingerprint != fingerprint {
+                return Ok(reject(409, "idempotency_conflict"));
+            }
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":r.operation}),
+            ));
+        }
+        if self.records.len() >= 128 {
+            return Ok(reject(409, "operation_capacity"));
+        }
+        let plan = b["planId"].as_str().unwrap();
+        let Some(p) = self.plans.get(plan) else {
+            return Ok(reject(409, "confirmation_required"));
+        };
+        let v = &p.preview;
+        if p.binding != q.binding
+            || v["serviceId"] != id
+            || v["expectedRevision"] != b["expectedRevision"]
+            || v["confirmation"]["id"] != b["confirmationId"]
+            || v["confirmation"]["phraseKey"] != b["confirmationResponse"]
+            || v["expiresAt"].as_str().unwrap() <= stamp(0).as_str()
+        {
+            return Ok(reject(409, "confirmation_required"));
+        }
+        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let now = stamp(0);
+        let operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        let confirmed_targets = serde_json::from_value(v["targets"].clone())?;
+        self.plans.remove(plan);
+        self.records.insert(
+            key.clone(),
+            Record {
+                binding: q.binding.clone(),
+                fingerprint,
+                confirmed_targets,
+                operation,
+            },
+        );
+        // Include existing workspace documents, generation growth and the
+        // largest potential lifecycle delta for the confirmed targets.
+        let reserve = 8192
+            + self.records[&key]
+                .confirmed_targets
+                .iter()
+                .map(|id| 512 + 8 * id.len())
+                .sum::<usize>();
+        if !rt.operations_fit(&serde_json::to_value(&self.records)?, reserve)? {
+            self.records.remove(&key);
+            return Ok(reject(409, "operation_capacity"));
+        }
+        self.save(rt)?;
+        let result = rt.execute_once(
+            Request {
+                action,
+                service_id: Some(id.to_owned()),
+                generation: Some(rt.revision()),
+                offline: true,
+            },
+            &key,
+        );
+        let op = &mut self.records.get_mut(&key).unwrap().operation;
+        finish(
+            op,
+            if result.is_ok() {
+                "succeeded"
+            } else {
+                "failed"
+            },
+        );
+        self.save(rt)?;
+        Ok(envelope(
+            q,
+            json!({"kind":"accepted","operation":self.records[&key].operation}),
+        ))
+    }
+}
+fn finish(op: &mut V, status: &str) {
+    op["status"] = json!(status);
+    op["outcome"] = json!(status);
+    op["phase"] = json!(if status == "succeeded" {
+        "completed"
+    } else {
+        status
+    });
+    op["updatedAt"] = json!(stamp(0));
+}

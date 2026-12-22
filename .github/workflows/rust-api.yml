@@ -1,0 +1,56 @@
+name: Native API compatibility
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/api/**
+      - rust/core/**
+      - rust/catalog/**
+      - rust/engine/**
+      - rust/process/**
+      - rust/state/**
+      - rust/updater/**
+      - rust/operator-logs/**
+      - rust/workflows/**
+      - rust/broker/**
+      - src/runtime/operator/mcp.ts
+      - .github/workflows/rust-api.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  gateway:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: cargo fmt --manifest-path rust/api/Cargo.toml --check
+      - run: cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+      - run: cargo clippy --manifest-path rust/api/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --locked --manifest-path rust/api/Cargo.toml
+      - if: runner.os == 'Linux'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Run reference metadata, MCP SDK and signed trial proofs
+        if: runner.os == 'Linux'
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          node rust/api/tests/contracts.mjs
+          node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
+          /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
+          /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"

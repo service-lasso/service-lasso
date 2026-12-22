@@ -1,0 +1,648 @@
+#[path = "../management.rs"]
+mod management;
+#[path = "../operations.rs"]
+mod operations;
+// Stable local listener and workspace owner. Policy children receive only sanitized requests.
+#[path = "../updates.rs"]
+mod updates;
+use anyhow::{Context, Result, ensure};
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::State,
+    http::{HeaderMap, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+};
+use lasso_api::wire::{self, read_frame};
+use lasso_api::{Decision, Query, Role};
+use lasso_native::runtime::{Request, Runtime};
+use serde_json::{Value as V, json};
+use sha2::{Digest, Sha256};
+use std::{
+    io::{BufReader, Write},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+use tokio::sync::oneshot;
+
+struct Engine {
+    child: Child,
+    tx: mpsc::SyncSender<Vec<u8>>,
+    rx: mpsc::Receiver<Vec<u8>>,
+    epoch: u64,
+    extended: bool,
+}
+impl Drop for Engine {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+impl Engine {
+    fn new(path: &Path, epoch: u64) -> Result<Self> {
+        let mut child = Command::new(path)
+            .arg(epoch.to_string())
+            .env_clear()
+            .env(wire::NEGOTIATE, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut input = child.stdin.take().unwrap();
+        let mut output = BufReader::new(child.stdout.take().unwrap());
+        let (send, rx) = mpsc::sync_channel(1);
+        let (tx, receive) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (select_limit, negotiated) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let Ok(hello) = read_frame(&mut output, 4096) else {
+                return;
+            };
+            if send.send(hello).is_err() {
+                return;
+            }
+            let Ok(limit) = negotiated.recv() else { return };
+            while let Ok(frame) = read_frame(&mut output, limit) {
+                if send.send(frame).is_err() {
+                    break;
+                }
+            }
+        });
+        thread::spawn(move || {
+            while let Ok(bytes) = receive.recv() {
+                if input.write_all(&bytes).and_then(|_| input.flush()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut engine = Self {
+            extended: false,
+            child,
+            tx,
+            rx,
+            epoch,
+        };
+        let ready: V = serde_json::from_slice(&engine.rx.recv_timeout(Duration::from_secs(4))?)?;
+        engine.extended = ready
+            == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id(),"maxFrame":wire::MAX,"auditReader":true});
+        ensure!(
+            engine.extended || ready == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id()}),
+            "unexpected worker identity"
+        );
+        select_limit
+            .send(engine.limit())
+            .map_err(|_| anyhow::anyhow!("policy reader closed"))?;
+        Ok(engine)
+    }
+    fn limit(&self) -> usize {
+        if self.extended {
+            wire::MAX
+        } else {
+            lasso_process::MAX_FRAME
+        }
+    }
+    fn decide(&mut self, q: &Query) -> Result<Decision> {
+        self.exchange(q, serde_json::to_vec(q)?)
+    }
+    fn exchange(&mut self, q: &Query, mut frame: Vec<u8>) -> Result<Decision> {
+        ensure!(frame.len() < self.limit(), "policy frame exceeds limit");
+        frame.push(b'\n');
+        self.tx
+            .try_send(frame)
+            .map_err(|_| anyhow::anyhow!("worker channel closed"))?;
+        let d: Decision = serde_json::from_slice(&self.rx.recv_timeout(Duration::from_secs(3))?)?;
+        ensure!(
+            self.epoch == d.epoch && q.revision == d.revision && d.request_id == q.request_id,
+            "stale decision"
+        );
+        ensure!(
+            d.effect.is_none() || (d.status == 200 && d.effect == q.effect()),
+            "unauthorized effect"
+        );
+        ensure!(self.child.try_wait()?.is_none(), "revoked worker");
+        Ok(d)
+    }
+}
+fn hash(value: &[u8]) -> [u8; 32] {
+    Sha256::digest(value).into()
+}
+fn credential(name: &str) -> Result<[u8; 32]> {
+    let text = std::env::var(name)?;
+    ensure!(
+        (32..=512).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_graphic()),
+        "private synthetic credential required"
+    );
+    Ok(hash(text.as_bytes()))
+}
+struct Call {
+    method: String,
+    target: String,
+    body: V,
+    role: Role,
+    key: Option<String>,
+    reply: oneshot::Sender<(u16, V)>,
+}
+#[derive(Clone)]
+struct App {
+    broker: Option<std::sync::Arc<management::Broker>>,
+    sender: mpsc::SyncSender<Call>,
+    admin: [u8; 32],
+    observer: [u8; 32],
+    host: String,
+    mcp: Option<[u8; 32]>,
+    audit: Option<[u8; 32]>,
+}
+fn error(code: u16, message: &str) -> Response {
+    (
+        StatusCode::from_u16(code).unwrap(),
+        Json(json!({"error":message})),
+    )
+        .into_response()
+}
+async fn handler(
+    State(app): State<App>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    if headers.get("host").map(|v| v.as_bytes()) != Some(app.host.as_bytes())
+        || headers.contains_key("origin")
+        || uri.authority().is_some()
+    {
+        return error(403, "invalid_origin");
+    }
+    if uri.to_string().len() > 4096 || bytes.len() > 65536 {
+        return error(413, "request_limit");
+    }
+    let mut tokens = headers.get_all("x-service-lasso-admin-token").iter();
+    let mut bearer = headers.get_all("authorization").iter();
+    let standard = bearer.next();
+    let local = tokens.next();
+    if bearer.next().is_some() || (standard.is_some() && local.is_some()) {
+        return error(401, "ambiguous_identity");
+    }
+    let token = hash(if let Some(raw) = standard {
+        raw.as_bytes().strip_prefix(b"Bearer ").unwrap_or_default()
+    } else {
+        local.map_or(&[][..], |h| h.as_bytes())
+    });
+    if tokens.next().is_some() {
+        return error(401, "ambiguous_identity");
+    }
+    let role = if uri.path() == "/api/mcp" {
+        if standard.is_none() {
+            return error(401, "authentication_required");
+        }
+        if app
+            .audit
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::AuditReader
+        } else if app
+            .mcp
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::McpReader
+        } else {
+            return error(401, "authentication_required");
+        }
+    } else if bool::from(app.admin.ct_eq(&token)) {
+        Role::Admin
+    } else if bool::from(app.observer.ct_eq(&token)) {
+        Role::Observer
+    } else {
+        Role::Anonymous
+    };
+    if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
+        return error(401, "authentication_required");
+    }
+    let body = if bytes.is_empty() {
+        V::Null
+    } else {
+        if method != Method::POST
+            || headers
+                .get("content-type")
+                .and_then(|s| s.to_str().ok())
+                .and_then(|s| s.split(';').next())
+                != Some("application/json")
+        {
+            return error(415, "expected_json");
+        }
+        match lasso_state::decode_bounded_json(&bytes) {
+            Ok(v) => v,
+            Err(_) => return error(400, "invalid_request"),
+        }
+    };
+    let mut keys = headers.get_all("idempotency-key").iter();
+    let key = match keys.next() {
+        Some(v)
+            if !v.is_empty()
+                && v.len() <= 128
+                && v.as_bytes().iter().all(|b| b.is_ascii_graphic())
+                && keys.next().is_none() =>
+        {
+            Some(format!(
+                "{:x}",
+                Sha256::digest([&token[..], v.as_bytes()].concat())
+            ))
+        }
+        Some(_) => return error(400, "invalid_idempotency_key"),
+        None => None,
+    };
+    let (reply, rx) = oneshot::channel();
+    if app
+        .sender
+        .try_send(Call {
+            role,
+            method: method.to_string(),
+            target: uri.to_string(),
+            body,
+            key,
+            reply,
+        })
+        .is_err()
+    {
+        return error(503, "busy");
+    }
+    match rx.await {
+        Ok((200, value))
+            if role == Role::Admin
+                && method == Method::GET
+                && lasso_api::management_read(&uri.to_string()) == Some("broker")
+                && value == json!({"managementRead":"broker"}) =>
+        {
+            match &app.broker {
+                Some(b) => b.read().await,
+                None => error(503, "broker_unavailable"),
+            }
+        }
+        Ok((status, value)) => (
+            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            Json(value),
+        )
+            .into_response(),
+        Err(_) => error(503, "unavailable"),
+    }
+}
+// Free-form manifest labels may contain paths, terminal commands or
+// diagnostics. Keep an entire suspect field out of the worker and clients.
+fn display(value: &V, fallback: &str) -> String {
+    let text = value.as_str().unwrap_or(fallback);
+    let lower = text.to_ascii_lowercase();
+    if text.len() > 4096
+        || text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        || [
+            "password",
+            "token",
+            "secret",
+            "api_key",
+            "api-key",
+            "apikey",
+            "authorization",
+            "bearer ",
+            "private key",
+            "://",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+    {
+        return "[REDACTED]".into();
+    }
+    text.to_owned()
+}
+fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
+    let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
+    let mut services = Vec::new();
+    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
+        // Health challenges depend only on the selected worker and generation.
+    } else if call.role == Role::AuditReader {
+        services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
+    } else if call.role != Role::Anonymous {
+        let rows = rt.dispatch(Request {
+            action: "list".into(),
+            generation: None,
+            service_id: None,
+            offline: true,
+        })?;
+        for status in rows.as_array().context("status")? {
+            let id = status["serviceId"].as_str().context("service")?;
+            let m = &rt.inventory.services[id];
+            let occupied = if call.role == Role::McpReader
+                && status["running"] != true
+                && ((call.body["method"] == "tools/call"
+                    && call.body["params"]["name"] == "service_lasso_dependency_status")
+                    || (call.body["method"] == "resources/read"
+                        && call.body["params"]["uri"]
+                            .as_str()
+                            .is_some_and(|s| s.ends_with("/dependencies"))))
+            {
+                m["ports"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|o| o.values())
+                    .filter_map(V::as_u64)
+                    .filter(|v| (1..=65535).contains(v))
+                    .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port as u16)).is_err())
+            } else {
+                None
+            };
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
+                services.last_mut().unwrap()["customIsolation"] = json!(true);
+            }
+            if let Some(port) = occupied {
+                services.last_mut().unwrap()["occupiedPort"] = json!(port);
+            }
+        }
+    }
+    Ok(Query {
+        epoch,
+        revision: rt.revision(),
+        request_id,
+        role: call.role,
+        method: call.method.clone(),
+        target: call.target.clone(),
+        body: call.body.clone(),
+        services,
+        audit: if call.role == Role::AuditReader
+            && call.body["method"] == "tools/call"
+            && call.body["params"]["name"] == "service_lasso_audit_search"
+        {
+            rt.audit().iter().map(|row|json!({"at":row["at"],"revision":row["revision"],"ok":row["ok"],"serviceId":row["serviceId"],"action":row["action"]})).collect()
+        } else {
+            vec![]
+        },
+        digest: rt.inventory.digest.clone(),
+        binding: format!(
+            "slrc_{:x}",
+            Sha256::digest(format!("{binding}:{:?}", call.role))
+        ),
+    })
+}
+fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)> {
+    let Some(e) = d.effect else {
+        return Ok((d.status, d.result));
+    };
+    let request = Request {
+        action: e.action.clone(),
+        generation: Some(d.revision),
+        service_id: Some(e.service_id.clone()),
+        offline: false,
+    };
+    let result = if let Some(key) = key {
+        rt.execute_once(request, key)
+    } else {
+        let outcome = rt.dispatch(request);
+        rt.record_effect(&e.service_id, &e.action, &d.request_id, outcome.is_ok())?;
+        outcome
+    };
+    match result {
+        Ok(mut result) => {
+            result["runtime"] =
+                json!({"pid":result["pid"],"ports":rt.inventory.services[&e.service_id]["ports"]});
+            Ok((
+                200,
+                json!({"ok":true,"action":e.action,"serviceId":e.service_id,"state":result}),
+            ))
+        }
+        Err(_) => Ok((
+            409,
+            json!({"error":"lifecycle_rejected","requestId":d.request_id}),
+        )),
+    }
+}
+fn actor(
+    mut rt: Runtime,
+    mut path: PathBuf,
+    mut engine: Engine,
+    mut channel: Option<updates::Channel>,
+    rx: mpsc::Receiver<Call>,
+    stop: mpsc::Receiver<()>,
+    binding: String,
+) -> Result<()> {
+    let mut next = Instant::now();
+    let mut operations = operations::Operations::open(&mut rt)?;
+    let mut fenced = false;
+    let mut interrupted_read = None;
+    let mut restarts = std::collections::VecDeque::new();
+    let mut epoch = engine.epoch;
+    let mut retry_at = Instant::now();
+    loop {
+        if stop.try_recv().is_ok() {
+            return rt.shutdown();
+        }
+        if Instant::now() >= next {
+            rt.tick()?;
+            next = Instant::now() + Duration::from_millis(250)
+        }
+        if !fenced
+            && let Some(channel) = channel.as_mut()
+            && channel.tick(&mut engine, &mut path, &mut epoch).is_err()
+        {
+            fenced = true;
+            let _ = engine.child.kill();
+            let _ = engine.child.wait();
+            println!("{}", json!({"event":"update_recovery_required"}));
+        }
+        if engine.child.try_wait()?.is_some() {
+            while restarts
+                .front()
+                .is_some_and(|t: &Instant| t.elapsed() > Duration::from_secs(60))
+            {
+                restarts.pop_front();
+            }
+            if !fenced && restarts.len() < 5 && Instant::now() >= retry_at {
+                if channel.as_ref().is_some_and(|c| !c.admits_restart(&path)) {
+                    retry_at = Instant::now() + Duration::from_secs(1);
+                    continue;
+                }
+                restarts.push_back(Instant::now());
+                epoch = epoch.checked_add(1).context("epoch")?;
+                retry_at = Instant::now() + Duration::from_millis(200 * restarts.len() as u64);
+                if let Ok(new) = Engine::new(&path, epoch) {
+                    engine = new;
+                    println!(
+                        "{}",
+                        json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
+                    );
+                }
+            }
+        }
+        // Hold at most one interrupted read through one normal recovery
+        // attempt. Rebuild it from current state and a fresh nonce. Mutations
+        // never enter this path, even with an idempotency key.
+        let replayed = interrupted_read.is_some();
+        let call = if let Some(call) = interrupted_read.take() {
+            call
+        } else {
+            match rx.recv_timeout(Duration::from_millis(40)) {
+                Ok(c) => c,
+                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(_) => return rt.shutdown(),
+            }
+        };
+        if call.reply.is_closed() {
+            continue;
+        }
+        let retryable = !replayed
+            && !fenced
+            && call.method == "GET"
+            && restarts.len() < 5
+            && Instant::now() >= retry_at;
+        if fenced || engine.child.try_wait()?.is_some() {
+            if retryable {
+                interrupted_read = Some(call);
+                continue;
+            }
+            let _ = call
+                .reply
+                .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
+        let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if q.role == Role::AuditReader && !engine.extended {
+            let _ = call.reply.send((503, json!({"error":"audit_unavailable"})));
+            continue;
+        }
+        let limit = engine.limit();
+        let frame = serde_json::to_vec(&q)?;
+        if frame.len() >= limit {
+            let _ = call.reply.send((413, json!({"error":"projection_limit"})));
+            continue;
+        }
+        match engine.exchange(&q, frame) {
+            Ok(d) => {
+                if !call.reply.is_closed() {
+                    let reply = if let Some(read) = lasso_api::management_read(&q.target) {
+                        if q.role != Role::Admin
+                            || q.method != "GET"
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"managementRead":read})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if read == "registry" {
+                            management::registry(&rt)
+                                .map(|v| (200, v))
+                                .unwrap_or((503, json!({"error":"source_unavailable"})))
+                        } else {
+                            (200, d.result)
+                        }
+                    } else if let Some((id, action)) = lasso_api::operator::route(&q) {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"operatorRoute":action,"id":id})
+                        {
+                            operations.handle(&mut rt, &q, &id, action)?
+                        } else {
+                            (403, json!({"error":"operation_denied"}))
+                        }
+                    } else {
+                        execute(&mut rt, d, call.key.as_deref())?
+                    };
+                    let _ = call.reply.send(reply);
+                }
+            }
+            Err(err) => {
+                let disconnected = matches!(
+                    err.downcast_ref::<mpsc::RecvTimeoutError>(),
+                    Some(mpsc::RecvTimeoutError::Disconnected)
+                ) || engine.child.try_wait()?.is_some();
+                let _ = engine.child.kill();
+                let _ = engine.child.wait();
+                if retryable && disconnected {
+                    interrupted_read = Some(call);
+                    continue;
+                }
+                let _ = call
+                    .reply
+                    .send((503, json!({"error":"worker_unavailable"})));
+            }
+        }
+    }
+}
+#[tokio::main(worker_threads = 2)]
+async fn main() -> Result<()> {
+    let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    ensure!(
+        (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
+        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
+    );
+    let admin = credential("SERVICE_LASSO_API_TOKEN")?;
+    let observer = credential("LASSO_OBSERVER_TOKEN")?;
+    let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
+        .map(|_| credential("LASSO_MCP_READ_TOKEN"))
+        .transpose()?;
+    ensure!(
+        mcp != Some(observer) && mcp != Some(admin),
+        "MCP requires a distinct identity"
+    );
+    let audit = std::env::var_os("LASSO_MCP_AUDIT_TOKEN")
+        .map(|_| credential("LASSO_MCP_AUDIT_TOKEN"))
+        .transpose()?;
+    ensure!(
+        audit.is_none_or(|a| a != admin && a != observer && Some(a) != mcp),
+        "audit requires a distinct identity"
+    );
+    ensure!(admin != observer, "roles require distinct credentials");
+    let reserved: Vec<_> = [Some(admin), Some(observer), audit, mcp]
+        .into_iter()
+        .flatten()
+        .collect();
+    let broker = management::Broker::enrolled(&reserved)?;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let host = listener.local_addr()?.to_string();
+    let (sender, rx) = mpsc::sync_channel(16);
+    let (shutdown, stop) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
+        let _ = shutdown.send(());
+    });
+    let binding = format!(
+        "{:x}",
+        Sha256::digest(
+            [
+                args[0].canonicalize()?.as_os_str().as_encoded_bytes(),
+                &admin
+            ]
+            .concat()
+        )
+    );
+    let origin = host.clone();
+    let mut worker = tokio::task::spawn_blocking(move || {
+        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let (channel, engine, path) = if let Some(config) = args.get(4) {
+            let (channel, engine, path) =
+                updates::Channel::open(config, &args[0], &args[1], &args[3])?;
+            (Some(channel), engine, path)
+        } else {
+            (None, Engine::new(&args[3], 1)?, args[3].clone())
+        };
+        println!(
+            "{}",
+            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
+        );
+        actor(rt, path, engine, channel, rx, stop, binding)
+    });
+    let app = Router::new()
+        .fallback(handler)
+        .layer(axum::extract::DefaultBodyLimit::max(65536))
+        .with_state(App {
+            broker,
+            sender,
+            admin,
+            observer,
+            mcp,
+            audit,
+            host,
+        });
+    tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+}
