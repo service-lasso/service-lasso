@@ -1,4 +1,4 @@
-name: Linux native ownership rehearsal
+name: Native ownership rehearsal
 on:
   pull_request:
     branches: [develop]
@@ -14,7 +14,14 @@ permissions:
   contents: read
 jobs:
   exclusion:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 15
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/rust/handover/target
@@ -31,4 +38,4 @@ jobs:
       - run: cargo clippy --locked --manifest-path rust/handover/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path rust/handover/Cargo.toml
       - run: cargo build --locked --manifest-path rust/handover/Cargo.toml --example owner
-      - run: node rust/handover/tests/reference.mjs "$CARGO_TARGET_DIR/debug/examples/owner"
+      - run: node rust/handover/tests/reference.mjs "$CARGO_TARGET_DIR/debug/examples/owner${{ runner.os == 'Windows' && '.exe' || '' }}"

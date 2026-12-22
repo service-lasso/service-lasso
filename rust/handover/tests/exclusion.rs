@@ -1,3 +1,4 @@
+#![cfg(target_os = "linux")]
 use lasso_handover::Rehearsal;
 use std::{fs, os::unix::fs::symlink};
 #[test]
