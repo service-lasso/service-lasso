@@ -114,6 +114,10 @@ fn main() -> io::Result<()> {
             args[1] == "engine-stall",
         ),
         Some("experiment") => experiment(),
+        Some("recover") if args.len() == 4 => lasso_supervisor_experiment::recovery::run(
+            std::path::Path::new(&args[2]),
+            std::path::Path::new(&args[3]),
+        ),
         _ => Err(io::Error::other(
             "opt-in only: use experiment; worker/engine are disposable fixtures",
         )),
