@@ -1,0 +1,63 @@
+{
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13850HX",
+    "node": "v24.21.0"
+  },
+  "methodology": "10 separate process launches per workload; candidate wall time includes spawn/stdin/parse/exit, excludes fixture setup/fingerprint/cleanup; oracle is warm in-process imported TS plan; p95 nearest rank, 10 samples, exploratory only",
+  "observations": [
+    {
+      "name": "catalog",
+      "services": 17,
+      "samples": 10,
+      "candidateWallMs": {
+        "p50": 35.542122999999975,
+        "p95": 40.48684
+      },
+      "oracleInProcessMs": {
+        "p50": 0.12975899999997864,
+        "p95": 5.50676399999999
+      }
+    },
+    {
+      "name": "chain-10",
+      "services": 10,
+      "samples": 10,
+      "candidateWallMs": {
+        "p50": 28.946778999999992,
+        "p95": 43.917669000000046
+      },
+      "oracleInProcessMs": {
+        "p50": 0.039273999999977605,
+        "p95": 0.12120600000002923
+      }
+    },
+    {
+      "name": "chain-100",
+      "services": 100,
+      "samples": 10,
+      "candidateWallMs": {
+        "p50": 28.979773999999907,
+        "p95": 34.13998600000002
+      },
+      "oracleInProcessMs": {
+        "p50": 0.18830400000001646,
+        "p95": 0.5098279999999704
+      }
+    },
+    {
+      "name": "chain-1000",
+      "services": 1000,
+      "samples": 10,
+      "candidateWallMs": {
+        "p50": 38.49269000000004,
+        "p95": 67.59388899999999
+      },
+      "oracleInProcessMs": {
+        "p50": 2.250998999999865,
+        "p95": 4.615828999999849
+      }
+    }
+  ]
+}

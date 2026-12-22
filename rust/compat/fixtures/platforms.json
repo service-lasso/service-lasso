@@ -1,0 +1,69 @@
+{
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
+  "services": [
+    {
+      "id": "exact",
+      "name": "exact",
+      "artifact": {
+        "platforms": {
+          "linux-x64": {
+            "assetName": "exact"
+          },
+          "linux": {
+            "assetName": "legacy"
+          },
+          "default": {
+            "assetName": "default"
+          }
+        }
+      }
+    },
+    {
+      "id": "legacy",
+      "name": "legacy",
+      "artifact": {
+        "platforms": {
+          "linux": {
+            "assetName": "legacy"
+          }
+        }
+      }
+    },
+    {
+      "id": "fallback",
+      "name": "fallback",
+      "artifact": {
+        "platforms": {
+          "default": {
+            "assetName": "default"
+          }
+        }
+      }
+    },
+    {
+      "id": "wrong-arch",
+      "name": "wrong-arch",
+      "artifact": {
+        "platforms": {
+          "linux-arm64": {
+            "assetName": "wrong"
+          }
+        }
+      }
+    },
+    {
+      "id": "null-exact",
+      "name": "null-exact",
+      "artifact": {
+        "platforms": {
+          "linux-x64": null,
+          "linux": {
+            "assetName": "legacy"
+          }
+        }
+      }
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64"
+}

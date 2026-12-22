@@ -1,0 +1,48 @@
+{
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
+  "services": [
+    {
+      "id": "z",
+      "name": "z",
+      "execconfig": {
+        "serviceorder": 1
+      }
+    },
+    {
+      "id": "Éclair",
+      "name": "Éclair",
+      "serviceorder": 2
+    },
+    {
+      "id": "eclair",
+      "name": "eclair",
+      "serviceorder": 2
+    },
+    {
+      "id": "A",
+      "name": "A",
+      "serviceorder": 2
+    },
+    {
+      "id": "a",
+      "name": "a",
+      "serviceorder": 2
+    },
+    {
+      "id": "東京",
+      "name": "東京"
+    },
+    {
+      "id": "dependent",
+      "name": "dependent",
+      "serviceorder": 0,
+      "depend_on": [
+        "z",
+        "Éclair"
+      ]
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "dependent"
+}

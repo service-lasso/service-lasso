@@ -1,0 +1,38 @@
+name: Rust supervisor pilot
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/supervisor/**
+      - .github/workflows/rust-supervisor-pilot.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/supervisor/**
+      - .github/workflows/rust-supervisor-pilot.yml
+
+permissions:
+  contents: read
+
+jobs:
+  ownership:
+    name: Native ownership (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record native toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Prove owned process continuity and cleanup
+        run: cargo test --locked --manifest-path rust/supervisor/Cargo.toml -- --nocapture
+      - name: Run opt-in experiment
+        run: cargo run --locked --manifest-path rust/supervisor/Cargo.toml -- experiment
