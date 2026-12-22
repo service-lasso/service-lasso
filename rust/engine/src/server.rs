@@ -143,6 +143,15 @@ pub fn route(r: &Request, method: &str, target: &str, authenticated: bool) -> (u
     }
 }
 pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
+    serve_inner(r, None)
+}
+pub fn serve_supervised(r: Request, generation: u64) -> Result<(), Box<dyn std::error::Error>> {
+    if generation == 0 {
+        return Err("Invalid generation".into());
+    }
+    serve_inner(r, Some(generation))
+}
+fn serve_inner(r: Request, generation: Option<u64>) -> Result<(), Box<dyn std::error::Error>> {
     // The TUI wire contract rejects nonportable IDs; planning still accepts Unicode.
     if r.services.iter().any(|s| {
         !tui_id(id(s))
@@ -159,13 +168,54 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid prototype token".into());
     }
     let listener = TcpListener::bind("127.0.0.1:0")?;
-    println!(
-        "{}",
-        json!({"api":format!("http://{}",listener.local_addr()?),"mode":"read-only-snapshot"})
-    );
+    let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if generation.is_some() {
+        let stopped = stopped.clone();
+        std::thread::Builder::new()
+            .name("parent-control".into())
+            .spawn(move || {
+                let mut buf = [0; 256];
+                loop {
+                    match std::io::stdin().read(&mut buf) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) => {}
+                    }
+                }
+                stopped.store(true, std::sync::atomic::Ordering::Release);
+            })?;
+    }
+    listener.set_nonblocking(generation.is_some())?;
+    let api = format!("http://{}", listener.local_addr()?);
+    let readiness = match generation {
+        Some(generation) => {
+            json!({"api":api,"mode":"supervised","generation":generation,"pid":std::process::id()})
+        }
+        None => json!({"api":api,"mode":"read-only-snapshot"}),
+    };
+    println!("{readiness}");
     std::io::stdout().flush()?;
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
+    while !stopped.load(std::sync::atomic::Ordering::Acquire) {
+        let mut stream = match listener.accept() {
+            Ok((stream, _)) => stream,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_millis(10));
+                continue;
+            }
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::Interrupted
+                        | std::io::ErrorKind::ConnectionAborted
+                        | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        };
+        if stream.set_nonblocking(false).is_err() {
+            continue;
+        }
         if stream
             .set_write_timeout(Some(Duration::from_secs(2)))
             .is_err()
@@ -175,14 +225,21 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut bytes = Vec::new();
         let mut byte = [0];
-        while bytes.len() < 16384 {
+        while bytes.len() < 16384 && !stopped.load(std::sync::atomic::Ordering::Acquire) {
             let Some(remaining) = deadline
                 .checked_duration_since(Instant::now())
                 .filter(|remaining| !remaining.is_zero())
             else {
                 break;
             };
-            if stream.set_read_timeout(Some(remaining)).is_err() {
+            if stream
+                .set_read_timeout(Some(if generation.is_some() {
+                    remaining.min(Duration::from_millis(50))
+                } else {
+                    remaining
+                }))
+                .is_err()
+            {
                 break;
             }
             match stream.read(&mut byte) {
@@ -192,8 +249,22 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
                         break;
                     }
                 }
+                Err(e)
+                    if generation.is_some()
+                        && matches!(
+                            e.kind(),
+                            std::io::ErrorKind::WouldBlock
+                                | std::io::ErrorKind::TimedOut
+                                | std::io::ErrorKind::Interrupted
+                        ) =>
+                {
+                    continue;
+                }
                 _ => break,
             }
+        }
+        if stopped.load(std::sync::atomic::Ordering::Acquire) {
+            break;
         }
         let (status, body) = if !bytes.ends_with(b"\r\n\r\n") {
             (431, json!({"error":"request_header_limit"}))
@@ -208,7 +279,20 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
             if first.len() != 3 || first[2] != "HTTP/1.1" {
                 (400, json!({"error":"invalid_request"}))
             } else {
-                route(&r, first[0], first[1], auth)
+                if let Some(generation) = generation.filter(|_| first[1] == "/__lasso/health") {
+                    if !auth {
+                        (401, json!({"error":"authentication_required"}))
+                    } else if first[0] != "GET" {
+                        (405, json!({"error":"read_only_prototype"}))
+                    } else {
+                        (
+                            200,
+                            json!({"generation":generation,"pid":std::process::id(),"ready":true}),
+                        )
+                    }
+                } else {
+                    route(&r, first[0], first[1], auth)
+                }
             }
         } else {
             (400, json!({"error":"invalid_request"}))
