@@ -384,7 +384,8 @@ impl Updater {
             self.persist()?;
             return Ok(false);
         }
-        self.verified(&previous)?;
+        // Record the rollback decision before attempting to open the old
+        // binary. Recovery must remain pending if that file is unavailable.
         ensure!(
             self.journal.active.is_some() && !self.journal.quarantine.contains(&previous.sha256),
             "no verified rollback"

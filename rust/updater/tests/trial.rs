@@ -498,6 +498,13 @@ fn inaccessible_candidate_and_interrupted_staging_leave_the_old_process_running(
 
 #[test]
 fn repeated_post_commit_exits_restore_verified_previous_across_reopen() {
+    post_commit(false)
+}
+#[test]
+fn missing_previous_blocks_post_commit_rollback_across_reopen() {
+    post_commit(true)
+}
+fn post_commit(remove_prior: bool) {
     let f = Fixture::new();
     let mut owner = Owner::default();
     let mut up = f.open();
@@ -524,7 +531,21 @@ fn repeated_post_commit_exits_restore_verified_previous_across_reopen() {
         owner.launch(&candidate).unwrap();
     }
     owner.drain().unwrap();
-    assert!(up.worker_exited(&auto, &mut owner).unwrap());
+    if remove_prior {
+        let held = f.dir.path().join("held");
+        fs::rename(&known, &held).unwrap();
+        assert!(up.worker_exited(&auto, &mut owner).is_err());
+        assert!(up.active().is_err());
+        drop(up);
+        up = f.open();
+        assert!(up.active().is_err());
+        assert!(up.recover(&mut owner).is_err());
+        assert!(owner.active.is_none());
+        fs::rename(held, &known).unwrap();
+        up.recover(&mut owner).unwrap();
+    } else {
+        assert!(up.worker_exited(&auto, &mut owner).unwrap());
+    }
     assert_eq!(owner.active, Some(known.clone()));
     drop(up);
     let up = f.open();
