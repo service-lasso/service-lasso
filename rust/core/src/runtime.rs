@@ -1,0 +1,882 @@
+//! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+use crate::{
+    config::Config,
+    manifest::{Inventory, part, plain},
+};
+use anyhow::{Context, Result, bail, ensure};
+use lasso_catalog::{Host, Installer, resolve};
+use lasso_process::{LaunchSpec, OwnedService};
+use lasso_state::{Change, Workspace};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value as V, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    net::TcpListener,
+    path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
+};
+
+const KEY: &str = "lifecycle-v1";
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Saved {
+    root: PathBuf,
+    digest: String,
+    desired: BTreeSet<String>,
+    installed: BTreeMap<String, String>,
+    #[serde(default)]
+    selections: BTreeMap<String, String>,
+    #[serde(default)]
+    data_paths: BTreeMap<String, String>,
+    phase: String,
+    pending: Option<String>,
+    attempts: BTreeMap<String, u32>,
+    #[serde(default)]
+    suspended: BTreeSet<String>,
+    #[serde(default)]
+    owners: BTreeMap<String, u32>,
+    #[serde(default)]
+    launches: BTreeMap<String, u64>,
+    #[serde(default)]
+    receipts: BTreeMap<String, Receipt>,
+    #[serde(default)]
+    audit: std::collections::VecDeque<V>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {
+    service: String,
+    action: String,
+    digest: String,
+    outcome: Option<String>,
+}
+struct Running {
+    since: Instant,
+    process: OwnedService,
+    config: Config,
+    failures: u64,
+    probe_at: Instant,
+}
+pub struct Runtime {
+    pub inventory: Inventory,
+    workspace: Workspace,
+    saved: Saved,
+    revision: u64,
+    live: BTreeMap<String, Running>,
+    base: PathBuf,
+    workspace_root: PathBuf,
+    physical_root: PathBuf,
+    custodian: PathBuf,
+    order: Vec<String>,
+    retry: BTreeMap<String, Instant>,
+    blocked: bool,
+    observer: fn(&str),
+}
+fn directory(root: &Path, name: &str) -> Result<PathBuf> {
+    part(name)?;
+    let p = root.join(name);
+    match fs::create_dir(&p) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    plain(&p, true)?;
+    Ok(p)
+}
+fn selection_id(m: &V) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let s = catalog(resolve(m, &Host::current()))?;
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&s)?)))
+}
+fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
+    v.map_err(|_| anyhow::anyhow!("catalog admission or verification failed"))
+}
+impl Runtime {
+    pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
+        ensure!(
+            root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
+            "explicit absolute paths required"
+        );
+        plain(custodian, false)?;
+        let inventory = Inventory::load(services)?;
+        inventory.verify_lock()?;
+        let order = inventory.graph.global().map_err(anyhow::Error::msg)?;
+        // A dedicated native root must not alias an existing TypeScript workspace.
+        plain(root, true)?;
+        let absolute = root.canonicalize()?;
+        ensure!(
+            !inventory.root.starts_with(&absolute) && !absolute.starts_with(&inventory.root),
+            "overlapping workspace roots"
+        );
+        for e in fs::read_dir(root)? {
+            ensure!(
+                e?.file_name() == ".service-lasso",
+                "dedicated native workspace required"
+            )
+        }
+        let sl = root.join(".service-lasso");
+        if sl.try_exists()? {
+            plain(&sl, true)?;
+            for e in fs::read_dir(&sl)? {
+                ensure!(
+                    e?.file_name() == "native-state",
+                    "legacy state requires migration"
+                )
+            }
+        }
+        let workspace = Workspace::open(root)?;
+        let revision = workspace.generation()?;
+        let saved: Saved = match workspace.read(KEY)? {
+            Some(value) => serde_json::from_value(value)?,
+            None => Saved {
+                root: inventory.root.clone(),
+                digest: inventory.digest.clone(),
+                ..Default::default()
+            },
+        };
+        ensure!(
+            saved.root == inventory.root,
+            "workspace bound to different catalog"
+        );
+        ensure!(
+            saved.digest == inventory.digest || saved.desired.is_empty(),
+            "catalog changed with active intent"
+        );
+        let base = directory(&sl.join("native-state"), "services")?;
+        reconcile(&base, &saved.owners)?;
+        for key in saved.data_paths.values() {
+            part(key)?;
+        }
+        let mut runtime = Self {
+            workspace,
+            saved,
+            revision,
+            base,
+            workspace_root: root.to_owned(),
+            physical_root: absolute,
+            order,
+            inventory,
+            custodian: custodian.to_owned(),
+            live: BTreeMap::new(),
+            retry: BTreeMap::new(),
+            blocked: false,
+            observer: |_| {},
+        };
+        if runtime.saved.digest != runtime.inventory.digest {
+            runtime.saved.installed.retain(|id, _| {
+                runtime.inventory.services.get(id).is_some_and(|m| {
+                    selection_id(m)
+                        .ok()
+                        .as_ref()
+                        .is_some_and(|pin| runtime.saved.selections.get(id) == Some(pin))
+                })
+            });
+            runtime.saved.digest = runtime.inventory.digest.clone();
+        }
+        runtime.saved.owners.clear();
+        runtime.persist("preflight_reconciliation", None)?;
+        let desired = runtime.saved.desired.clone();
+        for id in desired {
+            if !runtime
+                .inventory
+                .order(&id)?
+                .iter()
+                .any(|k| runtime.saved.suspended.contains(k))
+            {
+                runtime.start(&id)?;
+            }
+        }
+        runtime.persist("generation_committed", None)?;
+        Ok(runtime)
+    }
+    /// Receives durable phase names, never manifest or service data.
+    pub fn observe(&mut self, observer: fn(&str)) {
+        self.observer = observer;
+    }
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    /// Operator operations share the supervisor lease and generation. No client
+    /// controls record names or receives a general workspace write primitive.
+    pub fn operations(&self) -> Result<Option<V>> {
+        ensure!(!self.blocked, "reopen required");
+        Ok(self.workspace.read("operator-operations-v1")?)
+    }
+    /// Estimate against every document under this lease. Reserve room for
+    /// the effect receipt, audit, terminal transition and per-service state.
+    pub fn operations_fit(&self, value: &V, reserve: usize) -> Result<bool> {
+        ensure!(!self.blocked, "reopen required");
+        let mut snapshot = self.workspace.snapshot()?;
+        ensure!(
+            snapshot.generation == self.revision,
+            "stale operator generation"
+        );
+        snapshot.generation = u64::MAX;
+        snapshot
+            .documents
+            .insert("operator-operations-v1".into(), value.clone());
+        Ok(value.is_object()
+            && snapshot.documents.len() <= 128
+            && serde_json::to_vec(&snapshot)?.len().saturating_add(reserve)
+                <= lasso_state::MAX_NATIVE_BYTES)
+    }
+    pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision,
+            "stale operator generation"
+        );
+        ensure!(self.operations_fit(&value, 0)?, "invalid operation state");
+        let next = self
+            .workspace
+            .commit(expected, vec![Change::put("operator-operations-v1", value)]);
+        if next.is_err() {
+            self.blocked = true;
+        }
+        self.revision = next?;
+        Ok(())
+    }
+    pub fn running(&self, id: &str) -> bool {
+        self.live.contains_key(id)
+    }
+    fn persist(&mut self, phase: &str, id: Option<&str>) -> Result<()> {
+        ensure!(!self.blocked, "reopen required");
+        self.saved.phase = phase.into();
+        self.saved.pending = id.map(str::to_owned);
+        let next = self.workspace.commit(
+            self.revision,
+            vec![Change::put(KEY, serde_json::to_value(&self.saved)?)],
+        );
+        if next.is_err() {
+            self.blocked = true
+        }
+        self.revision = next?;
+        (self.observer)(phase);
+        Ok(())
+    }
+    fn validate_current(&self) -> Result<()> {
+        let current = Inventory::load(&self.inventory.root)?;
+        current.verify_lock()?;
+        ensure!(
+            current.digest == self.inventory.digest,
+            "manifest drift requires review"
+        );
+        Ok(())
+    }
+    fn acquire(&self, id: &str, offline: bool) -> Result<lasso_catalog::Receipt> {
+        let m = self.inventory.services.get(id).context("unknown service")?;
+        let selection = catalog(resolve(m, &Host::current()))?;
+        let cache = directory(&self.base, "artifacts")?;
+        catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
+    }
+    fn install(&mut self, id: &str, offline: bool) -> Result<V> {
+        ensure!(!self.running(id), "stop before installation");
+        self.validate_current()?;
+        let receipt = self.acquire(id, offline)?;
+        self.saved
+            .selections
+            .insert(id.into(), selection_id(&self.inventory.services[id])?);
+        self.saved
+            .installed
+            .insert(id.into(), receipt.sha256.clone());
+        self.persist("installed", Some(id))?;
+        Ok(
+            json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
+        )
+    }
+    /// Only a new version or release selection for the same stopped service
+    /// can be admitted here. Changes to policy or the graph need a fresh owner.
+    fn update(&mut self, id: &str, offline: bool) -> Result<V> {
+        ensure!(
+            !self.running(id) && !self.retry.contains_key(id) && !self.saved.desired.contains(id),
+            "stop before updating"
+        );
+        let next = Inventory::load(&self.inventory.root)?;
+        next.verify_lock()?;
+        ensure!(
+            next.services.len() == self.inventory.services.len()
+                && self
+                    .inventory
+                    .services
+                    .iter()
+                    .all(|(k, v)| k == id || next.services.get(k) == Some(v)),
+            "unrelated catalog change"
+        );
+        let old = &self.inventory.services[id];
+        let m = next.services.get(id).context("removed service")?;
+        let stable = |m: &V| {
+            let mut value = m.clone();
+            if let Some(o) = value.as_object_mut() {
+                o.remove("version");
+                o.remove("artifact");
+            }
+            value
+        };
+        ensure!(
+            old["artifact"].is_object()
+                && stable(m) == stable(old)
+                && m["artifact"]["source"]["repo"] == old["artifact"]["source"]["repo"],
+            "update changed service authority"
+        );
+        let selection = catalog(resolve(m, &Host::current()))?;
+        let cache = directory(&self.base, "artifacts")?;
+        let receipt = catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))?;
+        ensure!(
+            next.digest == Inventory::load(&self.inventory.root)?.digest,
+            "catalog changed during acquisition"
+        );
+        next.verify_lock()?;
+        self.saved.selections.insert(id.into(), selection_id(m)?);
+        self.saved
+            .installed
+            .insert(id.into(), receipt.sha256.clone());
+        self.saved.digest = next.digest.clone();
+        self.inventory = next;
+        self.persist("updated", Some(id))?;
+        Ok(
+            json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
+        )
+    }
+    fn command(&self, id: &str) -> Result<(PathBuf, Vec<String>)> {
+        let m = &self.inventory.services[id];
+        if m.get("artifact").is_some() {
+            let expected = self
+                .saved
+                .installed
+                .get(id)
+                .context("explicit installation required")?;
+            let receipt = self.acquire(id, true)?;
+            ensure!(*expected == receipt.sha256, "installed digest changed");
+            return Ok((receipt.command, receipt.args));
+        }
+        let exe = m["executable"].as_str().context("missing executable")?;
+        let path = PathBuf::from(exe);
+        let program = if path.is_absolute() {
+            path
+        } else {
+            let mut p = self.inventory.root.join(id);
+            for segment in exe.strip_prefix("./").unwrap_or(exe).split('/') {
+                part(segment)?;
+                p.push(segment);
+                ensure!(
+                    !fs::symlink_metadata(&p)?.file_type().is_symlink(),
+                    "redirected program"
+                )
+            }
+            p
+        };
+        plain(&program, false)?;
+        let args = match m.get("args") {
+            None => vec![],
+            Some(a) => serde_json::from_value(a.clone())?,
+        };
+        Ok((program, args))
+    }
+    fn config_for_run(&self, id: &str) -> Result<Config> {
+        let key = self
+            .saved
+            .data_paths
+            .get(id)
+            .unwrap_or(&self.inventory.digest);
+        part(key)?;
+        let cwd = self.base.join("run").join(id).join(key);
+        Config::with_root(&self.inventory.services[id], Some(&cwd))
+    }
+    fn launch(&mut self, id: &str) -> Result<()> {
+        if self.running(id) {
+            return Ok(());
+        }
+        self.persist("preflight_reconciliation", Some(id))?;
+        let cfg = self.config_for_run(id)?;
+        validate_policy(&self.inventory.services[id])?;
+        let (program, args) = self.command(id)?;
+        let held: Vec<_> = cfg
+            .ports
+            .iter()
+            .map(TcpListener::bind)
+            .collect::<std::io::Result<_>>()?;
+        self.persist("allocation_reserved", Some(id))?;
+        let service = directory(&directory(&self.base, "run")?, id)?;
+        let key = self
+            .saved
+            .data_paths
+            .entry(id.to_owned())
+            .or_insert_with(|| self.inventory.digest.clone());
+        part(key)?;
+        let cwd = service.join(key);
+        if !cwd.try_exists()? {
+            let stage = tempfile::tempdir_in(&service)?;
+            cfg.materialize(stage.path())?;
+            fs::rename(stage.path(), &cwd)?;
+        }
+        plain(&cwd, true)?;
+        cfg.verify(&cwd)?;
+        for name in ["data", ".state"] {
+            let path = cwd.join(name);
+            match fs::create_dir(&path) {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(e) => return Err(e.into()),
+            }
+            plain(&path, true)?;
+        }
+        let spec = LaunchSpec {
+            program,
+            args: cfg.args(&args)?,
+            cwd,
+            env: cfg.env.clone(),
+            ports: cfg.ports.clone(),
+            health: None,
+            log_capacity: 16384,
+            startup_timeout_ms: 5000,
+            lease_path: Some(service.join("custody.lock")),
+        };
+        self.persist("configuration_materialized", Some(id))?;
+        drop(held);
+        let mut process = OwnedService::start(&self.custodian, spec)?;
+        self.persist("process_spawned", Some(id))?;
+        self.saved.owners.insert(id.into(), process.status()?.pid);
+        self.persist("ownership_persisted", Some(id))?;
+        let end = Instant::now() + Duration::from_secs(6);
+        loop {
+            ensure!(process.status()?.running, "early service exit");
+            if cfg.checks.iter().all(|c| c.check_until(end)) && Instant::now() < end {
+                break;
+            }
+            ensure!(Instant::now() < end, "health deadline");
+            thread::sleep(Duration::from_millis(40))
+        }
+        self.persist("owned_readiness_proven", Some(id))?;
+        self.retry.remove(id);
+        let launches = self.saved.launches.entry(id.into()).or_default();
+        *launches = launches
+            .checked_add(1)
+            .context("launch counter exhausted")?;
+        self.live.insert(
+            id.into(),
+            Running {
+                process,
+                config: cfg,
+                since: Instant::now(),
+                failures: 0,
+                probe_at: Instant::now()
+                    + Duration::from_secs(
+                        self.inventory.services[id]["monitoring"]["startupGraceSeconds"]
+                            .as_u64()
+                            .unwrap_or(0),
+                    ),
+            },
+        );
+        Ok(())
+    }
+    fn start(&mut self, id: &str) -> Result<()> {
+        self.validate_current()?;
+        let plan = self.inventory.order(id)?;
+        // Check every target before any dependency gets a process or files.
+        for key in &plan {
+            validate_policy(&self.inventory.services[key])?;
+            self.config_for_run(key)?;
+        }
+        let mut started = Vec::<String>::new();
+        for key in plan {
+            if self.running(&key) {
+                continue;
+            }
+            if let Err(failure) = self.launch(&key) {
+                for other in started.iter().rev() {
+                    self.terminate(other)?;
+                }
+                self.persist("rolled_back", Some(id))?;
+                return Err(failure);
+            }
+            started.push(key);
+        }
+        for key in self.inventory.order(id)? {
+            self.saved.suspended.remove(&key);
+        }
+        self.saved.desired.insert(id.into());
+        self.persist("generation_committed", None)
+    }
+    fn terminate(&mut self, id: &str) -> Result<()> {
+        if let Some(r) = self.live.get_mut(id) {
+            r.process.stop()?;
+        }
+        self.saved.owners.remove(id);
+        self.live.remove(id);
+        self.retry.remove(id);
+        Ok(())
+    }
+    fn stop(&mut self, id: &str) -> Result<()> {
+        let mut required = BTreeSet::new();
+        for desired in &self.saved.desired {
+            if desired != id {
+                required.extend(self.inventory.order(desired)?);
+            }
+        }
+        ensure!(!required.contains(id), "required by running service");
+        self.saved.desired.remove(id);
+        self.persist("stopping", Some(id))?;
+        for key in self.order.clone().into_iter().rev() {
+            if !required.contains(&key) {
+                self.terminate(&key)?;
+            }
+        }
+        self.persist("generation_committed", None)
+    }
+    pub fn shutdown(&mut self) -> Result<()> {
+        self.saved.desired.clear();
+        self.persist("stopping", None)?;
+        for key in self.order.clone().into_iter().rev() {
+            self.terminate(&key)?;
+        }
+        self.persist("stopped", None)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Request {
+    pub action: String,
+    pub service_id: Option<String>,
+    pub generation: Option<u64>,
+    #[serde(default)]
+    pub offline: bool,
+}
+impl Runtime {
+    fn status(&mut self, id: &str) -> Result<V> {
+        let installed = self.inventory.services[id].get("artifact").is_none()
+            || self.saved.installed.contains_key(id);
+        let configured = self
+            .base
+            .join("run")
+            .join(id)
+            .join(
+                self.saved
+                    .data_paths
+                    .get(id)
+                    .unwrap_or(&self.inventory.digest),
+            )
+            .is_dir();
+        let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
+        let Some(r) = self.live.get_mut(id) else {
+            return Ok(
+                json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"running":false,"healthy":false,"retryPending":self.retry.contains_key(id)}),
+            );
+        };
+        let s = r.process.status()?;
+        Ok(
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.checks.iter().all(|c|c.check()),"exitCode":s.exit_code}),
+        )
+    }
+    /// Reserve a request before process effects. A lost response never grants
+    /// permission to repeat an ambiguous effect after recovery.
+    pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+        ensure!(
+            !self.blocked && request.generation == Some(self.revision),
+            "stale generation"
+        );
+        ensure!(
+            key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "expected scoped operation digest"
+        );
+        let action = request.action.clone();
+        ensure!(
+            matches!(
+                action.as_str(),
+                "start" | "stop" | "restart" | "install" | "update"
+            ),
+            "unsupported effect"
+        );
+        let id = request.service_id.clone().context("service id")?;
+        ensure!(self.inventory.services.contains_key(&id), "unknown service");
+        if let Some(r) = self.saved.receipts.get(key) {
+            ensure!(
+                r.service == id && r.action == action && r.digest == self.inventory.digest,
+                "operation conflict"
+            );
+            return match &r.outcome {
+                Some(result) if result != "failed" => Ok(serde_json::from_str(result)?),
+                Some(_) => bail!("previously rejected operation"),
+                None => bail!("operation pending reconciliation"),
+            };
+        }
+        ensure!(
+            self.saved.receipts.len() < 128,
+            "operation ledger full, archival required"
+        );
+        self.saved.receipts.insert(
+            key.into(),
+            Receipt {
+                service: id.clone(),
+                action: action.clone(),
+                digest: self.inventory.digest.clone(),
+                outcome: None,
+            },
+        );
+        self.persist("operation_reserved", Some(&id))?;
+        request.generation = Some(self.revision);
+        let result = self.dispatch(request);
+        let receipt = self.saved.receipts.get_mut(key).unwrap();
+        receipt.digest = self.inventory.digest.clone();
+        receipt.outcome = Some(match &result {
+            Ok(v) => serde_json::to_string(v)?,
+            Err(_) => "failed".into(),
+        });
+        self.record_effect(&id, &action, key, result.is_ok())?;
+        result
+    }
+    pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
+        ensure!(
+            self.inventory.services.contains_key(id)
+                && matches!(action, "start" | "stop" | "restart" | "install" | "update")
+                && key.len() <= 64
+                && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid audit fields"
+        );
+        if self.saved.audit.len() >= 128 {
+            self.saved.audit.pop_front();
+        }
+        self.saved.audit.push_back(json!({"at":chrono::Utc::now().to_rfc3339(),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision}));
+        self.persist("operation_recorded", Some(id))
+    }
+    pub fn audit(&self) -> &std::collections::VecDeque<V> {
+        &self.saved.audit
+    }
+    /// Only the supervisor may consume this snapshot. Project and redact before transport.
+    pub fn private_output(&mut self, id: &str) -> Result<lasso_process::Snapshot> {
+        Ok(self
+            .live
+            .get_mut(id)
+            .context("no active process")?
+            .process
+            .status()?)
+    }
+    pub fn physical_root(&self) -> &Path {
+        &self.physical_root
+    }
+    pub fn workspace_root(&self) -> &Path {
+        &self.workspace_root
+    }
+    pub fn dispatch(&mut self, request: Request) -> Result<V> {
+        let id = request.service_id.as_deref().unwrap_or("");
+        if request.action == "list" {
+            let rows = self
+                .order
+                .clone()
+                .iter()
+                .map(|id| self.status(id))
+                .collect::<Result<Vec<_>>>()?;
+            return Ok(json!(rows));
+        }
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
+        match request.action.as_str() {
+            "status" | "health" => return self.status(id),
+            "logs" => {
+                let s = self.private_output(id)?;
+                // Raw output is private to the local owner pipe. It must never be forwarded as API output.
+                return Ok(
+                    json!({"stdout":String::from_utf8_lossy(&s.stdout),"stderr":String::from_utf8_lossy(&s.stderr),"stdoutDropped":s.stdout_dropped,"stderrDropped":s.stderr_dropped}),
+                );
+            }
+            _ => (),
+        }
+        ensure!(
+            !self.blocked && request.generation == Some(self.revision),
+            "stale generation or unavailable owner"
+        );
+        match request.action.as_str() {
+            "install" => return self.install(id, request.offline),
+            "update" => return self.update(id, request.offline),
+            "start" => {
+                self.saved.attempts.remove(id);
+                self.start(id)?;
+            }
+            "stop" => self.stop(id)?,
+            "restart" => {
+                self.validate_current()?;
+                ensure!(
+                    self.saved.desired.contains(id),
+                    "restart requires desired service"
+                );
+                self.persist("restarting", Some(id))?;
+                self.terminate(id)?;
+                self.saved.attempts.remove(id);
+                self.start(id)?;
+            }
+            _ => bail!("unsupported action"),
+        }
+        self.status(id)
+    }
+    pub fn tick(&mut self) -> Result<()> {
+        ensure!(!self.blocked, "lost custody");
+        for id in self.order.clone() {
+            if let Some(r) = self.live.get_mut(&id) {
+                let s = match r.process.status() {
+                    Ok(s) => s,
+                    Err(e) => {
+                        self.blocked = true;
+                        return Err(e.into());
+                    }
+                };
+                let policy = &self.inventory.services[&id]["restartPolicy"];
+                let monitoring = &self.inventory.services[&id]["monitoring"];
+                if s.running {
+                    if policy["enabled"] != true
+                        || policy["onUnhealthy"] != true
+                        || monitoring["enabled"] != true
+                        || Instant::now() < r.probe_at
+                    {
+                        continue;
+                    }
+                    r.probe_at = Instant::now()
+                        + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
+                    if r.config.checks.iter().all(|c| c.check()) {
+                        r.failures = 0;
+                        continue;
+                    }
+                    r.failures += 1;
+                    if r.failures < monitoring["unhealthyThreshold"].as_u64().unwrap_or(1) {
+                        continue;
+                    }
+                }
+                let restart = policy["enabled"] == true
+                    && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
+                self.terminate(&id)?;
+                if restart {
+                    self.schedule(&id)?
+                } else {
+                    self.saved.suspended.insert(id.clone());
+                    self.persist("exited", Some(&id))?;
+                }
+            } else if self
+                .retry
+                .get(&id)
+                .is_some_and(|deadline| Instant::now() >= *deadline)
+            {
+                self.retry.remove(&id);
+                self.validate_current()?;
+                let dependencies = self.inventory.order(&id)?;
+                if dependencies
+                    .iter()
+                    .any(|key| key != &id && !self.running(key))
+                    || self.launch(&id).is_err()
+                {
+                    self.schedule(&id)?;
+                } else {
+                    self.persist("generation_committed", None)?
+                }
+            }
+        }
+        Ok(())
+    }
+    fn schedule(&mut self, id: &str) -> Result<()> {
+        let count = self.saved.attempts.entry(id.to_owned()).or_default();
+        let policy = &self.inventory.services[id]["restartPolicy"];
+        if u64::from(*count) >= policy["maxAttempts"].as_u64().unwrap_or(3) {
+            self.saved.suspended.insert(id.into());
+            return self.persist("retries_exhausted", Some(id));
+        }
+        let delay = Duration::from_secs(policy["backoffSeconds"].as_u64().unwrap_or(5));
+        *count += 1;
+        self.retry.insert(id.into(), Instant::now() + delay);
+        self.persist("retry_pending", Some(id))
+    }
+}
+
+// A stale PID is diagnostic data only. The durable lock marker is cleared
+// by the old custodian after teardown. Never kill or adopt based on the PID.
+fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
+    let run = directory(base, "run")?;
+    for id in owners.keys() {
+        part(id)?;
+        plain(&run.join(id), true)?;
+        plain(&run.join(id).join("custody.lock"), false)?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(6);
+    for e in fs::read_dir(run)? {
+        let service = e?.path();
+        plain(&service, true)?;
+        let lock = service.join("custody.lock");
+        match fs::symlink_metadata(&lock) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+            Ok(_) => plain(&lock, false)?,
+        }
+        let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(20))
+                }
+                Err(e) => bail!("custody not released: {e}"),
+            }
+        }
+        ensure!(
+            file.metadata()?.len() == 0,
+            "unconfirmed previous service tree teardown"
+        );
+    }
+    Ok(())
+}
+fn validate_policy(v: &V) -> Result<()> {
+    for field in [
+        "broker",
+        "isolation",
+        "execservice",
+        "execconfig",
+        "requires",
+        "portmapping",
+        "hooks",
+        "doctor",
+        "setup",
+        "commandline",
+        "outputvarregex",
+        "terminal",
+        "stdin",
+        "healthcheck",
+        "globalenv",
+    ] {
+        ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
+    }
+    ensure!(
+        v.get("enabled").is_none_or(|flag| flag == true),
+        "invalid launch eligibility"
+    );
+
+    for (name, flags, fields) in [
+        (
+            "restartPolicy",
+            &["enabled", "onCrash", "onUnhealthy"][..],
+            &[("maxAttempts", 0), ("backoffSeconds", 0)][..],
+        ),
+        (
+            "monitoring",
+            &["enabled"][..],
+            &[
+                ("intervalSeconds", 1),
+                ("unhealthyThreshold", 1),
+                ("startupGraceSeconds", 0),
+            ][..],
+        ),
+    ] {
+        if let Some(p) = v.get(name) {
+            ensure!(p.is_object(), "invalid policy");
+            for flag in flags {
+                ensure!(p.get(flag).is_none_or(V::is_boolean), "invalid policy flag")
+            }
+            for (key, min) in fields {
+                if let Some(number) = p.get(key) {
+                    ensure!(
+                        number
+                            .as_u64()
+                            .is_some_and(|n| (*min..=u32::MAX as u64).contains(&n)),
+                        "invalid policy limit"
+                    )
+                }
+            }
+        }
+    }
+    Ok(())
+}
