@@ -40,3 +40,17 @@ previous verified binary if current automatic policy permits that version.
 An explicit pause, ownership change, pin or closed window prevents this
 automatic switch. The counter survives reopening. The recovery path retains
 the channel sequence floor and quarantines the unstable content.
+
+## Retained versions
+
+Before staging a newer offer, the updater checks its private ownership
+journal. It protects active, previous and trial executables. It removes a
+retired file only when the recorded path and digest still match. Untracked
+files and changed or redirected entries stay in place. Locked entries are
+retried on later staging attempts. At eight recorded versions the updater
+refuses further staging if it cannot free space safely. This bounds managed
+versions, not the size of unrelated files in the installation directory.
+
+The updater records its private incoming name before writing any download
+bytes. A subsequent open can reconcile interrupted staging without guessing
+which temporary files belong to the updater.

@@ -553,3 +553,5 @@ fn post_commit(remove_prior: bool) {
     assert!(up.inspect(&next).is_err());
     assert!(up.inspect(&original).is_err());
 }
+#[path = "trial/retention.rs"]
+mod retention;
