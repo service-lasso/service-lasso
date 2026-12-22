@@ -395,3 +395,23 @@ fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
     );
     assert_eq!(fs::read_to_string(data).unwrap(), "retained");
 }
+
+#[test]
+fn operator_state_shares_lease_and_survives_reopen() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    assert!(rt.operations().unwrap().is_none());
+    let previous = rt.revision();
+    let accepted = json!({"operations":[]});
+    rt.commit_operations(previous, accepted.clone()).unwrap();
+    assert!(rt.commit_operations(previous, json!({})).is_err());
+    assert!(
+        rt.commit_operations(rt.revision(), json!({"bad":"x".repeat(256*1024)}))
+            .is_err()
+    );
+    assert!(s.open().is_err());
+    call(&mut rt, "start", "db").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    assert_eq!(s.open().unwrap().operations().unwrap(), Some(accepted));
+}

@@ -194,6 +194,30 @@ impl Runtime {
     pub fn revision(&self) -> u64 {
         self.revision
     }
+    /// Operator operations share the supervisor lease and generation. No client
+    /// controls record names or receives a general workspace write primitive.
+    pub fn operations(&self) -> Result<Option<V>> {
+        ensure!(!self.blocked, "reopen required");
+        Ok(self.workspace.read("operator-operations-v1")?)
+    }
+    pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision,
+            "stale operator generation"
+        );
+        ensure!(
+            value.is_object() && serde_json::to_vec(&value)?.len() <= 256 * 1024,
+            "invalid operation state"
+        );
+        let next = self
+            .workspace
+            .commit(expected, vec![Change::put("operator-operations-v1", value)]);
+        if next.is_err() {
+            self.blocked = true;
+        }
+        self.revision = next?;
+        Ok(())
+    }
     pub fn running(&self, id: &str) -> bool {
         self.live.contains_key(id)
     }
