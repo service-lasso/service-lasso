@@ -1,5 +1,10 @@
 # Backlog
 
+- #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
+- #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
+- #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
+- #2197 · SPEC-2194 R3 · Real terminal reconnection and freshness proof.
+
 - #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
 - #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
