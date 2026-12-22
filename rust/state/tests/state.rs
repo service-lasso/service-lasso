@@ -30,7 +30,7 @@ fn write(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io:
     #[cfg(windows)]
     {
         let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
-            "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $acl=Get-Acl -LiteralPath $env:LASSO_FIXTURE_FILE; $acl.SetOwner($sid); Set-Acl -LiteralPath $env:LASSO_FIXTURE_FILE -AclObject $acl"])
+            "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $file=[System.IO.FileInfo]::new($env:LASSO_FIXTURE_FILE); $acl=$file.GetAccessControl(); $acl.SetOwner($sid); $file.SetAccessControl($acl)"])
             .env("LASSO_FIXTURE_FILE",path.as_ref()).output()?;
         if !setup.status.success() {
             return Err(std::io::Error::other(
@@ -360,7 +360,7 @@ fn private_creation_is_exclusive_and_never_adopts_existing_roots() {
 fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
     let root = temp();
     let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
-        "$ErrorActionPreference='Stop'; $acl=Get-Acl -LiteralPath $env:LASSO_FIXTURE_ROOT; $everyone=New-Object System.Security.Principal.SecurityIdentifier 'S-1-1-0'; $rule=New-Object System.Security.AccessControl.FileSystemAccessRule($everyone,'FullControl','Allow'); $acl.AddAccessRule($rule); Set-Acl -LiteralPath $env:LASSO_FIXTURE_ROOT -AclObject $acl"])
+        "$ErrorActionPreference='Stop'; $dir=[System.IO.DirectoryInfo]::new($env:LASSO_FIXTURE_ROOT); $acl=$dir.GetAccessControl(); $everyone=[System.Security.Principal.SecurityIdentifier]::new('S-1-1-0'); $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($everyone,'FullControl','Allow'); $acl.AddAccessRule($rule); $dir.SetAccessControl($acl)"])
         .env("LASSO_FIXTURE_ROOT",root.path()).output().unwrap();
     assert!(
         setup.status.success(),

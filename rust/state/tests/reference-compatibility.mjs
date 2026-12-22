@@ -37,7 +37,7 @@ for (const version of [1, 2]) {
       // Prepare only these disposable fixture documents with the current user
       // owner; production's strict owner/ACL guard remains unchanged.
       const setup = spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
-        '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; Get-ChildItem -LiteralPath $env:LASSO_REFERENCE_ROOT -Recurse | ForEach-Object { $acl=Get-Acl -LiteralPath $_.FullName; $acl.SetOwner($sid); Set-Acl -LiteralPath $_.FullName -AclObject $acl }'],
+        '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; foreach ($entry in [System.IO.Directory]::GetFileSystemEntries($env:LASSO_REFERENCE_ROOT,"*",[System.IO.SearchOption]::AllDirectories)) { if ([System.IO.Directory]::Exists($entry)) { $object=[System.IO.DirectoryInfo]::new($entry) } else { $object=[System.IO.FileInfo]::new($entry) }; $acl=$object.GetAccessControl(); $acl.SetOwner($sid); $object.SetAccessControl($acl) }'],
         { encoding: 'utf8', timeout: 30_000, env: { ...process.env, LASSO_REFERENCE_ROOT: root } });
       assert.equal(setup.status, 0, setup.stderr);
     }
