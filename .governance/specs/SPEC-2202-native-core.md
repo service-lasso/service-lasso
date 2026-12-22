@@ -1,0 +1,117 @@
+# SPEC-2202 · Native Service Lasso migration
+
+Active · Development · 23 December 2026 · #2202 · reference d4d02cef
+
+## R0 · Approved architecture and evidence (#2202)
+
+The owner approved the independent supervisor, replaceable Rust Core and
+native updater after reviewing the split and its trade-offs. Extend the
+SPEC-2185 and SPEC-2194 pilots through separate opt-in native paths. Keep
+their fixture contracts usable. No release, live workspace handover or
+default switch is implied by a development merge.
+
+One unprivileged supervisor owns each workspace lease, service handles,
+reservations and active generation. Only the authorized generation may commit
+mutations. Core owns policy and API behavior. Neither component requires
+JavaScript. Keep embedded Node consumers supported separately. A combined
+process would lose handle custody when the API exits. The separate processes
+require authenticated private channels, fencing and explicit fail-closed
+recovery. The local test driver never grants remote process authority.
+
+Use separate locked Rust library manifests for independent changes. Exercise
+Linux and Windows natively. Record macOS evidence separately. Use only
+isolated temporary workspaces, synthetic credentials and owned processes in
+development. Fail visibly on unsupported inputs, preserve unrelated files
+and never claim compatibility solely from compilation, fixtures or mocks.
+Each workstream requires independent review, normal develop checks and
+integrated replay. Record gaps and keep the parent open until resolved.
+
+## R1 · Workspace custody and state (#2203)
+
+Implement lasso-state in rust/state. Provide a nonblocking exclusive OS lease
+for a caller-selected workspace, durable monotonically increasing generations,
+expected revision checks and atomic journaled native writes. Validate owner,
+identity, sizes, schema versions, duplicate keys, containment and redirected
+paths before use. A second writer and stale operations must fail. Reopen
+after interruption at each commit step and recover deterministically or
+block. Preserve prior accepted writes. Prove the lease releases on process
+death and cover stale metadata, corruption and missing files.
+
+Read and validate existing TypeScript ownership, generation, instance,
+startup and endpoint records without adopting PIDs or rewriting originals.
+Preserve custom roots. Test existing-format fixtures against reference
+readers. Keep native changes isolated until migration and restore tests
+prove compatibility. R4 must reconcile both runtime ownership models before
+admitting writes to a migrated workspace.
+
+## R2 · Catalog and acquisition (#2204)
+
+Implement lasso-catalog in rust/catalog. Honor SPEC-2177/2178/2179 and
+existing service manifest, host and pin semantics. Separate browsing from
+installation authority. Select exact architecture, permitted legacy OS or
+default only as defined by the existing selector. No architecture guessing,
+bundling or acquisition at application startup. Acquire only requested,
+approved artifacts. Use bounded downloads, secure transport and redirect
+policy, verify pins before extraction, validate members, paths, file types
+and expanded sizes, stage privately and publish atomically with a receipt.
+Revalidate on reuse. Preserve working installations on failure. Exercise
+real manifests and cold, warm, offline, wrong-host, invalid archive,
+interruption, corruption and failed-replacement paths. Use local disposable
+fixtures for fault injection. No general remote command endpoint.
+
+## R3 · Native service custody (#2205)
+
+Implement lasso-process in rust/process. Only explicit trusted launch specs
+from policy may supply executable, argv, cwd and environment. Bound health
+waits, output buffering and shutdown. Own direct processes and descendants
+through OS facilities, including Windows jobs and appropriate Unix tree
+custody. Reject collisions and unproven termination authority. Distinguish
+parent death from engine replacement. Prove real child and descendant
+cleanup, inherited output, health failure, restart, port conflicts, unrelated
+process safety and abrupt owner exit or explicit safe recovery. Document
+platform limits. Never kill by bare persisted PID. R4 owns cross-restart
+reconciliation, restart policy and generation checks.
+
+## R4 · Integrated native runtime (#2206)
+
+Connect R1–R3 to the Rust planner and supervisor. Preserve service roots,
+manifest and lockfile behavior, config materialization and dependency order.
+Provide start, stop, restart, status, logs, health, retry policy and service
+updates. Persist startup transitions through reconciliation, allocation,
+configuration, spawn, ownership persistence, readiness and generation commit.
+Reconcile after supervisor death before mutations. Test crash points, port
+release, idempotency, simultaneous requests, lost ownership and full teardown
+with a real disposable stack. Require correct operation with Node absent.
+
+## R5 · Client and authorization parity (#2207)
+
+Inventory reference routes including aliases and dynamic dispatch, CLI,
+operator/v2, streams, MCP, SDK and client-visible errors. Compare by journey.
+Preserve authentication, permissions, confirmations, Broker custody, audit,
+durable idempotency, cancellation, scheduling, workflows and redaction.
+Port actual reads and mutations and verify unchanged Admin, CLI, TUI and
+MCP clients against real native endpoints, including denials. Preserve
+existing Node object semantics in the separate embedding path pending
+explicit versioned migration. No JS fallback inside native mode.
+
+## R6 · Native delivery and self-update (#2208)
+
+Separate service catalog pins from Core signing authority. Require signed
+fresh channel metadata, exact host, provenance, compatible schemas and
+verified bytes. Provide versioned staging, notify by default, explicit opt-in
+automatic activation, pause, pins and maintenance windows. Respect package
+manager ownership. Journal trial, drain, switch, validate, commit or revert.
+Quarantine failures. Keep an offline known-good version. Test interrupted
+downloads, revoked or stale metadata, post-readiness death, power loss,
+locked files, incompatible state and failed restoration. Never overwrite
+accepted state with an older backup. Use isolated test signing identities.
+
+## R7 · Adoption decision (#2209)
+
+Qualify the integrated native installation without Node or build tools.
+Capture compatibility, performance, sustained load and recovery evidence by
+host. Exercise reversible handover on disposable copies with verified backups,
+an explicit stop of the old owner, exclusive new custody and rollback to
+the previous owner. No two writers. Preserve TypeScript recovery until
+explicit retirement. Publication, default selection, production handover,
+and GA remain owner decisions under the release overlay.
