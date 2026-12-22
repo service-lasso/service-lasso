@@ -1,0 +1,117 @@
+//! Owned disposable acceptance fixture; never selects workspace services.
+use lasso_process::{LaunchSpec, OwnedService};
+use std::{
+    collections::BTreeMap,
+    io::{Read, Write},
+    net::TcpListener,
+    path::PathBuf,
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
+fn sleep() {
+    loop {
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+#[allow(clippy::zombie_processes)] // Deliberate owned-tree/orphan fixtures; custodian reaps.
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("tree" | "tree-delayed") => {
+            if args[1] == "tree-delayed" {
+                thread::sleep(Duration::from_millis(250));
+            }
+            let child = Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(&args[2])
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            println!("child:{}", child.id());
+            sleep();
+        }
+        Some("leaf") => {
+            let listener = TcpListener::bind(&args[2]).unwrap();
+            println!("leaf:{}", std::process::id());
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.write_all(b"owned-health\n");
+            }
+        }
+        Some("health" | "health-late") => {
+            let listener = TcpListener::bind(&args[2]).unwrap();
+            println!("ready");
+            for mut stream in listener.incoming().flatten() {
+                if args[1] == "health-late" {
+                    thread::sleep(Duration::from_millis(35));
+                }
+                let _ = stream.write_all(b"owned-health\n");
+            }
+        }
+        Some("flood") => {
+            let bytes = [b'x'; 4096];
+            for _ in 0..512 {
+                std::io::stdout().write_all(&bytes).unwrap();
+                std::io::stderr().write_all(&bytes).unwrap();
+            }
+            sleep();
+        }
+        #[cfg(target_os = "linux")]
+        Some("custodian-crash") => {
+            // This fixture targets only its own dedicated creator, then exits.
+            unsafe { libc::kill(libc::getppid(), libc::SIGKILL) };
+            thread::sleep(Duration::from_millis(150));
+        }
+        Some("env") => {
+            println!(
+                "{}",
+                std::env::var("LASSO_PROCESS_TEST_SECRET").unwrap_or("absent".into())
+            );
+            sleep();
+        }
+        Some("exit") => std::process::exit(7),
+        Some("orphan") => {
+            Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(&args[2])
+                .spawn()
+                .unwrap();
+        }
+        Some("owner") => {
+            let spec = LaunchSpec {
+                program: std::env::current_exe().unwrap(),
+                lease_path: None,
+                args: vec!["tree".into(), args[3].clone()],
+                cwd: std::env::current_dir().unwrap(),
+                env: fixture_env(),
+                ports: vec![args[3].parse().unwrap()],
+                health: Some(lasso_process::TcpHealth {
+                    address: args[3].parse().unwrap(),
+                    expected: b"owned-health\n".to_vec(),
+                }),
+                log_capacity: 1024,
+                startup_timeout_ms: 2000,
+            };
+            let mut owner = OwnedService::start(&PathBuf::from(&args[2]), spec).unwrap();
+            println!("owner-ready:{}", owner.status().unwrap().pid);
+            std::io::stdout().flush().unwrap();
+            let mut b = [0; 1];
+            let _ = std::io::stdin().read(&mut b);
+            owner.stop().unwrap();
+        }
+        _ => sleep(),
+    }
+}
+
+fn fixture_env() -> BTreeMap<String, String> {
+    #[cfg(windows)]
+    {
+        let root =
+            std::env::var("SystemRoot").expect("Windows fixture requires explicit SystemRoot");
+        BTreeMap::from([("SystemRoot".into(), root)])
+    }
+    #[cfg(not(windows))]
+    {
+        BTreeMap::new()
+    }
+}
