@@ -1,0 +1,33 @@
+name: Rust process custody
+on:
+  pull_request:
+    branches: [develop]
+    paths: [rust/process/**, .github/workflows/rust-process.yml]
+  push:
+    branches: [develop]
+    paths: [rust/process/**, .github/workflows/rust-process.yml]
+permissions:
+  contents: read
+jobs:
+  custody:
+    name: Native process custody (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record native toolchain
+        run: |
+          rustc --version
+          cargo --version
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/process/Cargo.toml --check
+      - name: Prove real process custody and failure behavior
+        run: cargo test --locked --manifest-path rust/process/Cargo.toml -- --nocapture
+      - name: Lint process library and real fixtures
+        run: cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
