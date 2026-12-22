@@ -229,7 +229,8 @@ mod tests {
         let lock = r.path.join(STATE).join(LOCK);
         let saved = r.path.join(STATE).join("saved");
         fs::rename(&lock, &saved).unwrap();
-        fs::copy(&saved, &lock).unwrap();
+        // std reads share write/delete; avoid CopyFile platform sharing policy.
+        fs::write(&lock, fs::read(&saved).unwrap()).unwrap();
         assert!(r.release().is_err());
         assert_eq!(fs::read(&lock).unwrap(), fs::read(&saved).unwrap());
         fs::remove_file(&lock).unwrap();
