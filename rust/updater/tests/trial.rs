@@ -448,3 +448,50 @@ fn failed_initial_selection_leaves_no_candidate_running() {
     assert!(up.active().unwrap().is_none());
     assert!(up.inspect(&e).is_err());
 }
+
+#[test]
+fn inaccessible_candidate_and_interrupted_staging_leave_the_old_process_running() {
+    let f = Fixture::new();
+    let mut up = f.open();
+    let mut owner = Owner::default();
+    let data = good();
+    let baseline = f.sign(&f.release(1, &data));
+    let known = up.stage(&baseline, data.as_slice()).unwrap();
+    up.activate(&baseline, &Policy::default(), true, &mut owner)
+        .unwrap();
+    let pid = owner.child.as_ref().unwrap().id();
+    let candidate = bad();
+    let next = f.sign(&f.release(2, &candidate));
+    assert!(up.stage(&next, &candidate[..candidate.len() / 2]).is_err());
+    let path = up.stage(&next, candidate.as_slice()).unwrap();
+    // A real Windows sharing violation must be detected before drain.
+    #[cfg(windows)]
+    let held = {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(&path)
+            .unwrap()
+    };
+    #[cfg(unix)]
+    {
+        fs::rename(&path, path.with_extension("held")).unwrap();
+        fs::create_dir(&path).unwrap();
+    }
+    assert!(
+        up.activate(&next, &Policy::default(), true, &mut owner)
+            .is_err()
+    );
+    assert_eq!(up.active().unwrap(), Some(known));
+    assert_eq!(owner.child.as_ref().unwrap().id(), pid);
+    assert!(owner.child.as_mut().unwrap().try_wait().unwrap().is_none());
+    #[cfg(windows)]
+    drop(held);
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&path).unwrap();
+        fs::rename(path.with_extension("held"), &path).unwrap();
+    }
+    assert_eq!(up.stage(&next, candidate.as_slice()).unwrap(), path);
+}
