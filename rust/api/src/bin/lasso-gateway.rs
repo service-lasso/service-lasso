@@ -1,3 +1,5 @@
+#[path = "../management.rs"]
+mod management;
 #[path = "../operations.rs"]
 mod operations;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
@@ -145,6 +147,7 @@ struct Call {
 }
 #[derive(Clone)]
 struct App {
+    broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
     admin: [u8; 32],
     observer: [u8; 32],
@@ -266,6 +269,17 @@ async fn handler(
         return error(503, "busy");
     }
     match rx.await {
+        Ok((200, value))
+            if role == Role::Admin
+                && method == Method::GET
+                && lasso_api::management_read(&uri.to_string()) == Some("broker")
+                && value == json!({"managementRead":"broker"}) =>
+        {
+            match &app.broker {
+                Some(b) => b.read().await,
+                None => error(503, "broker_unavailable"),
+            }
+        }
         Ok((status, value)) => (
             StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             Json(value),
@@ -507,7 +521,22 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if let Some((id, action)) = lasso_api::operator::route(&q) {
+                    let reply = if let Some(read) = lasso_api::management_read(&q.target) {
+                        if q.role != Role::Admin
+                            || q.method != "GET"
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"managementRead":read})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if read == "registry" {
+                            management::registry(&rt)
+                                .map(|v| (200, v))
+                                .unwrap_or((503, json!({"error":"source_unavailable"})))
+                        } else {
+                            (200, d.result)
+                        }
+                    } else if let Some((id, action)) = lasso_api::operator::route(&q) {
                         if d.status == 200
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
@@ -564,6 +593,11 @@ async fn main() -> Result<()> {
         "audit requires a distinct identity"
     );
     ensure!(admin != observer, "roles require distinct credentials");
+    let reserved: Vec<_> = [Some(admin), Some(observer), audit, mcp]
+        .into_iter()
+        .flatten()
+        .collect();
+    let broker = management::Broker::enrolled(&reserved)?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
@@ -602,6 +636,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            broker,
             sender,
             admin,
             observer,

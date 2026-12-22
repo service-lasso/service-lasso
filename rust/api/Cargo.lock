@@ -645,6 +645,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "icu_locale"
+version = "2.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0493e48731671e9a251b8d5555e337c451088dfb08e179543e45bd28d6983d4d"
+dependencies = [
+ "icu_collections",
+ "icu_locale_core",
+ "icu_locale_data",
+ "icu_locale_fallback",
+ "icu_provider",
+ "tinystr",
+ "zerovec",
+]
+
+[[package]]
 name = "icu_locale_core"
 version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -657,6 +672,12 @@ dependencies = [
  "writeable",
  "zerovec",
 ]
+
+[[package]]
+name = "icu_locale_data"
+version = "2.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52956d2a1d20a9ce7777efbadbc199782dae77bac8638597fee58a4e50382f1d"
 
 [[package]]
 name = "icu_locale_fallback"
@@ -818,17 +839,31 @@ dependencies = [
  "chrono",
  "form_urlencoded",
  "getrandom 0.4.4",
+ "lasso-broker",
  "lasso-engine-prototype",
  "lasso-native",
  "lasso-operator-logs",
  "lasso-process",
  "lasso-state",
  "lasso-updater",
+ "lasso-workflows",
  "serde",
  "serde_json",
  "sha2",
  "subtle",
  "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "lasso-broker"
+version = "0.1.0"
+dependencies = [
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -925,6 +960,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "lasso-workflows"
+version = "0.1.0"
+dependencies = [
+ "icu_collator",
+ "icu_locale",
+ "ryu-js",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1316,6 +1363,12 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
+
+[[package]]
+name = "ryu-js"
+version = "1.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "serde"

@@ -74,3 +74,16 @@ credential redaction and searches the result. A service restart or changed
 window invalidates outstanding cursors. Dropped records set the truncation
 flag. Missing capture is reported as unavailable. No declared file source,
 historical run retrieval or live tail subscription is implied.
+
+Two additional owner-only reads are available. The workflow registry returns
+schedule identity, cron, full-definition checksum and step endpoints from
+the loaded manifest snapshot. Labels, source paths, parameters and conditions
+stay private. This reduced view cannot authorize execution. Manifest changes
+require reloading the supervisor.
+
+Local Broker status is disabled by default. Only for isolated development,
+provide both LASSO_BROKER_STATUS_TARGET (tcp:PORT, unix:ABSOLUTE_PATH or
+pipe:LOCAL_PIPE) and a distinct synthetic LASSO_BROKER_STATUS_TOKEN. The
+gateway limits concurrent status reads to four. The status projection omits
+key identifiers and all arbitrary payload fields. The selected endpoint
+must already be trusted by the supervisor owner. There is no general proxy.

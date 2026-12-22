@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+lasso-broker = {path="../broker"}
+lasso-workflows = {path="../workflows"}
 lasso-operator-logs = {path="../operator-logs"}
 form_urlencoded = "1"
 lasso-updater = {path="../updater"}

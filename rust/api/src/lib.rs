@@ -49,6 +49,14 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub fn management_read(target: &str) -> Option<&'static str> {
+    match target {
+        "/api/workflows/registry" => Some("registry"),
+        "/api/services/%40secretsbroker/lifecycle/status"
+        | "/api/services/@secretsbroker/lifecycle/status" => Some("broker"),
+        _ => None,
+    }
+}
 impl Query {
     fn response(&self, status: u16, result: V) -> Decision {
         Decision {
@@ -104,6 +112,12 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if let Some(read) = management_read(&self.target) {
+            if self.role != Role::Admin || self.method != "GET" {
+                return Ok(self.reject(403, "permission_denied"));
+            }
+            return Ok(self.response(200, json!({"managementRead":read})));
         }
         if let Some((id, action)) = operator::route(self) {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
