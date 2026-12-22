@@ -15,6 +15,39 @@ fn tool(name: &str) -> std::path::PathBuf {
         std::env::consts::EXE_SUFFIX
     ))
 }
+struct Owner {
+    child: std::process::Child,
+    root: Option<tempfile::TempDir>,
+}
+impl Owner {
+    fn close(&mut self) -> bool {
+        drop(self.child.stdin.take());
+        for _ in 0..500 {
+            match self.child.try_wait() {
+                Ok(Some(status)) => return status.success(),
+                Err(_) => return false,
+                _ => std::thread::sleep(Duration::from_millis(20)),
+            }
+        }
+        let _ = self.child.kill();
+        for _ in 0..100 {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20))
+        }
+        false
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        if !self.close()
+            && let Some(root) = self.root.take()
+        {
+            eprintln!("Unconfirmed shutdown, retained {:?}", root.keep());
+        }
+    }
+}
 #[test]
 fn native_gateway_ownership_authorization_and_replay() {
     let dir = tempfile::tempdir().unwrap();
@@ -30,7 +63,7 @@ fn native_gateway_ownership_authorization_and_replay() {
         .env("LASSO_OBSERVER_TOKEN", OBSERVER);
     #[cfg(windows)]
     cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
-    let mut child = cmd
+    let child = cmd
         .arg(root)
         .arg(services)
         .arg(tool("custodian"))
@@ -39,9 +72,24 @@ fn native_gateway_ownership_authorization_and_replay() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut events = BufReader::new(child.stdout.take().unwrap());
-    let mut line = String::new();
-    events.read_line(&mut line).unwrap();
+    let mut owner = Owner {
+        child,
+        root: Some(dir),
+    };
+    let output = owner.child.stdout.take().unwrap();
+    let (send, recv) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut events = BufReader::new(output);
+        loop {
+            let mut line = String::new();
+            if !matches!(events.by_ref().take(8192).read_line(&mut line), Ok(1..))
+                || send.send(line).is_err()
+            {
+                return;
+            }
+        }
+    });
+    let line = recv.recv_timeout(Duration::from_secs(15)).unwrap();
     let ready: Value = serde_json::from_str(&line).unwrap();
     let address = ready["api"]
         .as_str()
@@ -97,6 +145,43 @@ fn native_gateway_ownership_authorization_and_replay() {
     assert_eq!(request(restart, ADMIN, key, confirm, 200), result);
     request("/api/services/demo/stop", ADMIN, key, confirm, 409);
     request("/api/services/demo/stop", ADMIN, "", confirm, 200);
-    drop(child.stdin.take());
-    assert!(child.wait().unwrap().success());
+    let base = "/api/operator/v2/services/demo";
+    let grant = request(
+        &format!("{base}/lifecycle-availability"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    let rev = &grant["data"]["definitionRevision"];
+    let preview = format!("{base}/preview");
+    let execute = format!("{base}/execute");
+    let body=json!({"actionId":"service_start","definitionRevision":rev,"expectedRevision":rev,"input":{}}).to_string();
+    request(&preview, OBSERVER, "", &body, 403);
+    let plan = request(&preview, ADMIN, "", &body, 200)["data"].clone();
+    let mut submission = json!({"planId":plan["planId"],"confirmationId":plan["confirmation"]["id"],"confirmationResponse":"wrong","expectedRevision":rev,"idempotencyKey":"operator-test-request"});
+    request(&execute, ADMIN, "", &submission.to_string(), 409);
+    submission["confirmationResponse"] = plan["confirmation"]["phraseKey"].clone();
+    let submit = |s: &Value, status| {
+        request(&execute, ADMIN, "", &s.to_string(), status)["data"]["operation"].clone()
+    };
+    let operation = submit(&submission, 200);
+    assert_eq!(operation["status"], "succeeded");
+    assert_eq!(submit(&submission, 200), operation);
+    let path = format!(
+        "/api/operator/v2/operations/{}",
+        operation["operationId"].as_str().unwrap()
+    );
+    assert_eq!(
+        request(&path, ADMIN, "", "", 200)["data"]["operation"],
+        operation
+    );
+    assert_eq!(
+        request(&format!("{path}/cancel"), ADMIN, "", "{}", 200)["data"]["status"],
+        "too_late"
+    );
+    submission["idempotencyKey"] = json!("fresh-request");
+    submit(&submission, 409);
+    request("/api/services/demo/stop", ADMIN, "", confirm, 200);
+    assert!(owner.close());
 }

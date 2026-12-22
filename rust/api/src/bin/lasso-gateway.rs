@@ -1,4 +1,6 @@
-//! Stable local listener and workspace owner. Policy children receive only sanitized requests.
+#[path = "../operations.rs"]
+mod operations;
+// Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
 use anyhow::{Context, Result, ensure};
@@ -244,6 +246,34 @@ async fn handler(
         Err(_) => error(503, "unavailable"),
     }
 }
+// Free-form manifest labels may contain paths, terminal commands or
+// diagnostics. Keep an entire suspect field out of the worker and clients.
+fn display(value: &V, fallback: &str) -> String {
+    let text = value.as_str().unwrap_or(fallback);
+    let lower = text.to_ascii_lowercase();
+    if text.len() > 4096
+        || text
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        || [
+            "password",
+            "token",
+            "secret",
+            "api_key",
+            "api-key",
+            "apikey",
+            "authorization",
+            "bearer ",
+            "private key",
+            "://",
+        ]
+        .iter()
+        .any(|s| lower.contains(s))
+    {
+        return "[REDACTED]".into();
+    }
+    text.to_owned()
+}
 fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
@@ -259,7 +289,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
-            services.push(json!({"id":id,"name":m["name"],"description":m["description"].as_str().unwrap_or(""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":m["role"].as_str().unwrap_or("service"),"version":m["version"].as_str(),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
         }
     }
     Ok(Query {
@@ -320,6 +350,7 @@ fn actor(
     binding: String,
 ) -> Result<()> {
     let mut next = Instant::now();
+    let mut operations = operations::Operations::open(&mut rt)?;
     let mut fenced = false;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
@@ -387,7 +418,19 @@ fn actor(
         match engine.decide(&q) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let _ = call.reply.send(execute(&mut rt, d, call.key.as_deref())?);
+                    let reply = if let Some((id, action)) = lasso_api::operator::route(&q) {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"operatorRoute":action,"id":id})
+                        {
+                            operations.handle(&mut rt, &q, &id, action)?
+                        } else {
+                            (403, json!({"error":"operation_denied"}))
+                        }
+                    } else {
+                        execute(&mut rt, d, call.key.as_deref())?
+                    };
+                    let _ = call.reply.send(reply);
                 }
             }
             Err(_) => {
@@ -425,7 +468,16 @@ async fn main() -> Result<()> {
         let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
         let _ = shutdown.send(());
     });
-    let binding = args[0].canonicalize()?.to_string_lossy().into_owned();
+    let binding = format!(
+        "{:x}",
+        Sha256::digest(
+            [
+                args[0].canonicalize()?.as_os_str().as_encoded_bytes(),
+                &admin
+            ]
+            .concat()
+        )
+    );
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
         let rt = Runtime::open(&args[0], &args[1], &args[2])?;

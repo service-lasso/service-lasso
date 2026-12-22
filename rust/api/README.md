@@ -33,3 +33,12 @@ tests/client.mjs uses the unchanged MCP SDK. tests/recovery.py accepts --bin,
 --tui and optional --cli paths to installed executables and requires tmux.
 These test drivers remain outside the runtime. SPEC-2202 R5 also requires
 broader client, workflow, permission and Broker evidence before adoption.
+
+Operator lifecycle accepts admin preview and exact confirmation for start,
+stop and restart. Plans expire after two minutes and cannot cross a worker
+epoch or state revision. The owner saves an operation before dispatch and
+retains a fingerprint for replay. A supervisor crash with unresolved effects
+reports unknown_after_crash on reopen. These three synchronous actions cannot
+be cancelled once admitted. Their terminal cancel response is too_late.
+Other action bindings remain unavailable. The bounded operation ledger
+refuses new keys at capacity. No automatic archival is enabled.

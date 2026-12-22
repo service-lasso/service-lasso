@@ -18,7 +18,7 @@ const work=join(root,'work'), services=join(root,'services');
 await mkdir(work,{mode:0o700});
 await mkdir(join(services,'demo'),{recursive:true});
 await writeFile(join(services,'demo','service.json'), JSON.stringify({
-  id:'demo', name:'Demo', executable:join(bin,'lasso-process-fixture'),args:['sleep'],
+  id:'demo', name:'Demo '+root, description:work+' token='+sentinel, version:bin+'/fixture', executable:join(bin,'lasso-process-fixture'),args:['sleep'],
   env:{PRIVATE_VALUE:sentinel}
 }));
 const proc=spawn(join(bin,'lasso-gateway'),[work,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
@@ -51,7 +51,9 @@ try {
     assert.equal(JSON.parse(contents[0].text).services.length,1);
   }
   const requested=await client.readResource({uri:'servicelasso://services/demo'});
-  assert.equal(JSON.parse(requested.contents[0].text).service.lifecycle.running,false);
+  const service=JSON.parse(requested.contents[0].text).service;
+  assert.equal(service.lifecycle.running,false);
+  for(const field of ['name','description','version'])assert.equal(service[field],'[REDACTED]');
   console.log('PASS unchanged MCP SDK, 3 read tools, resource reads, denied mutation and redaction');
 } finally {
   await client.close();

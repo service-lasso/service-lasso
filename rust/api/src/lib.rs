@@ -1,5 +1,6 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
 mod mcp;
+pub mod operator;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,9 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if let Some((id, action)) = operator::route(self) {
+            return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
         }
         if self.method == "POST" {
             if self.role != Role::Admin {

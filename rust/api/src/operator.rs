@@ -1,0 +1,64 @@
+//! Only the supervisor consumes confirmations and writes operation receipts.
+//! Both sides classify the exact route before any effect can be committed.
+use crate::{Query, Role};
+use serde_json::{Value as V, json};
+
+pub const ACTIONS: [&str; 8] = [
+    "service_install",
+    "service_configure",
+    "service_start",
+    "service_stop",
+    "service_restart",
+    "update_check",
+    "update_download",
+    "service_reload",
+];
+pub fn verb(s: &str) -> Option<&str> {
+    s.strip_prefix("service_")
+        .filter(|a| matches!(*a, "start" | "stop" | "restart"))
+}
+pub fn route(q: &Query) -> Option<(String, &str)> {
+    if q.role != Role::Admin || q.target.contains('?') {
+        return None;
+    }
+    let tail = q.target.strip_prefix("/api/operator/v2/")?;
+    if let Some(op) = tail.strip_prefix("operations/") {
+        let (id, action) = op.split_once('/').unwrap_or((op, "read"));
+        if id.starts_with("mcp-operation-")
+            && id.len() == 46
+            && id[14..].bytes().all(|c| c.is_ascii_hexdigit())
+            && ((action == "read" && q.method == "GET" && op == id)
+                || (action == "cancel" && q.method == "POST"))
+        {
+            return Some((id.to_string(), action));
+        }
+        return None;
+    }
+    let (id, action) = tail.strip_prefix("services/")?.split_once('/')?;
+    let id = id.replace("%40", "@");
+    if !q.services.iter().any(|s| s["id"] == id) {
+        return None;
+    }
+    match (q.method.as_str(), action) {
+        ("GET", "lifecycle-availability") | ("POST", "preview" | "execute") => Some((id, action)),
+        _ => None,
+    }
+}
+pub fn available() -> V {
+    json!({"supported":true,"available":true,"reasonCode":null})
+}
+pub fn availability(q: &Query, id: &str) -> V {
+    let mut caps = vec![];
+    let mut bindings = vec![];
+    for action in ACTIONS {
+        let enabled = verb(action).is_some();
+        let state = if enabled {
+            available()
+        } else {
+            json!({"supported":true,"available":false,"reasonCode":"source_unavailable"})
+        };
+        caps.push(json!({"id":action,"availability":state,"requiredProfile":"operator","requiredScopes":["service-lasso:read","service-lasso:lifecycle:write"],"confirmationPolicy":"required","bindingRequirements":["definition_revision","runtime_generation","model_epoch"]}));
+        bindings.push(json!({"actionId":action,"availability":state,"expectedRevision":enabled.then_some(&q.digest)}));
+    }
+    json!({"serviceId":id,"definitionRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"capabilities":caps,"mutationBindings":bindings,"availability":available()})
+}
