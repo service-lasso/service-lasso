@@ -289,7 +289,29 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
+            let occupied = if call.role == Role::McpReader
+                && status["running"] != true
+                && ((call.body["method"] == "tools/call"
+                    && call.body["params"]["name"] == "service_lasso_dependency_status")
+                    || (call.body["method"] == "resources/read"
+                        && call.body["params"]["uri"]
+                            .as_str()
+                            .is_some_and(|s| s.ends_with("/dependencies"))))
+            {
+                m["ports"]
+                    .as_object()
+                    .into_iter()
+                    .flat_map(|o| o.values())
+                    .filter_map(V::as_u64)
+                    .filter(|v| (1..=65535).contains(v))
+                    .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port as u16)).is_err())
+            } else {
+                None
+            };
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            if let Some(port) = occupied {
+                services.last_mut().unwrap()["occupiedPort"] = json!(port);
+            }
         }
     }
     Ok(Query {

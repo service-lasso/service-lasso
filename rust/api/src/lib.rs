@@ -1,4 +1,5 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+mod dependencies;
 mod mcp;
 pub mod operator;
 use anyhow::{Context, Result, ensure};

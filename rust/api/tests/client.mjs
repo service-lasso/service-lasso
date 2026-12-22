@@ -35,7 +35,7 @@ try {
   assert.equal(denied.status,401);
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+token}}}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,3);
+  assert.equal(tools.length,4);
   for(const tool of tools){
     const result=await client.callTool({name:tool.name,arguments:tool.name.endsWith('get_service')?{serviceId:'demo'}:{}});
     assert.ok(!result.isError,tool.name);
@@ -48,13 +48,18 @@ try {
   const {resources}=await client.listResources();
   for(const {uri} of resources){
     const {contents}=await client.readResource({uri});
-    assert.equal(JSON.parse(contents[0].text).services.length,1);
+    const value=JSON.parse(contents[0].text);
+    assert.equal(value.services.length,1);
   }
+  const deps=await client.readResource({uri:'servicelasso://services/demo/dependencies'});
+  const diagnostics=JSON.parse(deps.contents[0].text);
+  assert.equal(diagnostics.summary.blockedServices,1);
+  assert.equal(diagnostics.services[0].blockingReason,'not_configured');
   const requested=await client.readResource({uri:'servicelasso://services/demo'});
   const service=JSON.parse(requested.contents[0].text).service;
   assert.equal(service.lifecycle.running,false);
   for(const field of ['name','description','version'])assert.equal(service[field],'[REDACTED]');
-  console.log('PASS unchanged MCP SDK, 3 read tools, resource reads, denied mutation and redaction');
+  console.log('PASS unchanged MCP SDK, 4 read tools, resource reads, denied mutation and redaction');
 } finally {
   await client.close();
   proc.stdin.end();

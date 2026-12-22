@@ -5,15 +5,21 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
-const TOOLS: [&str; 3] = [
+const TOOLS: [&str; 4] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
+    "service_lasso_dependency_status",
 ];
-const RESOURCES: [&str; 2] = ["servicelasso://services", "servicelasso://health"];
-const TEMPLATES: [&str; 2] = [
+const RESOURCES: [&str; 3] = [
+    "servicelasso://services",
+    "servicelasso://health",
+    "servicelasso://dependencies",
+];
+const TEMPLATES: [&str; 3] = [
     "servicelasso://services/{serviceId}",
     "servicelasso://services/{serviceId}/health",
+    "servicelasso://services/{serviceId}/dependencies",
 ];
 
 fn supported(group: &str, key: &str, names: &[&str]) -> V {
@@ -99,7 +105,9 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         } else {
             None
         };
-        if name == TOOLS[1] {
+        if name == TOOLS[3] {
+            super::dependencies::project(q, one, &mut result);
+        } else if name == TOOLS[1] {
             result["service"] = detail(q, one.ok_or("invalid_request")?);
             result["safety"]["omittedSensitiveFields"] = json!([
                 "manifest and service paths",
@@ -131,11 +139,16 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
     if uri == RESOURCES[1] {
         return payload(q, TOOLS[2], &json!({}));
     }
+    if uri == RESOURCES[2] {
+        return payload(q, TOOLS[3], &json!({}));
+    }
     let rest = uri
         .strip_prefix("servicelasso://services/")
         .ok_or("unsupported_resource")?;
     let (id, name) = if let Some(id) = rest.strip_suffix("/health") {
         (id, TOOLS[2])
+    } else if let Some(id) = rest.strip_suffix("/dependencies") {
+        (id, TOOLS[3])
     } else {
         (rest, TOOLS[1])
     };
