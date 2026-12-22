@@ -66,8 +66,13 @@ impl Line {
         {
             let begin = segment.rfind("-----BEGIN ");
             let end = segment.rfind("-----END ");
-            if begin.is_some() || end.is_some() {
-                self.private = begin > end;
+            if begin > end {
+                self.private = true;
+            } else if let Some(pos) = end {
+                let kind = &segment[pos + "-----END ".len()..];
+                if kind.bytes().all(|b| b.is_ascii_uppercase() || b == b' ') {
+                    self.private = false;
+                }
             }
             redact = true;
         }
@@ -188,6 +193,13 @@ mod tests {
         let w = c.snapshot();
         assert_eq!(w.dropped, 4);
         assert!(w.events.is_empty());
+    }
+    #[test]
+    fn malformed_end_cannot_resume_output() {
+        let mut c = Capture::new();
+        c.append(Stream::Stdout,b"-----BEGIN RSA PRIVATE KEY-----\n-----END do not close PRIVATE KEY-----\nstill private\n-----END RSA PRIVATE KEY-----\npublic\n");
+        assert_eq!(c.snapshot().events[2].text, "[REDACTED]");
+        assert_eq!(c.snapshot().events[4].text, "public");
     }
     #[test]
     fn worst_case_frame_fits() {
