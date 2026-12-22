@@ -1,0 +1,15 @@
+[package]
+name = "lasso-update-test-fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "update-recovery-worker"
+path = "worker.rs"
+
+[dependencies]
+lasso-api = { path = "../.." }
+lasso-process = { path = "../../../process" }
+serde_json = "1"
+anyhow = "1"

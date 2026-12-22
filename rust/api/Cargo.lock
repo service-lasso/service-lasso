@@ -847,6 +847,7 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

@@ -37,6 +37,9 @@ jobs:
       - run: cargo fmt --manifest-path rust/api/Cargo.toml --check
       - run: cargo build --locked --manifest-path rust/process/Cargo.toml --bins
       - run: cargo clippy --manifest-path rust/api/Cargo.toml --locked --all-targets -- -D warnings
+      - name: Build disposable signed-update recovery worker
+        if: runner.os == 'Windows'
+        run: cargo build --locked --manifest-path rust/api/tests/windows_update/Cargo.toml
       - run: cargo test --locked --manifest-path rust/api/Cargo.toml
       - if: runner.os == 'Linux'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
