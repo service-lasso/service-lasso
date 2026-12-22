@@ -67,3 +67,10 @@ receive audit requests. The process custodian limit stays unchanged.
 Health requests omit the catalog. Oversized projections return 413 without
 restarting the policy worker. The large catalog proof exercises 1,000
 services against both the current worker and an original-framing peer.
+
+The operator v2 logs route is owner-only. The custodian records complete
+timestamped lines. Only the supervisor reads that window, applies root and
+credential redaction and searches the result. A service restart or changed
+window invalidates outstanding cursors. Dropped records set the truncation
+flag. Missing capture is reported as unavailable. No declared file source,
+historical run retrieval or live tail subscription is implied.

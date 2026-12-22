@@ -816,9 +816,11 @@ dependencies = [
  "anyhow",
  "axum",
  "chrono",
+ "form_urlencoded",
  "getrandom 0.4.4",
  "lasso-engine-prototype",
  "lasso-native",
+ "lasso-operator-logs",
  "lasso-process",
  "lasso-state",
  "lasso-updater",
@@ -871,6 +873,18 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "lasso-operator-logs"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]

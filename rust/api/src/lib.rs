@@ -135,6 +135,7 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
+                "logs" => return Ok(self.reject(403, "permission_denied")),
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -194,6 +195,17 @@ impl Query {
                     let mut entry = data["capabilities"][0].clone();
                     entry["id"] = json!("read_detail");
                     data["capabilities"].as_array_mut().unwrap().push(entry);
+                    if self.role == Role::Admin {
+                        data["supportedJourneys"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!("logs"));
+                        let mut logs = data["capabilities"][0].clone();
+                        logs["id"] = json!("read_logs");
+                        logs["requiredScopes"] =
+                            json!(["service-lasso:read", "service-lasso:logs:read"]);
+                        data["capabilities"].as_array_mut().unwrap().push(logs);
+                    }
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }

@@ -6,6 +6,8 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
+#[path = "logs.rs"]
+mod logs;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -139,6 +141,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
             "preview" => self.preview(rt, q, id),
             "execute" => self.execute(rt, q, id),

@@ -73,7 +73,7 @@ fn exercise(near_limit: bool) {
     drop(ws);
     let services = dir.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
-    fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","depend_on":["db"],"executable":tool("fixture"),"args":["sleep"],"env":{"SENSITIVE":"do-not-project-this"}}).to_string()).unwrap();
+    fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","depend_on":["db"],"executable":tool("fixture"),"args":["capture"],"env":{"SENSITIVE":"do-not-project-this"}}).to_string()).unwrap();
     fs::create_dir_all(services.join("db")).unwrap();
     fs::write(
         services.join("db/service.json"),
@@ -160,6 +160,51 @@ fn exercise(near_limit: bool) {
         false
     );
     let first = request(start, ADMIN, "", confirm, 200);
+    let logs = "/api/operator/v2/services/demo/logs";
+    request(logs, OBSERVER, "", "", 403);
+    request(&format!("{logs}?limit=1&limit=2"), ADMIN, "", "", 400);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let page = loop {
+        let v = request(logs, ADMIN, "", "", 200);
+        if v["data"]["rows"].as_array().unwrap().len() == 3 {
+            break v;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(
+        page["data"]["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["text"] == "split output")
+    );
+    let stderr = request(
+        &format!("{logs}?stream=stderr&search=diag"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    assert_eq!(stderr["data"]["rows"][0]["text"], "diagnostic");
+    let first_page = request(&format!("{logs}?limit=1"), ADMIN, "", "", 200);
+    let cursor = first_page["data"]["nextCursor"].as_str().unwrap();
+    let next = request(
+        &format!("{logs}?limit=1&cursor={cursor}"),
+        ADMIN,
+        "",
+        "",
+        200,
+    );
+    assert_eq!(next["data"]["snapshotId"], first_page["data"]["snapshotId"]);
+    assert_ne!(next["data"]["rows"], first_page["data"]["rows"]);
+    request(
+        &format!("{logs}?stream=stderr&cursor={cursor}"),
+        ADMIN,
+        "",
+        "",
+        410,
+    );
     let dashboard = request("/api/dashboard", OBSERVER, "", "", 200);
     assert_eq!(dashboard["summary"]["servicesRunning"], 2);
     let detail = request("/api/dashboard/services/demo", OBSERVER, "", "", 200);

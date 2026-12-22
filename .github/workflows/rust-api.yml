@@ -10,6 +10,7 @@ on:
       - rust/process/**
       - rust/state/**
       - rust/updater/**
+      - rust/operator-logs/**
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
   push:

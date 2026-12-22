@@ -18,6 +18,18 @@ pub fn verb(s: &str) -> Option<&str> {
         .filter(|a| matches!(*a, "start" | "stop" | "restart"))
 }
 pub fn route(q: &Query) -> Option<(String, &str)> {
+    if q.role == Role::Admin && q.method == "GET" {
+        let path = q.target.split('?').next()?;
+        if let Some(raw) = path
+            .strip_prefix("/api/operator/v2/services/")
+            .and_then(|tail| tail.strip_suffix("/logs"))
+        {
+            let id = raw.replace("%40", "@");
+            if q.services.iter().any(|s| s["id"] == id) {
+                return Some((id, "logs"));
+            }
+        }
+    }
     if q.role != Role::Admin || q.target.contains('?') {
         return None;
     }
