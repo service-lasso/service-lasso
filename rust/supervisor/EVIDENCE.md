@@ -33,3 +33,27 @@ adoption and release qualification are not covered (see README).
 Build outputs in /tmp/core-2188-target are owned disposable local artifacts,
 retained through postmerge proof then removable by this issue owner. No service
 process or listener is intended to survive a run. No live workspace is accessed.
+
+## SPEC-2194 R2 / #2196 real-engine continuation
+
+Local Linux proofs on 23 December 2026 use the actual #2195 supervised engine
+and this crate's recovery executable. The four original native ownership tests
+remain unchanged and pass. `real_recovery.py` directly passes external SIGKILL
+recovery, successful distinct-inventory activation, malformed-snapshot and
+incompatible-executable rollback to the immediately prior healthy inventory,
+stale crash denial, partial-client bound, authenticated read-only stable proxy,
+three failed-start exhaustion, failed fallback, control EOF and unrelated-worker
+safety. The independent service observer recorded 257 successful probes without
+a loss before intentional shutdown. The final candidate SHA and exact hosted
+Linux/Windows runs are recorded in the issue/PR; no Windows execution is claimed
+from Linux. The workflow compiles and exercises both real binaries on each host.
+
+Retain failed author-proof observations: the first Python driver shadowed its
+HTTP module and then used the wrong response envelope key; these were driver
+failures. Its initial independent observer also continued into intentional full
+shutdown, correctly seeing refusal/reset; the observation interval now ends
+before explicit teardown. These failures are not represented as runtime passes.
+`cargo test --locked`, clippy with warnings denied, fmt and diff checks pass.
+Build artifacts `/tmp/2196-target` belong to this issue owner; preserve through
+postmerge verification then remove only the owned disposable build directory.
+No live workspace, production service or release was accessed.

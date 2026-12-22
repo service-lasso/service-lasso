@@ -25,6 +25,8 @@ impl OwnedChild {
     fn spawn(executable: &Path, args: &[&str]) -> io::Result<Self> {
         let mut child = Command::new(executable)
             .args(args)
+            .env_remove("LASSO_PROTOTYPE_TOKEN")
+            .env_remove("SERVICE_LASSO_API_TOKEN")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -285,3 +287,6 @@ pub fn probe(address: SocketAddr, timeout: Duration) -> io::Result<String> {
     }
     String::from_utf8(bytes).map_err(|_| error("invalid worker identity"))
 }
+
+/// Opt-in real-engine recovery; isolated from the original fixture API.
+pub mod recovery;

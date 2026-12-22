@@ -5,11 +5,13 @@ on:
     branches: [develop]
     paths:
       - rust/supervisor/**
+      - rust/engine/**
       - .github/workflows/rust-supervisor-pilot.yml
   push:
     branches: [develop]
     paths:
       - rust/supervisor/**
+      - rust/engine/**
       - .github/workflows/rust-supervisor-pilot.yml
 
 permissions:
@@ -36,3 +38,9 @@ jobs:
         run: cargo test --locked --manifest-path rust/supervisor/Cargo.toml -- --nocapture
       - name: Run opt-in experiment
         run: cargo run --locked --manifest-path rust/supervisor/Cargo.toml -- experiment
+      - name: Build real supervised API and supervisor
+        run: |
+          cargo build --locked --manifest-path rust/engine/Cargo.toml
+          cargo build --locked --manifest-path rust/supervisor/Cargo.toml
+      - name: Prove actual API recovery and rollback
+        run: python rust/supervisor/tests/real_recovery.py rust/supervisor/target/debug/lasso-supervisor-experiment rust/engine/target/debug/lasso-engine-prototype
