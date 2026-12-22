@@ -272,7 +272,15 @@ fn supervised_rejects_invalid_startup_without_readiness_or_secrets() {
         std::process::id()
     ));
     std::fs::write(&path, "{}").unwrap();
-    for generation in ["0", "-1", "+1", "1.0", "18446744073709551616", "", "1"] {
+    let invalid_snapshot = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"))
+        .args(["supervised", path.to_str().unwrap(), "1"])
+        .env("LASSO_PROTOTYPE_TOKEN", "fixture-only")
+        .output()
+        .unwrap();
+    assert!(!invalid_snapshot.status.success());
+    assert!(invalid_snapshot.stdout.is_empty());
+    std::fs::write(&path, json!({"schemaVersion":"service-lasso-rust-snapshot.v1","services":[],"platform":"linux","arch":"x64"}).to_string()).unwrap();
+    for generation in ["0", "-1", "+1", "1.0", "18446744073709551616", ""] {
         let output = Command::new(env!("CARGO_BIN_EXE_lasso-engine-prototype"))
             .args(["supervised", path.to_str().unwrap(), generation])
             .env("LASSO_PROTOTYPE_TOKEN", "fixture-secret-must-not-appear")
