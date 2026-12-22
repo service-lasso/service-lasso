@@ -866,7 +866,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let s = resolve(&fixture(), &Host::current()).unwrap();
         let id = digest(&serde_json::to_vec(&s).unwrap());
-        let active = root.path().join(id);
+        // Match production publication paths, including Windows extended-path prefix.
+        let active = fs::canonicalize(root.path()).unwrap().join(id);
         fs::create_dir_all(active.join("payload/bin")).unwrap();
         fs::write(active.join("payload/bin/tool"), b"known good").unwrap();
         let r = Receipt {
