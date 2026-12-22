@@ -36,6 +36,9 @@ struct Plan {
 struct Record {
     binding: String,
     fingerprint: String,
+    // Public operations address only the requested service, as required
+    // by the v2 contract. Preserve the full preview for owner audit.
+    confirmed_targets: Vec<String>,
     operation: V,
 }
 fn hex(value: &str, len: usize) -> bool {
@@ -74,6 +77,22 @@ impl Record {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
             && v["targets"] == json!([service])
+            && self.confirmed_targets.len() <= 256
+            && self.confirmed_targets.last().is_some_and(|s| s == service)
+            && (v["actionId"] == "service_start" || self.confirmed_targets.len() == 1)
+            && self
+                .confirmed_targets
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                == self.confirmed_targets.len()
+            && self.confirmed_targets.iter().all(|id| {
+                !id.is_empty()
+                    && id.len() <= 256
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
+            })
             && ["createdAt", "updatedAt", "expiresAt"].iter().all(|k| {
                 v[k].as_str()
                     .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok())
@@ -173,6 +192,9 @@ impl Operations {
         } else {
             vec![id.to_string()]
         };
+        if targets.len() > 256 {
+            return Ok(reject(409, "dependency_limit"));
+        }
         let expires = stamp(120);
         let plan = nonce()?;
         let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[format!("{action}_runtime")],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
@@ -256,15 +278,22 @@ impl Operations {
         let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
         let now = stamp(0);
         let operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        let confirmed_targets = serde_json::from_value(v["targets"].clone())?;
         self.plans.remove(plan);
         self.records.insert(
             key.clone(),
             Record {
                 binding: q.binding.clone(),
                 fingerprint,
+                confirmed_targets,
                 operation,
             },
         );
+        // Reserve space for the terminal status even if all targets have long IDs.
+        if serde_json::to_vec(&self.records)?.len() > 255 * 1024 {
+            self.records.remove(&key);
+            return Ok(reject(409, "operation_capacity"));
+        }
         self.save(rt)?;
         let result = rt.execute_once(
             Request {
