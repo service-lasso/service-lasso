@@ -115,3 +115,21 @@ an explicit stop of the old owner, exclusive new custody and rollback to
 the previous owner. No two writers. Preserve TypeScript recovery until
 explicit retirement. Publication, default selection, production handover,
 and GA remain owner decisions under the release overlay.
+
+### R5/R7 unattended acceptance (#2244–#2253)
+
+Run a single command from a clean checkout. Provision locked test dependencies
+and disposable identities, services, time and data automatically. Provide a
+separate offline black-box proof using only packaged Rust binaries. Check real
+HTTP and MCP requests including negative cases, replay and redaction. Emit
+machine-readable results, fail on inventory drift or missing required proof,
+and distinguish focused checks from migration qualification (#2244).
+
+Exercise browser login through logout (#2245), workflow effects and scheduling
+across restart (#2246, #2251), and copy-only production-format migration with
+verified backups and old-reader rollback (#2247). Compare reference HTTP
+dispatch and MCP profiles (#2248, #2249), durable operations (#2250), service
+declarations and Broker behavior (#2252), then qualify installation, update
+and client journeys (#2253). Static discovery alone cannot satisfy behavioral
+parity. No live workspace, identity provider, cutover or publication is required
+or authorized by these proofs.
