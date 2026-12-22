@@ -156,6 +156,13 @@ impl Channel {
             path,
         ))
     }
+    /// Never restart from a cached pathname. The store checks the signed
+    /// active record and the actual file, including during offline recovery.
+    pub fn admits_restart(&self, path: &Path) -> bool {
+        self.store
+            .as_ref()
+            .is_some_and(|s| matches!(s.active(),Ok(Some(p)) if p==path))
+    }
     pub fn tick(&mut self, engine: &mut Engine, path: &mut PathBuf, epoch: &mut u64) -> Result<()> {
         if self.pending.as_ref().is_some_and(|t| t.is_finished()) {
             let (mut store, result) = self

@@ -320,6 +320,7 @@ fn actor(
     binding: String,
 ) -> Result<()> {
     let mut next = Instant::now();
+    let mut fenced = false;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
     let mut retry_at = Instant::now();
@@ -331,8 +332,14 @@ fn actor(
             rt.tick()?;
             next = Instant::now() + Duration::from_millis(250)
         }
-        if let Some(channel) = channel.as_mut() {
-            channel.tick(&mut engine, &mut path, &mut epoch)?;
+        if !fenced
+            && let Some(channel) = channel.as_mut()
+            && channel.tick(&mut engine, &mut path, &mut epoch).is_err()
+        {
+            fenced = true;
+            let _ = engine.child.kill();
+            let _ = engine.child.wait();
+            println!("{}", json!({"event":"update_recovery_required"}));
         }
         if engine.child.try_wait()?.is_some() {
             while restarts
@@ -341,7 +348,11 @@ fn actor(
             {
                 restarts.pop_front();
             }
-            if restarts.len() < 5 && Instant::now() >= retry_at {
+            if !fenced && restarts.len() < 5 && Instant::now() >= retry_at {
+                if channel.as_ref().is_some_and(|c| !c.admits_restart(&path)) {
+                    retry_at = Instant::now() + Duration::from_secs(1);
+                    continue;
+                }
                 restarts.push_back(Instant::now());
                 epoch = epoch.checked_add(1).context("epoch")?;
                 retry_at = Instant::now() + Duration::from_millis(200 * restarts.len() as u64);
@@ -362,13 +373,17 @@ fn actor(
         if call.reply.is_closed() {
             continue;
         }
-        if engine.child.try_wait()?.is_some() {
+        if fenced || engine.child.try_wait()?.is_some() {
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if serde_json::to_vec(&q)?.len() >= lasso_process::MAX_FRAME {
+            let _ = call.reply.send((413, json!({"error":"projection_limit"})));
+            continue;
+        }
         match engine.decide(&q) {
             Ok(d) => {
                 if !call.reply.is_closed() {
@@ -423,7 +438,7 @@ async fn main() -> Result<()> {
         };
         println!(
             "{}",
-            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":1})
+            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
         );
         actor(rt, path, engine, channel, rx, stop, binding)
     });

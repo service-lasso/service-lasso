@@ -6,6 +6,8 @@ from pathlib import Path
 import platform
 import secrets
 import select
+import signal
+from urllib.error import HTTPError
 import subprocess
 import sys
 import tempfile
@@ -91,10 +93,26 @@ def main():
             restored = event("rolled_back")
             check(restored["epoch"] >= 3 and restored["pid"] != first["pid"])
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
-            offer(3, binary + b"second-signed-build")
+            digest = offer(3, binary + b"second-signed-build")
             event("available")
             changed = event("activated")
             check(changed["epoch"] > restored["epoch"])
+            check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
+            active = versions / digest
+            original = versions / "saved"
+            active.rename(original)
+            active.write_bytes(binary)
+            active.chmod(0o700)
+            os.kill(changed["pid"], signal.SIGKILL)
+            time.sleep(1.5)
+            try:
+                request("/api/health")
+                raise AssertionError("changed bytes launched")
+            except HTTPError as error:
+                check(error.code == 503)
+            os.kill(pid, 0)
+            original.replace(active)
+            check(event("recovered")["epoch"] > changed["epoch"])
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(not request("/api/services/demo/stop", True)["state"]["running"])
             print("PASS offline rollback and activation with same managed service", pid)
