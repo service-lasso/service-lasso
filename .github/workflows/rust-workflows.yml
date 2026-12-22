@@ -1,0 +1,46 @@
+name: Rust workflow planning
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/workflows/**
+      - .github/workflows/rust-workflows.yml
+      - src/runtime/workflows/registry.ts
+      - services/**/service.json
+  push:
+    branches: [develop]
+    paths:
+      - rust/workflows/**
+      - .github/workflows/rust-workflows.yml
+permissions:
+  contents: read
+jobs:
+  native-workflows:
+    name: Native workflows (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/workflows/Cargo.toml --check
+      - name: Bounded plans and explicit execution denials
+        run: cargo test --locked --manifest-path rust/workflows/Cargo.toml
+      - name: Build actual reference registry
+        run: |
+          npm ci
+          npm run build
+      - name: Compare actual registry and real manifests
+        shell: bash
+        run: |
+          binary=rust/workflows/target/debug/workflow-fixture
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          node rust/workflows/tests/reference-compatibility.mjs "$binary"
