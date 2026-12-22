@@ -168,7 +168,7 @@ struct Journal {
     quarantine: BTreeSet<String>,
 }
 pub trait Supervisor {
-    /// Fence old work and reject new writes before acknowledging.
+    /// Fence writes, terminate and reap any active policy worker before acknowledging.
     fn drain(&mut self) -> Result<()>;
     /// Replace only the policy process, preserving the service owner.
     fn launch(&mut self, verified_path: &Path) -> Result<()>;
@@ -255,13 +255,18 @@ impl Updater {
         );
         Ok(r)
     }
-    pub fn stage(&mut self, e: &Envelope, source: impl Read) -> Result<PathBuf> {
+    /// Record a verified observation even when policy defers acquisition.
+    pub fn observe(&mut self, e: &Envelope) -> Result<Release> {
         let r = self.inspect(e)?;
         if r.sequence > self.journal.highest {
             self.journal.highest = r.sequence;
             self.journal.seen = digest(e.payload.as_bytes());
             self.persist()?;
         }
+        Ok(r)
+    }
+    pub fn stage(&mut self, e: &Envelope, source: impl Read) -> Result<PathBuf> {
+        let r = self.observe(e)?;
         if self.path(&r).try_exists()? {
             return self.verified(&r);
         }
@@ -288,7 +293,7 @@ impl Updater {
         self.verified(&r)
     }
     pub fn download(&mut self, e: &Envelope) -> Result<PathBuf> {
-        let r = self.inspect(e)?;
+        let r = self.observe(e)?;
         let client = reqwest::blocking::Client::builder()
             .https_only(true)
             .timeout(Duration::from_secs(120))
@@ -384,7 +389,7 @@ impl Updater {
         source: impl FnOnce(&Release) -> Result<Box<dyn Read>>,
         host: &mut impl Supervisor,
     ) -> Result<Outcome> {
-        let r = self.inspect(offer)?;
+        let r = self.observe(offer)?;
         if let Some(old) = &self.journal.active {
             let active = self.trust.verify(old, false)?;
             self.verified(&active)?;

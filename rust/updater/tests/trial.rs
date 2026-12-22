@@ -384,3 +384,67 @@ fn notification_never_fetches_and_allowed_offer_activates() {
         Outcome::Current
     );
 }
+#[test]
+fn deferred_and_current_offers_raise_the_durable_sequence_floor() {
+    let f = Fixture::new();
+    let mut owner = Owner::default();
+    let mut up = f.open();
+    let bytes = good();
+    let e = f.sign(&f.release(1, &bytes));
+    up.stage(&e, bytes.as_slice()).unwrap();
+    up.activate(&e, &Policy::default(), true, &mut owner)
+        .unwrap();
+    for (seq, data, expected) in [
+        (
+            10,
+            b"not downloaded".as_slice(),
+            Outcome::Available("10".into()),
+        ),
+        (20, bytes.as_slice(), Outcome::Current),
+    ] {
+        let offer = f.sign(&f.release(seq, data));
+        assert_eq!(
+            up.apply_offer(
+                &offer,
+                &Policy::default(),
+                |_| panic!("unexpected fetch"),
+                &mut owner
+            )
+            .unwrap(),
+            expected
+        );
+        drop(up);
+        up = f.open();
+        for n in [seq - 1, seq] {
+            let lower = f.sign(&f.release(n, b"other"));
+            assert!(
+                up.apply_offer(
+                    &lower,
+                    &Policy {
+                        automatic: true,
+                        ..Default::default()
+                    },
+                    |_| panic!("stale download"),
+                    &mut owner
+                )
+                .is_err()
+            );
+        }
+    }
+}
+#[test]
+fn failed_initial_selection_leaves_no_candidate_running() {
+    let f = Fixture::new();
+    let mut owner = Owner::default();
+    let mut up = f.open();
+    let data = bad();
+    let e = f.sign(&f.release(1, &data));
+    up.stage(&e, data.as_slice()).unwrap();
+    assert!(
+        up.activate(&e, &Policy::default(), true, &mut owner)
+            .is_err()
+    );
+    assert!(owner.child.is_none());
+    assert!(up.active().unwrap().is_none());
+    assert!(up.inspect(&e).is_err());
+}
