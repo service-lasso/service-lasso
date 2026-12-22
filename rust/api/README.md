@@ -1,0 +1,35 @@
+# Development gateway and replaceable API
+
+Build the process and API binaries into one target directory. For a disposable
+rehearsal, run the following with absolute paths and keep stdin open.
+
+    lasso-gateway WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]
+
+Use a fresh owner-only workspace outside the reviewed catalog. CUSTODIAN is
+lasso-process-custodian and ENGINE is lasso-api. Provide independent random
+ASCII credentials of 32 to 512 bytes through SERVICE_LASSO_API_TOKEN and
+LASSO_OBSERVER_TOKEN. LASSO_MCP_READ_TOKEN is optional and must be distinct.
+Use synthetic credentials only. The gateway prints the loopback address and
+worker PID in its ready event. Closing stdin requests service teardown.
+
+The gateway retains custody and serializes effects. The replaceable policy
+worker receives projections over inherited pipes. Generation, request and
+revision checks bind responses. Local owner requests can start, stop, restart
+or install a catalog service with explicit JSON confirmation. Supply a unique
+Idempotency-Key to replay a request after a lost response. The operator read
+views and MCP read subset are under development. Unsupported mutations are
+denied. No browser access, live handover or default API switch is enabled.
+
+An optional owner-controlled enrollment file identifies an independent private
+update root, channel, verification keys and revocations. Enroll a signed
+baseline before offering updates. Polling reads local offer.json and policy.json.
+Automatic activation requires opt-in. See the updater crate for policy and
+tests/update.py for an isolated test authority. There is no production feed
+or signing key here. A failed restoration fences requests while service
+custody continues. Correct the installation before reopening.
+
+Run tests/gateway.rs with cargo test after building process binaries. Linux
+tests/client.mjs uses the unchanged MCP SDK. tests/recovery.py accepts --bin,
+--tui and optional --cli paths to installed executables and requires tmux.
+These test drivers remain outside the runtime. SPEC-2202 R5 also requires
+broader client, workflow, permission and Broker evidence before adoption.
