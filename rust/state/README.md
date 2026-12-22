@@ -1,0 +1,68 @@
+# Native workspace state · #2203
+
+`lasso-state` implements SPEC-2202 R1. It is opt-in, has no default workspace,
+and never starts processes, imports PID authority or rewrites TypeScript files.
+
+```rust,no_run
+use lasso_state::{Change, Workspace};
+let mut workspace = Workspace::open(std::path::Path::new("/absolute/disposable/root"))?;
+let snapshot = workspace.snapshot()?;
+let generation = workspace.commit(snapshot.generation, vec![
+    Change::put("service.example", serde_json::json!({"running": true})),
+])?;
+assert_eq!(workspace.read("service.example")?, Some(serde_json::json!({"running": true})));
+# Ok::<(), lasso_state::Error>(())
+```
+
+The sole native owner holds `Workspace` for its lifetime. Its nonblocking OS lease
+is released on Drop or process death. Never unlink the lease file to reclaim it.
+The supervisor must own the lease and mediate engine writes. This native lease
+does not coordinate with the TypeScript lock protocol. R4/R7 must stop and
+reconcile the old owner before admitting mutation of a migrated workspace.
+
+Native documents live in one bounded JSON snapshot under
+`.service-lasso/native-state/state.json`; named documents are JSON values rather
+than filesystem paths. CAS compares the snapshot's monotonically increasing
+`u64` generation. Concurrent requests must serialize through the holder; stale
+revisions fail. `Change::delete` removes a native key. Restore is an explicit new
+commit with a fresh generation, never an automatic rewind of accepted writes.
+
+Commit writes/fsyncs a candidate, writes/fsyncs a before/after journal, atomically
+renames the snapshot, publishes an independent accepted-state witness, and
+removes the journal. The rename is the commit point. Reopen discards an
+unpublished candidate or completes witness/cleanup after publication. It never
+restores the prior accepted generation over a published one. Missing/corrupt
+heads, mismatched witnesses, unknown versions and ambiguous journals block.
+An IO error after publication has an unknown caller outcome: reopen and inspect
+the generation before retrying. Do not assume a failed return means no commit.
+
+Linux syncs files and parent directories. Windows flushes file contents and uses
+atomic OS replacement; Windows directory metadata flushing is not universally
+supported. Native process-kill tests cover each commit phase on both OSes; they
+are not a storage-device/power-loss certification. Filesystems must provide OS
+file locks and atomic same-directory replacement. Network filesystems and macOS
+are not qualified by this work.
+
+Capability-held directories, nofollow component traversal, regular singly-linked
+files, owner checks, safe names, identity checks and bounded JSON reject
+redirects, special files, replaced roots, duplicate keys and unknown schemas.
+Unix also denies group/world-writable selected roots and state artifacts.
+Windows validates current-token owner SID and rejects reparse points; deployment
+ACL admission remains the migration owner's responsibility. Neither same-user
+malicious mutation nor a privileged administrator is a protected trust boundary.
+
+`inspect(&WORKSPACE_POLICIES[i])` reads the five existing ownership, generation,
+instance, startup and endpoint formats without modifying their bytes. It validates
+bounds, version envelopes, workspace identity and essential payload structure.
+Reference readers normalize/drop some malformed nested records; this inspection
+returns raw JSON and never grants ownership, endpoint or process authority.
+R4 must independently reconcile each actual OS identity before use. Service
+`.state` documents stay untouched and are not imported into the native snapshot.
+Custom service/runtime roots inside legacy documents remain unchanged.
+
+Proofs: `cargo test --locked --manifest-path rust/state/Cargo.toml`, then after
+`npm ci && npm run build`, run
+`node rust/state/tests/reference-compatibility.mjs rust/state/target/debug/state-fixture`.
+Use `.exe` on Windows. All roots and processes in these proofs are disposable.
+The reference comparison uses the actual five TypeScript readers and native
+inspection on identical current/legacy documents, checking original bytes.
