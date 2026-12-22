@@ -4,6 +4,7 @@ mod dashboard;
 mod dependencies;
 mod mcp;
 pub mod operator;
+pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
 use serde::{Deserialize, Serialize};

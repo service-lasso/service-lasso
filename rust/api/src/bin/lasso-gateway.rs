@@ -11,9 +11,9 @@ use axum::{
     http::{HeaderMap, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
 };
+use lasso_api::wire::{self, read_frame};
 use lasso_api::{Decision, Query, Role};
 use lasso_native::runtime::{Request, Runtime};
-use lasso_process::{read_frame, write_frame};
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -32,6 +32,7 @@ struct Engine {
     tx: mpsc::SyncSender<Vec<u8>>,
     rx: mpsc::Receiver<Vec<u8>>,
     epoch: u64,
+    extended: bool,
 }
 impl Drop for Engine {
     fn drop(&mut self) {
@@ -44,6 +45,7 @@ impl Engine {
         let mut child = Command::new(path)
             .arg(epoch.to_string())
             .env_clear()
+            .env(wire::NEGOTIATE, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -66,22 +68,27 @@ impl Engine {
                 }
             }
         });
-        let engine = Self {
+        let mut engine = Self {
+            extended: false,
             child,
             tx,
             rx,
             epoch,
         };
         let ready: V = serde_json::from_slice(&engine.rx.recv_timeout(Duration::from_secs(4))?)?;
+        engine.extended = ready
+            == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id(),"maxFrame":wire::MAX,"auditReader":true});
         ensure!(
-            ready == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id()}),
+            engine.extended || ready == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id()}),
             "unexpected worker identity"
         );
         Ok(engine)
     }
     fn decide(&mut self, q: &Query) -> Result<Decision> {
-        let mut frame = Vec::new();
-        write_frame(&mut frame, q)?;
+        self.exchange(q, serde_json::to_vec(q)?)
+    }
+    fn exchange(&mut self, q: &Query, mut frame: Vec<u8>) -> Result<Decision> {
+        frame.push(b'\n');
         self.tx
             .try_send(frame)
             .map_err(|_| anyhow::anyhow!("worker channel closed"))?;
@@ -281,7 +288,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.role == Role::AuditReader {
+    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
+        // Health challenges depend only on the selected worker and generation.
+    } else if call.role == Role::AuditReader {
         services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
     } else if call.role != Role::Anonymous {
         let rows = rt.dispatch(Request {
@@ -466,11 +475,21 @@ fn actor(
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
-        if serde_json::to_vec(&q)?.len() >= lasso_process::MAX_FRAME {
+        if q.role == Role::AuditReader && !engine.extended {
+            let _ = call.reply.send((503, json!({"error":"audit_unavailable"})));
+            continue;
+        }
+        let limit = if engine.extended {
+            wire::MAX
+        } else {
+            lasso_process::MAX_FRAME
+        };
+        let frame = serde_json::to_vec(&q)?;
+        if frame.len() >= limit {
             let _ = call.reply.send((413, json!({"error":"projection_limit"})));
             continue;
         }
-        match engine.decide(&q) {
+        match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
                     let reply = if let Some((id, action)) = lasso_api::operator::route(&q) {

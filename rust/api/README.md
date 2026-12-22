@@ -60,3 +60,10 @@ independent of the enclosing HTTP operation. No idempotency key is sent to
 the worker. The receipt store has no Audit hash chain, so the projection
 reports unavailable chain verification. Legacy and service-specific Audit
 stores and permission-denial history remain outside this projection.
+
+The gateway and policy worker negotiate an 8 MiB JSONL limit on their
+inherited pipes. A legacy peer keeps its original 1 MiB ceiling and cannot
+receive audit requests. The process custodian limit stays unchanged.
+Health requests omit the catalog. Oversized projections return 413 without
+restarting the policy worker. The large catalog proof exercises 1,000
+services against both the current worker and an original-framing peer.
