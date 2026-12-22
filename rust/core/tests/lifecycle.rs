@@ -15,7 +15,9 @@ fn tool(name: &str) -> PathBuf {
         std::env::consts::EXE_SUFFIX
     ))
 }
+static STACK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 struct Stack {
+    _guard: std::sync::MutexGuard<'static, ()>,
     _dir: tempfile::TempDir,
     root: PathBuf,
     services: PathBuf,
@@ -33,6 +35,7 @@ fn put(base: &Path, id: &str, mut v: Value) {
 }
 impl Stack {
     fn new() -> Self {
+        let guard = STACK_LOCK.lock().unwrap_or_else(|err| err.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspace");
         drop(lasso_state::create_private_workspace(&root).unwrap());
@@ -49,6 +52,7 @@ impl Stack {
             json!({"executable":tool("fixture"),"args":["tree","127.0.0.1:${SERVICE_PORT}"],"ports":{"service":port},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}],"depend_on":["db"],"config":{"files":[{"path":"runtime/demo","content":"${SERVICE_PORT}"}]}}),
         );
         Self {
+            _guard: guard,
             _dir: dir,
             root,
             services,
@@ -215,7 +219,7 @@ fn released_echo() {
         *v = json!(socket.local_addr().unwrap().port())
     }
     drop(held);
-    put(&s.services, "echo-service", m);
+    put(&s.services, "echo-service", m.clone());
     let mut rt = s.open().unwrap();
     assert!(call(&mut rt, "start", "echo-service").is_err());
     let install = call(&mut rt, "install", "echo-service").unwrap();
@@ -228,6 +232,35 @@ fn released_echo() {
         );
     }
     call(&mut rt, "stop", "echo-service").unwrap();
+    let original = rt.inventory.digest.clone();
+    let marker = s
+        .root
+        .join(".service-lasso/native-state/services/run/echo-service")
+        .join(&original)
+        .join("retain");
+    fs::write(&marker, "user data").unwrap();
+    let mut bad = m.clone();
+    bad["artifact"]["source"]["tag"] = json!("missing-test-release");
+    put(&s.services, "echo-service", bad);
+    let offline = |rt: &mut Runtime| {
+        rt.dispatch(serde_json::from_value(json!({"action":"update","offline":true,"serviceId":"echo-service","generation":rt.revision()})).unwrap())
+    };
+    assert!(offline(&mut rt).is_err());
+    assert_eq!(rt.inventory.digest, original);
+    m["version"] = json!("0.3.0-next");
+    put(&s.services, "echo-service", m);
+    assert!(offline(&mut rt).is_err());
+    assert_eq!(
+        call(&mut rt, "update", "echo-service").unwrap()["sha256"],
+        install["sha256"]
+    );
+    assert_eq!(offline(&mut rt).unwrap()["reused"], true);
+    assert_ne!(rt.inventory.digest, original);
+    assert_eq!(
+        call(&mut rt, "start", "echo-service").unwrap()["healthy"],
+        true
+    );
+    assert_eq!(fs::read_to_string(marker).unwrap(), "user data");
     rt.shutdown().unwrap()
 }
 
@@ -329,4 +362,36 @@ fn replay_after_lost_ack_and_crash_never_repeats_restart() {
     assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
     assert_eq!(rt.audit().len(), 1);
     rt.shutdown().unwrap();
+}
+#[test]
+fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    let path = s
+        .root
+        .join(".service-lasso/native-state/services/run/web")
+        .join(&rt.inventory.digest);
+    let data = path.join("accepted");
+    fs::write(&data, "retained").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    put(
+        &s.services,
+        "other",
+        json!({"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    assert_eq!(fs::read_to_string(&data).unwrap(), "retained");
+    assert!(!path.parent().unwrap().join(&rt.inventory.digest).exists());
+    call(&mut rt, "stop", "web").unwrap();
+    fs::write(path.join("runtime/demo"), "external edit").unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("db"));
+    assert_eq!(
+        fs::read_to_string(path.join("runtime/demo")).unwrap(),
+        "external edit"
+    );
+    assert_eq!(fs::read_to_string(data).unwrap(), "retained");
 }

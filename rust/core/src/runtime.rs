@@ -26,6 +26,10 @@ struct Saved {
     digest: String,
     desired: BTreeSet<String>,
     installed: BTreeMap<String, String>,
+    #[serde(default)]
+    selections: BTreeMap<String, String>,
+    #[serde(default)]
+    data_paths: BTreeMap<String, String>,
     phase: String,
     pending: Option<String>,
     attempts: BTreeMap<String, u32>,
@@ -78,6 +82,11 @@ fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     }
     plain(&p, true)?;
     Ok(p)
+}
+fn selection_id(m: &V) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let s = catalog(resolve(m, &Host::current()))?;
+    Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&s)?)))
 }
 fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
     v.map_err(|_| anyhow::anyhow!("catalog admission or verification failed"))
@@ -135,6 +144,9 @@ impl Runtime {
         );
         let base = directory(&sl.join("native-state"), "services")?;
         reconcile(&base, &saved.owners)?;
+        for key in saved.data_paths.values() {
+            part(key)?;
+        }
         let mut runtime = Self {
             workspace,
             saved,
@@ -149,7 +161,14 @@ impl Runtime {
             observer: |_| {},
         };
         if runtime.saved.digest != runtime.inventory.digest {
-            runtime.saved.installed.clear();
+            runtime.saved.installed.retain(|id, _| {
+                runtime.inventory.services.get(id).is_some_and(|m| {
+                    selection_id(m)
+                        .ok()
+                        .as_ref()
+                        .is_some_and(|pin| runtime.saved.selections.get(id) == Some(pin))
+                })
+            });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
         runtime.saved.owners.clear();
@@ -213,9 +232,65 @@ impl Runtime {
         self.validate_current()?;
         let receipt = self.acquire(id, offline)?;
         self.saved
+            .selections
+            .insert(id.into(), selection_id(&self.inventory.services[id])?);
+        self.saved
             .installed
             .insert(id.into(), receipt.sha256.clone());
         self.persist("installed", Some(id))?;
+        Ok(
+            json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
+        )
+    }
+    /// Only a new version or release selection for the same stopped service
+    /// can be admitted here. Changes to policy or the graph need a fresh owner.
+    fn update(&mut self, id: &str, offline: bool) -> Result<V> {
+        ensure!(
+            !self.running(id) && !self.retry.contains_key(id) && !self.saved.desired.contains(id),
+            "stop before updating"
+        );
+        let next = Inventory::load(&self.inventory.root)?;
+        next.verify_lock()?;
+        ensure!(
+            next.services.len() == self.inventory.services.len()
+                && self
+                    .inventory
+                    .services
+                    .iter()
+                    .all(|(k, v)| k == id || next.services.get(k) == Some(v)),
+            "unrelated catalog change"
+        );
+        let old = &self.inventory.services[id];
+        let m = next.services.get(id).context("removed service")?;
+        let stable = |m: &V| {
+            let mut value = m.clone();
+            if let Some(o) = value.as_object_mut() {
+                o.remove("version");
+                o.remove("artifact");
+            }
+            value
+        };
+        ensure!(
+            old["artifact"].is_object()
+                && stable(m) == stable(old)
+                && m["artifact"]["source"]["repo"] == old["artifact"]["source"]["repo"],
+            "update changed service authority"
+        );
+        let selection = catalog(resolve(m, &Host::current()))?;
+        let cache = directory(&self.base, "artifacts")?;
+        let receipt = catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))?;
+        ensure!(
+            next.digest == Inventory::load(&self.inventory.root)?.digest,
+            "catalog changed during acquisition"
+        );
+        next.verify_lock()?;
+        self.saved.selections.insert(id.into(), selection_id(m)?);
+        self.saved
+            .installed
+            .insert(id.into(), receipt.sha256.clone());
+        self.saved.digest = next.digest.clone();
+        self.inventory = next;
+        self.persist("updated", Some(id))?;
         Ok(
             json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
         )
@@ -270,13 +345,20 @@ impl Runtime {
             .collect::<std::io::Result<_>>()?;
         self.persist("allocation_reserved", Some(id))?;
         let service = directory(&directory(&self.base, "run")?, id)?;
-        let cwd = service.join(&self.inventory.digest);
+        let key = self
+            .saved
+            .data_paths
+            .entry(id.to_owned())
+            .or_insert_with(|| self.inventory.digest.clone());
+        part(key)?;
+        let cwd = service.join(key);
         if !cwd.try_exists()? {
             let stage = tempfile::tempdir_in(&service)?;
             cfg.materialize(stage.path())?;
             fs::rename(stage.path(), &cwd)?;
         }
         plain(&cwd, true)?;
+        cfg.verify(&cwd)?;
         let spec = LaunchSpec {
             program,
             args: cfg.args(&args)?,
@@ -402,7 +484,12 @@ impl Runtime {
             .base
             .join("run")
             .join(id)
-            .join(&self.inventory.digest)
+            .join(
+                self.saved
+                    .data_paths
+                    .get(id)
+                    .unwrap_or(&self.inventory.digest),
+            )
             .is_dir();
         let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
         let Some(r) = self.live.get_mut(id) else {
@@ -463,7 +550,9 @@ impl Runtime {
         self.persist("operation_reserved", Some(&id))?;
         request.generation = Some(self.revision);
         let result = self.dispatch(request);
-        self.saved.receipts.get_mut(key).unwrap().outcome = Some(match &result {
+        let receipt = self.saved.receipts.get_mut(key).unwrap();
+        receipt.digest = self.inventory.digest.clone();
+        receipt.outcome = Some(match &result {
             Ok(v) => serde_json::to_string(v)?,
             Err(_) => "failed".into(),
         });
@@ -520,7 +609,8 @@ impl Runtime {
             "stale generation or unavailable owner"
         );
         match request.action.as_str() {
-            "install" | "update" => return self.install(id, request.offline),
+            "install" => return self.install(id, request.offline),
+            "update" => return self.update(id, request.offline),
             "start" => {
                 self.saved.attempts.remove(id);
                 self.start(id)?;

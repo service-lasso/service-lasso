@@ -228,6 +228,26 @@ impl Config {
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
         raw.iter().map(|arg| expand(arg, &self.env)).collect()
     }
+    pub fn verify(&self, root: &Path) -> Result<()> {
+        for (relative, expected) in &self.files {
+            let mut dir = root.to_owned();
+            for segment in relative.parent().context("missing parent")?.components() {
+                dir.push(segment);
+                plain(&dir, true)?;
+            }
+            let path = root.join(relative);
+            plain(&path, false)?;
+            let mut contents = Vec::new();
+            fs::File::open(&path)?
+                .take(expected.len() as u64 + 1)
+                .read_to_end(&mut contents)?;
+            ensure!(
+                contents == expected.as_bytes(),
+                "generated configuration changed; explicit reconciliation required"
+            );
+        }
+        Ok(())
+    }
     /// Only write into a newly allocated private stage, never into service sources.
     pub fn materialize(&self, root: &Path) -> Result<()> {
         plain(root, true)?;
