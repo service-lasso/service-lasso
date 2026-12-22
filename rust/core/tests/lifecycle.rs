@@ -235,3 +235,72 @@ fn released_echo() {
     call(&mut rt, "stop", "echo-service").unwrap();
     rt.shutdown().unwrap()
 }
+
+#[test]
+fn transient_worker() {
+    if std::env::var("SERVICE_ID").as_deref() != Ok("unstable") {
+        return;
+    }
+    fs::write("ready", b"ok").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !Path::new("fail").exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = fs::remove_file("fail");
+    std::process::exit(7)
+}
+#[test]
+fn automatic_restart_obeys_budget_and_stop() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "unstable",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":1,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/unstable")
+        .join(&rt.inventory.digest);
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    for attempt in 0..2 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(cwd.join("ready")).unwrap();
+        fs::write(cwd.join("fail"), "").unwrap();
+        while rt.running("unstable") {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+            rt.tick().unwrap()
+        }
+        rt.tick().unwrap();
+        assert_eq!(rt.running("unstable"), attempt == 0);
+        if attempt == 0 {
+            assert_ne!(call(&mut rt, "status", "unstable").unwrap()["pid"], pid)
+        }
+    }
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.running("unstable"));
+    call(&mut rt, "start", "unstable").unwrap();
+    call(&mut rt, "stop", "unstable").unwrap();
+    rt.tick().unwrap();
+    assert!(!rt.running("unstable"));
+}
+#[test]
+fn unconfirmed_portless_tree_blocks_reopen() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "db").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    let marker = s
+        .root
+        .join(".service-lasso/native-state/services/run/db/custody.lock");
+    fs::write(&marker, b"active-custody-v1\n").unwrap();
+    assert!(s.open().is_err());
+    assert_eq!(fs::read(&marker).unwrap(), b"active-custody-v1\n");
+}

@@ -29,10 +29,16 @@ struct Saved {
     phase: String,
     pending: Option<String>,
     attempts: BTreeMap<String, u32>,
+    #[serde(default)]
+    suspended: BTreeSet<String>,
+    #[serde(default)]
+    owners: BTreeMap<String, u32>,
 }
 struct Running {
     process: OwnedService,
     config: Config,
+    failures: u64,
+    probe_at: Instant,
 }
 pub struct Runtime {
     pub inventory: Inventory,
@@ -113,6 +119,7 @@ impl Runtime {
             "catalog changed with active intent"
         );
         let base = directory(&sl.join("native-state"), "services")?;
+        reconcile(&base, &saved.owners)?;
         let mut runtime = Self {
             workspace,
             saved,
@@ -130,10 +137,18 @@ impl Runtime {
             runtime.saved.installed.clear();
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        runtime.saved.owners.clear();
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired {
-            runtime.start(&id)?;
+            if !runtime
+                .inventory
+                .order(&id)?
+                .iter()
+                .any(|k| runtime.saved.suspended.contains(k))
+            {
+                runtime.start(&id)?;
+            }
         }
         runtime.persist("generation_committed", None)?;
         Ok(runtime)
@@ -231,6 +246,7 @@ impl Runtime {
         }
         self.persist("preflight_reconciliation", Some(id))?;
         let cfg = Config::parse(&self.inventory.services[id])?;
+        validate_policy(&self.inventory.services[id])?;
         let (program, args) = self.command(id)?;
         let held: Vec<_> = cfg
             .ports
@@ -261,6 +277,7 @@ impl Runtime {
         drop(held);
         let mut process = OwnedService::start(&self.custodian, spec)?;
         self.persist("process_spawned", Some(id))?;
+        self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
         let end = Instant::now() + Duration::from_secs(6);
         loop {
@@ -278,6 +295,13 @@ impl Runtime {
             Running {
                 process,
                 config: cfg,
+                failures: 0,
+                probe_at: Instant::now()
+                    + Duration::from_secs(
+                        self.inventory.services[id]["monitoring"]["startupGraceSeconds"]
+                            .as_u64()
+                            .unwrap_or(0),
+                    ),
             },
         );
         Ok(())
@@ -299,6 +323,9 @@ impl Runtime {
             }
             started.push(key);
         }
+        for key in self.inventory.order(id)? {
+            self.saved.suspended.remove(&key);
+        }
         self.saved.desired.insert(id.into());
         self.persist("generation_committed", None)
     }
@@ -306,6 +333,7 @@ impl Runtime {
         if let Some(r) = self.live.get_mut(id) {
             r.process.stop()?;
         }
+        self.saved.owners.remove(id);
         self.live.remove(id);
         self.retry.remove(id);
         Ok(())
@@ -424,20 +452,34 @@ impl Runtime {
                     }
                 };
                 let policy = &self.inventory.services[&id]["restartPolicy"];
-                if s.running
-                    && (policy["onUnhealthy"] != true || r.config.checks.iter().all(|c| c.check()))
-                {
-                    continue;
+                let monitoring = &self.inventory.services[&id]["monitoring"];
+                if s.running {
+                    if policy["enabled"] != true
+                        || policy["onUnhealthy"] != true
+                        || monitoring["enabled"] != true
+                        || Instant::now() < r.probe_at
+                    {
+                        continue;
+                    }
+                    r.probe_at = Instant::now()
+                        + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
+                    if r.config.checks.iter().all(|c| c.check()) {
+                        r.failures = 0;
+                        continue;
+                    }
+                    r.failures += 1;
+                    if r.failures < monitoring["unhealthyThreshold"].as_u64().unwrap_or(1) {
+                        continue;
+                    }
                 }
                 let restart = policy["enabled"] == true
-                    && policy[if s.running { "onUnhealthy" } else { "onCrash" }] == true;
-                if s.running && !restart {
-                    continue;
-                }
+                    && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
                 self.terminate(&id)?;
-                self.persist("exited", Some(&id))?;
                 if restart {
                     self.schedule(&id)?
+                } else {
+                    self.saved.suspended.insert(id.clone());
+                    self.persist("exited", Some(&id))?;
                 }
             } else if self
                 .retry
@@ -462,12 +504,87 @@ impl Runtime {
     }
     fn schedule(&mut self, id: &str) -> Result<()> {
         let count = self.saved.attempts.entry(id.to_owned()).or_default();
-        if *count >= 5 {
+        let policy = &self.inventory.services[id]["restartPolicy"];
+        if u64::from(*count) >= policy["maxAttempts"].as_u64().unwrap_or(3) {
+            self.saved.suspended.insert(id.into());
             return self.persist("retries_exhausted", Some(id));
         }
-        let delay = Duration::from_millis(250 << *count);
+        let delay = Duration::from_secs(policy["backoffSeconds"].as_u64().unwrap_or(5));
         *count += 1;
         self.retry.insert(id.into(), Instant::now() + delay);
         self.persist("retry_pending", Some(id))
     }
+}
+
+// A stale PID is diagnostic data only. The durable lock marker is cleared
+// by the old custodian after teardown. Never kill or adopt based on the PID.
+fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
+    let run = directory(base, "run")?;
+    for id in owners.keys() {
+        part(id)?;
+        plain(&run.join(id), true)?;
+        plain(&run.join(id).join("custody.lock"), false)?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(6);
+    for e in fs::read_dir(run)? {
+        let service = e?.path();
+        plain(&service, true)?;
+        let lock = service.join("custody.lock");
+        match fs::symlink_metadata(&lock) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+            Ok(_) => plain(&lock, false)?,
+        }
+        let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(20))
+                }
+                Err(e) => bail!("custody not released: {e}"),
+            }
+        }
+        ensure!(
+            file.metadata()?.len() == 0,
+            "unconfirmed previous service tree teardown"
+        );
+    }
+    Ok(())
+}
+fn validate_policy(v: &V) -> Result<()> {
+    for (name, flags, fields) in [
+        (
+            "restartPolicy",
+            &["enabled", "onCrash", "onUnhealthy"][..],
+            &[("maxAttempts", 0), ("backoffSeconds", 0)][..],
+        ),
+        (
+            "monitoring",
+            &["enabled"][..],
+            &[
+                ("intervalSeconds", 1),
+                ("unhealthyThreshold", 1),
+                ("startupGraceSeconds", 0),
+            ][..],
+        ),
+    ] {
+        if let Some(p) = v.get(name) {
+            ensure!(p.is_object(), "invalid policy");
+            for flag in flags {
+                ensure!(p.get(flag).is_none_or(V::is_boolean), "invalid policy flag")
+            }
+            for (key, min) in fields {
+                if let Some(number) = p.get(key) {
+                    ensure!(
+                        number
+                            .as_u64()
+                            .is_some_and(|n| (*min..=u32::MAX as u64).contains(&n)),
+                        "invalid policy limit"
+                    )
+                }
+            }
+        }
+    }
+    Ok(())
 }
