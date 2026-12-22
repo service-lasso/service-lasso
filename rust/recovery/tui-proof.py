@@ -51,7 +51,7 @@ def main():
     tui_pid = None
     worker_thread = None
     tmux_started = False
-    summary = {'requirement': 'SPEC-2194 R3', 'inputs': {
+    summary = {'result': 'Failed', 'requirement': 'SPEC-2194 R3', 'inputs': {
         name: {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
         for name, path in [('supervisor', args.supervisor), ('engine', args.engine), ('tui', args.tui)]}}
 
@@ -142,7 +142,10 @@ def main():
             reader = threading.Thread(target=collect, daemon=True)
             reader.start()
             ready = event('ready')
-            require(ready['api'].startswith('http://127.0.0.1:'), 'non-loopback endpoint')
+            origin = urllib.parse.urlsplit(ready['api'])
+            require(origin.scheme == 'http' and origin.hostname == '127.0.0.1' and
+                    origin.port and origin.netloc == f'127.0.0.1:{origin.port}' and
+                    not origin.path and not origin.query and not origin.fragment, 'non-loopback endpoint')
             identity = {key: ready[key] for key in ('workerPid', 'workerAddress', 'workerIdentity')}
             def observe_worker():
                 host, port = identity['workerAddress'].rsplit(':', 1)
@@ -157,6 +160,7 @@ def main():
                     stop.wait(.04)
             worker_thread = threading.Thread(target=observe_worker, daemon=True)
             worker_thread.start()
+            phase_boundaries = [('initial', time.monotonic())]
             require(request(ready['api'], auth=False)[0] == 401, 'unauthenticated read accepted')
             require(request(ready['api'], method='POST')[0] == 405, 'mutation accepted')
             # tmux inherits synthetic token through its private server environment; never argv.
@@ -165,6 +169,9 @@ def main():
                ' --token-env SERVICE_LASSO_API_TOKEN')
             tmux_started = True
             tui_pid = int(tm('display-message', '-p', '-t', 'proof', '#{pane_pid}').strip())
+            exec_deadline = time.monotonic() + 3
+            while Path(f'/proc/{tui_pid}/exe').resolve() != args.tui and time.monotonic() < exec_deadline:
+                time.sleep(.02)
             require(Path(f'/proc/{tui_pid}/exe').resolve() == args.tui, 'PTY PID is not actual TUI')
             stamp = freshness('initial', 2, '@initial-0', None)
             cached = frame()
@@ -176,6 +183,7 @@ def main():
             require(request(ready['api'])[0] == 200, 'stale control affected service')
             # Actual external child death, no recovery command and no keys sent to TUI.
             started = time.monotonic()
+            phase_boundaries.append(('crash', started))
             engine_pid = ready['enginePid']
             pidfd = os.pidfd_open(engine_pid)
             try:
@@ -196,12 +204,14 @@ def main():
             stamp = freshness('crash-recovered', 2, '@initial-0', stamp)
             summary['crashRecoverySeconds'] = time.monotonic()-started
             generation = recovered['generation']
+            phase_boundaries.append(('activation', time.monotonic()))
             command('activate', generation, engine=str(args.engine), snapshot=str(wd/'candidate.json'))
             event('activating')
             wait_frame('activation-outage', lambda text: bool(re.search(r'\b(Stale|Unavailable)\b', text)))
             activated = event('activated')
             require(activated['generation'] > generation, 'activation generation unchanged')
             stamp = freshness('activated', 5, '@candidate-0', stamp)
+            phase_boundaries.append(('rollback', time.monotonic()))
             command('activate', activated['generation'], engine=str(args.engine), snapshot=str(wd/'invalid.json'))
             event('activating')
             wait_frame('rollback-outage', lambda text: bool(re.search(r'\b(Stale|Unavailable)\b', text)))
@@ -214,12 +224,21 @@ def main():
                 require(transition['api'] == ready['api'], 'client endpoint changed')
             require(len({ready['enginePid'], recovered['enginePid'], activated['enginePid'],
                          restored['enginePid']}) == 4, 'engine PID transition missing')
+            stop.set()
+            worker_thread.join(timeout=2)
+            require(not worker_thread.is_alive(), 'observer failed to stop')
+            phase_boundaries.append(('end', time.monotonic()))
+            for (phase, start), (_, end) in zip(phase_boundaries, phase_boundaries[1:]):
+                require(any(start <= instant < end for instant, _ in probes),
+                        'no worker samples for phase ' + phase)
             require(probes and all(ok for _, ok in probes), 'owned listener continuity failure')
+            require(max((b[0]-a[0] for a, b in zip(probes, probes[1:])), default=0) < 1,
+                    'worker probe sampling gap exceeded one second')
             summary.update(tuiPid=tui_pid, worker=identity, workerProbeCount=len(probes),
                            workerProbeFailures=0, workerMaxProbeGapSeconds=max(
                                (b[0]-a[0] for a, b in zip(probes, probes[1:])), default=0), negativeControls=['cached timestamp', 'wrong count/identity',
                            'unauthenticated read', 'mutation denial', 'stale control', 'HTTP outage'],
-                           result='Verified', events=observed)
+                           events=observed)
             stop.set()
             worker_thread.join(timeout=2)
             command('shutdown', restored['generation'])
@@ -228,6 +247,9 @@ def main():
             for owned_pid in (restored['enginePid'], ready['workerPid']):
                 require(not Path(f'/proc/{owned_pid}').exists(), 'owned child survived shutdown')
             summary['ownedChildrenExited'] = True
+            reader.join(timeout=2)
+            require(not reader.is_alive() and not errors, 'event reader failed')
+            summary['result'] = 'Verified'
     finally:
         stop.set()
         if worker_thread:
@@ -244,6 +266,8 @@ def main():
                     server.wait(timeout=5)
             stderr = safe(server.stderr.read())
             (args.output/'supervisor-stderr.txt').write_text(stderr)
+        if errors:
+            summary['result'] = 'Failed'
         summary['readerErrors'] = errors
         (args.output/'summary.json').write_text(safe(json.dumps(summary, indent=2)) + '\n')
     print(json.dumps({'result': summary['result'], 'evidence': str(args.output), 'tuiPid': tui_pid}))

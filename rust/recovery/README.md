@@ -12,7 +12,7 @@ manifests. Supply absolute executable paths and a **new** output directory:
 python3 rust/recovery/tui-proof.py \
   --supervisor "$PWD/rust/supervisor/target/debug/lasso-supervisor-experiment" \
   --engine "$PWD/rust/engine/target/debug/lasso-engine-prototype" \
-  --tui /home/maxbarrass/projects/service-lasso/service-lasso/services/@tui/.state/extracted/current/service-lasso-tui-rs \
+  --tui "$PWD/services/@tui/.state/extracted/current/service-lasso-tui-rs" \
   --output /tmp/lasso-tui-recovery-proof-unique
 ```
 
