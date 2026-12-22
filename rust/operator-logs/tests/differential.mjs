@@ -17,7 +17,7 @@ try {
   const scenarios=[
     Array.from({length:60},(_,i)=>JSON.stringify({capturedAt:'2026-12-23T00:00:00.000Z',level:i%2?'stderr':'stdout',message:`line ${i} token=hidden ${serviceRoot} ${root}/file`})).join('\n')+'\n',
     'bad\n'+JSON.stringify({capturedAt:'2026-12-23T00:00:00.000Z',level:'stdout',message:'🦀'.repeat(1100)+' Bearer abcdefghijklmnop'})+'\n{"unfinished',
-    'bad\n', '',
+    'bad\n', '', '\ufeff\n', '\u0085\n',
     JSON.stringify({capturedAt:'2026-12-31T23:59:60.000Z',level:'stdout',message:'invalid leap second'})+'\n',
     JSON.stringify({capturedAt:'2026-02-30T00:00:00.000Z',level:'stdout',message:'invalid'})+'\n'
   ];

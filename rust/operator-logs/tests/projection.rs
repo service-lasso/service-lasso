@@ -232,3 +232,16 @@ fn leap_seconds_are_not_javascript_captured_times() {
         "source_unavailable"
     );
 }
+
+#[test]
+fn blank_record_detection_uses_javascript_whitespace() {
+    let bom = "\u{feff}\n".as_bytes();
+    let page = build_page(&selection(&[]), &capture(bom)).unwrap();
+    assert!(page.rows.is_empty());
+    assert!(!page.truncated);
+    let nel = "\u{0085}\n".as_bytes();
+    assert_eq!(
+        build_page(&selection(&[]), &capture(nel)).unwrap_err().code,
+        "source_unavailable"
+    );
+}

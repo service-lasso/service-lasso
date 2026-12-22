@@ -87,6 +87,10 @@ fn regex(pattern: &str) -> Regex {
 fn replace(text: &str, pattern: &str, replacement: &str) -> String {
     regex(pattern).replace_all(text, replacement).into_owned()
 }
+// ECMAScript String.trim whitespace, used by the reference captured-record reader.
+fn js_whitespace(c: char) -> bool {
+    matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
 fn safe(text: &str, service_root: &str, workspace_root: Option<&str>) -> (String, bool) {
     let mut text = replace(text, "\u{1b}\\[[0-?]*[ -/]*[@-~]", "");
     text.retain(|c| !c.is_control());
@@ -232,7 +236,7 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
     let time_pattern = regex(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:[0-5][0-9]\.\d{3}Z$");
     let mut private_blocks = [false; 2];
     for (index, line) in text.split('\n').enumerate() {
-        if line.trim().is_empty() {
+        if line.trim_matches(js_whitespace).is_empty() {
             continue;
         }
         let Ok(record) = serde_json::from_str::<Value>(line) else {
