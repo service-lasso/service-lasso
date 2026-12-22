@@ -87,3 +87,12 @@ pipe:LOCAL_PIPE) and a distinct synthetic LASSO_BROKER_STATUS_TOKEN. The
 gateway limits concurrent status reads to four. The status projection omits
 key identifiers and all arbitrary payload fields. The selected endpoint
 must already be trusted by the supervisor owner. There is no general proxy.
+
+For the installed Linux proof, build the process and API binaries with
+`--release --locked --bins` in a shared Cargo target. Run
+`python3 rust/api/tests/installed.py /absolute/path/to/target/release`
+with pidfd support and access to the public Echo release. The driver copies
+only the gateway, API and custodian to a fresh private installation. It
+selects disposable loopback ports, verifies cold download and reuse after
+reopening, kills only the owned API worker and checks Echo health and
+process identity across recovery. Python is the external test controller.
