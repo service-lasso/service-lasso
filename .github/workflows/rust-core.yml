@@ -1,0 +1,51 @@
+name: Rust native lifecycle
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/core/**
+      - rust/process/**
+      - rust/catalog/**
+      - rust/state/**
+      - rust/engine/**
+      - services/**/service.json
+      - src/runtime/lockfile/**
+      - .github/workflows/rust-core.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/core/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build native custody companions and test lifecycle
+        run: |
+          cargo fmt --manifest-path rust/core/Cargo.toml --check
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo clippy --locked --manifest-path rust/core/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path rust/core/Cargo.toml
+      - name: Exercise released Echo through native lifecycle
+        run: cargo test --locked --manifest-path rust/core/Cargo.toml --test lifecycle released_echo -- --ignored --nocapture
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Compare native lock generation with TypeScript
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          binary=rust/core/target/debug/lasso-native
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          node rust/core/tests/reference.mjs "$binary"

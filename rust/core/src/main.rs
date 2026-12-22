@@ -10,7 +10,11 @@ fn main() -> Result<()> {
                 inv.verify_lock()?;
                 inv.graph.plan()
             } else {
-                inv.lock()?
+                let mut output = inv.lock()?;
+                output["generatedAt"] = chrono::Utc::now()
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+                    .into();
+                output
             };
             println!("{v}");
             Ok(())

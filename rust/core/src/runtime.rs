@@ -45,6 +45,7 @@ pub struct Runtime {
     order: Vec<String>,
     retry: BTreeMap<String, Instant>,
     blocked: bool,
+    observer: fn(&str),
 }
 fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     part(name)?;
@@ -123,6 +124,7 @@ impl Runtime {
             live: BTreeMap::new(),
             retry: BTreeMap::new(),
             blocked: false,
+            observer: |_| {},
         };
         if runtime.saved.digest != runtime.inventory.digest {
             runtime.saved.installed.clear();
@@ -135,6 +137,10 @@ impl Runtime {
         }
         runtime.persist("generation_committed", None)?;
         Ok(runtime)
+    }
+    /// Receives durable phase names, never manifest or service data.
+    pub fn observe(&mut self, observer: fn(&str)) {
+        self.observer = observer;
     }
     pub fn revision(&self) -> u64 {
         self.revision
@@ -154,6 +160,7 @@ impl Runtime {
             self.blocked = true
         }
         self.revision = next?;
+        (self.observer)(phase);
         Ok(())
     }
     fn validate_current(&self) -> Result<()> {
@@ -265,6 +272,7 @@ impl Runtime {
             thread::sleep(Duration::from_millis(40))
         }
         self.persist("owned_readiness_proven", Some(id))?;
+        self.retry.remove(id);
         self.live.insert(
             id.into(),
             Running {

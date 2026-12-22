@@ -48,7 +48,7 @@ pub fn json_file(p: &Path) -> Result<V> {
     let mut data = Vec::new();
     fs::File::open(p)?.take(4194305).read_to_end(&mut data)?;
     ensure!(data.len() <= 4194304, "oversized document");
-    serde_json::from_slice(&data).context("invalid JSON document")
+    lasso_state::decode_bounded_json(&data).context("invalid JSON document")
 }
 pub fn host() -> (&'static str, &'static str) {
     (

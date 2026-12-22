@@ -1,0 +1,237 @@
+use lasso_native::runtime::Runtime;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+fn tool(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_lasso-native")).with_file_name(format!(
+        "lasso-process-{name}{}",
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+struct Stack {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    services: PathBuf,
+    port: u16,
+}
+fn listener() -> TcpListener {
+    TcpListener::bind("127.0.0.1:0").unwrap()
+}
+fn put(base: &Path, id: &str, mut v: Value) {
+    let folder = base.join(id);
+    fs::create_dir_all(&folder).unwrap();
+    v["id"] = json!(id);
+    v["name"] = json!(id);
+    fs::write(folder.join("service.json"), v.to_string()).unwrap();
+}
+impl Stack {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        fs::create_dir(&root).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap()
+        }
+        let services = dir.path().join("services");
+        let port = listener().local_addr().unwrap().port();
+        put(
+            &services,
+            "db",
+            json!({"executable":tool("fixture"),"args":["sleep"]}),
+        );
+        put(
+            &services,
+            "web",
+            json!({"executable":tool("fixture"),"args":["tree","127.0.0.1:${SERVICE_PORT}"],"ports":{"service":port},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}],"depend_on":["db"],"config":{"files":[{"path":"runtime/demo","content":"${SERVICE_PORT}"}]}}),
+        );
+        Self {
+            _dir: dir,
+            root,
+            services,
+            port,
+        }
+    }
+    fn open(&self) -> anyhow::Result<Runtime> {
+        Runtime::open(&self.root, &self.services, &tool("custodian"))
+    }
+    fn spawn(&self) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_lasso-native"))
+            .arg("supervise")
+            .arg(&self.root)
+            .arg(&self.services)
+            .arg(tool("custodian"))
+            .env("PATH", "")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+    fn released(&self) {
+        let end = Instant::now() + Duration::from_secs(8);
+        while TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(30))
+        }
+    }
+}
+fn call(rt: &mut Runtime, action: &str, id: &str) -> anyhow::Result<Value> {
+    rt.dispatch(serde_json::from_value(
+        json!({"action":action,"generation":rt.revision(),"serviceId":id}),
+    )?)
+}
+#[test]
+fn dependency_rollback_fencing_restart_and_cleanup() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    assert!(stack.open().is_err());
+    let foreign = TcpListener::bind(("127.0.0.1", stack.port)).unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("db"));
+    assert!(TcpStream::connect(foreign.local_addr().unwrap()).is_ok());
+    drop(foreign);
+    let old = rt.revision();
+    let first = call(&mut rt, "start", "web").unwrap();
+    assert!(rt.running("db"));
+    assert_eq!(first["healthy"], true);
+    assert_eq!(call(&mut rt, "start", "web").unwrap()["pid"], first["pid"]);
+    assert!(
+        rt.dispatch(
+            serde_json::from_value(json!({"action":"stop","generation":old,"serviceId":"web"}))
+                .unwrap()
+        )
+        .is_err()
+    );
+    assert!(call(&mut rt, "stop", "db").is_err());
+    assert!(
+        call(&mut rt, "logs", "web").unwrap()["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("child:")
+    );
+    assert_ne!(
+        call(&mut rt, "restart", "web").unwrap()["pid"],
+        first["pid"]
+    );
+    call(&mut rt, "stop", "web").unwrap();
+    assert!(!rt.running("db"));
+    stack.released();
+    drop(rt);
+    assert!(!stack.open().unwrap().running("web"));
+}
+#[test]
+fn pipe_owner_death_recovers_committed_stack_without_node() {
+    let s = Stack::new();
+    let mut child = s.spawn();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut receive = || serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap();
+    let generation = receive()["generation"].clone();
+    for action in ["start", "stop"] {
+        writeln!(
+            input,
+            "{}",
+            json!({"action":action,"generation":generation,"serviceId":"web"})
+        )
+        .unwrap();
+    }
+    let ok = receive();
+    assert_eq!(ok["ok"], true);
+    assert_eq!(receive()["ok"], false);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    s.released();
+    let mut rt = s.open().unwrap();
+    let status = call(&mut rt, "status", "web").unwrap();
+    assert_eq!(status["healthy"], true);
+    assert_ne!(status["pid"], ok["result"]["pid"]);
+    rt.shutdown().unwrap();
+    s.released()
+}
+#[test]
+fn kill_worker() {
+    let Some(root) = std::env::var_os("SL_TEST_PHASE_ROOT") else {
+        return;
+    };
+    let p = Path::new(&root);
+    let mut rt = Runtime::open(
+        &p.join("workspace"),
+        &p.join("services"),
+        &tool("custodian"),
+    )
+    .unwrap();
+    rt.observe(|phase| {
+        if phase == std::env::var("SL_TEST_PHASE").unwrap() {
+            std::process::exit(79)
+        }
+    });
+    call(&mut rt, "start", "web").unwrap();
+    panic!("phase not reached")
+}
+#[test]
+fn abrupt_exit_at_every_startup_phase() {
+    for phase in [
+        "preflight_reconciliation",
+        "allocation_reserved",
+        "configuration_materialized",
+        "process_spawned",
+        "ownership_persisted",
+        "owned_readiness_proven",
+        "generation_committed",
+    ] {
+        let s = Stack::new();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "kill_worker"])
+            .env("SL_TEST_PHASE_ROOT", s._dir.path())
+            .env("SL_TEST_PHASE", phase)
+            .env("PATH", "")
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(79), "{phase}");
+        s.released();
+        let mut rt = s.open().unwrap();
+        assert_eq!(
+            rt.running("web"),
+            phase == "generation_committed",
+            "{phase}"
+        );
+        call(&mut rt, "start", "web").unwrap();
+        rt.shutdown().unwrap();
+        s.released();
+    }
+}
+#[test]
+#[ignore = "requires GitHub release asset network"]
+fn released_echo() {
+    let s = Stack::new();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/echo-service/service.json");
+    let mut m: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let held = [listener(), listener(), listener()];
+    for (v, socket) in m["ports"].as_object_mut().unwrap().values_mut().zip(&held) {
+        *v = json!(socket.local_addr().unwrap().port())
+    }
+    drop(held);
+    put(&s.services, "echo-service", m);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "echo-service").is_err());
+    let install = call(&mut rt, "install", "echo-service").unwrap();
+    println!("{install}");
+    assert_eq!(install["reused"], false);
+    for action in ["start", "health", "restart"] {
+        assert_eq!(
+            call(&mut rt, action, "echo-service").unwrap()["healthy"],
+            true
+        );
+    }
+    call(&mut rt, "stop", "echo-service").unwrap();
+    rt.shutdown().unwrap()
+}

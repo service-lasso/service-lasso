@@ -56,3 +56,10 @@ fn portable_names() {
         assert!(part(id).is_err(), "{id}")
     }
 }
+#[test]
+fn duplicate_selectors_fail_closed() {
+    let t = tempfile::tempdir().unwrap();
+    let p = t.path().join("bad.json");
+    fs::write(&p, br#"{"artifact":{"sha256":"one","sha256":"two"}}"#).unwrap();
+    assert!(json_file(&p).is_err());
+}

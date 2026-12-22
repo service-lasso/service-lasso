@@ -802,6 +802,7 @@ name = "lasso-native"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "lasso-catalog",
  "lasso-engine-prototype",
  "lasso-process",
