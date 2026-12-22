@@ -32,3 +32,11 @@ recognition, private-key blocks are redacted across captured records, and a tail
 window with a missing prefix fails source_unavailable because it can start inside
 a private-key block. Raw rings with key markers are withheld in full. These
 intentional fail-closed differences do not establish reference bug compatibility.
+
+Bearer recognition is conservatively case-insensitive, accepts both separated
+and joined nonempty credential forms after control normalization, and consumes
+all trailing base64 padding. This prevents normalization from hiding the scheme
+separator. Joined and short forms and differently cased schemes can be withheld
+where the TypeScript diagnostic heuristic would preserve them. Search always
+runs after this stricter projection. No capture contract or runtime authority
+changes are needed for this correction.

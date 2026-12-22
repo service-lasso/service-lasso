@@ -245,3 +245,36 @@ fn blank_record_detection_uses_javascript_whitespace() {
         "source_unavailable"
     );
 }
+
+#[test]
+fn bearer_normalization_scheme_and_padding_fail_closed() {
+    for message in [
+        "Bearer\tSYNTHETIC_TOKEN_123456==",
+        "bearer SYNTHETIC_TOKEN_123456==",
+        "bEaReRSYNTHETIC_TOKEN_123456==",
+        "BEARER short==",
+        "Bea\u{0}rer SYNTHETIC_TOKEN_123456==",
+        "Bearer SYNTHETIC_\u{0}TOKEN_123456==",
+    ] {
+        let bytes=format!("{}\n",serde_json::json!({"capturedAt":"2026-12-23T00:00:00.000Z","level":"stdout","message":message})).into_bytes();
+        let page = build_page(&selection(&[]), &capture(&bytes)).unwrap();
+        assert_eq!(
+            page.rows[0].text, "[REDACTED]",
+            "scheme/control/padding must be withheld together"
+        );
+        let query = vec![("search".into(), "SYNTHETIC".into())];
+        assert!(
+            build_page(&selection(&query), &capture(&bytes))
+                .unwrap()
+                .rows
+                .is_empty()
+        );
+        let raw = format!("{message}\n");
+        assert_eq!(
+            project_rings(&selection(&[]), raw.as_bytes(), 0, b"", 0)
+                .unwrap()
+                .stdout,
+            "[REDACTED]"
+        );
+    }
+}
