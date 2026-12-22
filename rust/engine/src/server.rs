@@ -166,16 +166,25 @@ pub fn serve(r: Request) -> Result<(), Box<dyn std::error::Error>> {
     std::io::stdout().flush()?;
     for stream in listener.incoming() {
         let Ok(mut stream) = stream else { continue };
-        stream.set_read_timeout(Some(Duration::from_secs(2)))?;
-        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        if stream
+            .set_write_timeout(Some(Duration::from_secs(2)))
+            .is_err()
+        {
+            continue;
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         let mut bytes = Vec::new();
         let mut byte = [0];
         while bytes.len() < 16384 {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline
+                .checked_duration_since(Instant::now())
+                .filter(|remaining| !remaining.is_zero())
+            else {
                 break;
             };
-            stream.set_read_timeout(Some(remaining))?;
+            if stream.set_read_timeout(Some(remaining)).is_err() {
+                break;
+            }
             match stream.read(&mut byte) {
                 Ok(1) => {
                     bytes.push(byte[0]);
