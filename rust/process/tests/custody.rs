@@ -9,6 +9,14 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+// Free loopback ports are released before explicit service launch. Isolate the
+// allocator across tests; each scenario still exercises its own concurrent actors.
+static NETWORK_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn network_fixture() -> std::sync::MutexGuard<'static, ()> {
+    NETWORK_TESTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 fn custodian() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_lasso-process-custodian"))
 }
@@ -53,6 +61,7 @@ fn wait_closed(address: SocketAddr) {
 }
 #[test]
 fn tree_restart_and_unrelated_safety() {
+    let _network = network_fixture();
     let unrelated_port = address();
     let mut unrelated =
         OwnedService::start(&custodian(), spec("health", Some(unrelated_port))).unwrap();
@@ -87,6 +96,7 @@ fn bounded_dual_stream_output() {
 }
 #[test]
 fn failed_health_and_collision() {
+    let _network = network_fixture();
     let port = address();
     let mut s = spec("tree", Some(port));
     s.health.as_mut().unwrap().expected = b"wrong-health\n".to_vec();
@@ -99,6 +109,7 @@ fn failed_health_and_collision() {
 }
 #[test]
 fn exited_leader_retains_descendant_custody() {
+    let _network = network_fixture();
     let port = address();
     let mut s = spec("orphan", Some(port));
     s.health = None;
@@ -112,6 +123,7 @@ fn exited_leader_retains_descendant_custody() {
 }
 #[test]
 fn abrupt_owner_death_cleans_tree() {
+    let _network = network_fixture();
     let port = address();
     let mut owner = Command::new(fixture())
         .arg("owner")
@@ -138,6 +150,7 @@ fn abrupt_owner_death_cleans_tree() {
 }
 #[test]
 fn refusal_and_send_contract() {
+    let _network = network_fixture();
     fn assert_send<T: Send>() {}
     assert_send::<OwnedService>();
     let mut s = spec("health", None);
@@ -228,6 +241,7 @@ fn dirty_marker_survives_custodian_death_and_refuses_portless_relaunch() {
 
 #[test]
 fn health_failure_clears_only_after_confirmed_tree_cleanup() {
+    let _network = network_fixture();
     let path = std::env::temp_dir().join(format!(
         "lasso-failed-health-{}-{}.lease",
         std::process::id(),
@@ -266,6 +280,7 @@ fn fixture_env() -> BTreeMap<String, String> {
 }
 #[test]
 fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
+    let _network = network_fixture();
     let port = address();
     let mut s = spec("tree-delayed", Some(port));
     s.health = None;

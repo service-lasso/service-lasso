@@ -67,3 +67,12 @@ launch maps (still cleared host environment), add delayed nested-child fixture
 with bounded synthetic-only stdout/stderr/exit diagnostics. No timeout extension
 or assertion removal. Linux12 and both source clippy targets pass; whether this
 addresses Windows failure remains pending native replay.
+
+Native Linux docs-sync replay 51121633328/job157868506015 at02b5cd38
+INVALIDATED only delayed_nested_fixture_reports_sanitized_launch_evidence:
+preflight immediately returned AddrInUse (11/12 passed). Free ephemeral fixture
+ports were released before launch while other network tests allocated concurrently.
+Network tests now hold one shared isolation mutex for their entire scenario;
+within-scenario concurrent unrelated owners and lease contention remain unchanged.
+No assertion, service deadline or negative control is removed or retried away.
+Linux12 and both source clippy targets pass after fixture isolation correction.
