@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+lasso-updater = {path="../updater"}
 lasso-engine-prototype = {path="../engine"}
 lasso-native = {path="../core"}
 lasso-process = {path="../process"}

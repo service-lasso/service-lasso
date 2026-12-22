@@ -1,4 +1,6 @@
 //! Stable local listener and workspace owner. Policy children receive only sanitized requests.
+#[path = "../updates.rs"]
+mod updates;
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
@@ -283,8 +285,9 @@ fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)>
 }
 fn actor(
     mut rt: Runtime,
-    path: PathBuf,
+    mut path: PathBuf,
     mut engine: Engine,
+    mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
     binding: String,
@@ -300,6 +303,9 @@ fn actor(
         if Instant::now() >= next {
             rt.tick()?;
             next = Instant::now() + Duration::from_millis(250)
+        }
+        if let Some(channel) = channel.as_mut() {
+            channel.tick(&mut engine, &mut path, &mut epoch)?;
         }
         if engine.child.try_wait()?.is_some() {
             while restarts
@@ -356,8 +362,8 @@ fn actor(
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     ensure!(
-        args.len() == 4 && args.iter().all(|p| p.is_absolute()),
-        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE"
+        (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
+        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
     );
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
@@ -374,12 +380,18 @@ async fn main() -> Result<()> {
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
         let rt = Runtime::open(&args[0], &args[1], &args[2])?;
-        let engine = Engine::new(&args[3], 1)?;
+        let (channel, engine, path) = if let Some(config) = args.get(4) {
+            let (channel, engine, path) =
+                updates::Channel::open(config, &args[0], &args[1], &args[3])?;
+            (Some(channel), engine, path)
+        } else {
+            (None, Engine::new(&args[3], 1)?, args[3].clone())
+        };
         println!(
             "{}",
             json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":1})
         );
-        actor(rt, args[3].clone(), engine, rx, stop, binding)
+        actor(rt, path, engine, channel, rx, stop, binding)
     });
     let app = Router::new()
         .fallback(handler)

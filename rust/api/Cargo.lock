@@ -821,6 +821,7 @@ dependencies = [
  "lasso-native",
  "lasso-process",
  "lasso-state",
+ "lasso-updater",
  "serde",
  "serde_json",
  "sha2",
@@ -896,6 +897,20 @@ dependencies = [
  "sha2",
  "thiserror",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "lasso-updater"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "lasso-state",
+ "reqwest",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]
