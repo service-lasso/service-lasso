@@ -1,0 +1,2892 @@
+{
+  "versions": [
+    "2025-11-25",
+    "2025-06-18",
+    "2025-03-26",
+    "2024-11-05",
+    "2024-10-07"
+  ],
+  "init": {
+    "protocolVersion": "2025-11-25",
+    "capabilities": {
+      "tools": {},
+      "resources": {}
+    },
+    "serverInfo": {
+      "name": "service-lasso-operator",
+      "version": "0.1.0"
+    }
+  },
+  "tools": [
+    {
+      "name": "service_lasso_runtime_status",
+      "title": "Runtime status",
+      "description": "Read safe runtime version, readiness, and operator capability metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "serviceCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ready",
+                  "degraded"
+                ]
+              }
+            },
+            "required": [
+              "version",
+              "serviceCount",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "capabilities": {
+            "type": "object",
+            "properties": {
+              "services": {
+                "type": "boolean",
+                "const": true
+              },
+              "health": {
+                "type": "boolean",
+                "const": true
+              },
+              "routes": {
+                "type": "boolean",
+                "const": true
+              },
+              "dependencies": {
+                "type": "boolean",
+                "const": true
+              },
+              "redactedLogs": {
+                "type": "boolean",
+                "const": true
+              },
+              "durableAudit": {
+                "type": "boolean"
+              },
+              "updates": {
+                "type": "boolean",
+                "const": true
+              },
+              "configDrift": {
+                "type": "boolean",
+                "const": true
+              },
+              "recovery": {
+                "type": "boolean",
+                "const": true
+              },
+              "guardedActions": {
+                "type": "boolean"
+              },
+              "durableOperations": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "services",
+              "health",
+              "routes",
+              "dependencies",
+              "redactedLogs",
+              "durableAudit",
+              "updates",
+              "configDrift",
+              "recovery",
+              "guardedActions",
+              "durableOperations"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "runtime",
+          "capabilities",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_list_services",
+      "title": "List services",
+      "description": "List Service Lasso services with safe manifest, lifecycle, and dependency metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cursor": {
+            "type": "string",
+            "description": "Opaque numeric cursor from a prior page."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum services per page; defaults to 50 and is capped at 100."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "role": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "lifecycle": {
+                  "type": "object",
+                  "properties": {
+                    "installed": {
+                      "type": "boolean"
+                    },
+                    "configured": {
+                      "type": "boolean"
+                    },
+                    "running": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "installed",
+                    "configured",
+                    "running"
+                  ],
+                  "additionalProperties": false
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "dependents": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "providerRequirements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "capability": {
+                        "type": "string"
+                      },
+                      "requirement": {
+                        "type": "string"
+                      },
+                      "serviceId": {
+                        "type": "string"
+                      },
+                      "version": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "capability",
+                      "requirement",
+                      "serviceId",
+                      "version"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "ports": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "description",
+                "enabled",
+                "role",
+                "version",
+                "lifecycle",
+                "dependencies",
+                "dependents",
+                "providerRequirements",
+                "ports"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "nextCursor",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "services",
+          "pagination",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_get_service",
+      "title": "Get service detail",
+      "description": "Read allowlisted metadata for one Service Lasso service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Service Lasso service id."
+          }
+        },
+        "required": [
+          "serviceId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "service": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "enabled": {
+                "type": "boolean"
+              },
+              "role": {
+                "type": "string"
+              },
+              "version": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lifecycle": {
+                "type": "object",
+                "properties": {
+                  "installed": {
+                    "type": "boolean"
+                  },
+                  "configured": {
+                    "type": "boolean"
+                  },
+                  "running": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "installed",
+                  "configured",
+                  "running"
+                ],
+                "additionalProperties": false
+              },
+              "dependencies": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dependents": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "providerRequirements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "capability": {
+                      "type": "string"
+                    },
+                    "requirement": {
+                      "type": "string"
+                    },
+                    "serviceId": {
+                      "type": "string"
+                    },
+                    "version": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "capability",
+                    "requirement",
+                    "serviceId",
+                    "version"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "ports": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description",
+              "enabled",
+              "role",
+              "version",
+              "lifecycle",
+              "dependencies",
+              "dependents",
+              "providerRequirements",
+              "ports"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "service",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_get_health",
+      "title": "Get service health",
+      "description": "Read health metadata for one service or every service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "serviceId": {
+                  "type": "string"
+                },
+                "running": {
+                  "type": "boolean"
+                },
+                "health": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string"
+                    },
+                    "healthy": {
+                      "type": "boolean"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "checks": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string"
+                          },
+                          "required": {
+                            "type": "boolean"
+                          },
+                          "healthy": {
+                            "type": "boolean"
+                          },
+                          "attempts": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "detail": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "type",
+                          "required",
+                          "healthy",
+                          "attempts",
+                          "detail"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "healthy",
+                    "detail",
+                    "checks"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "serviceId",
+                "running",
+                "health"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "healthy": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unhealthy": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "total",
+              "healthy",
+              "unhealthy"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "services",
+          "summary",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_list_routes",
+      "title": "List service routes",
+      "description": "List safe route and port metadata for one service or every service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "serviceId": {
+                  "type": "string"
+                },
+                "ports": {
+                  "type": "object",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "additionalProperties": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "routes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string"
+                      },
+                      "serviceName": {
+                        "type": "string"
+                      },
+                      "endpoint": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "label",
+                          "kind",
+                          "source"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "exposure": {
+                        "type": "string"
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "type": "object",
+                        "properties": {
+                          "bind": {
+                            "type": "string"
+                          },
+                          "port": {
+                            "type": "integer",
+                            "minimum": -9007199254740991,
+                            "maximum": 9007199254740991
+                          },
+                          "protocol": {
+                            "type": "string"
+                          },
+                          "host": {
+                            "type": "string"
+                          },
+                          "path": {
+                            "type": "string"
+                          },
+                          "pathPrefix": {
+                            "type": "string"
+                          }
+                        },
+                        "additionalProperties": false
+                      },
+                      "traefik": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "routerName": {
+                                "type": "string"
+                              },
+                              "serviceName": {
+                                "type": "string"
+                              },
+                              "middlewareNames": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "entryPoints": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "tls": {
+                                "type": "string"
+                              },
+                              "rule": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "routerName",
+                              "serviceName",
+                              "middlewareNames",
+                              "entryPoints",
+                              "tls",
+                              "rule"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "configSource": {
+                        "type": "string"
+                      },
+                      "state": {
+                        "type": "string"
+                      },
+                      "diagnostics": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "nextAction": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "serviceName",
+                      "endpoint",
+                      "exposure",
+                      "provider",
+                      "target",
+                      "traefik",
+                      "configSource",
+                      "state",
+                      "diagnostics",
+                      "nextAction"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "serviceId",
+                "ports",
+                "routes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "services",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_dependency_status",
+      "title": "Dependency status",
+      "description": "Read dependency readiness, blockers, and next-action metadata.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "totalServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "enabledServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "runningServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "startableServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "blockedServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "degradedServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "disabledServices": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "status",
+              "totalServices",
+              "enabledServices",
+              "runningServices",
+              "startableServices",
+              "blockedServices",
+              "degradedServices",
+              "disabledServices"
+            ],
+            "additionalProperties": false
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "serviceId": {
+                  "type": "string"
+                },
+                "readiness": {
+                  "type": "string"
+                },
+                "blockingReason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "blockers": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "nextAction": {
+                  "type": "string"
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string"
+                      },
+                      "ready": {
+                        "type": "boolean"
+                      },
+                      "readiness": {
+                        "type": "string"
+                      },
+                      "blockingReason": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "ready",
+                      "readiness",
+                      "blockingReason"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "dependents": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "serviceId",
+                "readiness",
+                "blockingReason",
+                "blockers",
+                "nextAction",
+                "dependencies",
+                "dependents"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "summary",
+          "services",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_logs_summary",
+      "title": "Logs summary",
+      "description": "Read a bounded, redacted runtime log summary for one service.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Service Lasso service id."
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum recent log lines to return. Defaults to 20 and is capped at 50."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Opaque cursor from a prior log page."
+          }
+        },
+        "required": [
+          "serviceId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "log": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "totalLines": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cursor": {
+                "type": "string"
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "limit": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
+              },
+              "entries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "source": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string"
+                        },
+                        "archiveId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "lineNumber": {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "archiveId",
+                        "lineNumber"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "stream": {
+                      "type": "string"
+                    },
+                    "summary": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "stream",
+                    "summary",
+                    "truncated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "type",
+              "totalLines",
+              "cursor",
+              "nextCursor",
+              "limit",
+              "entries"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "serviceId",
+          "log",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_audit_search",
+      "title": "Search Audit",
+      "description": "Search durable Audit events with bounded filters and deterministic cursor pagination.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "failure"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "chainStatus": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "timestamp": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": "string"
+                },
+                "actor": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "serviceId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "method": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "routeTemplate": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "success",
+                    "failure"
+                  ]
+                },
+                "statusCode": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "correlationId": {
+                  "type": "string"
+                },
+                "relatedRevisionId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "chainStatus": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "timestamp",
+                "source",
+                "action",
+                "actor",
+                "subject",
+                "serviceId",
+                "method",
+                "routeTemplate",
+                "outcome",
+                "statusCode",
+                "summary",
+                "reason",
+                "correlationId",
+                "relatedRevisionId",
+                "chainStatus"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "nextCursor",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "chainStatus",
+          "events",
+          "pagination",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_update_status",
+      "title": "Update status",
+      "description": "Read allowlisted installed and available update state without URLs, paths, hooks, or raw errors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "serviceId": {
+                  "type": "string"
+                },
+                "installed": {
+                  "type": "boolean"
+                },
+                "declaredVersion": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "state": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "lastCheck": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "checkedAt": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "checkedAt",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "available": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tag": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "version": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "publishedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "version",
+                        "publishedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "downloadedCandidate": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "tag": {
+                          "type": "string"
+                        },
+                        "version": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "downloadedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "tag",
+                        "version",
+                        "downloadedAt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "installDeferredAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "failedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "serviceId",
+                "installed",
+                "declaredVersion",
+                "state",
+                "updatedAt",
+                "lastCheck",
+                "available",
+                "downloadedCandidate",
+                "installDeferredAt",
+                "failedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "nextCursor",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "services",
+          "pagination",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_config_drift",
+      "title": "Configuration drift",
+      "description": "Read opaque configuration-artifact drift status without paths, hashes, previews, or values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "serviceId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "drifted": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unchanged": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "changed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "unmanaged": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "total",
+              "drifted",
+              "unchanged",
+              "changed",
+              "missing",
+              "unmanaged"
+            ],
+            "additionalProperties": false
+          },
+          "artifacts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "artifactId": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "artifactId",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "serviceId",
+          "checkedAt",
+          "configured",
+          "summary",
+          "artifacts",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_recovery_status",
+      "title": "Recovery status",
+      "description": "Read bounded recovery history without commands, output streams, or paths.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "serviceId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "serviceId": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "action": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "phase": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ok": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "blocked": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "stepSummary": {
+                  "type": "object",
+                  "properties": {
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "failed": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "timedOut": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "total",
+                    "failed",
+                    "timedOut"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "kind",
+                "at",
+                "action",
+                "reason",
+                "phase",
+                "ok",
+                "blocked",
+                "stepSummary"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "nextCursor",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "serviceId",
+          "updatedAt",
+          "events",
+          "pagination",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_operation_status",
+      "title": "Operation status",
+      "description": "Read one durable MCP operation owned by the validated actor; Administrators may inspect other actors by opaque id.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operationId": {
+            "type": "string",
+            "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+          }
+        },
+        "required": [
+          "operationId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp-operation.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "operation": {
+            "type": "object",
+            "properties": {
+              "operationId": {
+                "type": "string",
+                "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+              },
+              "action": {
+                "type": "string",
+                "enum": [
+                  "service_start",
+                  "service_stop",
+                  "service_restart",
+                  "service_reload",
+                  "service_install",
+                  "service_configure",
+                  "setup_step_run",
+                  "update_check",
+                  "update_download",
+                  "update_install",
+                  "runtime_start_all",
+                  "runtime_stop_all",
+                  "runtime_reload",
+                  "runtime_set_autostart"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "queued",
+                  "running",
+                  "cancelling",
+                  "succeeded",
+                  "failed",
+                  "cancelled",
+                  "skipped"
+                ]
+              },
+              "phase": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              "progress": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 100
+              },
+              "summary": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updatedAt": {
+                "type": "string"
+              },
+              "completedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expiresAt": {
+                "type": "string"
+              },
+              "targetIds": {
+                "maxItems": 100,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                }
+              },
+              "correlationId": {
+                "type": "string",
+                "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+              },
+              "cancellationSupported": {
+                "type": "boolean"
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "succeeded",
+                      "failed",
+                      "cancelled",
+                      "skipped"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ownership": {
+                "type": "string",
+                "enum": [
+                  "own",
+                  "other"
+                ]
+              }
+            },
+            "required": [
+              "operationId",
+              "action",
+              "status",
+              "phase",
+              "progress",
+              "summary",
+              "createdAt",
+              "startedAt",
+              "updatedAt",
+              "completedAt",
+              "expiresAt",
+              "targetIds",
+              "correlationId",
+              "cancellationSupported",
+              "outcome",
+              "ownership"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean"
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted",
+              "omittedSensitiveFields"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "operation",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_list_operations",
+      "title": "List operations",
+      "description": "List durable MCP operations in this workspace for the validated actor; Administrators may explicitly include all actors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "includeAllActors": {
+            "type": "boolean"
+          },
+          "cursor": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp-operation.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "operations": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "operationId": {
+                  "type": "string",
+                  "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "service_start",
+                    "service_stop",
+                    "service_restart",
+                    "service_reload",
+                    "service_install",
+                    "service_configure",
+                    "setup_step_run",
+                    "update_check",
+                    "update_download",
+                    "update_install",
+                    "runtime_start_all",
+                    "runtime_stop_all",
+                    "runtime_reload",
+                    "runtime_set_autostart"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "queued",
+                    "running",
+                    "cancelling",
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                "phase": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$"
+                },
+                "progress": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "summary": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "startedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "updatedAt": {
+                  "type": "string"
+                },
+                "completedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expiresAt": {
+                  "type": "string"
+                },
+                "targetIds": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "correlationId": {
+                  "type": "string",
+                  "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+                },
+                "cancellationSupported": {
+                  "type": "boolean"
+                },
+                "outcome": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "enum": [
+                        "succeeded",
+                        "failed",
+                        "cancelled",
+                        "skipped"
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "ownership": {
+                  "type": "string",
+                  "enum": [
+                    "own",
+                    "other"
+                  ]
+                }
+              },
+              "required": [
+                "operationId",
+                "action",
+                "status",
+                "phase",
+                "progress",
+                "summary",
+                "createdAt",
+                "startedAt",
+                "updatedAt",
+                "completedAt",
+                "expiresAt",
+                "targetIds",
+                "correlationId",
+                "cancellationSupported",
+                "outcome",
+                "ownership"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "nextCursor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "limit",
+              "nextCursor",
+              "total"
+            ],
+            "additionalProperties": false
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean"
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted",
+              "omittedSensitiveFields"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "operations",
+          "pagination",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_diagnostics_summary",
+      "title": "Diagnostics summary",
+      "description": "Read safe diagnostic counts, dependency status, and secret-reference audit summaries.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "runtime": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string"
+              },
+              "serviceCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "version",
+              "serviceCount"
+            ],
+            "additionalProperties": false
+          },
+          "dependencies": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "secretReferences": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "redaction": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "runtime",
+          "dependencies",
+          "secretReferences",
+          "redaction",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "service_lasso_secret_metadata",
+      "title": "Secret metadata",
+      "description": "Inspect secret metadata only: refs, assignment, rotation readiness, and Secrets Broker availability. Never returns secret values.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "description": "Optional Service Lasso service id. Omit to return all services."
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "contractVersion": {
+            "type": "string",
+            "const": "service-lasso-mcp.v1"
+          },
+          "generatedAt": {
+            "type": "string"
+          },
+          "broker": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "lockout": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean",
+                "null"
+              ]
+            }
+          },
+          "summary": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {}
+            }
+          },
+          "safety": {
+            "type": "object",
+            "properties": {
+              "mutating": {
+                "type": "boolean",
+                "const": false
+              },
+              "redacted": {
+                "type": "boolean",
+                "const": true
+              },
+              "omittedSensitiveFields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "mutating",
+              "redacted"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "contractVersion",
+          "generatedAt",
+          "broker",
+          "lockout",
+          "summary",
+          "services",
+          "safety"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      }
+    }
+  ],
+  "resources": [
+    {
+      "uri": "servicelasso://runtime",
+      "name": "Runtime status",
+      "description": "Safe runtime status and operator capability metadata.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://services",
+      "name": "Service inventory",
+      "description": "Safe Service Lasso service list metadata.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://health",
+      "name": "Service health",
+      "description": "Safe service health metadata.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://routes",
+      "name": "Service routes",
+      "description": "Safe route and port metadata without URL credentials, query strings, or fragments.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://dependencies",
+      "name": "Dependency status",
+      "description": "Baseline dependency readiness and blocker metadata.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://diagnostics",
+      "name": "Diagnostics summary",
+      "description": "Safe operator diagnostic summary with redaction policy.",
+      "mimeType": "application/json"
+    },
+    {
+      "uri": "servicelasso://secret-metadata",
+      "name": "Secret metadata",
+      "description": "Secret refs, assignment, rotation readiness, and Broker availability without secret values.",
+      "mimeType": "application/json"
+    }
+  ],
+  "templates": [
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}",
+      "name": "Service detail",
+      "description": "Allowlisted metadata for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/health",
+      "name": "Service health",
+      "description": "Health and readiness for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/routes",
+      "name": "Service routes",
+      "description": "Route, port, and Traefik metadata for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/dependencies",
+      "name": "Service dependencies",
+      "description": "Dependency readiness and blockers for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/updates",
+      "name": "Service updates",
+      "description": "Allowlisted installed and available update state for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/drift",
+      "name": "Service configuration drift",
+      "description": "Opaque configuration-artifact drift status for one service.",
+      "mimeType": "application/json"
+    },
+    {
+      "uriTemplate": "servicelasso://services/{serviceId}/recovery",
+      "name": "Service recovery",
+      "description": "Bounded recovery history for one service.",
+      "mimeType": "application/json"
+    }
+  ]
+}

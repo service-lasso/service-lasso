@@ -1,0 +1,98 @@
+# Development gateway and replaceable API
+
+Build the process and API binaries into one target directory. For a disposable
+rehearsal, run the following with absolute paths and keep stdin open.
+
+    lasso-gateway WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]
+
+Use a fresh owner-only workspace outside the reviewed catalog. CUSTODIAN is
+lasso-process-custodian and ENGINE is lasso-api. Provide independent random
+ASCII credentials of 32 to 512 bytes through SERVICE_LASSO_API_TOKEN and
+LASSO_OBSERVER_TOKEN. LASSO_MCP_READ_TOKEN is optional and must be distinct.
+Use synthetic credentials only. The gateway prints the loopback address and
+worker PID in its ready event. Closing stdin requests service teardown.
+
+The gateway retains custody and serializes effects. The replaceable policy
+worker receives projections over inherited pipes. Generation, request and
+revision checks bind responses. Local owner requests can start, stop, restart
+or install a catalog service with explicit JSON confirmation. Supply a unique
+Idempotency-Key to replay a request after a lost response. The operator read
+views and MCP read subset are under development. Unsupported mutations are
+denied. No browser access, live handover or default API switch is enabled.
+
+An optional owner-controlled enrollment file identifies an independent private
+update root, channel, verification keys and revocations. Enroll a signed
+baseline before offering updates. Polling reads local offer.json and policy.json.
+Automatic activation requires opt-in. See the updater crate for policy and
+tests/update.py for an isolated test authority. There is no production feed
+or signing key here. A failed restoration fences requests while service
+custody continues. Correct the installation before reopening.
+
+Run tests/gateway.rs with cargo test after building process binaries. Linux
+tests/client.mjs uses the unchanged MCP SDK. tests/recovery.py accepts --bin,
+--tui and optional --cli paths to installed executables and requires tmux.
+These test drivers remain outside the runtime. SPEC-2202 R5 also requires
+broader client, workflow, permission and Broker evidence before adoption.
+
+Operator lifecycle accepts admin preview and exact confirmation for start,
+stop and restart. Plans expire after two minutes and cannot cross a worker
+epoch or state revision. The owner saves an operation before dispatch and
+retains a fingerprint for replay. A supervisor crash with unresolved effects
+reports unknown_after_crash on reopen. These three synchronous actions cannot
+be cancelled once admitted. Their terminal cancel response is too_late.
+Other action bindings remain unavailable. The bounded operation ledger
+refuses new keys at capacity. No automatic archival is enabled.
+
+Service Admin summary, service list and detail are read-only development
+projections. Verify with the catalog-pinned client against real loopback
+requests using a synthetic tab credential. Browser login, favorites,
+ingress, declared isolation, logs, variables and action controls still
+require integration. Native MCP advertises only service list/detail, health
+and dependency status, with matching resource reads. Its runtime status
+descriptor requires capabilities that are not all available yet.
+
+A separate optional LASSO_MCP_AUDIT_TOKEN enables only the MCP audit search
+tool. It must be distinct from all other identities. The ordinary MCP reader
+cannot list or invoke this tool. The source is the last 128 persisted native
+owner lifecycle receipts. Event IDs derive from workspace revisions. Actor,
+source and status describe the native effect and its success or rejection,
+independent of the enclosing HTTP operation. No idempotency key is sent to
+the worker. The receipt store has no Audit hash chain, so the projection
+reports unavailable chain verification. Legacy and service-specific Audit
+stores and permission-denial history remain outside this projection.
+
+The gateway and policy worker negotiate an 8 MiB JSONL limit on their
+inherited pipes. A legacy peer keeps its original 1 MiB ceiling and cannot
+receive audit requests. The process custodian limit stays unchanged.
+Health requests omit the catalog. Oversized projections return 413 without
+restarting the policy worker. The large catalog proof exercises 1,000
+services against both the current worker and an original-framing peer.
+
+The operator v2 logs route is owner-only. The custodian records complete
+timestamped lines. Only the supervisor reads that window, applies root and
+credential redaction and searches the result. A service restart or changed
+window invalidates outstanding cursors. Dropped records set the truncation
+flag. Missing capture is reported as unavailable. No declared file source,
+historical run retrieval or live tail subscription is implied.
+
+Two additional owner-only reads are available. The workflow registry returns
+schedule identity, cron, full-definition checksum and step endpoints from
+the loaded manifest snapshot. Labels, source paths, parameters and conditions
+stay private. This reduced view cannot authorize execution. Manifest changes
+require reloading the supervisor.
+
+Local Broker status is disabled by default. Only for isolated development,
+provide both LASSO_BROKER_STATUS_TARGET (tcp:PORT, unix:ABSOLUTE_PATH or
+pipe:LOCAL_PIPE) and a distinct synthetic LASSO_BROKER_STATUS_TOKEN. The
+gateway limits concurrent status reads to four. The status projection omits
+key identifiers and all arbitrary payload fields. The selected endpoint
+must already be trusted by the supervisor owner. There is no general proxy.
+
+For the installed Linux proof, build the process and API binaries with
+`--release --locked --bins` in a shared Cargo target. Run
+`python3 rust/api/tests/installed.py /absolute/path/to/target/release`
+with pidfd support and access to the public Echo release. The driver copies
+only the gateway, API and custodian to a fresh private installation. It
+selects disposable loopback ports, verifies cold download and reuse after
+reopening, kills only the owned API worker and checks Echo health and
+process identity across recovery. Python is the external test controller.
