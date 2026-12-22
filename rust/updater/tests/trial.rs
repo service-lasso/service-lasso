@@ -495,3 +495,40 @@ fn inaccessible_candidate_and_interrupted_staging_leave_the_old_process_running(
     }
     assert_eq!(up.stage(&next, candidate.as_slice()).unwrap(), path);
 }
+
+#[test]
+fn repeated_post_commit_exits_restore_verified_previous_across_reopen() {
+    let f = Fixture::new();
+    let mut owner = Owner::default();
+    let mut up = f.open();
+    let mut bytes = good();
+    let original = f.sign(&f.release(1, &bytes));
+    let known = up.stage(&original, bytes.as_slice()).unwrap();
+    up.activate(&original, &Policy::default(), true, &mut owner)
+        .unwrap();
+    bytes.extend_from_slice(b"distinct fixture");
+    let next = f.sign(&f.release(2, &bytes));
+    let candidate = up.stage(&next, bytes.as_slice()).unwrap();
+    let auto = Policy {
+        automatic: true,
+        ..Default::default()
+    };
+    assert!(up.activate(&next, &auto, false, &mut owner).unwrap());
+    assert!(!up.worker_exited(&Policy::default(), &mut owner).unwrap());
+    for _ in 0..2 {
+        owner.drain().unwrap();
+        assert!(!up.worker_exited(&auto, &mut owner).unwrap());
+        drop(up);
+        up = f.open();
+        assert_eq!(up.active().unwrap().as_ref(), Some(&candidate));
+        owner.launch(&candidate).unwrap();
+    }
+    owner.drain().unwrap();
+    assert!(up.worker_exited(&auto, &mut owner).unwrap());
+    assert_eq!(owner.active, Some(known.clone()));
+    drop(up);
+    let up = f.open();
+    assert_eq!(up.active().unwrap(), Some(known));
+    assert!(up.inspect(&next).is_err());
+    assert!(up.inspect(&original).is_err());
+}

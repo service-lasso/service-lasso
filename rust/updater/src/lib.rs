@@ -166,6 +166,10 @@ struct Journal {
     previous: Option<Envelope>,
     trial: Option<Envelope>,
     quarantine: BTreeSet<String>,
+    #[serde(default)]
+    probation_until: u64,
+    #[serde(default)]
+    failures: u8,
 }
 pub trait Supervisor {
     /// Fence writes, terminate and reap any active policy worker before acknowledging.
@@ -346,8 +350,50 @@ impl Updater {
             bail!("trial rejected, prior release restored")
         }
         self.journal.previous = self.journal.active.replace(e.clone());
+        self.journal.probation_until = if !manual && self.journal.previous.is_some() {
+            now()?.saturating_add(120)
+        } else {
+            0
+        };
+        self.journal.failures = 0;
         self.journal.trial = None;
         self.persist()?;
+        Ok(true)
+    }
+    /// Count distinct unexpected worker exits during the first two minutes
+    /// after automatic activation, including across supervisor restarts.
+    /// A rollback can select only the previous verified release, and never
+    /// reduces the accepted channel sequence floor.
+    pub fn worker_exited(&mut self, policy: &Policy, s: &mut impl Supervisor) -> Result<bool> {
+        ensure!(
+            !self.blocked && self.journal.trial.is_none(),
+            "reconcile interrupted trial first"
+        );
+        let time = now()?;
+        if time >= self.journal.probation_until || self.journal.previous.is_none() {
+            return Ok(false);
+        }
+        let previous = self
+            .trust
+            .verify(self.journal.previous.as_ref().unwrap(), false)?;
+        if !policy.permits(&previous.version, time, false) {
+            return Ok(false);
+        }
+        self.journal.failures = self.journal.failures.saturating_add(1);
+        if self.journal.failures < 3 {
+            self.persist()?;
+            return Ok(false);
+        }
+        self.verified(&previous)?;
+        ensure!(
+            self.journal.active.is_some() && !self.journal.quarantine.contains(&previous.sha256),
+            "no verified rollback"
+        );
+        self.journal.trial = self.journal.active.take();
+        self.journal.active = self.journal.previous.take();
+        self.journal.probation_until = 0;
+        self.persist()?;
+        self.recover(s)?;
         Ok(true)
     }
     pub fn recover(&mut self, s: &mut impl Supervisor) -> Result<()> {

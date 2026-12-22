@@ -33,3 +33,10 @@ The interruption tests terminate a process without unwinding during drain,
 switch and validation. They do not simulate storage hardware losing writes.
 Hosted native execution, the API integration and end-to-end adoption have
 separate evidence requirements. No publication or default selection occurs.
+
+For two minutes after automatic activation the supervisor can report distinct
+unexpected exits. On the third exit the updater journals recovery to the
+previous verified binary if current automatic policy permits that version.
+An explicit pause, ownership change, pin or closed window prevents this
+automatic switch. The counter survives reopening. The recovery path retains
+the channel sequence floor and quarantines the unstable content.
