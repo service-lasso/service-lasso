@@ -10,7 +10,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     sync::LazyLock,
-    time::Duration,
+    time::{Duration, Instant},
 };
 static TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}").unwrap());
@@ -45,26 +45,45 @@ pub enum Health {
 }
 impl Health {
     pub fn check(&self) -> bool {
-        self.test().is_ok()
+        self.check_until(Instant::now() + Duration::from_millis(400))
     }
-    fn test(&self) -> Result<()> {
-        let timeout = Duration::from_millis(400);
+    pub fn check_until(&self, end: Instant) -> bool {
+        self.test(end.min(Instant::now() + Duration::from_millis(400)))
+            .is_ok()
+    }
+    fn test(&self, end: Instant) -> Result<()> {
+        let remaining = || {
+            end.checked_duration_since(Instant::now())
+                .filter(|d| !d.is_zero())
+                .context("health deadline")
+        };
         let addr = match self {
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
-        let mut conn = TcpStream::connect_timeout(addr, timeout)?;
+        let mut conn = TcpStream::connect_timeout(addr, remaining()?)?;
         if let Self::Http(_, path, status) = self {
-            conn.set_write_timeout(Some(timeout))?;
-            conn.set_read_timeout(Some(timeout))?;
-            write!(
-                conn,
-                "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-            )?;
-            let mut buf = [0u8; 12];
-            conn.read_exact(&mut buf)?;
+            let request =
+                format!("GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+            let mut pending = request.as_bytes();
+            while !pending.is_empty() {
+                conn.set_write_timeout(Some(remaining()?))?;
+                let n = conn.write(pending)?;
+                ensure!(n > 0, "short health request");
+                pending = &pending[n..];
+            }
+            let mut buf = [0u8; 13];
+            let mut offset = 0;
+            while offset < buf.len() {
+                conn.set_read_timeout(Some(remaining()?))?;
+                let n = conn.read(&mut buf[offset..])?;
+                ensure!(n > 0, "short health response");
+                offset += n;
+            }
+            remaining()?;
             ensure!(
                 (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
-                    && std::str::from_utf8(&buf[9..])?.parse::<u16>()? == *status,
+                    && matches!(buf[12], b' ' | b'\r')
+                    && std::str::from_utf8(&buf[9..12])?.parse::<u16>()? == *status,
                 "unexpected HTTP response"
             );
         }
@@ -153,7 +172,9 @@ impl Config {
                         let (address, path) = host.split_once('/').unwrap_or((host, ""));
                         let addr = local(address)?;
                         ensure!(
-                            ports.contains(&addr) && path.bytes().all(|c| c.is_ascii_graphic()),
+                            ports.contains(&addr)
+                                && path.len() <= 4096
+                                && path.bytes().all(|c| c.is_ascii_graphic()),
                             "unreserved health endpoint"
                         );
                         let status = match check.get("expected_status") {
@@ -267,6 +288,34 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn partial_http_status_does_not_extend_probe_deadline() {
+        use std::{net::TcpListener, thread};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let check = Health::Http(listener.local_addr().unwrap(), "/".into(), 200);
+        let peer = thread::spawn(move || {
+            for _ in 0..100 {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    for b in b"HTTP/1.1 200 OK\r\n" {
+                        if stream.write_all(&[*b]).is_err() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(25));
+                    }
+                    return;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+            panic!("probe never connected");
+        });
+        let before = Instant::now();
+        let healthy = check.check_until(before + Duration::from_millis(80));
+        let elapsed = before.elapsed();
+        peer.join().unwrap();
+        assert!(!healthy);
+        assert!(elapsed < Duration::from_millis(275));
+    }
     use serde_json::json;
     #[test]
     fn resolves_only_explicit_selectors() {

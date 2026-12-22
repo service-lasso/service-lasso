@@ -34,3 +34,10 @@ provide arbitrary setup scripts or proxy ingress. The API owner can reserve
 operation keys before effects. The 128-entry receipt ledger refuses new keys
 at capacity until archival is implemented. The separate recent audit view is
 bounded. This remains an opt-in development path under SPEC-2202.
+
+Launch preflight rejects unsupported policy declarations across the plan,
+including Broker materialization, custom isolation, provider execution,
+setup, hooks, interactive input and legacy health checks. Such services can
+still be inventoried. Direct execution requires an explicitly supported
+manifest. HTTP readiness uses one deadline across connect, write and all
+partial reads. A service cannot extend its budget by trickling status bytes.

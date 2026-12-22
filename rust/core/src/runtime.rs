@@ -403,7 +403,7 @@ impl Runtime {
         let end = Instant::now() + Duration::from_secs(6);
         loop {
             ensure!(process.status()?.running, "early service exit");
-            if cfg.checks.iter().all(|c| c.check()) {
+            if cfg.checks.iter().all(|c| c.check_until(end)) && Instant::now() < end {
                 break;
             }
             ensure!(Instant::now() < end, "health deadline");
@@ -435,6 +435,10 @@ impl Runtime {
     fn start(&mut self, id: &str) -> Result<()> {
         self.validate_current()?;
         let plan = self.inventory.order(id)?;
+        // Check every target before any dependency gets a process or files.
+        for key in &plan {
+            validate_policy(&self.inventory.services[key])?;
+        }
         let mut started = Vec::<String>::new();
         for key in plan {
             if self.running(&key) {
@@ -768,6 +772,29 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    for field in [
+        "broker",
+        "isolation",
+        "execservice",
+        "execconfig",
+        "requires",
+        "portmapping",
+        "hooks",
+        "setup",
+        "commandline",
+        "outputvarregex",
+        "terminal",
+        "stdin",
+        "healthcheck",
+        "globalenv",
+    ] {
+        ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
+    }
+    ensure!(
+        v.get("enabled").is_none_or(|flag| flag == true),
+        "invalid launch eligibility"
+    );
+
     for (name, flags, fields) in [
         (
             "restartPolicy",

@@ -415,3 +415,31 @@ fn operator_state_shares_lease_and_survives_reopen() {
     drop(rt);
     assert_eq!(s.open().unwrap().operations().unwrap(), Some(accepted));
 }
+
+#[test]
+fn unsupported_launch_requirements_block_before_dependency_effects() {
+    let s = Stack::new();
+    for field in [
+        "isolation",
+        "broker",
+        "requires",
+        "setup",
+        "execservice",
+        "healthcheck",
+        "hooks",
+    ] {
+        let mut manifest =
+            json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"]});
+        manifest[field] = json!({"require":"hardened"});
+        put(&s.services, "web", manifest);
+        if let Ok(mut rt) = s.open() {
+            assert!(call(&mut rt, "start", "web").is_err());
+            assert!(!rt.running("db"));
+            assert!(
+                !s.root
+                    .join(".service-lasso/native-state/services/run/db")
+                    .exists()
+            );
+        }
+    }
+}
