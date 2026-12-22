@@ -1,0 +1,556 @@
+use lasso_native::runtime::Runtime;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Write},
+    net::{TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+fn tool(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_lasso-native")).with_file_name(format!(
+        "lasso-process-{name}{}",
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+static STACK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+struct Stack {
+    _guard: std::sync::MutexGuard<'static, ()>,
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    services: PathBuf,
+    port: u16,
+}
+fn listener() -> TcpListener {
+    TcpListener::bind("127.0.0.1:0").unwrap()
+}
+fn put(base: &Path, id: &str, mut v: Value) {
+    let folder = base.join(id);
+    fs::create_dir_all(&folder).unwrap();
+    v["id"] = json!(id);
+    v["name"] = json!(id);
+    fs::write(folder.join("service.json"), v.to_string()).unwrap();
+}
+impl Stack {
+    fn new() -> Self {
+        let guard = STACK_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&root).unwrap());
+        let services = dir.path().join("services");
+        let port = listener().local_addr().unwrap().port();
+        put(
+            &services,
+            "db",
+            json!({"executable":tool("fixture"),"args":["sleep"]}),
+        );
+        put(
+            &services,
+            "web",
+            json!({"executable":tool("fixture"),"args":["tree","127.0.0.1:${SERVICE_PORT}"],"ports":{"service":port},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}],"depend_on":["db"],"config":{"files":[{"path":"runtime/demo","content":"${SERVICE_PORT}"}]}}),
+        );
+        Self {
+            _guard: guard,
+            _dir: dir,
+            root,
+            services,
+            port,
+        }
+    }
+    fn open(&self) -> anyhow::Result<Runtime> {
+        Runtime::open(&self.root, &self.services, &tool("custodian"))
+    }
+    fn spawn(&self) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_lasso-native"))
+            .arg("supervise")
+            .arg(&self.root)
+            .arg(&self.services)
+            .arg(tool("custodian"))
+            .env("PATH", "")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+    fn released(&self) {
+        let end = Instant::now() + Duration::from_secs(8);
+        while TcpStream::connect(("127.0.0.1", self.port)).is_ok() {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(30))
+        }
+    }
+}
+fn call(rt: &mut Runtime, action: &str, id: &str) -> anyhow::Result<Value> {
+    rt.dispatch(serde_json::from_value(
+        json!({"action":action,"generation":rt.revision(),"serviceId":id}),
+    )?)
+}
+#[test]
+fn dependency_rollback_fencing_restart_and_cleanup() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    assert!(stack.open().is_err());
+    assert_eq!(rt.workspace_root(), stack.root);
+    assert_eq!(rt.physical_root(), stack.root.canonicalize().unwrap());
+    assert!(rt.private_output("web").is_err());
+    let foreign = TcpListener::bind(("127.0.0.1", stack.port)).unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("db"));
+    assert!(TcpStream::connect(foreign.local_addr().unwrap()).is_ok());
+    drop(foreign);
+    let old = rt.revision();
+    let first = call(&mut rt, "start", "web").unwrap();
+    assert!(rt.running("db"));
+    assert_eq!(first["healthy"], true);
+    assert_eq!(
+        rt.private_output("web").unwrap().pid,
+        first["pid"].as_u64().unwrap() as u32
+    );
+    assert_eq!(call(&mut rt, "start", "web").unwrap()["pid"], first["pid"]);
+    assert!(
+        rt.dispatch(
+            serde_json::from_value(json!({"action":"stop","generation":old,"serviceId":"web"}))
+                .unwrap()
+        )
+        .is_err()
+    );
+    assert!(call(&mut rt, "stop", "db").is_err());
+    assert!(
+        call(&mut rt, "logs", "web").unwrap()["stdout"]
+            .as_str()
+            .unwrap()
+            .contains("child:")
+    );
+    assert_ne!(
+        call(&mut rt, "restart", "web").unwrap()["pid"],
+        first["pid"]
+    );
+    call(&mut rt, "stop", "web").unwrap();
+    assert!(!rt.running("db"));
+    stack.released();
+    drop(rt);
+    assert!(!stack.open().unwrap().running("web"));
+}
+#[test]
+fn pipe_owner_death_recovers_committed_stack_without_node() {
+    let s = Stack::new();
+    let mut child = s.spawn();
+    let mut input = child.stdin.take().unwrap();
+    let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut receive = || serde_json::from_str::<Value>(&lines.next().unwrap().unwrap()).unwrap();
+    let generation = receive()["generation"].clone();
+    for action in ["start", "stop"] {
+        writeln!(
+            input,
+            "{}",
+            json!({"action":action,"generation":generation,"serviceId":"web"})
+        )
+        .unwrap();
+    }
+    let ok = receive();
+    assert_eq!(ok["ok"], true);
+    assert_eq!(receive()["ok"], false);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    s.released();
+    let mut rt = s.open().unwrap();
+    let status = call(&mut rt, "status", "web").unwrap();
+    assert_eq!(status["healthy"], true);
+    assert_ne!(status["pid"], ok["result"]["pid"]);
+    rt.shutdown().unwrap();
+    s.released()
+}
+#[test]
+fn kill_worker() {
+    let Some(root) = std::env::var_os("SL_TEST_PHASE_ROOT") else {
+        return;
+    };
+    let p = Path::new(&root);
+    let mut rt = Runtime::open(
+        &p.join("workspace"),
+        &p.join("services"),
+        &tool("custodian"),
+    )
+    .unwrap();
+    rt.observe(|phase| {
+        if phase == std::env::var("SL_TEST_PHASE").unwrap() {
+            std::process::exit(79)
+        }
+    });
+    call(&mut rt, "start", "web").unwrap();
+    panic!("phase not reached")
+}
+#[test]
+fn abrupt_exit_at_every_startup_phase() {
+    for phase in [
+        "preflight_reconciliation",
+        "allocation_reserved",
+        "configuration_materialized",
+        "process_spawned",
+        "ownership_persisted",
+        "owned_readiness_proven",
+        "generation_committed",
+    ] {
+        let s = Stack::new();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "kill_worker"])
+            .env("SL_TEST_PHASE_ROOT", s._dir.path())
+            .env("SL_TEST_PHASE", phase)
+            .env("PATH", "")
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(79), "{phase}");
+        s.released();
+        let mut rt = s.open().unwrap();
+        assert_eq!(
+            rt.running("web"),
+            phase == "generation_committed",
+            "{phase}"
+        );
+        call(&mut rt, "start", "web").unwrap();
+        rt.shutdown().unwrap();
+        s.released();
+    }
+}
+#[test]
+#[ignore = "requires GitHub release asset network"]
+fn released_echo() {
+    let s = Stack::new();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/echo-service/service.json");
+    let mut m: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let held = [listener(), listener(), listener()];
+    for (v, socket) in m["ports"].as_object_mut().unwrap().values_mut().zip(&held) {
+        *v = json!(socket.local_addr().unwrap().port())
+    }
+    drop(held);
+    put(&s.services, "echo-service", m.clone());
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "echo-service").is_err());
+    let install = call(&mut rt, "install", "echo-service").unwrap();
+    println!("{install}");
+    assert_eq!(install["reused"], false);
+    for action in ["start", "health", "restart"] {
+        assert_eq!(
+            call(&mut rt, action, "echo-service").unwrap()["healthy"],
+            true
+        );
+    }
+    call(&mut rt, "stop", "echo-service").unwrap();
+    let original = rt.inventory.digest.clone();
+    let marker = s
+        .root
+        .join(".service-lasso/native-state/services/run/echo-service")
+        .join(&original)
+        .join("retain");
+    fs::write(&marker, "user data").unwrap();
+    let mut bad = m.clone();
+    bad["artifact"]["source"]["tag"] = json!("missing-test-release");
+    put(&s.services, "echo-service", bad);
+    let offline = |rt: &mut Runtime| {
+        rt.dispatch(serde_json::from_value(json!({"action":"update","offline":true,"serviceId":"echo-service","generation":rt.revision()})).unwrap())
+    };
+    assert!(offline(&mut rt).is_err());
+    assert_eq!(rt.inventory.digest, original);
+    m["version"] = json!("0.3.0-next");
+    put(&s.services, "echo-service", m);
+    assert!(offline(&mut rt).is_err());
+    assert_eq!(
+        call(&mut rt, "update", "echo-service").unwrap()["sha256"],
+        install["sha256"]
+    );
+    assert_eq!(offline(&mut rt).unwrap()["reused"], true);
+    assert_ne!(rt.inventory.digest, original);
+    assert_eq!(
+        call(&mut rt, "start", "echo-service").unwrap()["healthy"],
+        true
+    );
+    assert_eq!(fs::read_to_string(marker).unwrap(), "user data");
+    rt.shutdown().unwrap()
+}
+
+#[test]
+fn transient_worker() {
+    if std::env::var("SERVICE_ID").as_deref() != Ok("unstable") {
+        return;
+    }
+    fs::write("ready", b"ok").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !Path::new("fail").exists() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    let _ = fs::remove_file("fail");
+    std::process::exit(7)
+}
+#[test]
+fn automatic_restart_obeys_budget_and_stop() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "unstable",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":1,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/unstable")
+        .join(&rt.inventory.digest);
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    for attempt in 0..2 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        fs::remove_file(cwd.join("ready")).unwrap();
+        fs::write(cwd.join("fail"), "").unwrap();
+        while rt.running("unstable") {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+            rt.tick().unwrap()
+        }
+        rt.tick().unwrap();
+        assert_eq!(rt.running("unstable"), attempt == 0);
+        if attempt == 0 {
+            assert_ne!(call(&mut rt, "status", "unstable").unwrap()["pid"], pid)
+        }
+    }
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.running("unstable"));
+    call(&mut rt, "start", "unstable").unwrap();
+    call(&mut rt, "stop", "unstable").unwrap();
+    rt.tick().unwrap();
+    assert!(!rt.running("unstable"));
+}
+#[test]
+fn unconfirmed_portless_tree_blocks_reopen() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "db").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    let marker = s
+        .root
+        .join(".service-lasso/native-state/services/run/db/custody.lock");
+    fs::write(&marker, b"active-custody-v1\n").unwrap();
+    assert!(s.open().is_err());
+    assert_eq!(fs::read(&marker).unwrap(), b"active-custody-v1\n");
+}
+
+#[test]
+fn replay_after_lost_ack_and_crash_never_repeats_restart() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let request = |rt: &Runtime, action: &str| {
+        serde_json::from_value(json!({"action":action,"serviceId":"db","generation":rt.revision()}))
+            .unwrap()
+    };
+    call(&mut rt, "start", "db").unwrap();
+    let key = "a".repeat(64);
+    let receipt = rt.execute_once(request(&rt, "restart"), &key).unwrap();
+    let revision = rt.revision();
+    assert_eq!(
+        rt.execute_once(request(&rt, "restart"), &key).unwrap(),
+        receipt
+    );
+    assert_eq!(rt.revision(), revision);
+    assert!(rt.execute_once(request(&rt, "stop"), &key).is_err());
+    assert_eq!(rt.audit().len(), 1);
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let pid = call(&mut rt, "status", "db").unwrap()["pid"].clone();
+    assert_eq!(
+        rt.execute_once(request(&rt, "restart"), &key).unwrap(),
+        receipt
+    );
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
+    assert_eq!(rt.audit().len(), 1);
+    rt.shutdown().unwrap();
+}
+#[test]
+fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    let path = s
+        .root
+        .join(".service-lasso/native-state/services/run/web")
+        .join(&rt.inventory.digest);
+    let data = path.join("accepted");
+    fs::write(&data, "retained").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    put(
+        &s.services,
+        "other",
+        json!({"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    assert_eq!(fs::read_to_string(&data).unwrap(), "retained");
+    assert!(!path.parent().unwrap().join(&rt.inventory.digest).exists());
+    call(&mut rt, "stop", "web").unwrap();
+    fs::write(path.join("runtime/demo"), "external edit").unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("db"));
+    assert_eq!(
+        fs::read_to_string(path.join("runtime/demo")).unwrap(),
+        "external edit"
+    );
+    assert_eq!(fs::read_to_string(data).unwrap(), "retained");
+}
+
+#[test]
+fn operator_state_shares_lease_and_survives_reopen() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    assert!(rt.operations().unwrap().is_none());
+    let previous = rt.revision();
+    let accepted = json!({"operations":[]});
+    rt.commit_operations(previous, accepted.clone()).unwrap();
+    assert!(rt.commit_operations(previous, json!({})).is_err());
+    assert!(
+        rt.commit_operations(rt.revision(), json!({"bad":"x".repeat(256*1024)}))
+            .is_err()
+    );
+    assert!(s.open().is_err());
+    call(&mut rt, "start", "db").unwrap();
+    rt.shutdown().unwrap();
+    drop(rt);
+    assert_eq!(s.open().unwrap().operations().unwrap(), Some(accepted));
+}
+
+#[test]
+fn unsupported_launch_requirements_block_before_dependency_effects() {
+    let s = Stack::new();
+    for field in [
+        "isolation",
+        "broker",
+        "requires",
+        "setup",
+        "execservice",
+        "healthcheck",
+        "hooks",
+        "doctor",
+    ] {
+        let mut manifest =
+            json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"]});
+        manifest[field] = json!({"require":"hardened"});
+        put(&s.services, "web", manifest);
+        if let Ok(mut rt) = s.open() {
+            assert!(call(&mut rt, "start", "web").is_err());
+            assert!(!rt.running("db"));
+            assert!(
+                !s.root
+                    .join(".service-lasso/native-state/services/run/db")
+                    .exists()
+            );
+        }
+    }
+}
+
+#[test]
+fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
+    let s = Stack::new();
+    let mut ws = lasso_state::Workspace::open(&s.root).unwrap();
+    ws.commit(
+        ws.generation().unwrap(),
+        vec![lasso_state::Change::put(
+            "other",
+            json!(vec!["x".repeat(3900); 64]),
+        )],
+    )
+    .unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    let pid = call(&mut rt, "start", "db").unwrap()["pid"].clone();
+    let revision = rt.revision();
+    let value = json!({"bounded":vec!["y".repeat(3900);4]});
+    assert!(!rt.operations_fit(&value, 0).unwrap());
+    assert!(rt.commit_operations(revision, value).is_err());
+    assert_eq!(rt.revision(), revision);
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
+    assert!(rt.operations().unwrap().is_none());
+    call(&mut rt, "stop", "db").unwrap();
+    rt.shutdown().unwrap();
+}
+
+#[test]
+fn data_worker() {
+    if std::env::var("SERVICE_ID").as_deref() != Ok("writer") {
+        return;
+    }
+    let cwd = std::env::current_dir().unwrap();
+    for (key, path) in [
+        ("SERVICE_ROOT", cwd.clone()),
+        ("SERVICE_PATH", cwd.clone()),
+        ("SERVICE_DATA_PATH", cwd.join("data")),
+        ("SERVICE_STATE_ROOT", cwd.join(".state")),
+    ] {
+        assert_eq!(
+            PathBuf::from(std::env::var_os(key).unwrap())
+                .canonicalize()
+                .unwrap(),
+            path.canonicalize().unwrap()
+        );
+    }
+    let data = PathBuf::from(std::env::var_os("SERVICE_DATA_PATH").unwrap());
+    assert_eq!(
+        fs::read_to_string("runtime/location").unwrap(),
+        data.to_str().unwrap()
+    );
+    let marker = data.join("accepted");
+    if marker.exists() {
+        assert_eq!(fs::read(&marker).unwrap(), b"service-owned");
+    } else {
+        fs::write(marker, b"service-owned").unwrap();
+    }
+    fs::write(".state/ready", b"ok").unwrap();
+    thread::sleep(Duration::from_secs(30));
+}
+#[test]
+fn data_root_is_persistent_private_and_reserved() {
+    let s = Stack::new();
+    let mut manifest = json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","data_worker"],"config":{"files":[{"path":"runtime/location","content":"${SERVICE_DATA_PATH}"}]}});
+    put(&s.services, "writer", manifest.clone());
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/writer")
+        .join(&rt.inventory.digest);
+    for _ in 0..2 {
+        call(&mut rt, "start", "writer").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join(".state/ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(
+            fs::read(cwd.join("data/accepted")).unwrap(),
+            b"service-owned"
+        );
+        assert!(!s.services.join("writer/data").exists());
+        call(&mut rt, "stop", "writer").unwrap();
+        fs::remove_file(cwd.join(".state/ready")).unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        rt = s.open().unwrap();
+    }
+    #[cfg(unix)]
+    {
+        fs::rename(cwd.join("data"), cwd.join("kept")).unwrap();
+        std::os::unix::fs::symlink(s.services.join("writer"), cwd.join("data")).unwrap();
+        assert!(call(&mut rt, "start", "writer").is_err());
+        assert!(!s.services.join("writer/accepted").exists());
+    }
+    drop(rt);
+    manifest["env"] = json!({"SERVICE_DATA_PATH":"other"});
+    manifest["depend_on"] = json!(["db"]);
+    put(&s.services, "writer", manifest);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "writer").is_err());
+    assert!(!rt.running("db"));
+}

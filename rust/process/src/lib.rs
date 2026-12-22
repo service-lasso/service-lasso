@@ -1,0 +1,320 @@
+//! Explicit trusted process launch and private-pipe custody. No PID adoption API.
+pub mod output;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::{self, BufRead, BufReader, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::mpsc::{self, Receiver},
+    thread,
+    time::{Duration, Instant},
+};
+pub const MAX_FRAME: usize = 1024 * 1024;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct LaunchSpec {
+    pub program: PathBuf,
+    pub lease_path: Option<PathBuf>,
+    pub args: Vec<String>,
+    pub cwd: PathBuf,
+    pub env: BTreeMap<String, String>,
+    pub ports: Vec<SocketAddr>,
+    pub health: Option<TcpHealth>,
+    pub log_capacity: usize,
+    pub startup_timeout_ms: u64,
+}
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct TcpHealth {
+    pub address: SocketAddr,
+    pub expected: Vec<u8>,
+}
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<output::Window>,
+    pub pid: u32,
+    pub running: bool,
+    pub exit_code: Option<i32>,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    pub stdout_dropped: u64,
+    pub stderr_dropped: u64,
+}
+#[derive(Serialize, Deserialize)]
+pub enum Request {
+    Launch(Box<LaunchSpec>),
+    Status,
+    Stop,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Reply {
+    pub snapshot: Option<Snapshot>,
+    pub error: Option<String>,
+}
+pub fn failure(s: impl Into<String>) -> io::Error {
+    io::Error::other(s.into())
+}
+pub fn read_frame(reader: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut result = Vec::new();
+    loop {
+        let bytes = reader.fill_buf()?;
+        if bytes.is_empty() {
+            return Err(failure("custody pipe EOF"));
+        }
+        let count = bytes
+            .iter()
+            .position(|b| *b == b'\n')
+            .map(|p| p + 1)
+            .unwrap_or(bytes.len());
+        if result.len() + count > MAX_FRAME {
+            return Err(failure("custody frame exceeds bound"));
+        }
+        result.extend_from_slice(&bytes[..count]);
+        reader.consume(count);
+        if result.last() == Some(&b'\n') {
+            return Ok(result);
+        }
+    }
+}
+pub fn write_frame(writer: &mut impl Write, value: &impl Serialize) -> io::Result<()> {
+    let bytes = serde_json::to_vec(value)?;
+    if bytes.len() >= MAX_FRAME {
+        return Err(failure("custody frame exceeds bound"));
+    }
+    writer.write_all(&bytes)?;
+    writer.write_all(b"\n")?;
+    writer.flush()
+}
+impl LaunchSpec {
+    pub fn validate(&self) -> io::Result<()> {
+        if self.lease_path.as_ref().is_some_and(|p| !p.is_absolute()) {
+            return Err(failure("absolute trusted lease path required"));
+        }
+        if !self.program.is_absolute()
+            || !self.program.is_file()
+            || !self.cwd.is_absolute()
+            || !self.cwd.is_dir()
+        {
+            return Err(failure("absolute existing program and cwd required"));
+        }
+        if !(1..=65536).contains(&self.log_capacity)
+            || !(1..=30000).contains(&self.startup_timeout_ms)
+            || self.args.len() > 1024
+            || self.env.len() > 1024
+            || self.ports.len() > 32
+        {
+            return Err(failure("launch bounds exceeded"));
+        }
+        if self
+            .ports
+            .iter()
+            .any(|p| !p.ip().is_loopback() || p.port() == 0)
+        {
+            return Err(failure("explicit loopback nonzero ports required"));
+        }
+        if let Some(h) = &self.health {
+            h.validate()?;
+        }
+        Ok(())
+    }
+}
+impl TcpHealth {
+    fn validate(&self) -> io::Result<()> {
+        if !self.address.ip().is_loopback()
+            || self.address.port() == 0
+            || self.expected.is_empty()
+            || self.expected.len() > 4096
+        {
+            return Err(failure("bounded loopback health identity required"));
+        }
+        Ok(())
+    }
+}
+/// Move this owner into the supervisor actor. Dropping it revokes the pipe lease.
+pub struct OwnedService {
+    child: Child,
+    input: Option<ChildStdin>,
+    replies: Receiver<io::Result<Reply>>,
+    closed: bool,
+    poisoned: bool,
+}
+impl OwnedService {
+    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        spec.validate()?;
+        if !custodian.is_absolute() {
+            return Err(failure("absolute trusted custodian required"));
+        }
+        // Keep all successful reservations until the collision check is complete.
+        let reservations: Vec<_> = spec
+            .ports
+            .iter()
+            .map(TcpListener::bind)
+            .collect::<io::Result<_>>()?;
+        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        let mut child = Command::new(custodian)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take();
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| failure("missing custody output"))?;
+        let (tx, replies) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            loop {
+                let reply = read_frame(&mut reader)
+                    .and_then(|v| serde_json::from_slice(&v).map_err(Into::into));
+                let failed = reply.is_err();
+                if tx.send(reply).is_err() || failed {
+                    break;
+                }
+            }
+        });
+        let mut owner = Self {
+            child,
+            input,
+            replies,
+            closed: false,
+            poisoned: false,
+        };
+        drop(reservations);
+        owner.request_before(Request::Launch(Box::new(spec.clone())), deadline)?;
+        loop {
+            let status = owner.request_before(Request::Status, deadline)?;
+            if !status.running {
+                return Err(failure("service exited before readiness"));
+            }
+            let healthy = match &spec.health {
+                None => true,
+                Some(h) => probe(
+                    h,
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(50)),
+                )
+                .is_ok(),
+            };
+            if healthy && Instant::now() <= deadline {
+                return Ok(owner);
+            }
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("service readiness deadline"));
+            }
+            thread::sleep(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(10)),
+            );
+        }
+    }
+    fn request(&mut self, request: Request) -> io::Result<Snapshot> {
+        self.request_before(request, Instant::now() + Duration::from_secs(5))
+    }
+    fn request_before(&mut self, request: Request, deadline: Instant) -> io::Result<Snapshot> {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(5));
+        if self.poisoned {
+            return Err(failure("custody channel poisoned; teardown unconfirmed"));
+        }
+        let result = (|| {
+            if Instant::now() >= deadline {
+                return Err(failure("custody response deadline"));
+            }
+            let input = self
+                .input
+                .as_mut()
+                .ok_or_else(|| failure("custody closed"))?;
+            write_frame(input, &request)?;
+            let reply = self
+                .replies
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .map_err(|_| failure("custody response deadline"))??;
+            if Instant::now() > deadline {
+                return Err(failure("custody response deadline"));
+            }
+            if let Some(error) = reply.error {
+                return Err(failure(error));
+            }
+            reply
+                .snapshot
+                .ok_or_else(|| failure("missing custody snapshot"))
+        })();
+        if result.is_err() {
+            self.poisoned = true;
+            self.input.take();
+        }
+        result
+    }
+    pub fn status(&mut self) -> io::Result<Snapshot> {
+        self.request(Request::Status)
+    }
+    pub fn stop(&mut self) -> io::Result<()> {
+        if self.closed {
+            return if self.poisoned {
+                Err(failure("custody channel poisoned; teardown unconfirmed"))
+            } else {
+                Ok(())
+            };
+        }
+        let result = self.request(Request::Stop).map(|_| ());
+        self.input.take();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if self.child.try_wait()?.is_some() {
+                self.closed = true;
+                return result;
+            }
+            if Instant::now() >= deadline {
+                return Err(failure("custodian teardown deadline; custody retained"));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+impl Drop for OwnedService {
+    fn drop(&mut self) {
+        if !self.closed {
+            let _ = self.stop();
+            self.input.take();
+        }
+    }
+}
+pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
+    use std::io::Read;
+    health.validate()?;
+    if timeout.is_zero() || timeout > Duration::from_secs(30) {
+        return Err(failure("invalid health budget"));
+    }
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| failure("invalid health deadline"))?;
+    let mut stream = TcpStream::connect_timeout(&health.address, timeout)?;
+    let mut actual = vec![0; health.expected.len()];
+    let mut offset = 0;
+    while offset < actual.len() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "health deadline"));
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let count = stream.read(&mut actual[offset..])?;
+        if count == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "incomplete health identity",
+            ));
+        }
+        offset += count;
+    }
+    if Instant::now() > deadline {
+        return Err(io::Error::new(io::ErrorKind::TimedOut, "health deadline"));
+    }
+    if actual != health.expected {
+        return Err(failure("health identity mismatch"));
+    }
+    Ok(())
+}
