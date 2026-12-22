@@ -248,3 +248,139 @@ fn failed_restore_blocks_until_reconciled() {
     up.recover(&mut owner).unwrap();
     assert_eq!(up.active().unwrap(), Some(known));
 }
+
+struct Interrupted;
+impl Supervisor for Interrupted {
+    fn drain(&mut self) -> Result<()> {
+        if std::env::var("SL_TRIAL_POINT").unwrap() == "drain" {
+            std::process::exit(71)
+        }
+        Ok(())
+    }
+    fn launch(&mut self, _: &Path) -> Result<()> {
+        if std::env::var("SL_TRIAL_POINT").unwrap() == "switch" {
+            std::process::exit(71)
+        }
+        Ok(())
+    }
+    fn validate(&mut self, _: &Release) -> Result<()> {
+        std::process::exit(71)
+    }
+}
+#[test]
+fn interruption_child() {
+    let Some(directory) = std::env::var_os("SL_TRIAL_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(directory);
+    let key = fs::read(root.join("public")).unwrap().try_into().unwrap();
+    let envelope = serde_json::from_slice(&fs::read(root.join("envelope")).unwrap()).unwrap();
+    let mut up = Updater::open(
+        &root.join("store"),
+        Trust {
+            keys: BTreeMap::from([("fixture".into(), key)]),
+            revoked: BTreeSet::new(),
+            channel: "stable".into(),
+        },
+    )
+    .unwrap();
+    up.activate(&envelope, &Policy::default(), true, &mut Interrupted)
+        .unwrap();
+    panic!("missing interruption")
+}
+#[test]
+fn power_loss_before_commit_preserves_separate_accepted_writes() {
+    for point in ["drain", "switch", "validate"] {
+        let f = Fixture::new();
+        let mut owner = Owner::default();
+        let mut up = f.open();
+        let data = good();
+        let e = f.sign(&f.release(1, &data));
+        let path = up.stage(&e, data.as_slice()).unwrap();
+        up.activate(&e, &Policy::default(), true, &mut owner)
+            .unwrap();
+        let data = bad();
+        let next = f.sign(&f.release(2, &data));
+        up.stage(&next, data.as_slice()).unwrap();
+        fs::write(f.dir.path().join("public"), f.signer.public_key().as_ref()).unwrap();
+        fs::write(
+            f.dir.path().join("envelope"),
+            serde_json::to_vec(&next).unwrap(),
+        )
+        .unwrap();
+        drop(up);
+        owner.drain().unwrap();
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "interruption_child"])
+            .env("SL_TRIAL_ROOT", f.dir.path())
+            .env("SL_TRIAL_POINT", point)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(71));
+        let work = f.dir.path().join("workspace");
+        let mut workspace = lasso_state::create_private_workspace(&work).unwrap();
+        workspace
+            .commit(
+                0,
+                vec![lasso_state::Change::put("user", serde_json::json!("newer"))],
+            )
+            .unwrap();
+        let mut up = f.open();
+        assert!(up.active().is_err());
+        up.recover(&mut owner).unwrap();
+        assert_eq!(up.active().unwrap(), Some(path));
+        assert!(up.inspect(&next).is_err());
+        assert_eq!(
+            workspace.read("user").unwrap(),
+            Some(serde_json::json!("newer"))
+        );
+    }
+}
+#[test]
+fn notification_never_fetches_and_allowed_offer_activates() {
+    let f = Fixture::new();
+    let mut owner = Owner::default();
+    let mut up = f.open();
+    let mut bytes = good();
+    let first = f.sign(&f.release(1, &bytes));
+    up.stage(&first, bytes.as_slice()).unwrap();
+    up.activate(&first, &Policy::default(), true, &mut owner)
+        .unwrap();
+    // A distinct signed copy of the same fixture with an inert trailing build marker.
+    bytes.extend_from_slice(b"second-release");
+    let second = f.sign(&f.release(2, &bytes));
+    assert_eq!(
+        up.apply_offer(
+            &second,
+            &Policy::default(),
+            |_| panic!("implicit download"),
+            &mut owner
+        )
+        .unwrap(),
+        Outcome::Available("2".into())
+    );
+    let policy = Policy {
+        automatic: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        up.apply_offer(
+            &second,
+            &policy,
+            |_| Ok(Box::new(std::io::Cursor::new(bytes))),
+            &mut owner
+        )
+        .unwrap(),
+        Outcome::Activated("2".into())
+    );
+    assert_eq!(
+        up.apply_offer(
+            &second,
+            &policy,
+            |_| panic!("duplicate download"),
+            &mut owner
+        )
+        .unwrap(),
+        Outcome::Current
+    );
+}

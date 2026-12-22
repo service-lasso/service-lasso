@@ -350,7 +350,11 @@ impl Updater {
         let Some(trial) = self.journal.trial.as_ref() else {
             return Ok(());
         };
-        let candidate = self.trust.verify(trial, false)?;
+        // A revoked candidate must still be removable. Never use its
+        // payload as a launch authority during offline restoration.
+        let candidate: Release =
+            serde_json::from_value(decode_bounded_json(trial.payload.as_bytes())?)?;
+        ensure!(hex(&candidate.sha256, 64), "invalid trial identity");
         s.drain()?;
         if let Some(old) = &self.journal.active {
             let previous = self.trust.verify(old, false)?;
@@ -361,5 +365,47 @@ impl Updater {
         self.journal.quarantine.insert(candidate.sha256);
         self.journal.trial = None;
         self.persist()
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Outcome {
+    Current,
+    Available(String),
+    Activated(String),
+}
+impl Updater {
+    /// Process one signed channel observation. The host schedules polling
+    /// independently from service health and serializes only activation.
+    pub fn apply_offer(
+        &mut self,
+        offer: &Envelope,
+        policy: &Policy,
+        source: impl FnOnce(&Release) -> Result<Box<dyn Read>>,
+        host: &mut impl Supervisor,
+    ) -> Result<Outcome> {
+        let r = self.inspect(offer)?;
+        if let Some(old) = &self.journal.active {
+            let active = self.trust.verify(old, false)?;
+            self.verified(&active)?;
+            if active.sha256 == r.sha256 {
+                return Ok(Outcome::Current);
+            }
+        } else {
+            bail!("select a signed baseline before automatic updates")
+        }
+        if !policy.permits(&r.version, now()?, false) {
+            return Ok(Outcome::Available(r.version));
+        }
+        if self.path(&r).try_exists()? {
+            self.stage(offer, std::io::empty())?;
+        } else {
+            self.stage(offer, source(&r)?)?;
+        }
+        if self.activate(offer, policy, false, host)? {
+            Ok(Outcome::Activated(r.version))
+        } else {
+            Ok(Outcome::Available(r.version))
+        }
     }
 }
