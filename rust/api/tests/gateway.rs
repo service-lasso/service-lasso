@@ -159,6 +159,17 @@ fn exercise(near_limit: bool) {
         request("/api/services", OBSERVER, "", "", 200)["services"][0]["lifecycle"]["running"],
         false
     );
+    let stopped = "/api/operator/v2/services/demo/logs";
+    request(&format!("{stopped}?stream=declared"), ADMIN, "", "", 409);
+    request(
+        &format!("{stopped}?stream=stdout&stream=stderr"),
+        ADMIN,
+        "",
+        "",
+        400,
+    );
+    request(&format!("{stopped}?invalid=1"), ADMIN, "", "", 400);
+    request(stopped, ADMIN, "", "", 503);
     let first = request(start, ADMIN, "", confirm, 200);
     let logs = "/api/operator/v2/services/demo/logs";
     request(logs, OBSERVER, "", "", 403);

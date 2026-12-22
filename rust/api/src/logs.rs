@@ -6,21 +6,45 @@ use serde_json::json;
 
 pub(super) fn read(rt: &mut Runtime, q: &Query, id: &str) -> Reply {
     let unavailable = || reject(503, "source_unavailable");
-    let Some(window) = rt.private_output(id).ok().and_then(|s| s.output) else {
-        return unavailable();
-    };
     let root = rt.inventory.root.join(id);
-    let (Some(service_root), Some(workspace_root)) = (root.to_str(), rt.workspace_root().to_str())
-    else {
+    let workspace = rt.workspace_root().to_owned();
+    let (Some(service_root), Some(workspace_root)) = (root.to_str(), workspace.to_str()) else {
         return unavailable();
     };
-    let Some(physical) = rt.physical_root().to_str() else {
+    let canonical = rt.physical_root().to_owned();
+    let Some(physical) = canonical.to_str() else {
         return unavailable();
     };
     let query = q.target.split_once('?').map_or("", |(_, params)| params);
     let pairs: Vec<_> = form_urlencoded::parse(query.as_bytes())
         .into_owned()
         .collect();
+    let mut selection = Selection {
+        service_id: id,
+        run_id: None,
+        generation_id: &q.digest,
+        service_root,
+        workspace_root: Some(workspace_root),
+        query: &pairs,
+        now_ms: Utc::now().timestamp_millis(),
+    };
+    // Exercise the projection's own selection parser before consulting custody.
+    // A cursor can only be matched after obtaining the actual source.
+    let empty = CapturedWindow {
+        bytes: &[],
+        file_size: 0,
+        offset: 0,
+        source_identity: "",
+    };
+    if let Err(error) = build_page(&selection, &empty)
+        && error.status != 410
+    {
+        return reject(error.status, error.code);
+    }
+    let Some(window) = rt.private_output(id).ok().and_then(|s| s.output) else {
+        return unavailable();
+    };
+    selection.run_id = Some(&window.source);
     let mut bytes = Vec::new();
     for event in window.events {
         let Some(time) = i64::try_from(event.observed_ms)
@@ -37,15 +61,6 @@ pub(super) fn read(rt: &mut Runtime, q: &Query, id: &str) -> Reply {
         }
         bytes.push(b'\n');
     }
-    let selection = Selection {
-        service_id: id,
-        run_id: Some(&window.source),
-        generation_id: &q.digest,
-        service_root,
-        workspace_root: Some(workspace_root),
-        query: &pairs,
-        now_ms: Utc::now().timestamp_millis(),
-    };
     // This is a complete bounded window. Custody already suppresses partial
     // lines and multiline private material before it evicts earlier records.
     let captured = CapturedWindow {
