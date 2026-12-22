@@ -25,8 +25,8 @@ Startup checks all requested numeric loopback ports by held binds, then releases
 them before spawn. This detects collisions, not a portable atomic reservation
 transfer. A racing bind can make the child fail. For network services require a
 health response identity specific to the intended service, not bare TCP connect.
-The expected nonempty prefix is bounded to 4 KiB; each connection/read has a 50 ms
-timeout within the finite launch deadline. A trusted service could spoof another
+The expected nonempty prefix is bounded to 4 KiB; each startup probe has one absolute 50 ms
+budget across connection and all partial reads within the finite launch deadline. A trusted service could spoof another
 trusted service's response: this is readiness observation, not cryptographic
 listener ownership. R4 reconciles durable port allocations. Without health the
 result proves observed process liveness only. Early exit or health timeout tears
@@ -89,3 +89,6 @@ ports. R4 must perform explicit safe reconciliation; marker/PID text never grant
 termination authority. A failed spawn or marker write may conservatively require
 reconciliation even when no service launched. Do not automatically delete or
 reset this marker. Unix also syncs the containing directory before spawning.
+
+Standalone `probe` applies the same nonempty bounded loopback identity validation
+before network access and accepts only a positive total budget of at most 30 seconds.

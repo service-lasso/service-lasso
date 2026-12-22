@@ -83,3 +83,9 @@ Instant deadline through connect and all reads. Owned local partial-response
 regression proves partial progress cannot renew that budget. Prior native12/11
 successes remain recorded but do not qualify changed probe bytes. Linux13 and
 Linux/Windows source clippy pass on corrected source; fresh gates required.
+
+Standalone probe validation now reuses the LaunchSpec health bounds before any
+network access and requires a positive budget <=30 seconds. Empty identity,
+non-loopback target and invalid budget cases are rejected locally. Final local
+count14 Linux tests; Windows source all-target clippy still passes. Fresh native
+Windows/Linux and required full-suite gates apply to the corrected source.
