@@ -120,3 +120,14 @@ All fixture allocation/spawning tests now share one scope mutex; explicit
 within-scenario unrelated services and contention remain concurrent. No retry,
 timeout extension or assertion removal. The exact local ancestry check also
 failed after adoption landed, so this correction includes current develop sync.
+
+Fixture-scope rename first produced E0425 from one stale NETWORK_TESTS identifier.
+No runtime tests executed in that failed compile. The shell incorrectly continued
+to push that authoring commit; the checked successor corrects the identifier and
+uses stop-on-error verification before its signed push. Failure retained here.
+
+The first corrected local run then revealed one duplicate scope acquisition in
+the partial-health test (its local use statement had preceded the old guard).
+It deadlocked locally, was interrupted through the owned exec session with no
+fixture processes left, and was not pushed. Guard insertion is now explicit
+one-per-test (15 scopes for 15 tests), then full fail-fast checks rerun.

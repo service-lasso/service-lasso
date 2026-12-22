@@ -13,7 +13,7 @@ use std::{
 // Isolate all fixture allocation/spawning; preserve each scenario's concurrent actors.
 static FIXTURE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn fixture_scope() -> std::sync::MutexGuard<'static, ()> {
-    NETWORK_TESTS
+    FIXTURE_TESTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -316,7 +316,6 @@ fn delayed_nested_fixture_reports_sanitized_launch_evidence() {
 fn partial_health_response_obeys_total_deadline() {
     let _fixture = fixture_scope();
     use std::io::Write;
-    let _fixture = fixture_scope();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
