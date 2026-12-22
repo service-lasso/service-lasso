@@ -15,6 +15,11 @@ fn main() -> anyhow::Result<()> {
         match q.target.as_str() {
             "/api/health?fault=disconnect" if epoch == 1 => std::process::exit(9),
             "/api/services/demo/restart" if epoch == 2 => std::process::exit(9),
+            "/api/health?fault=oversized" => {
+                answer.result["padding"] = serde_json::json!("a".repeat(lasso_process::MAX_FRAME));
+                lasso_api::wire::write_frame(&mut output, &answer)?;
+                continue;
+            }
             "/api/health?fault=epoch" => answer.epoch += 1,
             "/api/health?fault=revision" => answer.revision += 1,
             "/api/health?fault=identity" => answer.request_id.clear(),

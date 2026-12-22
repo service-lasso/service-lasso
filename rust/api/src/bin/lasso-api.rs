@@ -18,7 +18,7 @@ fn main() -> anyhow::Result<()> {
         lasso_process::MAX_FRAME
     };
     write_frame(&mut output, &ready)?;
-    while let Ok(frame) = read_frame(&mut input) {
+    while let Ok(frame) = read_frame(&mut input, limit) {
         let q: Query = serde_json::from_slice(&frame)?;
         anyhow::ensure!(q.epoch == epoch, "stale API generation");
         let mut result = q.decide()?;

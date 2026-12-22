@@ -7,6 +7,7 @@ import select
 import subprocess
 import sys
 import tempfile
+import shutil
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -43,15 +44,33 @@ def run(bins, base, catalog, extended):
             check(not extended and error.code == 413)
         check(get("/api/health")["status"] == "ok")
         check(Path(f"/proc/{ready['pid']}/exe").resolve() == worker)
+        if not extended:
+            try:
+                get("/api/health?fault=oversized")
+                raise AssertionError("oversized legacy reply admitted")
+            except HTTPError as error:
+                check(error.code == 503)
     finally:
-        proc.stdin.close()
-        check(proc.wait(timeout=10) == 0)
+        try:
+            proc.stdin.close()
+            check(proc.wait(timeout=10) == 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
 
 
 if __name__ == "__main__":
     bins = Path(sys.argv[1]).resolve()
-    with tempfile.TemporaryDirectory() as tmp:
-        base = Path(tmp)
+    base = Path(tempfile.mkdtemp(prefix="native-scale-"))
+    try:
+        # Valid JSON above the legacy ceiling must be rejected before dispatch.
+        query = dict(epoch=1, revision=0, request_id="a", role="Anonymous", method="GET",
+                     target="/api/health", body=None, services=[], digest="x" * 1048576, binding="")
+        worker = subprocess.run([bins / "lasso-api", "1"], env={},
+                                input=(json.dumps(query) + "\n").encode(),
+                                timeout=10, stdout=subprocess.PIPE, check=True)
+        check(len(worker.stdout.splitlines()) == 1)
         catalog = base / "catalog"
         catalog.mkdir()
         for index in range(1000):
@@ -64,3 +83,9 @@ if __name__ == "__main__":
         for extended in (False, True):
             run(bins, base, catalog, extended)
         print("PASS large listing, bounded legacy refusal and health without worker replacement")
+
+    except BaseException:
+        print("Retained failed scale fixture", base, file=sys.stderr)
+        raise
+    else:
+        shutil.rmtree(base)

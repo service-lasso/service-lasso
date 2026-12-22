@@ -54,8 +54,16 @@ impl Engine {
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let (send, rx) = mpsc::sync_channel(1);
         let (tx, receive) = mpsc::sync_channel::<Vec<u8>>(1);
+        let (select_limit, negotiated) = mpsc::sync_channel(1);
         thread::spawn(move || {
-            while let Ok(frame) = read_frame(&mut output) {
+            let Ok(hello) = read_frame(&mut output, 4096) else {
+                return;
+            };
+            if send.send(hello).is_err() {
+                return;
+            }
+            let Ok(limit) = negotiated.recv() else { return };
+            while let Ok(frame) = read_frame(&mut output, limit) {
                 if send.send(frame).is_err() {
                     break;
                 }
@@ -82,12 +90,23 @@ impl Engine {
             engine.extended || ready == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id()}),
             "unexpected worker identity"
         );
+        select_limit
+            .send(engine.limit())
+            .map_err(|_| anyhow::anyhow!("policy reader closed"))?;
         Ok(engine)
+    }
+    fn limit(&self) -> usize {
+        if self.extended {
+            wire::MAX
+        } else {
+            lasso_process::MAX_FRAME
+        }
     }
     fn decide(&mut self, q: &Query) -> Result<Decision> {
         self.exchange(q, serde_json::to_vec(q)?)
     }
     fn exchange(&mut self, q: &Query, mut frame: Vec<u8>) -> Result<Decision> {
+        ensure!(frame.len() < self.limit(), "policy frame exceeds limit");
         frame.push(b'\n');
         self.tx
             .try_send(frame)
@@ -479,11 +498,7 @@ fn actor(
             let _ = call.reply.send((503, json!({"error":"audit_unavailable"})));
             continue;
         }
-        let limit = if engine.extended {
-            wire::MAX
-        } else {
-            lasso_process::MAX_FRAME
-        };
+        let limit = engine.limit();
         let frame = serde_json::to_vec(&q)?;
         if frame.len() >= limit {
             let _ = call.reply.send((413, json!({"error":"projection_limit"})));
