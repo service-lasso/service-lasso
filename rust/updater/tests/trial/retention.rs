@@ -128,3 +128,56 @@ fn locked_retired_file_is_retried_after_reopen() {
     publish(&f, &mut f.open(), 5, b"fifth");
     assert!(!p.exists());
 }
+struct InterruptDownload(bool);
+impl std::io::Read for InterruptDownload {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.0 {
+            std::process::exit(72)
+        }
+        self.0 = true;
+        buf[0] = 42;
+        Ok(1)
+    }
+}
+#[test]
+fn stage_child() {
+    let Some(path) = std::env::var_os("SL_RETENTION_CHILD") else {
+        return;
+    };
+    let root = PathBuf::from(path);
+    let key = fs::read(root.join("public")).unwrap().try_into().unwrap();
+    let signed = serde_json::from_slice(&fs::read(root.join("offer")).unwrap()).unwrap();
+    let mut up = Updater::open(
+        &root.join("store"),
+        Trust {
+            keys: BTreeMap::from([("fixture".into(), key)]),
+            revoked: BTreeSet::new(),
+            channel: "stable".into(),
+        },
+    )
+    .unwrap();
+    let _ = up.stage(&signed, InterruptDownload(false));
+    panic!("interruption was not reached")
+}
+#[test]
+fn real_interruption_during_download_is_reconciled() {
+    let f = Fixture::new();
+    let signed = f.sign(&f.release(1, b"partial"));
+    fs::write(f.dir.path().join("public"), f.signer.public_key().as_ref()).unwrap();
+    fs::write(
+        f.dir.path().join("offer"),
+        serde_json::to_vec(&signed).unwrap(),
+    )
+    .unwrap();
+    let result = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "retention::stage_child"])
+        .env("SL_RETENTION_CHILD", f.dir.path())
+        .status()
+        .unwrap();
+    assert_eq!(result.code(), Some(72));
+    let versions = f.root().join(".service-lasso/native-state/versions");
+    assert_eq!(fs::read_dir(&versions).unwrap().count(), 1);
+    let mut up = f.open();
+    up.stage(&signed, &b"partial"[..]).unwrap();
+    assert_eq!(fs::read_dir(versions).unwrap().count(), 1);
+}
