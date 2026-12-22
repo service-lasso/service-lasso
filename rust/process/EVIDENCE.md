@@ -89,3 +89,10 @@ network access and requires a positive budget <=30 seconds. Empty identity,
 non-loopback target and invalid budget cases are rejected locally. Final local
 count14 Linux tests; Windows source all-target clippy still passes. Fresh native
 Windows/Linux and required full-suite gates apply to the corrected source.
+
+The same deadline correction now fences start() itself: late-but-valid health
+cannot bypass startup_timeout_ms, and launch/status waits use its remaining
+budget. New actual health-late fixture verifies rejection plus listener cleanup.
+Local Linux15 tests and both source all-target clippy targets pass. Fresh current
+head hosted native/full gates remain required; no earlier green source qualifies
+these changed bytes.

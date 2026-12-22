@@ -367,3 +367,16 @@ fn standalone_probe_enforces_bounds_before_network_io() {
     assert!(lasso_process::probe(&health, Duration::ZERO).is_err());
     assert!(lasso_process::probe(&health, Duration::from_secs(31)).is_err());
 }
+
+#[test]
+fn valid_health_reply_after_startup_deadline_is_rejected() {
+    let _network = network_fixture();
+    let port = address();
+    let mut launch = spec("health-late", Some(port));
+    launch.startup_timeout_ms = 20;
+    assert!(
+        OwnedService::start(&custodian(), launch).is_err(),
+        "late valid identity must not bypass startup budget"
+    );
+    wait_closed(port);
+}

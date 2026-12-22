@@ -148,6 +148,7 @@ impl OwnedService {
             .iter()
             .map(TcpListener::bind)
             .collect::<io::Result<_>>()?;
+        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
         let mut child = Command::new(custodian)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -178,32 +179,48 @@ impl OwnedService {
             poisoned: false,
         };
         drop(reservations);
-        owner.request(Request::Launch(Box::new(spec.clone())))?;
-        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        owner.request_before(Request::Launch(Box::new(spec.clone())), deadline)?;
         loop {
-            let status = owner.status()?;
+            let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
                 return Err(failure("service exited before readiness"));
             }
             let healthy = match &spec.health {
                 None => true,
-                Some(h) => probe(h, Duration::from_millis(50)).is_ok(),
+                Some(h) => probe(
+                    h,
+                    deadline
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(50)),
+                )
+                .is_ok(),
             };
-            if healthy {
+            if healthy && Instant::now() <= deadline {
                 return Ok(owner);
             }
             if Instant::now() >= deadline {
                 owner.stop()?;
                 return Err(failure("service readiness deadline"));
             }
-            thread::sleep(Duration::from_millis(10));
+            thread::sleep(
+                deadline
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(10)),
+            );
         }
     }
     fn request(&mut self, request: Request) -> io::Result<Snapshot> {
+        self.request_before(request, Instant::now() + Duration::from_secs(5))
+    }
+    fn request_before(&mut self, request: Request, deadline: Instant) -> io::Result<Snapshot> {
+        let deadline = deadline.min(Instant::now() + Duration::from_secs(5));
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
         let result = (|| {
+            if Instant::now() >= deadline {
+                return Err(failure("custody response deadline"));
+            }
             let input = self
                 .input
                 .as_mut()
@@ -211,8 +228,11 @@ impl OwnedService {
             write_frame(input, &request)?;
             let reply = self
                 .replies
-                .recv_timeout(Duration::from_secs(5))
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
                 .map_err(|_| failure("custody response deadline"))??;
+            if Instant::now() > deadline {
+                return Err(failure("custody response deadline"));
+            }
             if let Some(error) = reply.error {
                 return Err(failure(error));
             }

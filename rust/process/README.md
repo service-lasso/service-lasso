@@ -92,3 +92,7 @@ reset this marker. Unix also syncs the containing directory before spawning.
 
 Standalone `probe` applies the same nonempty bounded loopback identity validation
 before network access and accepts only a positive total budget of at most 30 seconds.
+
+The startup deadline begins before custodian creation. Launch/status replies and
+each health probe share its remaining budget; a valid identity arriving after
+that deadline is rejected. Cleanup has its separate bounded reporting budget.

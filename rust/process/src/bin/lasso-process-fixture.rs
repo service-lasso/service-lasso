@@ -38,10 +38,13 @@ fn main() {
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
-        Some("health") => {
+        Some("health" | "health-late") => {
             let listener = TcpListener::bind(&args[2]).unwrap();
             println!("ready");
             for mut stream in listener.incoming().flatten() {
+                if args[1] == "health-late" {
+                    thread::sleep(Duration::from_millis(35));
+                }
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
