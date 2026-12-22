@@ -62,3 +62,9 @@ Native proof custody: Linux validates the exact executable and supervisor PPid
 after opening a pidfd, then signals that retained kernel handle. Windows uses
 the private crash command and the runtime-owned Child handle; no Windows external
 kill claim is made. Transition test delay is 300 ms for stable 503 observation.
+
+The failed-restart proof also adds a 3500 ms controlled delay to each failed
+start, explicitly requiring exhaustion after the ten-second rolling window has
+expired (observed within the 10–18 second bound). This directly tests the
+independent consecutive-failure cap; a frequency-only budget would retry forever
+in this case. The strengthened Linux run passes all four real scenario groups.

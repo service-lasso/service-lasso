@@ -49,9 +49,9 @@ def gone(address):
 
 
 class Session:
-    def __init__(self, supervisor, engine, snapshot):
+    def __init__(self, supervisor, engine, snapshot, delay_ms=300):
         env = dict(os.environ, LASSO_PROTOTYPE_TOKEN=TOKEN,
-                   SERVICE_LASSO_API_TOKEN='must-not-leak', LASSO_RECOVERY_DELAY_MS='300')
+                   SERVICE_LASSO_API_TOKEN='must-not-leak', LASSO_RECOVERY_DELAY_MS=str(delay_ms))
         self.child = subprocess.Popen([supervisor, 'recover', engine, str(snapshot)],
                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.PIPE, text=True, env=env)
@@ -211,12 +211,14 @@ def proof(supervisor, engine):
         # Failed restarts have their own consecutive budget, not only frequency.
         volatile=root/'volatile.json'
         snapshot(volatile,['volatile'])
-        s=Session(supervisor,engine,volatile)
+        s=Session(supervisor,engine,volatile,delay_ms=3500)
         first=s.current
         try:
             volatile.unlink()
+            began=time.monotonic()
             kill_owned_engine(s, engine)
-            exhausted=s.event('exhausted',timeout=15)
+            exhausted=s.event('exhausted',timeout=18)
+            assert 10 < time.monotonic()-began < 18, 'consecutive budget must survive rolling-window expiry'
             assert exhausted['enginePid'] is None
             assert http(exhausted['api'])[0]==503
             assert identity(exhausted['workerAddress'])==first['workerIdentity']
