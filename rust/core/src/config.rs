@@ -1,0 +1,256 @@
+//! Expand only manifest-owned values. Ambient environment and secrets are never selectors.
+use crate::manifest::{part, plain};
+use anyhow::{Context, Result, bail, ensure};
+use regex::Regex;
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::{Read, Write},
+    net::{SocketAddr, TcpStream},
+    path::{Path, PathBuf},
+    sync::LazyLock,
+    time::Duration,
+};
+static TOKEN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}").unwrap());
+fn expand(text: &str, vars: &BTreeMap<String, String>) -> Result<String> {
+    let mut result = String::new();
+    let mut pos = 0;
+    for cap in TOKEN.captures_iter(text) {
+        let m = cap.get(0).unwrap();
+        result.push_str(&text[pos..m.start()]);
+        result.push_str(vars.get(&cap[1]).context("unresolved variable")?);
+        ensure!(result.len() <= 1024 * 1024, "expanded value too large");
+        pos = m.end()
+    }
+    result.push_str(&text[pos..]);
+    ensure!(
+        result.len() <= 1024 * 1024 && !result.contains("${") && !result.contains('\0'),
+        "unsupported selector or size"
+    );
+    Ok(result)
+}
+fn local(addr: &str) -> Result<SocketAddr> {
+    let address = addr.parse::<SocketAddr>()?;
+    ensure!(
+        address.ip().is_loopback() && address.port() > 0,
+        "non-loopback health address"
+    );
+    Ok(address)
+}
+pub enum Health {
+    Tcp(SocketAddr),
+    Http(SocketAddr, String, u16),
+}
+impl Health {
+    pub fn check(&self) -> bool {
+        self.test().is_ok()
+    }
+    fn test(&self) -> Result<()> {
+        let timeout = Duration::from_millis(400);
+        let addr = match self {
+            Self::Tcp(a) | Self::Http(a, ..) => a,
+        };
+        let mut conn = TcpStream::connect_timeout(addr, timeout)?;
+        if let Self::Http(_, path, status) = self {
+            conn.set_write_timeout(Some(timeout))?;
+            conn.set_read_timeout(Some(timeout))?;
+            write!(
+                conn,
+                "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+            )?;
+            let mut buf = [0u8; 12];
+            conn.read_exact(&mut buf)?;
+            ensure!(
+                (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
+                    && std::str::from_utf8(&buf[9..])?.parse::<u16>()? == *status,
+                "unexpected HTTP response"
+            );
+        }
+        Ok(())
+    }
+}
+pub struct Config {
+    pub env: BTreeMap<String, String>,
+    pub ports: Vec<SocketAddr>,
+    pub checks: Vec<Health>,
+    files: BTreeMap<PathBuf, String>,
+}
+impl Config {
+    pub fn parse(v: &Value) -> Result<Self> {
+        let id = v["id"].as_str().context("id")?;
+        let mut env = BTreeMap::from([("SERVICE_ID".to_string(), id.to_owned())]);
+        let mut ports = Vec::new();
+        if let Some(p) = v.get("ports") {
+            for (key, value) in p.as_object().context("invalid ports")? {
+                ensure!(
+                    key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+                    "port name"
+                );
+                let port = value
+                    .as_u64()
+                    .filter(|&n| n > 0 && n <= 65535)
+                    .context("invalid explicit port")?;
+                let name = format!("{}_PORT", key.to_ascii_uppercase());
+                let addr = local(&format!("127.0.0.1:{port}"))?;
+                ensure!(
+                    env.insert(name, port.to_string()).is_none() && !ports.contains(&addr),
+                    "duplicate port"
+                );
+                ports.push(addr);
+            }
+        }
+        if let Some(e) = v.get("env") {
+            let mut pending = e.as_object().context("invalid env")?.clone();
+            ensure!(pending.len() <= 256, "too many variables");
+            while !pending.is_empty() {
+                let n = pending.len();
+                for (k, val) in pending.clone() {
+                    ensure!(
+                        !k.is_empty() && !k.contains(['=', '\0']) && !env.contains_key(&k),
+                        "invalid or reserved variable"
+                    );
+                    if let Ok(value) = expand(val.as_str().context("non-string variable")?, &env) {
+                        ensure!(value.len() <= 32768, "variable too large");
+                        env.insert(k.clone(), value);
+                        pending.remove(&k);
+                    }
+                }
+                ensure!(
+                    pending.len() < n,
+                    "unknown, cyclic or unsupported variables"
+                )
+            }
+        }
+        let mut checks = Vec::new();
+        if let Some(items) = v.get("healthchecks") {
+            let items = items.as_array().context("healthchecks")?;
+            ensure!(items.len() <= 16, "too many checks");
+            for check in items {
+                match check["type"].as_str() {
+                    Some("process") => (),
+                    Some("http") => {
+                        let url =
+                            expand(check["url"].as_str().context("missing health URL")?, &env)?;
+                        let host = url
+                            .strip_prefix("http://")
+                            .context("unsupported health scheme")?;
+                        let (address, path) = host.split_once('/').unwrap_or((host, ""));
+                        let addr = local(address)?;
+                        ensure!(
+                            ports.contains(&addr) && path.bytes().all(|c| c.is_ascii_graphic()),
+                            "unreserved health endpoint"
+                        );
+                        let status = match check.get("expected_status") {
+                            Some(v) => v
+                                .as_u64()
+                                .filter(|s| (100..600).contains(s))
+                                .context("invalid status")?,
+                            None => 200,
+                        };
+                        checks.push(Health::Http(addr, format!("/{path}"), status as u16));
+                    }
+                    Some("tcp") => {
+                        let port = expand(
+                            &check["port"]
+                                .as_str()
+                                .map(String::from)
+                                .unwrap_or_else(|| check["port"].to_string()),
+                            &env,
+                        )?;
+                        let addr = local(&format!("127.0.0.1:{port}"))?;
+                        ensure!(
+                            ports.contains(&addr)
+                                && check.get("host").is_none_or(|h| h == "127.0.0.1"),
+                            "invalid TCP endpoint"
+                        );
+                        checks.push(Health::Tcp(addr));
+                    }
+                    _ => bail!("unsupported health check"),
+                }
+            }
+        }
+        let mut files = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        let mut total = 0;
+        for group in ["install", "config"] {
+            if let Some(spec) = v.get(group) {
+                let obj = spec.as_object().context("invalid setup section")?;
+                ensure!(
+                    obj.keys().all(|s| s == "files"),
+                    "unsupported setup operation"
+                );
+                if let Some(items) = obj.get("files") {
+                    for file in items.as_array().context("invalid files")? {
+                        let path = file["path"].as_str().context("missing file path")?;
+                        let path = path.strip_prefix("./").unwrap_or(path);
+                        for piece in path.split('/') {
+                            part(piece)?;
+                        }
+                        ensure!(
+                            seen.insert(path.to_ascii_lowercase()),
+                            "conflicting file destination"
+                        );
+                        let value =
+                            expand(file["content"].as_str().context("file content")?, &env)?;
+                        total += value.len();
+                        ensure!(
+                            total <= 4 * 1024 * 1024 && seen.len() <= 256,
+                            "configuration too large"
+                        );
+                        files.insert(PathBuf::from(path), value);
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            env,
+            ports,
+            checks,
+            files,
+        })
+    }
+    pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
+        raw.iter().map(|arg| expand(arg, &self.env)).collect()
+    }
+    /// Only write into a newly allocated private stage, never into service sources.
+    pub fn materialize(&self, root: &Path) -> Result<()> {
+        plain(root, true)?;
+        for (path, text) in &self.files {
+            let dest = root.join(path);
+            fs::create_dir_all(dest.parent().context("missing parent")?)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(dest)?;
+            file.write_all(text.as_bytes())?;
+            file.sync_all()?;
+        }
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn resolves_only_explicit_selectors() {
+        let c=Config::parse(&json!({"id":"svc","ports":{"service":4123},"env":{"A":"${B}","B":"${SERVICE_ID}-${SERVICE_PORT}"},"config":{"files":[{"path":"./runtime/test","content":"${A}"}]}})).unwrap();
+        let d = tempfile::tempdir().unwrap();
+        c.materialize(d.path()).unwrap();
+        assert_eq!(
+            fs::read_to_string(d.path().join("runtime/test")).unwrap(),
+            "svc-4123"
+        );
+        assert!(c.materialize(d.path()).is_err());
+        for bad in [
+            json!({"id":"svc","env":{"A":"${HOME}"}}),
+            json!({"id":"svc","env":{"A":"${B}","B":"${A}"}}),
+            json!({"id":"svc","config":{"files":[{"path":"../escape","content":"a"}]}}),
+            json!({"id":"svc","healthchecks":[{"type":"http","url":"http://127.0.0.1:1234/"}]}),
+        ] {
+            assert!(Config::parse(&bad).is_err());
+        }
+    }
+}

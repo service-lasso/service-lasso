@@ -15,6 +15,15 @@ fn main() -> Result<()> {
             println!("{v}");
             Ok(())
         }
-        _ => bail!("expected plan SERVICES or lock SERVICES"),
+        Some("supervise") if args.len() == 5 => {
+            lasso_native::driver::serve(lasso_native::runtime::Runtime::open(
+                Path::new(&args[2]),
+                Path::new(&args[3]),
+                Path::new(&args[4]),
+            )?)
+        }
+        _ => bail!(
+            "expected plan SERVICES or lock SERVICES or supervise WORKSPACE SERVICES CUSTODIAN"
+        ),
     }
 }
