@@ -1,4 +1,5 @@
 //! Explicit trusted process launch and private-pipe custody. No PID adoption API.
+pub mod output;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -30,6 +31,8 @@ pub struct TcpHealth {
 }
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<output::Window>,
     pub pid: u32,
     pub running: bool,
     pub exit_code: Option<i32>,

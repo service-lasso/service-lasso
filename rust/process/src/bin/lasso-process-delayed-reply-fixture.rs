@@ -21,6 +21,7 @@ fn main() {
             &mut output,
             &Reply {
                 snapshot: Some(Snapshot {
+                    output: None,
                     pid: std::process::id(),
                     running: true,
                     exit_code: None,

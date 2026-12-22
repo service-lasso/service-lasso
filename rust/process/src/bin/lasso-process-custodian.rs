@@ -1,6 +1,7 @@
 #[path = "../custody.rs"]
 mod custody;
 use custody::Tree;
+use lasso_process::output::{Capture, Stream};
 use lasso_process::{read_frame, write_frame, Reply, Request, Snapshot};
 use std::{
     collections::VecDeque,
@@ -10,6 +11,7 @@ use std::{
     time::Duration,
 };
 struct Ring {
+    combined: Arc<Mutex<Capture>>,
     bytes: VecDeque<u8>,
     capacity: usize,
     dropped: u64,
@@ -25,8 +27,14 @@ impl Ring {
         }
     }
 }
-fn capture(mut input: impl Read + Send + 'static, capacity: usize) -> Arc<Mutex<Ring>> {
+fn capture(
+    mut input: impl Read + Send + 'static,
+    capacity: usize,
+    combined: Arc<Mutex<Capture>>,
+    stream: Stream,
+) -> Arc<Mutex<Ring>> {
     let ring = Arc::new(Mutex::new(Ring {
+        combined: combined.clone(),
         bytes: VecDeque::new(),
         capacity,
         dropped: 0,
@@ -37,7 +45,10 @@ fn capture(mut input: impl Read + Send + 'static, capacity: usize) -> Arc<Mutex<
         loop {
             match input.read(&mut buffer) {
                 Ok(0) | Err(_) => break,
-                Ok(n) => output.lock().unwrap().append(&buffer[..n]),
+                Ok(n) => {
+                    output.lock().unwrap().append(&buffer[..n]);
+                    combined.lock().unwrap().append(stream, &buffer[..n]);
+                }
             }
         }
     });
@@ -53,7 +64,9 @@ fn snapshot(
     let (status, exit_code) = running(tree)?;
     let o = out.lock().unwrap();
     let e = err.lock().unwrap();
+    let window = o.combined.lock().unwrap().snapshot();
     Ok(Snapshot {
+        output: Some(window),
         pid: tree.child().id(),
         running: status,
         exit_code,
@@ -119,13 +132,18 @@ fn run() -> io::Result<()> {
     }
     let tree = Tree::spawn(&spec)?;
     let mut active = ActiveCustody { tree, lease };
+    let combined = Arc::new(Mutex::new(Capture::new()));
     let out = capture(
         active.tree.child().stdout.take().unwrap(),
         spec.log_capacity,
+        combined.clone(),
+        Stream::Stdout,
     );
     let err = capture(
         active.tree.child().stderr.take().unwrap(),
         spec.log_capacity,
+        combined,
+        Stream::Stderr,
     );
     let stdout = io::stdout();
     let mut writer = stdout.lock();
@@ -165,7 +183,9 @@ fn run() -> io::Result<()> {
 fn snapshot_stopped(tree: &mut Tree, out: &Arc<Mutex<Ring>>, err: &Arc<Mutex<Ring>>) -> Snapshot {
     let o = out.lock().unwrap();
     let e = err.lock().unwrap();
+    let window = o.combined.lock().unwrap().snapshot();
     Snapshot {
+        output: Some(window),
         pid: tree.child().id(),
         running: false,
         exit_code: None,
