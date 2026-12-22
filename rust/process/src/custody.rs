@@ -6,6 +6,7 @@ use std::{
 #[cfg(unix)]
 pub struct Tree {
     child: Child,
+    signaled: bool,
     finished: bool,
 }
 #[cfg(unix)]
@@ -17,6 +18,7 @@ impl Tree {
         let child = command.spawn()?;
         Ok(Self {
             child,
+            signaled: false,
             finished: false,
         })
     }
@@ -27,29 +29,30 @@ impl Tree {
         if self.finished {
             return Ok(());
         }
-        // The unreaped original child pins its PID/PGID until this group signal.
-        let result = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
-        if result != 0 {
-            let e = io::Error::last_os_error();
-            if e.raw_os_error() != Some(libc::ESRCH) {
-                return Err(e);
+        if !self.signaled {
+            // The unreaped original child pins PID/PGID until this group signal.
+            let result = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
+            if result != 0 {
+                let e = io::Error::last_os_error();
+                if e.raw_os_error() != Some(libc::ESRCH) {
+                    return Err(e);
+                }
             }
+            self.signaled = true; // Never signal this numerical PGID after reaping.
         }
         self.child.wait()?;
         #[cfg(target_os = "linux")]
         {
             // This dedicated custodian is a subreaper and spawns only this tree.
-            let until = std::time::Instant::now() + std::time::Duration::from_secs(1);
             loop {
-                let result = unsafe { libc::waitpid(-1, std::ptr::null_mut(), libc::WNOHANG) };
+                let result = unsafe { libc::waitpid(-1, std::ptr::null_mut(), 0) };
                 if result < 0 {
-                    break;
-                }
-                if result == 0 {
-                    if std::time::Instant::now() >= until {
-                        break;
+                    let error = io::Error::last_os_error();
+                    match error.raw_os_error() {
+                        Some(libc::ECHILD) => break,
+                        Some(libc::EINTR) => continue,
+                        _ => return Err(error),
                     }
-                    std::thread::sleep(std::time::Duration::from_millis(5));
                 }
             }
         }
@@ -150,7 +153,7 @@ impl Tree {
         &mut self.child
     }
     pub fn stop(&mut self) -> io::Result<()> {
-        use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+        use windows_sys::Win32::System::JobObjects::*;
         if self.finished {
             return Ok(());
         }
@@ -158,6 +161,27 @@ impl Tree {
             return Err(io::Error::last_os_error());
         }
         self.child.wait()?;
+        // Termination is asynchronous; retain lease/job until all members exit.
+        loop {
+            let mut accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION =
+                unsafe { std::mem::zeroed() };
+            if unsafe {
+                QueryInformationJobObject(
+                    self.job,
+                    JobObjectBasicAccountingInformation,
+                    &mut accounting as *mut _ as *mut _,
+                    std::mem::size_of_val(&accounting) as u32,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if accounting.ActiveProcesses == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         self.finished = true;
         Ok(())
     }
