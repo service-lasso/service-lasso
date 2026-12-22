@@ -1,5 +1,5 @@
 //! Stable local listener and workspace owner. Policy children receive only sanitized requests.
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
     body::Bytes,
@@ -110,6 +110,7 @@ struct Call {
     target: String,
     body: V,
     role: Role,
+    key: Option<String>,
     reply: oneshot::Sender<(u16, V)>,
 }
 #[derive(Clone)]
@@ -174,6 +175,22 @@ async fn handler(
             Err(_) => return error(400, "invalid_request"),
         }
     };
+    let mut keys = headers.get_all("idempotency-key").iter();
+    let key = match keys.next() {
+        Some(v)
+            if !v.is_empty()
+                && v.len() <= 128
+                && v.as_bytes().iter().all(|b| b.is_ascii_graphic())
+                && keys.next().is_none() =>
+        {
+            Some(format!(
+                "{:x}",
+                Sha256::digest([&token[..], v.as_bytes()].concat())
+            ))
+        }
+        Some(_) => return error(400, "invalid_idempotency_key"),
+        None => None,
+    };
     let (reply, rx) = oneshot::channel();
     if app
         .sender
@@ -182,6 +199,7 @@ async fn handler(
             method: method.to_string(),
             target: uri.to_string(),
             body,
+            key,
             reply,
         })
         .is_err()
@@ -231,16 +249,23 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         ),
     })
 }
-fn execute(rt: &mut Runtime, d: Decision) -> Result<(u16, V)> {
+fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)> {
     let Some(e) = d.effect else {
         return Ok((d.status, d.result));
     };
-    let result = rt.dispatch(Request {
+    let request = Request {
         action: e.action.clone(),
         generation: Some(d.revision),
         service_id: Some(e.service_id.clone()),
         offline: false,
-    });
+    };
+    let result = if let Some(key) = key {
+        rt.execute_once(request, key)
+    } else {
+        let outcome = rt.dispatch(request);
+        rt.record_effect(&e.service_id, &e.action, &d.request_id, outcome.is_ok())?;
+        outcome
+    };
     match result {
         Ok(mut result) => {
             result["runtime"] =
@@ -266,6 +291,8 @@ fn actor(
 ) -> Result<()> {
     let mut next = Instant::now();
     let mut restarts = std::collections::VecDeque::new();
+    let mut epoch = engine.epoch;
+    let mut retry_at = Instant::now();
     loop {
         if stop.try_recv().is_ok() {
             return rt.shutdown();
@@ -281,17 +308,18 @@ fn actor(
             {
                 restarts.pop_front();
             }
-            if restarts.len() >= 5 {
-                bail!("worker restart limit")
+            if restarts.len() < 5 && Instant::now() >= retry_at {
+                restarts.push_back(Instant::now());
+                epoch = epoch.checked_add(1).context("epoch")?;
+                retry_at = Instant::now() + Duration::from_millis(200 * restarts.len() as u64);
+                if let Ok(new) = Engine::new(&path, epoch) {
+                    engine = new;
+                    println!(
+                        "{}",
+                        json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
+                    );
+                }
             }
-            restarts.push_back(Instant::now());
-            let epoch = engine.epoch.checked_add(1).context("epoch")?;
-            thread::sleep(Duration::from_millis(100 * restarts.len() as u64));
-            engine = Engine::new(&path, epoch)?;
-            println!(
-                "{}",
-                json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
-            );
         }
         let call = match rx.recv_timeout(Duration::from_millis(40)) {
             Ok(c) => c,
@@ -301,11 +329,17 @@ fn actor(
         if call.reply.is_closed() {
             continue;
         }
+        if engine.child.try_wait()?.is_some() {
+            let _ = call
+                .reply
+                .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
         match engine.decide(&q) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let _ = call.reply.send(execute(&mut rt, d)?);
+                    let _ = call.reply.send(execute(&mut rt, d, call.key.as_deref())?);
                 }
             }
             Err(_) => {
@@ -333,7 +367,7 @@ async fn main() -> Result<()> {
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
     thread::spawn(move || {
-        let _ = std::io::stdin().read_line(&mut String::new());
+        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
         let _ = shutdown.send(());
     });
     let binding = args[0].canonicalize()?.to_string_lossy().into_owned();

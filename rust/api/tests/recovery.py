@@ -1,0 +1,133 @@
+"""Linux development proof with explicit installed TUI and owned, disposable services."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import signal
+import subprocess as sp
+import tempfile
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bin", type=Path, required=True)
+    parser.add_argument("--tui", type=Path, required=True)
+    args = parser.parse_args()
+    bins = args.bin.resolve()
+    tui = args.tui.resolve(strict=True)
+    admin, observer = secrets.token_hex(32), secrets.token_hex(32)
+    socket = "lasso-" + secrets.token_hex(10)
+
+    def safe(data):
+        require(admin not in data and observer not in data, "credential exposure")
+        return data
+
+    def tm(*command):
+        task = sp.run(["tmux", "-L", socket, *command], capture_output=True,
+                      text=True, timeout=6, env=dict(os.environ, SERVICE_LASSO_API_TOKEN=admin))
+        return safe(task.stdout)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        workspace = Path(tmp) / "workspace"
+        workspace.mkdir(mode=0o700)
+        service = Path(tmp) / "services" / "demo"
+        service.mkdir(parents=True)
+        (service / "service.json").write_text(json.dumps({
+            "id": "demo", "name": "Native Demo",
+            "executable": str(bins / "lasso-process-fixture"), "args": ["sleep"]
+        }))
+        cmd = [bins / "lasso-gateway", workspace, service.parent,
+               bins / "lasso-process-custodian", bins / "lasso-api"]
+        proc = sp.Popen(cmd, env=dict(PATH="", SERVICE_LASSO_API_TOKEN=admin,
+                                      LASSO_OBSERVER_TOKEN=observer),
+                        stdin=sp.PIPE, stdout=sp.PIPE, text=True)
+
+        def event():
+            import select
+            require(select.select([proc.stdout], [], [], 12)[0], "event timeout")
+            return json.loads(safe(proc.stdout.readline()))
+
+        def request(path, role=admin, data=None, status=200, key=None):
+            headers = {"content-type": "application/json"}
+            if role:
+                headers["x-service-lasso-admin-token"] = role
+            if key:
+                headers["Idempotency-Key"] = key
+            body = None if data is None else json.dumps(data).encode()
+            try:
+                response = urlopen(Request(api + path, data=body, headers=headers), timeout=6)
+            except HTTPError as error:
+                response = error
+            with response:
+                require(response.status == status, f"{path} returned {response.status}")
+                return json.loads(safe(response.read().decode()))
+
+        def current(previous=None):
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                frame = tm("capture-pane", "-p", "-t", "proof")
+                stamp = re.search(r"Last success\s+(\d\d:\d\d:\d\d UTC)", frame)
+                if (stamp and stamp[1] != previous and "Current" in frame and
+                        "1 running" in frame and "Native Demo" in frame):
+                    return stamp[1]
+                time.sleep(0.2)
+            raise AssertionError("TUI never refreshed with the live service")
+
+        def pane_pid():
+            return int(tm("display-message", "-p", "-t", "proof", "#{pane_pid}").strip())
+
+        try:
+            ready = event()
+            api = ready["api"]
+            request("/api/health", None)
+            request("/api/services", None, status=401)
+            path = "/api/services/demo/"
+            confirm = {"confirm": True}
+            request(path + "start", observer, confirm, 403)
+            request(path + "start", admin, {"confirm": False}, 400)
+            request(path + "start", admin, confirm)
+            first = request(path + "restart", admin, confirm, key="test-restart")
+            pid = first["state"]["runtime"]["pid"]
+            request(path + "stop", admin, confirm, 409, key="test-restart")
+            require(request("/api/operator/v2/services", observer)["data"]["rows"][0]["running"]
+                    == "yes", "missing live observation")
+            tm("new-session", "-d", "-x", "160", "-y", "45", "-c", tmp, "-s", "proof",
+               "exec " + shlex.quote(str(tui)) + " --api " + shlex.quote(api) +
+               " --token-env SERVICE_LASSO_API_TOKEN")
+            before, pane = current(), pane_pid()
+            children = [int(v) for f in Path(f"/proc/{proc.pid}/task").glob("*/children")
+                        for v in f.read_text().split()]
+            require(ready["pid"] in children, "worker ownership unconfirmed")
+            with os.fdopen(os.pidfd_open(ready["pid"]), "rb", buffering=0) as handle:
+                signal.pidfd_send_signal(handle.fileno(), signal.SIGKILL)
+            recovered = event()
+            require(recovered["event"] == "recovered" and recovered["epoch"] > ready["epoch"]
+                    and recovered["pid"] != ready["pid"], "API was not replaced")
+            require(request(path + "restart", admin, confirm, key="test-restart") == first,
+                    "receipt changed on replay")
+            require(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid,
+                    "managed service restarted during worker recovery")
+            after = current(before)
+            require(pane == pane_pid(), "TUI replaced")
+            require(not request(path + "stop", admin, confirm)["state"]["running"], "stop failed")
+            print(json.dumps(dict(ready=ready, recovered=recovered, service=pid,
+                                  tui=pane, before=before, after=after)))
+        finally:
+            tm("kill-server")
+            proc.stdin.close()
+            require(proc.wait(timeout=12) == 0, "supervisor failed to close")
+
+
+if __name__ == "__main__":
+    main()
