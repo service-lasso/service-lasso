@@ -37,9 +37,9 @@ binaries, run the following from a development checkout.
 The driver generates an isolated counter service and registry paths. It runs
 the real install, configure, start and stop routes under TypeScript. Under
 the reference lifecycle lock it backs up the one supported data record,
-opens and closes the private native workspace to provision it, stages a
-copy for the new service and starts the service under Rust with an empty
-PATH. After clean shutdown the driver checks the unchanged original and
+asks the native owner to configure the stopped service and closes it.
+It stages a copy in the resulting empty data directory and starts the
+service under Rust with an empty PATH. After clean shutdown the driver checks the unchanged original and
 publishes the newer counter through a synced temporary file and rename.
 TypeScript then starts the service again. Values must progress from one
 to two to three while the backup stays at one.
