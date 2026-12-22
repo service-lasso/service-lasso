@@ -10,7 +10,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub mod custody;
 pub const MAX_FRAME: usize = 1024 * 1024;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LaunchSpec {

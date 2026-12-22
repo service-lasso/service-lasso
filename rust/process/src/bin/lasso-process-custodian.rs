@@ -1,4 +1,7 @@
-use lasso_process::{custody::Tree, read_frame, write_frame, Reply, Request, Snapshot};
+#[path = "../custody.rs"]
+mod custody;
+use custody::Tree;
+use lasso_process::{read_frame, write_frame, Reply, Request, Snapshot};
 use std::{
     collections::VecDeque,
     io::{self, BufReader, Read},

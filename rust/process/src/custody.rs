@@ -1,4 +1,4 @@
-use crate::LaunchSpec;
+use lasso_process::LaunchSpec;
 use std::{
     io,
     process::{Child, Command, Stdio},
@@ -141,7 +141,7 @@ impl Tree {
             let _ = child.kill();
             let _ = child.wait();
             unsafe { CloseHandle(job) };
-            return Err(crate::failure("resume assigned process failed"));
+            return Err(lasso_process::failure("resume assigned process failed"));
         }
         Ok(Self {
             child,

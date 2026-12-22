@@ -45,3 +45,7 @@ Self-review also replaced capped Unix descendant reaping and direct-child-only
 Windows teardown with full subreaper/job completion before lease release. Signal
 state prevents numerical PGID reuse after leader reap. Parent reporting remains
 bounded and explicitly unconfirmed if native teardown cannot complete.
+
+Post-review API check removed public raw Tree/Child access. The OS custody module
+is private to the companion binary; only OwnedService is public ownership. This
+prevents library callers from reaping a Unix leader ahead of group teardown.
