@@ -112,10 +112,16 @@ def main():
                 check(error.code == 503)
             os.kill(pid, 0)
             original.replace(active)
-            check(event("recovered")["epoch"] > changed["epoch"])
+            recovered = event("recovered")
+            check(recovered["epoch"] > changed["epoch"])
+            for expected in ["recovered", "rolled_back"]:
+                os.kill(recovered["pid"], signal.SIGKILL)
+                recovered = event(expected)
+                check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
+            check(Path(f"/proc/{recovered['pid']}/exe").resolve().name == hashlib.sha256(binary).hexdigest())
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(not request("/api/services/demo/stop", True)["state"]["running"])
-            print("PASS offline rollback and activation with same managed service", pid)
+            print("PASS trial rollback, activation, changed-byte refusal and repeated-exit rollback with same managed service", pid)
         finally:
             proc.stdin.close()
             check(proc.wait(timeout=10) == 0)

@@ -99,6 +99,7 @@ pub(super) struct Channel {
     pending: Option<Pending>,
     next: Instant,
     seen: String,
+    reported_exit: Option<u64>,
 }
 impl Channel {
     pub fn open(
@@ -151,6 +152,7 @@ impl Channel {
                 pending: None,
                 next: Instant::now(),
                 seen: String::new(),
+                reported_exit: None,
             },
             engine.unwrap(),
             path,
@@ -209,6 +211,33 @@ impl Channel {
                 println!("{}", json!({"event":"staging_failed"}));
             }
             self.store = Some(store);
+        }
+        // The actor observes an exited child repeatedly while waiting for
+        // a retry. Count each authorized epoch once, even after slow staging.
+        if self.pending.is_none()
+            && engine.child.try_wait()?.is_some()
+            && self.reported_exit != Some(engine.epoch)
+        {
+            self.reported_exit = Some(engine.epoch);
+            let store = self.store.as_mut().context("missing installation owner")?;
+            let policy = read::<Policy>(&self.root.join("policy.json")).unwrap_or_default();
+            let mut active = None;
+            if store.worker_exited(
+                &policy,
+                &mut Trial {
+                    prior: Some(engine),
+                    engine: &mut active,
+                    epoch,
+                },
+            )? {
+                *path = store.active()?.context("offline recovery failed")?;
+                *engine = active.context("restored worker missing")?;
+                println!(
+                    "{}",
+                    json!({"event":"rolled_back","epoch":epoch,"pid":engine.child.id()})
+                );
+                return Ok(());
+            }
         }
         if self.pending.is_some() || Instant::now() < self.next {
             return Ok(());
