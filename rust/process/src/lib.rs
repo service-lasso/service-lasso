@@ -111,13 +111,19 @@ impl LaunchSpec {
             return Err(failure("explicit loopback nonzero ports required"));
         }
         if let Some(h) = &self.health {
-            if !h.address.ip().is_loopback()
-                || h.address.port() == 0
-                || h.expected.is_empty()
-                || h.expected.len() > 4096
-            {
-                return Err(failure("bounded loopback health identity required"));
-            }
+            h.validate()?;
+        }
+        Ok(())
+    }
+}
+impl TcpHealth {
+    fn validate(&self) -> io::Result<()> {
+        if !self.address.ip().is_loopback()
+            || self.address.port() == 0
+            || self.expected.is_empty()
+            || self.expected.len() > 4096
+        {
+            return Err(failure("bounded loopback health identity required"));
         }
         Ok(())
     }
@@ -256,6 +262,10 @@ impl Drop for OwnedService {
 }
 pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
     use std::io::Read;
+    health.validate()?;
+    if timeout.is_zero() || timeout > Duration::from_secs(30) {
+        return Err(failure("invalid health budget"));
+    }
     let deadline = Instant::now()
         .checked_add(timeout)
         .ok_or_else(|| failure("invalid health deadline"))?;

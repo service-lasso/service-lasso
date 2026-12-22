@@ -352,3 +352,18 @@ fn partial_health_response_obeys_total_deadline() {
         "health reporting exceeded total budget: {elapsed:?}"
     );
 }
+
+#[test]
+fn standalone_probe_enforces_bounds_before_network_io() {
+    let mut health = TcpHealth {
+        address: "127.0.0.1:9".parse().unwrap(),
+        expected: vec![],
+    };
+    assert!(lasso_process::probe(&health, Duration::from_millis(50)).is_err());
+    health.expected = vec![b'x'];
+    health.address = "0.0.0.0:9".parse().unwrap();
+    assert!(lasso_process::probe(&health, Duration::from_millis(50)).is_err());
+    health.address = "127.0.0.1:9".parse().unwrap();
+    assert!(lasso_process::probe(&health, Duration::ZERO).is_err());
+    assert!(lasso_process::probe(&health, Duration::from_secs(31)).is_err());
+}
