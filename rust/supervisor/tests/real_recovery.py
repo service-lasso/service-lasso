@@ -13,6 +13,9 @@ import tempfile
 import threading
 import time
 
+if not __debug__:
+    raise RuntimeError('native acceptance checks require Python assertions enabled')
+
 TOKEN = 'synthetic-supervisor-client-only'
 
 
@@ -269,4 +272,8 @@ if __name__=='__main__':
     parser.add_argument('supervisor')
     parser.add_argument('engine')
     args=parser.parse_args()
-    proof(str(Path(args.supervisor).resolve()),str(Path(args.engine).resolve()))
+    supervisor_path, engine_path = Path(args.supervisor), Path(args.engine)
+    if os.name == 'nt':
+        supervisor_path = supervisor_path.with_suffix('.exe')
+        engine_path = engine_path.with_suffix('.exe')
+    proof(str(supervisor_path.resolve()),str(engine_path.resolve()))

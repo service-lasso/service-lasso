@@ -1,21 +1,23 @@
 # Disposable native supervisor experiment
 
 SPEC-2185 R3 / Core #2188. This opt-in standalone crate is not built, installed or
-started by Core. It has no dependencies and never opens a workspace. Run:
+started by Core and never opens a workspace. The recovery path uses serde JSON
+and getrandom for private credentials. Run the original fixture experiment:
 
 ```sh
 cargo test --locked --manifest-path rust/supervisor/Cargo.toml -- --nocapture
 cargo run --locked --manifest-path rust/supervisor/Cargo.toml -- experiment
 ```
 
-The supervisor creates only fixed engine and service modes of its own executable.
+The original `experiment` supervisor creates only fixed engine and service modes
+of its own executable. The separate `recover` path is described below.
 It owns actual `Child` handles and private stdin/stdout pipes. The worker owns an
 OS-assigned numeric loopback listener. Independent probes read its process-lifetime
 identity without the engine. The engine cannot launch processes or access a
 workspace. Generation-tagged `PING` and `STOP` instructions travel over its owned
 pipe; the supervisor rejects stale generations before forwarding or acting.
 Replacement revokes the previous generation before stopping it. A dead or failed
-replacement leaves no active engine; the caller can retry or shut down. This is
+replacement leaves no active engine; the caller can retry or shut down. This original fixture API is
 an in-memory single-coordinator experiment, not a persistent lease or an upgrade
 protocol. It does not claim protection against malicious code under the same OS
 identity.
