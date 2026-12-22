@@ -5,6 +5,8 @@ import {spawn} from 'node:child_process';
 
 import {chmod,copyFile,cp,lstat,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {createServer,createConnection} from 'node:net';
+import {once} from 'node:events';
 import {join,resolve} from 'node:path';
 
 import {startApiServer} from '../../dist/server/index.js';
@@ -89,6 +91,14 @@ async function stop(owner){
     throw error;
   }
 }
+let port;
+async function probe(){
+  const socket=createConnection({host:'127.0.0.1',port});
+  try {
+    const [chunk]=await deadline(once(socket,'data'),1500);
+    assert.equal(chunk.toString(),'owned-health\n');
+  } finally {socket.destroy();}
+}
 async function runNative(){
   const admin=token();
   const args=[native,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
@@ -123,11 +133,13 @@ async function runNative(){
       const {services:items}=await get('/api/services');
       assert.equal(items[0].lifecycle.pid,first.state.runtime.pid);
       times.push(performance.now()-now);
+      await probe();
     }
     times.sort((a,b)=>a-b);
     report.localReadMs={samples:times.length,median:times[49],p95:times[94],max:times[99]};
-    report.checks.push('same service identity over 100 reads');
+    report.checks.push('100 stable PID reads with independent TCP health replies');
     assert.equal((await get('/api/services/demo/stop',true)).state.running,false);
+    await assert.rejects(probe(),{code:'ECONNREFUSED'});
   } finally {
     const results=await Promise.allSettled([stop(owner),...(contender?[stop(contender)]:[])]);
     assert.ok(results.every(r=>r.status==='fulfilled'),'unconfirmed shutdown');
@@ -144,9 +156,16 @@ try {
     report.artifacts[name]=digest(await readFile(dest));
     assert.equal(report.artifacts[name],digest(await readFile(src)));
   }
+  const listener=createServer();
+  listener.listen(0,'127.0.0.1');
+  await once(listener,'listening');
+  port=listener.address().port;
+  listener.close();
+  await once(listener,'close');
   await writeFile(join(services,'demo','service.json'),JSON.stringify({
     id:'demo',name:'Native demo',description:'Disposable adoption fixture',
-    executable:join(bin,'lasso-process-fixture'),args:['sleep'],enabled:true
+    executable:join(bin,'lasso-process-fixture'),args:['health','127.0.0.1:${SERVICE_PORT}'],enabled:true,
+    ports:{service:port},healthchecks:[{id:'tcp',type:'tcp',host:'127.0.0.1',port}]
   }));
   report.before=await reference();
   assert.deepEqual(report.before,[{id:'demo',name:'Native demo'}]);
