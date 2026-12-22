@@ -346,10 +346,30 @@ impl Installer {
             .write(true)
             .open(lock_path)?;
         lock.try_lock_exclusive()?;
+        let old = self.root.join(format!("{id}.corrupt"));
+        // Recover a process death between the two renames before any network I/O.
+        if old.exists() && !active.exists() {
+            real_dir(&old)?;
+            fs::rename(&old, &active)?;
+            sync_directory(&self.root)?;
+        }
+        let prefix = format!(".catalog-staging-{id}-");
+        for entry in fs::read_dir(&self.root)? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with(&prefix) {
+                real_dir(&entry.path())?;
+                fs::remove_dir_all(entry.path())?;
+            }
+        }
         if active.exists() {
             match read_receipt(&active, s) {
                 Ok(mut r) => {
                     r.reused = true;
+                    if old.exists() {
+                        real_dir(&old)?;
+                        fs::remove_dir_all(&old)?;
+                        sync_directory(&self.root)?;
+                    }
                     return Ok(r);
                 }
                 Err(e) if offline => return Err(e),
@@ -436,7 +456,7 @@ impl Installer {
             return Err(invalid("archive size or checksum mismatch"));
         }
         let staging = tempfile::Builder::new()
-            .prefix(".catalog-staging-")
+            .prefix(&prefix)
             .tempdir_in(&self.root)?;
         let payload = staging.path().join("payload");
         fs::create_dir(&payload)?;
@@ -460,14 +480,16 @@ impl Installer {
         let mut f = File::create(staging.path().join("receipt.json"))?;
         f.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
         f.sync_all()?;
+        drop(f);
+        sync_tree(staging.path())?;
         // Content-addressed publication preserves all other accepted versions. A corrupt
         // identity is quarantined only after its replacement has fully validated.
-        let old = self.root.join(format!("{id}.corrupt"));
         if old.exists() {
             return Err(invalid("prior quarantine requires operator inspection"));
         }
         if active.exists() {
             fs::rename(&active, &old)?;
+            sync_directory(&self.root)?;
         }
         if let Err(e) = fs::rename(staging.path(), &active) {
             if old.exists() {
@@ -475,11 +497,31 @@ impl Installer {
             }
             return Err(e.into());
         }
+        sync_directory(&self.root)?;
         if old.exists() {
             fs::remove_dir_all(old)?;
+            sync_directory(&self.root)?;
         }
         read_receipt(&active, s)
     }
+}
+fn sync_directory(path: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        File::open(path)?.sync_all()?;
+    }
+    #[cfg(not(unix))]
+    let _ = path;
+    Ok(())
+}
+fn sync_tree(root: &Path) -> Result<()> {
+    for e in fs::read_dir(root)? {
+        let e = e?;
+        if e.file_type()?.is_dir() {
+            sync_tree(&e.path())?;
+        }
+    }
+    sync_directory(root)
 }
 fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
     fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<String, String>) -> Result<()> {
@@ -497,6 +539,9 @@ fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
                     .to_str()
                     .ok_or_else(|| invalid("invalid filename"))?
                     .replace('\\', "/");
+                if out.len() >= MAX_ENTRIES || m.len() > MAX_EXPANDED {
+                    return Err(invalid("installed inventory exceeds limits"));
+                }
                 out.insert(name, hash_file(&p)?);
             } else {
                 return Err(invalid("unsupported installed file"));
@@ -518,7 +563,10 @@ fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
     let r: Receipt = serde_json::from_slice(&fs::read(receipt_path)?)?;
     let root = active.join("payload");
     real_dir(&root)?;
-    if &r.selection != s
+    if r.size == 0
+        || r.size > MAX_DOWNLOAD
+        || r.files.len() > MAX_ENTRIES
+        || &r.selection != s
         || r.root != root
         || r.command != root.join(safe_path(&s.command)?)
         || r.args != s.args
@@ -559,13 +607,13 @@ fn verify_architecture(command: &Path, host: &Host) -> Result<()> {
     } else {
         None
     };
-    if let Some(m) = machine {
-        if !matches!(
+    if let Some(m) = machine
+        && !matches!(
             (host.arch.as_str(), m),
             ("x64", 62) | ("arm64", 183) | ("ia32", 3)
-        ) {
-            return Err(invalid("artifact executable architecture mismatch"));
-        }
+        )
+    {
+        return Err(invalid("artifact executable architecture mismatch"));
     }
     Ok(())
 }
@@ -820,7 +868,22 @@ mod tests {
         };
         fs::write(active.join("receipt.json"), serde_json::to_vec(&r).unwrap()).unwrap();
         let i = Installer::new(root.path()).unwrap();
+        let stage = root.path().join(format!(
+            ".catalog-staging-{}-interrupted",
+            digest(&serde_json::to_vec(&s).unwrap())
+        ));
+        fs::create_dir(&stage).unwrap();
+        fs::write(stage.join("partial"), b"interrupted").unwrap();
         assert!(i.acquire(&s, true, true).unwrap().reused);
+        assert!(!stage.exists());
+        let old = active.with_file_name(format!(
+            "{}.corrupt",
+            active.file_name().unwrap().to_string_lossy()
+        ));
+        fs::rename(&active, &old).unwrap();
+        assert!(i.acquire(&s, true, true).unwrap().reused);
+        assert!(active.exists());
+        assert!(!old.exists());
         let mut replacement = s.clone();
         replacement.tag = "v2".into();
         assert!(i.acquire(&replacement, true, true).is_err());
@@ -856,5 +919,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn simultaneous_writer_fails_before_mutation() {
+        let root = tempfile::tempdir().unwrap();
+        let s = resolve(&fixture(), &Host::current()).unwrap();
+        let id = digest(&serde_json::to_vec(&s).unwrap());
+        let lock = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .read(true)
+            .open(root.path().join(format!("{id}.lock")))
+            .unwrap();
+        lock.try_lock_exclusive().unwrap();
+        let i = Installer::new(root.path()).unwrap();
+        assert!(i.acquire(&s, true, true).is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 1);
     }
 }
