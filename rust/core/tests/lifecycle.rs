@@ -228,6 +228,7 @@ fn released_echo() {
     drop(held);
     put(&s.services, "echo-service", m.clone());
     let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "echo-service").is_err());
     assert!(call(&mut rt, "start", "echo-service").is_err());
     let install = call(&mut rt, "install", "echo-service").unwrap();
     println!("{install}");
@@ -553,4 +554,144 @@ fn data_root_is_persistent_private_and_reserved() {
     let mut rt = s.open().unwrap();
     assert!(call(&mut rt, "start", "writer").is_err());
     assert!(!rt.running("db"));
+}
+
+#[test]
+fn explicit_configuration_is_fenced_repeatable_and_read_only_on_drift() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    let stale = rt.revision();
+    let request = |generation| {
+        serde_json::from_value(
+            json!({"action":"configure", "generation":generation,"serviceId":"web"}),
+        )
+        .unwrap()
+    };
+    let key = "c".repeat(64);
+    let configured = rt.execute_once(request(stale), &key).unwrap();
+    assert_eq!(configured["configured"], true);
+    assert_eq!(configured["running"], false);
+    assert!(!rt.running("db"));
+    assert!(rt.private_output("web").is_err());
+    assert!(rt.dispatch(request(stale)).is_err());
+    let revision = rt.revision();
+    assert_eq!(
+        rt.execute_once(request(revision), &key).unwrap(),
+        configured
+    );
+    assert_eq!(rt.revision(), revision);
+    let run = s
+        .root
+        .join(".service-lasso/native-state/services/run/web")
+        .join(&rt.inventory.digest);
+    assert_eq!(
+        fs::read_to_string(run.join("runtime/demo")).unwrap(),
+        s.port.to_string()
+    );
+    assert!(!s.services.join("web/runtime").exists());
+    fs::write(run.join("data/retained"), "owned-data").unwrap();
+    assert_eq!(
+        call(&mut rt, "configure", "web").unwrap()["configured"],
+        true
+    );
+    assert_eq!(
+        fs::read_to_string(run.join("data/retained")).unwrap(),
+        "owned-data"
+    );
+    fs::write(run.join("runtime/demo"), "private-changed-value").unwrap();
+    let revision = rt.revision();
+    let status = call(&mut rt, "status", "web").unwrap();
+    assert_eq!(status["configured"], false);
+    assert!(!status.to_string().contains("private-changed-value"));
+    assert_eq!(rt.revision(), revision);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    assert_eq!(
+        fs::read_to_string(run.join("runtime/demo")).unwrap(),
+        "private-changed-value"
+    );
+    fs::remove_file(run.join("runtime/demo")).unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    fs::write(run.join("runtime/demo"), s.port.to_string()).unwrap();
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], true);
+    assert_eq!(call(&mut rt, "start", "web").unwrap()["running"], true);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    call(&mut rt, "stop", "web").unwrap();
+    assert_eq!(
+        fs::read_to_string(run.join("data/retained")).unwrap(),
+        "owned-data"
+    );
+}
+
+#[test]
+fn configuration_rejects_unsupported_policy_before_files() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "web",
+        json!({"executable":tool("fixture"),"args":["sleep"],"hooks":{},"config":{"files":[{"path":"runtime/demo","content":"secret"}]}}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "web").is_err());
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/web")
+            .exists()
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn configuration_status_rejects_redirected_declarations_and_ancestors() {
+    use std::os::unix::fs::symlink;
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "web").unwrap();
+    let service = s.root.join(".service-lasso/native-state/services/run/web");
+    let run = service.join(&rt.inventory.digest);
+    let outside = s._dir.path().join("outside");
+    fs::write(&outside, s.port.to_string()).unwrap();
+    fs::remove_file(run.join("runtime/demo")).unwrap();
+    symlink(&outside, run.join("runtime/demo")).unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    fs::remove_file(run.join("runtime/demo")).unwrap();
+    fs::write(run.join("runtime/demo"), s.port.to_string()).unwrap();
+    let original = service.with_file_name("kept");
+    fs::rename(&service, &original).unwrap();
+    symlink(&original, &service).unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    assert_eq!(fs::read_to_string(&outside).unwrap(), s.port.to_string());
+}
+
+#[test]
+fn configure_requires_explicit_artifact_installation_without_fetching() {
+    let s = Stack::new();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/echo-service/service.json");
+    let m: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    put(&s.services, "echo-service", m);
+    let mut rt = s.open().unwrap();
+    let revision = rt.revision();
+    assert!(
+        call(&mut rt, "configure", "echo-service")
+            .unwrap_err()
+            .to_string()
+            .contains("explicit installation")
+    );
+    assert_eq!(revision, rt.revision());
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/artifacts")
+            .exists()
+    );
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/echo-service")
+            .exists()
+    );
 }

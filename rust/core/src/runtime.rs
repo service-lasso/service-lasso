@@ -383,6 +383,82 @@ impl Runtime {
         let cwd = self.base.join("run").join(id).join(key);
         Config::with_root(&self.inventory.services[id], Some(&cwd))
     }
+    fn run_path(&self, id: &str) -> PathBuf {
+        self.base.join("run").join(id).join(
+            self.saved
+                .data_paths
+                .get(id)
+                .unwrap_or(&self.inventory.digest),
+        )
+    }
+    fn verify_run(&self, id: &str, cfg: &Config) -> Result<()> {
+        let cwd = self.run_path(id);
+        // Validate every native ancestor before accessing declarations, including
+        // the caller-selected root. Never follow a redirected run directory.
+        let mut path = self.workspace_root.clone();
+        plain(&path, true)?;
+        for component in cwd.strip_prefix(&self.workspace_root)?.components() {
+            path.push(component);
+            plain(&path, true)?;
+        }
+        cfg.verify(&cwd)?;
+        for name in ["data", ".state"] {
+            plain(&cwd.join(name), true)?;
+        }
+        Ok(())
+    }
+    fn materialize(&mut self, id: &str, cfg: &Config) -> Result<PathBuf> {
+        plain(&self.workspace_root, true)?;
+        plain(&self.workspace_root.join(".service-lasso"), true)?;
+        plain(
+            &self.workspace_root.join(".service-lasso/native-state"),
+            true,
+        )?;
+        plain(&self.base, true)?;
+        let service = directory(&directory(&self.base, "run")?, id)?;
+        let cwd = self.run_path(id);
+        match fs::symlink_metadata(&cwd) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let stage = tempfile::tempdir_in(&service)?;
+                cfg.materialize(stage.path())?;
+                for name in ["data", ".state"] {
+                    let path = stage.path().join(name);
+                    match fs::create_dir(&path) {
+                        Ok(()) => (),
+                        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+                        Err(e) => return Err(e.into()),
+                    }
+                    plain(&path, true)?;
+                }
+                fs::rename(stage.path(), &cwd)?;
+            }
+            Err(e) => return Err(e.into()),
+            Ok(_) => (),
+        }
+        self.verify_run(id, cfg)?;
+        self.saved
+            .data_paths
+            .entry(id.into())
+            .or_insert_with(|| self.inventory.digest.clone());
+        Ok(cwd)
+    }
+    fn configure(&mut self, id: &str) -> Result<V> {
+        ensure!(
+            !self.running(id) && !self.retry.contains_key(id) && !self.saved.desired.contains(id),
+            "stop before configuration"
+        );
+        ensure!(
+            self.inventory.services[id].get("artifact").is_none()
+                || self.saved.installed.contains_key(id),
+            "explicit installation required"
+        );
+        self.validate_current()?;
+        validate_policy(&self.inventory.services[id])?;
+        let cfg = self.config_for_run(id)?;
+        self.materialize(id, &cfg)?;
+        self.persist("configuration_materialized", Some(id))?;
+        self.status(id)
+    }
     fn launch(&mut self, id: &str) -> Result<()> {
         if self.running(id) {
             return Ok(());
@@ -397,30 +473,8 @@ impl Runtime {
             .map(TcpListener::bind)
             .collect::<std::io::Result<_>>()?;
         self.persist("allocation_reserved", Some(id))?;
-        let service = directory(&directory(&self.base, "run")?, id)?;
-        let key = self
-            .saved
-            .data_paths
-            .entry(id.to_owned())
-            .or_insert_with(|| self.inventory.digest.clone());
-        part(key)?;
-        let cwd = service.join(key);
-        if !cwd.try_exists()? {
-            let stage = tempfile::tempdir_in(&service)?;
-            cfg.materialize(stage.path())?;
-            fs::rename(stage.path(), &cwd)?;
-        }
-        plain(&cwd, true)?;
-        cfg.verify(&cwd)?;
-        for name in ["data", ".state"] {
-            let path = cwd.join(name);
-            match fs::create_dir(&path) {
-                Ok(()) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
-                Err(e) => return Err(e.into()),
-            }
-            plain(&path, true)?;
-        }
+        let cwd = self.materialize(id, &cfg)?;
+        let service = self.base.join("run").join(id);
         let spec = LaunchSpec {
             program,
             args: cfg.args(&args)?,
@@ -547,17 +601,12 @@ impl Runtime {
     fn status(&mut self, id: &str) -> Result<V> {
         let installed = self.inventory.services[id].get("artifact").is_none()
             || self.saved.installed.contains_key(id);
+        // Read only bounded declared files, never scan the run tree or reload
+        // the catalog. Any missing, changed or redirected declaration fails closed.
         let configured = self
-            .base
-            .join("run")
-            .join(id)
-            .join(
-                self.saved
-                    .data_paths
-                    .get(id)
-                    .unwrap_or(&self.inventory.digest),
-            )
-            .is_dir();
+            .config_for_run(id)
+            .and_then(|cfg| self.verify_run(id, &cfg))
+            .is_ok();
         let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
         let Some(r) = self.live.get_mut(id) else {
             return Ok(
@@ -584,7 +633,7 @@ impl Runtime {
         ensure!(
             matches!(
                 action.as_str(),
-                "start" | "stop" | "restart" | "install" | "update"
+                "start" | "stop" | "restart" | "install" | "update" | "configure"
             ),
             "unsupported effect"
         );
@@ -629,7 +678,10 @@ impl Runtime {
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
         ensure!(
             self.inventory.services.contains_key(id)
-                && matches!(action, "start" | "stop" | "restart" | "install" | "update")
+                && matches!(
+                    action,
+                    "start" | "stop" | "restart" | "install" | "update" | "configure"
+                )
                 && key.len() <= 64
                 && key.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid audit fields"
@@ -686,6 +738,7 @@ impl Runtime {
             "stale generation or unavailable owner"
         );
         match request.action.as_str() {
+            "configure" => return self.configure(id),
             "install" => return self.install(id, request.offline),
             "update" => return self.update(id, request.offline),
             "start" => {
