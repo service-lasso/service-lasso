@@ -15,6 +15,26 @@ fn safe(path: &Path, directory: bool) -> Result<()> {
         !m.file_type().is_symlink() && m.is_dir() == directory && (directory || m.is_file()),
         "redirected member"
     );
+    #[cfg(windows)]
+    {
+        use std::os::windows::{fs::MetadataExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
+        };
+        ensure!(
+            m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "redirected member"
+        );
+        if !directory {
+            let file = fs::File::open(path)?;
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            // The handle and output buffer are live for the duration of this call.
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            ensure!(info.nNumberOfLinks == 1, "linked member");
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -115,8 +135,20 @@ fn run() -> Result<()> {
         "generated rehearsal root required"
     );
     safe(&root, true)?;
+    #[cfg(windows)]
+    let expected = {
+        // Windows canonicalization adds the verbatim prefix to local drive paths.
+        use std::path::{Component, Prefix};
+        ensure!(
+            matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))),
+            "local generated root required"
+        );
+        PathBuf::from(format!(r"\\?\{}", root.display()))
+    };
+    #[cfg(unix)]
+    let expected = root.clone();
     ensure!(
-        fs::canonicalize(&root)? == root,
+        fs::canonicalize(&root)? == expected,
         "redirected rehearsal ancestry"
     );
     ensure!(
