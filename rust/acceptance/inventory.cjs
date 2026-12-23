@@ -40,6 +40,7 @@ for (const file of [...new Set([...dispatch, ...files])]) {
     if (
       n.type === "ExportNamedDeclaration" &&
       n.declaration &&
+      !["TSInterfaceDeclaration", "TSTypeAliasDeclaration"].includes(n.declaration.type) &&
       file.endsWith(".d.ts")
     ) {
       let d = n.declaration;
@@ -108,6 +109,11 @@ async function inventory() {
   const api = capabilities(context);
   const descriptors = api.tools;
   assert.deepEqual(descriptors.map((t) => t.name).sort(), tools.sort());
+  // Overloads describe a single exported value. Compare its actual JS entry
+  // with both the declaration inventory and the frozen reference.
+  const names = [...new Set(exportsList)];
+  const entry = await import("../../packages/core/index.js");
+  assert.deepEqual(Object.keys(entry).sort(), [...names].sort());
   const result = {
     decisions: branches.map(({ site, fn, parents, rule }) =>
       [site.split("#")[0], fn, ...parents, rule].join(" | "),
@@ -119,7 +125,7 @@ async function inventory() {
     tools: Object.fromEntries(descriptors.map((t) => [t.name, digest(t)])),
     resources: api.resources.map((r) => r.uri),
     templates: api.resourceTemplates.map((t) => t.uriTemplate),
-    exportsList,
+    exportsList: names,
   };
   const path = __dirname + "/reference.json";
   if (process.argv.includes("--record"))
