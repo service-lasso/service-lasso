@@ -421,14 +421,18 @@ mod tests {
                 .build()
                 .unwrap(),
             limits: Limits {
-                budget: Duration::from_secs(1),
+                budget: Duration::from_secs(10),
                 backoff: Duration::from_millis(1),
                 max_wait: Duration::from_secs(10),
             },
         };
+        // Refused loopback connects can consume about one second on Windows.
+        // Give all three attempts room while retaining a bounded overall trial.
+        let started = Instant::now();
         let error = transport.get(&url, 10).unwrap_err();
         assert_eq!(error.kind(), FetchFailureKind::NetworkUnavailable);
         assert_eq!(error.attempts(), 3);
+        assert!(started.elapsed() < Duration::from_secs(11));
         assert!(!format!("{error:?} {error}").contains("PRIVATE_FIXTURE"));
     }
     #[test]
