@@ -847,6 +847,7 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "regex",
  "ring",
  "serde",
  "serde_json",
@@ -854,6 +855,7 @@ dependencies = [
  "subtle",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]
