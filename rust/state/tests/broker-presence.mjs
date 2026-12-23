@@ -27,6 +27,15 @@ try {
     storePath:path.join(dir,'store.json'),auditPath:path.join(dir,'audit.jsonl'),eventsPath:path.join(dir,'events.jsonl'),wrapperPath:path.join(dir,'master-key-wrapper.json')};
   const file=path.join(dir,'runtime-credentials.json');
   await writePrivateJson(path.join(root,'.service-lasso'),file,credentials);
+  if(windows){
+    // Elevated hosted runners can assign new Node-created directories to
+    // Administrators. Normalize only this generated fixture's directory owner;
+    // the production state reader retains its strict current-owner guard.
+    const owner=spawnSync('powershell',['-NoProfile','-NonInteractive','-Command',
+      '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $dir=[System.IO.DirectoryInfo]::new($env:LASSO_BROKER_FIXTURE_DIR); $acl=$dir.GetAccessControl(); $acl.SetOwner($sid); $dir.SetAccessControl($acl)'],
+      {encoding:'utf8',timeout:10000,env:{...process.env,LASSO_BROKER_FIXTURE_DIR:dir}});
+    assert.equal(owner.status,0,'generated Broker directory owner setup failed');
+  }
   assert.equal((await readSecretsBrokerRuntimeCredentials(root)).workspaceId,workspaceId);
   const result=native();assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout),{credentialsPresent:true,protectedStorePresent:false,version:1});
