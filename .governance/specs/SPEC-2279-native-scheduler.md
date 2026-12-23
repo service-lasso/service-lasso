@@ -89,8 +89,9 @@ post-dispatch failure or ambiguous effects. Keep command, handler, payloadRef
 and Dagu execution explicitly unsupported in this slice.
 
 Generated real gateway proofs cover timezone/list admission, native effects,
-API-worker recovery, declaration revocation, retry/disable recovery and v1
-family replay. Controlled-clock DST/overlap/crash evidence remains engine
+API-worker recovery, declaration and credential revocation, retry/disable recovery
+and v1 family replay. Credential rotation must hide old families, refuse their
+cancellation/dispatch and still admit a new-owner manual effect. Controlled-clock DST/overlap/crash evidence remains engine
 proof, separate from real wall-clock gateway recurrence. Controllers accept
 absolute binary directories, bound preparation/startup/owned shutdown, report
 the retained directory before fallible cleanup, and fail on forced or

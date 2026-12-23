@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
-import {mkdir,mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,writeFile,rm,readFile,stat} from 'node:fs/promises';
 import {createServer,connect} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
@@ -68,8 +68,8 @@ async function status(){return (await request('/api/services')).services.find(s=
 async function health(){return new Promise((resolve,reject)=>{const socket=connect(port,'127.0.0.1');socket.setTimeout(3000);socket.once('data',b=>{socket.destroy();resolve(b.toString());});socket.once('error',reject);socket.once('timeout',()=>{socket.destroy();reject(Error('health timeout'));});});}
  await launch();const declaration={source:'scheduler',workflowId:'demo.cycle.minute',scheduleId:'minute',params:{}};
  const admitted=await submit('cycle',key(),declaration);const original=admitted.run.runId;assert.equal((await terminal('cycle',original)).status,'succeeded');const pending=await until(async()=>(await runs()).find(r=>r.status==='pending'));await request(`/api/workflows/runs/${pending.runId}/cancel`,{body:{confirm:true}});assert.equal(await close(),true,'owned gateway shutdown must be confirmed');
- const ledgerPath=join(workspace,'.service-lasso/native-state/workflows/ledger.json');const before=JSON.parse(await readFile(ledgerPath,'utf8'));assert.equal(before.version,1);
- activeBin=nextBin;await launch();assert.equal((await submit('cycle',key(),declaration)).run.runId,original);const rows=await runs();assert.equal(rows.find(r=>r.runId===original).status,'succeeded');assert.equal(rows.find(r=>r.runId===pending.runId).status,'cancelled');assert.equal(await close(),true,'owned gateway shutdown must be confirmed');const after=JSON.parse(await readFile(ledgerPath,'utf8'));assert.equal(after.version,1);assert.deepEqual(after,before,'v1 family identity and ledger preserved');complete=true;result={suite:'legacy-calendar-family',ok:true,baselineGatewayCreatedV1:true,newGatewayReplayedSameFamily:true,noUpgrade:true};
+ const ledgerPath=join(workspace,'.service-lasso/native-state/workflows/ledger.json');const beforeBytes=await readFile(ledgerPath);const beforeStat=await stat(ledgerPath,{bigint:true});const before=JSON.parse(beforeBytes.toString('utf8'));assert.equal(before.version,1);
+ activeBin=nextBin;await launch();assert.equal((await submit('cycle',key(),declaration)).run.runId,original);const rows=await runs();assert.equal(rows.find(r=>r.runId===original).status,'succeeded');assert.equal(rows.find(r=>r.runId===pending.runId).status,'cancelled');assert.equal(await close(),true,'owned gateway shutdown must be confirmed');const afterBytes=await readFile(ledgerPath);const afterStat=await stat(ledgerPath,{bigint:true});const after=JSON.parse(afterBytes.toString('utf8'));assert.equal(after.version,1);assert.deepEqual(after,before,'v1 family identity and ledger preserved');assert.deepEqual(afterBytes,beforeBytes,'v1 ledger bytes unchanged');assert.equal(afterStat.mtimeNs,beforeStat.mtimeNs,'v1 ledger was not rewritten');assert.equal(afterStat.ino,beforeStat.ino,'v1 ledger file identity retained');complete=true;result={suite:'legacy-calendar-family',ok:true,qualified:false,fixtureDisposition:'removed',baselineGatewayCreatedV1:true,newGatewayReplayedSameFamily:true,noUpgrade:true,bytesAndFileIdentityUnchanged:true};
 } finally {
   console.error('Retained generated calendar fixture pending confirmed cleanup: '+root);
   assert.equal(await close(),true,'owned calendar fixture shutdown must be confirmed');

@@ -13,7 +13,7 @@ const bin=process.argv[2];assert.ok(bin && isAbsolute(bin),'absolute binary dire
 const exe=process.platform==='win32'?'.exe':'';
 const tool=n=>join(bin,n+exe);
 const key=()=>randomBytes(32).toString('hex');
-let admin=key();const observer=key(),sentinel=key();
+let admin=key();const identities=[admin],observer=key(),sentinel=key();
 const root=await mkdtemp(join(tmpdir(),'lasso-2279-calendar-'));let complete=false,result;
 let gateway,api,events=[],closed=true,closureClean=true;
 async function close(){
@@ -39,6 +39,7 @@ const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),a
     failing:{mode:'built-in',nativeAction:'stop',requiredState:'running',retrySafe:true,schedules:{disabled:{cron:'* * * * *',failurePolicy:'disable-schedule'},retry:{cron:'* * * * *',failurePolicy:'retry'}}},
     restricted:{mode:'built-in',nativeAction:'start',permissions:['ungranted']},
     manual:{mode:'built-in',nativeAction:'start',manualOnly:true,schedules:{minute:{cron:'* * * * *'}}},
+    identity:{mode:'built-in',nativeAction:'start',schedules:{minute:{cron:'* * * * *'}}},
     cycle:{mode:'workflow',steps:[{id:'start',actionId:'start'},{id:'stop',actionId:'stop'}],
       schedules:{minute:{cron:'* * * * *',timezone:'Asia/Kathmandu',parameters:{}},local:{cron:localCron,timezone:'Asia/Kathmandu'},invalid:{cron:'*/0 * * * *'},disabled:{cron:'* * * * *',enabled:false}}}}};
 await writeFile(manifestPath,JSON.stringify(manifest));
@@ -57,7 +58,7 @@ async function until(fn,ms=10000){const end=Date.now()+ms;while(Date.now()<end){
 async function request(path,{body,token=admin,status=200,idempotency}={}){
   const headers={authorization:`Bearer ${token}`};if(body!==undefined)headers['content-type']='application/json';if(idempotency)headers['idempotency-key']=idempotency;
   const response=await fetch(api+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
-  const raw=await response.text();for(const hidden of [root,admin,observer,sentinel])for(const representation of [hidden,JSON.stringify(hidden).slice(1,-1)])assert.ok(!raw.includes(representation),'private data projected');
+  const raw=await response.text();for(const hidden of [root,...identities,observer,sentinel])for(const representation of [hidden,JSON.stringify(hidden).slice(1,-1)])assert.ok(!raw.includes(representation),'private data projected');
   assert.equal(response.status,status,`${path}: ${raw}`);return JSON.parse(raw);
 }
 const route=a=>`/api/services/demo/actions/${a}/runs`;
@@ -141,12 +142,33 @@ async function health(){return new Promise((resolve,reject)=>{const socket=conne
   await writeFile(manifestPath,JSON.stringify(revokedManifest));
   const failed=await until(async()=>{const r=(await runs('stop')).find(r=>r.runId===revoked.runId);return r?.status==='failed'?r:null;},70000);
   assert.equal(failed.error,'workflow_authority_changed');assert.equal((await status()).running,false);passed.push('dispatch-definition-revocation');
+  // Revoke the credential while one declared start occurrence is queued.
+  // Restore the original fixture definition first so owner refusal is isolated
+  // from the declaration-revocation case above.
+  for(const row of (await runs('stop')).filter(r=>r.status==='pending'))await request(`/api/workflows/runs/${row.runId}/cancel`,{body:{confirm:true}});
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  assert.equal(await close(),true,'owned gateway shutdown must be confirmed');await launch();
+  if(Date.now()%60000>1000)await delay(60100-Date.now()%60000);
+  const ownerSchedule={source:'scheduler',workflowId:'demo.identity.minute',scheduleId:'minute'};
+  const owned=await submit('identity',key(),ownerSchedule);assert.equal((await terminal('identity',owned.run.runId)).status,'succeeded');assert.equal(await health(),'owned-health\n');
+  const queuedOwner=await until(async()=>(await runs('identity')).find(r=>r.status==='pending'));
+  const stoppedOwner=await submit('stop',key());assert.equal((await terminal('stop',stoppedOwner.run.runId)).status,'succeeded');
+  assert.equal(await close(),true,'owned gateway shutdown must be confirmed');
+  const previousAdmin=admin;admin=key();identities.push(admin);await launch();
+  await request('/api/services',{token:previousAdmin,status:401});assert.deepEqual(await runs('identity'),[]);
+  await request(`/api/workflows/runs/${queuedOwner.runId}/cancel`,{body:{confirm:true},status:404});
+  const refusedOwner=await until(async()=>{const r=(await privateLedger()).runs.find(r=>r.id===queuedOwner.runId);return r?.status==='failed'?r:null;},70000);
+  assert.equal(refusedOwner.error,'workflow_authority_changed');assert.ok(!refusedOwner.tasks.some(t=>t.status==='succeeded'));
+  assert.equal((await status()).running,false);assert.deepEqual(await runs('identity'),[]);
+  const newOwner=await submit('start',key());assert.equal((await terminal('start',newOwner.run.runId)).status,'succeeded');assert.equal(await health(),'owned-health\n');
+  const newStop=await submit('stop',key());assert.equal((await terminal('stop',newStop.run.runId)).status,'succeeded');
+  passed.push('credential-rotation-denies-old-calendar-and-admits-new-owner');
   assert.equal(await close(),true,'owned gateway shutdown must be confirmed');
   // Inspect only our disposable private records after owned runtime teardown.
   const finalLedger=JSON.parse(await readFile(join(workspace,'.service-lasso','native-state','workflows','ledger.json'),'utf8'));
-  assert.ok(finalLedger.runs.every(r=>r.service.ownerBinding && !JSON.stringify(r).includes(admin)));
+  assert.ok(finalLedger.runs.every(r=>r.service.ownerBinding && !identities.some(identity=>JSON.stringify(r).includes(identity))));
   passed.push('private-ledger-and-owned-teardown');
-  complete=true;result={suite:'calendar-api',ok:true,passed,unsupported:['command','handler','payloadRef','dagu','seconds-year-macro-cron','unknown-permissions'],platform:process.platform};
+  complete=true;result={suite:'calendar-api',ok:true,qualified:false,fixtureDisposition:'removed',passed,unsupported:['command','handler','payloadRef','dagu','seconds-year-macro-cron','unknown-permissions'],platform:process.platform};
 } finally {
   console.error('Retained generated calendar fixture pending confirmed cleanup: '+root);
   assert.equal(await close(),true,'owned calendar fixture shutdown must be confirmed');

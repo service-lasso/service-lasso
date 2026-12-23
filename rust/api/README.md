@@ -151,8 +151,8 @@ an explicit retrySafe action and the definite pre-dispatch state refusal; they
 never retry authorization, dispatched failure or uncertain effects. There are
 three total attempts with at least one minute between attempts. Existing UTC
 families preserve their v1 identity, catch-up and ledger bytes on default-policy
-replay. New policy-aware families use the v2 reader fence; restoring an old
-reader requires a consistent pre-admission workspace snapshot, not stripping
+replay. New policy-aware families use the v2 reader fence; restoring a v1-only
+engine reader requires a consistent pre-admission workspace snapshot, not stripping
 policy or rewriting the ledger. Registry discovery does not activate schedules. Retries with
 new idempotency keys still identify the same declared family. Cancel its queued
 occurrences with confirmed Admin POST `/api/workflows/runs/{runId}/cancel`.
@@ -175,7 +175,8 @@ live migration, publication or a default runtime switch.
 
 `node rust/acceptance/calendar-api.mjs /absolute/path/to/binaries` exercises
 real timezone/list recurrence and lifecycle effects, policy-worker replacement,
-reopen, disable/retry behavior, cancellation and declaration revocation.
+reopen, disable/retry behavior, cancellation, declaration revocation and actual
+credential rotation with old-family dispatch refusal and new-owner manual effects.
 `calendar-legacy.mjs /absolute/baseline/bin /absolute/current/bin` creates a v1
 family with the actual #2251 baseline and proves current replay without upgrade.
 The baseline gateway is a legacy writer, not a v1-only decoder; separate native
