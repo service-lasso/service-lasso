@@ -30,7 +30,7 @@ const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),a
     restricted:{mode:'built-in',nativeAction:'start',permissions:['ungranted']},
     manual:{mode:'built-in',nativeAction:'start',manualOnly:true,schedules:{minute:{cron:'* * * * *'}}},
     cycle:{mode:'workflow',steps:[{id:'start',actionId:'start'},{id:'stop',actionId:'stop'}],
-      schedules:{minute:{cron:'* * * * *',timezone:'UTC',parameters:{}},invalid:{cron:'15 2 * * *'},disabled:{cron:'* * * * *',enabled:false}}}}};
+      schedules:{minute:{cron:'* * * * *',timezone:'UTC',parameters:{}},invalid:{cron:'*/0 * * * *'},disabled:{cron:'* * * * *',enabled:false}}}}};
 await writeFile(manifestPath,JSON.stringify(manifest));
 let gateway,api,events=[],closed=true;const passed=[];
 function diagnostic(){
@@ -120,7 +120,7 @@ try{
   const ledger=JSON.parse(await readFile(join(workspace,'.service-lasso','native-state','workflows','ledger.json'),'utf8'));
   assert.ok(ledger.runs.every(r=>r.service.ownerBinding && !JSON.stringify(r).includes(admin)));
   passed.push('private-ledger-and-owned-teardown');
-  console.log(JSON.stringify({suite:'scheduled-api',ok:true,passed,unsupported:['command','handler','payloadRef','dagu','non-UTC-minute-cron','unknown-permissions'],platform:process.platform}));
+  console.log(JSON.stringify({suite:'scheduled-api',ok:true,passed,unsupported:['command','handler','payloadRef','dagu','unknown-permissions'],platform:process.platform}));
 }finally{
   await close();await rm(root,{recursive:true,force:true});
 }
