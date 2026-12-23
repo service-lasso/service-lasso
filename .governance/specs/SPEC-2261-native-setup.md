@@ -15,3 +15,13 @@ repeat behavior and shutdown. Bind a scoped configuration-role MCP request
 to exact step, revision, operator, confirmation and idempotency. Prove
 operation status and replay over SDK and keep unsupported provider policies
 visible under #2252. Disposable services only, no production effects.
+
+## Input and output boundary
+
+The initial explicit executable profile accepts literal subcommand tokens
+only. Refuse switches, paths, selectors and tokens resolving to working
+directory entries. Recheck before each launch, including after prerequisite
+effects. Script, classpath, provider and config-file arguments need separate
+input binding before support. Outputs must be regular files. The reference
+creates field can also designate directories, which remain unsupported in
+this bounded profile. Reject symlinks or other redirects in either case.
