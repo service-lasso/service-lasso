@@ -75,6 +75,11 @@ fn actual_catalog_aliases_are_selected_only_from_verified_payloads() {
         fs::create_dir_all(&root).unwrap();
         let command = root.join(name);
         fs::copy(&program, &command).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&command, fs::Permissions::from_mode(0o700)).unwrap();
+        }
         let receipt = Receipt {
             selection,
             sha256: hash.clone(),
