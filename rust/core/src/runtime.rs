@@ -28,6 +28,7 @@ use std::{
 };
 
 mod audit_history;
+mod metadata;
 mod retention;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
