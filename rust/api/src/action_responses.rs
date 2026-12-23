@@ -27,7 +27,7 @@ pub fn workflow(run: &Run) -> Value {
     json!({
         "contractVersion":"native-workflow-v1",
         "runId":run.id,
-        "serviceId":run.service["manifest"]["id"],
+        "serviceId":run.service["manifest"]["id"].as_str(),
         "actionId":run.action_id,
         "status":status(&run.status,run.error.as_deref()),
         "dueAtMs":run.due_at_ms,

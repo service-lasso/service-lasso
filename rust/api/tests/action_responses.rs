@@ -44,3 +44,12 @@ fn uncertain_effect_remains_distinct_from_success_and_other_terminal_states() {
     assert_eq!(view["tasks"][0]["status"], "uncertain");
     assert_eq!(view["error"], "interrupted_effect");
 }
+
+#[test]
+fn malformed_identity_cannot_expand_projection_into_a_private_object() {
+    let mut run = run();
+    run.service["manifest"]["id"] = json!({"private":"PRIVATE_FIXTURE"});
+    let view = action_responses::workflow(&run);
+    assert!(view["serviceId"].is_null());
+    assert!(!view.to_string().contains("PRIVATE_FIXTURE"));
+}
