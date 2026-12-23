@@ -148,6 +148,9 @@ fn inventory(workspace: &Workspace) -> Result<()> {
                     "runtime-credentials.json",
                     "store.json",
                     "audit.jsonl",
+                    // Fixed sidecars emitted by the pinned genuine Broker.
+                    "audit.jsonl.lock",
+                    "audit-events.jsonl",
                     "events.jsonl",
                     "master-key-wrapper.json",
                 ]
