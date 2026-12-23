@@ -14,6 +14,8 @@ The cause is unconfirmed; a passing isolated repeat does not identify it.
   No original error text, raw output, paths, credentials, URLs, environment values,
   archive members or runtime data may enter public diagnostics. Unknown failures
   remain unknown. Never infer a network cause from a test name or a later pass.
+  Categories identify the observed operation boundary, not an inferred root
+  cause; a client-install failure alone cannot establish an HTTP failure.
 - **DIAG-2 Protected assertions.** Preserve every existing assertion, acquisition,
   checksum/pin, boot, timeout, cleanup and required-suite outcome. Mark the exact
   existing archive assertions with fixed identifiers; propagate the original
