@@ -41,3 +41,12 @@ Exercise anonymous/admin/observer metadata and permission boundaries, malformed
 and foreign-origin requests, unavailable provisioning and provider/ingress spoof
 refusal. Emit a scoped machine-readable receipt with explicit remaining gaps.
 Retain the existing #2248 full qualification refusal until all journeys exist.
+
+### Current actor boundary regression
+
+The seven existing MCP-scoped token identities remain admitted only on their
+Bearer MCP transport. A public HTTP security read with one of those tokens
+reports no HTTP actor and grants no service read or mutation. Ambiguous
+standard/local identity headers must fail before any public projection. Prove
+both security aliases and every scoped token with generated identities, without
+expanding their authentication scope or inventing reference permissions.
