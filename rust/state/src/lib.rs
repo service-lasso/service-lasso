@@ -19,6 +19,10 @@ use std::{
 
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_NATIVE_BYTES: usize = 256 * 1024;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogPhase {
+    Staged,
+}
 const SCHEMA: &str = "service-lasso.native-state.v1";
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -348,4 +352,154 @@ pub fn decode_bounded_json(bytes: &[u8]) -> Result<Value> {
 pub fn create_private_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
     io::create_private(path.as_ref())?;
     Workspace::open(path)
+}
+
+// These operations are deliberately limited to a declared catalog member.
+// They are used only while the dedicated catalog's Workspace lease is held.
+impl Workspace {
+    pub fn catalog_marker(&self, create: bool) -> Result<()> {
+        self.verify()?;
+        const NAME: &str = ".native-writable-catalog";
+        const CONTENT: &[u8] = b"service-lasso.writable-catalog.v1\n";
+        if create {
+            io::write_new(&self.root, NAME, CONTENT)?;
+        }
+        if io::read(&self.root, NAME)?.as_deref() != Some(CONTENT) {
+            return Err(Error::Corrupt);
+        }
+        self.verify()
+    }
+    fn catalog_directory(&self, id: &str, create: bool) -> Result<Dir> {
+        let name = id.strip_prefix('@').unwrap_or(id);
+        if !io::safe_name(name) || id.len() > 128 || name.contains('@') {
+            return Err(Error::UnsafePath);
+        }
+        self.verify()?;
+        io::child(&self.root, id, create)
+    }
+    fn catalog_identity(&self, id: &str, held: &Dir) -> Result<()> {
+        self.verify()?;
+        let named = self.catalog_directory(id, false)?;
+        if !io::same(&held.dir_metadata()?, &named.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        Ok(())
+    }
+    pub fn catalog_create(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        let directory = self.catalog_directory(id, true)?;
+        io::write_new(&directory, "service.json", bytes)?;
+        self.catalog_identity(id, &directory)
+    }
+    pub fn catalog_read(&self, id: &str) -> Result<Vec<u8>> {
+        let directory = self.catalog_directory(id, false)?;
+        let bytes = io::read(&directory, "service.json")?.ok_or(Error::Corrupt)?;
+        self.catalog_identity(id, &directory)?;
+        Ok(bytes)
+    }
+    pub fn catalog_publish(&self, id: &str, expected: &str, bytes: &[u8]) -> Result<()> {
+        self.catalog_publish_observed(id, expected, bytes, |_| {})
+    }
+    pub fn catalog_publish_observed(
+        &self,
+        id: &str,
+        expected: &str,
+        bytes: &[u8],
+        mut observe: impl FnMut(CatalogPhase),
+    ) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let directory = self.catalog_directory(id, false)?;
+        let prior = io::read(&directory, "service.json")?.ok_or(Error::Corrupt)?;
+        if format!("{:x}", Sha256::digest(&prior)) != expected {
+            return Err(Error::Corrupt);
+        }
+        match io::read(&directory, "service.pending.json")? {
+            Some(prior) if prior != bytes => return Err(Error::Corrupt),
+            Some(_) => (),
+            None => io::write_new(&directory, "service.pending.json", bytes)?,
+        }
+        observe(CatalogPhase::Staged);
+        self.catalog_identity(id, &directory)?;
+        directory.rename("service.pending.json", &directory, "service.json")?;
+        io::sync_dir(&directory)?;
+        if io::read(&directory, "service.json")?.as_deref() != Some(bytes) {
+            return Err(Error::Corrupt);
+        }
+        self.catalog_identity(id, &directory)
+    }
+    pub fn catalog_abort_stage(&self, id: &str, expected: &[u8]) -> Result<()> {
+        let directory = self.catalog_directory(id, false)?;
+        if let Some(bytes) = io::read(&directory, "service.pending.json")? {
+            if bytes != expected {
+                return Err(Error::Corrupt);
+            }
+            io::remove(&directory, "service.pending.json")?;
+        }
+        self.catalog_identity(id, &directory)
+    }
+}
+
+impl Workspace {
+    /// Stage immutable content before publishing its digest in a workspace commit.
+    /// An abandoned write never becomes part of the authoritative chain.
+    pub fn stage_audit(&self, bytes: &[u8]) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if bytes.is_empty() || bytes.len() > MAX_NATIVE_BYTES {
+            return Err(Error::Oversized);
+        }
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let name = format!("audit-{digest}.jsonl");
+        match io::read(&self.state, &name)? {
+            Some(existing) if existing != bytes => return Err(Error::Corrupt),
+            Some(_) => io::sync_dir(&self.state)?,
+            None => io::write_new(&self.state, &name, bytes)?,
+        }
+        self.verify()?;
+        Ok(digest)
+    }
+    pub fn read_audit(&self, digest: &str) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Corrupt);
+        }
+        let bytes =
+            io::read(&self.state, &format!("audit-{digest}.jsonl"))?.ok_or(Error::Corrupt)?;
+        if bytes.len() > MAX_NATIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != digest {
+            return Err(Error::Corrupt);
+        }
+        Ok(bytes)
+    }
+}
+
+impl Workspace {
+    /// Caller commits the returned digest in the same generation as active-record removal.
+    pub fn stage_receipts(&self, bytes: &[u8]) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if bytes.is_empty() || bytes.len() > MAX_NATIVE_BYTES {
+            return Err(Error::Oversized);
+        }
+        let id = format!("{:x}", Sha256::digest(bytes));
+        let name = format!("receipts-{id}.json");
+        match io::read(&self.state, &name)? {
+            Some(b) if b != bytes => return Err(Error::Corrupt),
+            Some(_) => io::sync_dir(&self.state)?,
+            None => io::write_new(&self.state, &name, bytes)?,
+        }
+        self.verify()?;
+        Ok(id)
+    }
+    pub fn read_receipts(&self, id: &str) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::Corrupt);
+        }
+        let bytes = io::read(&self.state, &format!("receipts-{id}.json"))?.ok_or(Error::Corrupt)?;
+        if bytes.len() > MAX_NATIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != id {
+            return Err(Error::Corrupt);
+        }
+        Ok(bytes)
+    }
 }

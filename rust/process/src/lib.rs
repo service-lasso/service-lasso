@@ -1,5 +1,7 @@
 //! Explicit trusted process launch and private-pipe custody. No PID adoption API.
 pub mod output;
+#[cfg(target_os = "linux")]
+pub mod terminal;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -44,6 +46,14 @@ pub struct Snapshot {
 #[derive(Serialize, Deserialize)]
 pub enum Request {
     Launch(Box<LaunchSpec>),
+    #[cfg(target_os = "linux")]
+    LaunchTerminal(Box<LaunchSpec>, u16, u16),
+    #[cfg(target_os = "linux")]
+    Input(Vec<u8>),
+    #[cfg(target_os = "linux")]
+    Resize(u16, u16),
+    #[cfg(target_os = "linux")]
+    Screen,
     Status,
     Stop,
 }
@@ -176,6 +186,19 @@ impl OwnedService {
         }
     }
     fn launch(custodian: &Path, spec: &LaunchSpec, deadline: Instant) -> io::Result<Self> {
+        Self::launch_request(
+            custodian,
+            spec,
+            deadline,
+            Request::Launch(Box::new(spec.clone())),
+        )
+    }
+    fn launch_request(
+        custodian: &Path,
+        spec: &LaunchSpec,
+        deadline: Instant,
+        request: Request,
+    ) -> io::Result<Self> {
         spec.validate()?;
         if !custodian.is_absolute() {
             return Err(failure("absolute trusted custodian required"));
@@ -218,7 +241,7 @@ impl OwnedService {
             poisoned: false,
         };
         drop(reservations);
-        owner.request_before(Request::Launch(Box::new(spec.clone())), deadline)?;
+        owner.request_before(request, deadline)?;
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {

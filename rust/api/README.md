@@ -114,3 +114,52 @@ operation ledger. Configuration refuses to overwrite changed declarations.
 Review external edits before retrying. Audit search uses action `configure`
 and omits file contents. Existing operation readers must understand
 `service_configure` before opening a ledger that includes this action.
+
+### Signed channel client continuity (#2290)
+
+The Linux signed trial needs the API examples and binaries, the custody
+binaries, and the locked MCP SDK. It runs automatically in the API workflow
+and full acceptance controller. The controller provisions its Python signing
+library when missing. Run `python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"`
+to repeat after building. A second executable compiles the production worker
+entry point separately. One SDK client and one browser-session credential
+must read the same service at baseline, failed trial rollback, activation,
+both recoveries and final rollback. Each stage requires a paired receipt.
+This is a local channel rehearsal, without a public signing key, live
+catalog promotion or claim about pre-existing deployments.
+
+### Declared lifecycle actions and schedules (#2251)
+
+Opt-in native action runs use the reference POST/GET
+`/api/services/{serviceId}/actions/{actionId}/runs` and GET
+`/api/services/{serviceId}/actions` collections. POST requires Admin,
+`{"confirm":true}` and an Idempotency-Key. Admission returns a durable pending
+run; poll the collection for completion. A `mode: "built-in"` leaf declares
+`nativeAction: "start"`, `"stop"` or `"restart"` on its own service. Workflow
+steps can compose these capabilities. Required service state is enforced before
+each effect. Commands, handlers, payload references, arbitrary executable inputs
+and unrecognized permission requirements are rejected.
+
+To admit a recurring family, use the same POST with `source: "scheduler"`,
+`workflowId: "service.action.schedule"` and the declared `scheduleId`.
+`params` must match that enabled schedule's parameters. Supported schedules are
+UTC `* * * * *` and `*/N * * * *` where N divides 60, with skip-if-running and
+record policies. Registry discovery does not activate schedules. Retries with
+new idempotency keys still identify the same declared family. Cancel its queued
+occurrences with confirmed Admin POST `/api/workflows/runs/{runId}/cancel`.
+The private ledger is under `.service-lasso/native-state/workflows`, within the
+workspace owner's custody. It retains identity, cancellation and uncertain-effect
+recovery across gateway restarts. Every dispatch checks the current declaration,
+private authenticated owner binding and existing native lifecycle policy.
+
+`node rust/acceptance/scheduled-api.mjs /absolute/path/to/binaries` provisions
+isolated generated fixtures and synthetic identities, uses the existing
+`state-fixture` binary for private workspace creation on both hosts, runs binaries with an empty
+PATH, and emits a JSON result. It observes real UTC recurrence, real service
+health/PIDs, policy-worker replacement without service replacement, full gateway
+reopen, cancellation, replay, definition revocation and denials. Allow roughly
+two minutes. Full gateway shutdown uses the existing service teardown policy;
+only policy-worker replacement preserves the live service PID. This focused
+native capability proof does not establish arbitrary command or complete
+reference action-run response compatibility, Windows acceptance from a Linux run,
+live migration, publication or a default runtime switch.

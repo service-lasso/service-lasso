@@ -109,6 +109,41 @@ real isolated filesystem effects, restart, dedupe, authorization and cancellatio
 An OS lease prevents concurrent engines. No arbitrary command interpreter,
 confirmation bypass, live workspace adoption or release authority is introduced.
 
+### R5.2251 · Authenticated native action runs
+
+The gateway admits and reads runs at the reference
+`/api/services/{serviceId}/actions/{actionId}/runs` path and lists service runs
+at `/api/services/{serviceId}/actions`. Native execution is cooperative: admission
+returns a persisted pending run, whose status is read on the same collection.
+Admin identity, explicit `confirm: true` and an identity-scoped idempotency key
+are required. Client actor metadata never grants authority. Cancellation is
+`POST /api/workflows/runs/{runId}/cancel`, also confirmed and Admin-only.
+
+A native leaf is an explicit `mode: built-in` action with `nativeAction` equal
+to `start`, `stop` or `restart`, acting only on its declaring service through
+existing lifecycle custody and policy. Workflow containers compose these leaves.
+The reference currently has no executable built-in leaf names; this is an opt-in
+native capability, not an alias for command execution. Commands, handlers, payload
+references, arbitrary process inputs and unrecognized policies fail closed.
+
+Scheduled admission uses the reference action-run body `source: scheduler`,
+`workflowId` and `scheduleId`; only an enabled manifest schedule with supported
+UTC minute cron, skip-if-running concurrency and record failure policy is admitted.
+The workflow identity must match the registry, and parameters must match the
+declaration. No automatic adoption of discovered schedules occurs. The admitted
+family retains its slot, definition and authenticated owner binding across gateway
+restart; existing occurrence IDs deduplicate ticks. Each tick revalidates the current
+manifest, owner and per-action state/permission before dispatch. Uncertain claims
+retain the R5.2246 fail-closed recovery behavior. Policy-child replacement preserves
+service custody; full gateway shutdown follows existing runtime shutdown/recovery.
+
+An unattended generated-fixture proof must observe real supervised lifecycle
+effects, pending and completed identity across gateway restart, policy restart
+without service PID change, cancellation, duplicate admission, unauthenticated and
+observer denials, confirmation and unsupported-action denials, current definition
+revocation, private responses and isolated teardown. Native Linux and Windows CI
+are required; a Linux local pass alone does not qualify Windows or full migration.
+
 ## R6 · Native delivery and self-update (#2208)
 
 Separate service catalog pins from Core signing authority. Require signed
@@ -148,3 +183,17 @@ declarations and Broker behavior (#2252), then qualify installation, update
 and client journeys (#2253). Static discovery alone cannot satisfy behavioral
 parity. No live workspace, identity provider, cutover or publication is required
 or authorized by these proofs.
+
+### R4/R5.2265 · Declared execution providers (#2252)
+
+Resolve `execservice` only through declared @node/@python/@java provider services.
+Require explicit provider installation and verified configuration before resolving
+consumer execution; use the verified provider executable and consumer argv, never
+provider version-probe argv or ambient PATH. Reject provider chains and unknown
+providers. Provider readiness reflects installed/configured state without spawning
+a daemon for role=provider. Keep provider environment below consumer overrides. Automatic retry uses the
+same provider readiness contract, including changed/missing provider inputs,
+without requiring a provider daemon.
+Inventory checked-in declarations and preserve fail-closed denials for unsupported
+interactive, Broker secret mutation and isolation requirements until their actual
+native proof is present; an inventory is not behavioral qualification.
