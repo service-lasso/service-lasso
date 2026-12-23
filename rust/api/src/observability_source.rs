@@ -26,6 +26,13 @@ fn text(value: &str) -> Option<&str> {
         && !PRIVATE.is_match(value))
     .then_some(value)
 }
+fn service_id(value: &str) -> Option<&str> {
+    if value == "@secretsbroker" {
+        Some(value)
+    } else {
+        text(value)
+    }
+}
 fn label(value: &str) -> String {
     SEP.replace_all(&CAMEL.replace_all(value.trim(), "${1}_${2}"), "_")
         .trim_matches('_')
@@ -173,9 +180,7 @@ fn append(endpoints: &mut Vec<V>, seen: &mut BTreeSet<String>, row: V) -> Option
 pub fn network(id: &str, manifest: &V) -> Option<V> {
     // This exact catalog identity is public; the exception never applies to
     // labels, port names, URL inputs or other free-form fields.
-    if id != "@secretsbroker" {
-        text(id)?;
-    }
+    service_id(id)?;
     let ports = manifest
         .get("ports")
         .map(object)
@@ -566,6 +571,9 @@ mod tests {
             assert!(network("demo",&json!({"endpoints":[{"id":"endpoint","label":marker,"kind":"network","port":{"default":8080}}]})).is_none());
             assert!(network("demo", &json!({"portmapping":{(marker):8080}})).is_none());
         }
+        assert!(service_id("demo").is_some());
+        assert!(service_id("secret=canary").is_none());
+        assert!(service_id("@secretsbroker/secret").is_none());
         assert!(network("@secretsbroker", &json!({})).is_some());
         assert!(network("@secretsbroker",&json!({"endpoints":[{"id":"endpoint","label":"credential:canary","kind":"network","port":{"default":8080}}]})).is_none());
     }

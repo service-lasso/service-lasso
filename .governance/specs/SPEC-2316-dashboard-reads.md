@@ -12,7 +12,9 @@ No mutation or acquisition follows from these endpoints. The supervisor projects
 only closed public metadata before policy IPC; host paths, commands, secrets,
 credential-bearing URLs and arbitrary native state never cross that boundary.
 Resolve public endpoint bind/port selectors and derived safe URL selectors only from closed admitted endpoint
-definitions and explicit declared port values. Never use environment or secret
+definitions and explicit declared port values. The exact public catalog identity
+`@secretsbroker` is permitted as a service ID only; its exception never admits
+private markers in labels, URLs, port names or other free-form metadata. Never use environment or secret
 resolution to make a network metadata source appear available. Declared defaults
 are metadata, not proof of a running listener or allocated runtime port.
 Normalize the selected legacy healthcheck exactly as the reference manifest
