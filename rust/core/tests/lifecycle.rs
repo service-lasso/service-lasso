@@ -695,3 +695,88 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
             .exists()
     );
 }
+
+#[test]
+fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
+    use lasso_catalog::{Candidate, Host, Receipt, resolve};
+    use lasso_native::runtime::ReleaseAction::*;
+    use sha2::{Digest, Sha256};
+    let stack = Stack::new();
+    let id = "pinned";
+    let digest = |data: &[u8]| format!("{:x}", Sha256::digest(data));
+    let new = Candidate {
+        tag: "v2".into(),
+        sha256: digest(b"next"),
+    };
+    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"notify","track":"v2","candidate":new}});
+    put(&stack.services, id, m.clone());
+    let mut rt = stack.open().unwrap();
+    let base = resolve(&m, &Host::current()).unwrap();
+    let cache = rt
+        .physical_root()
+        .join(".service-lasso/native-state/services/artifacts");
+    let mut command = PathBuf::new();
+    for (selection, data) in [
+        (base.clone(), "prior"),
+        (new.selection(&base).unwrap(), "next"),
+    ] {
+        let active = cache.join(digest(&serde_json::to_vec(&selection).unwrap()));
+        let root = active.join("payload");
+        fs::create_dir_all(&root).unwrap();
+        command = root.join("tool");
+        fs::write(&command, data).unwrap();
+        let receipt = Receipt {
+            selection,
+            sha256: digest(data.as_bytes()),
+            size: data.len() as u64,
+            root,
+            command: command.clone(),
+            args: vec![],
+            reused: false,
+            files: [("tool".into(), digest(data.as_bytes()))].into(),
+        };
+        fs::write(
+            active.join("receipt.json"),
+            serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+    }
+    let install = |rt: &mut Runtime| {
+        rt.dispatch(serde_json::from_value(json!({"action":"install","offline":true,"serviceId":id,"generation":rt.revision()})).unwrap())
+    };
+    assert_eq!(install(&mut rt).unwrap()["sha256"], digest(b"prior"));
+    let rev = rt.revision();
+    assert!(rt.release_plan(id, Download).is_err());
+    rt.apply_release(rev, id, Check, true).unwrap();
+    assert!(rt.apply_release(rev, id, Download, true).is_err());
+    assert_eq!(rt.release_status(id).unwrap()["state"], "available");
+    assert!(rt.release_plan(id, Install).is_err());
+    rt.apply_release(rt.revision(), id, Download, true).unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["state"],
+        "downloadedCandidate"
+    );
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["downloadedCandidate"]["tag"],
+        "v2"
+    );
+    fs::write(&command, b"tampered").unwrap();
+    assert!(rt.apply_release(rt.revision(), id, Install, true).is_err());
+    assert_eq!(install(&mut rt).unwrap()["sha256"], digest(b"prior"));
+    fs::write(&command, b"next").unwrap();
+    rt.apply_release(rt.revision(), id, Install, true).unwrap();
+    assert!(rt.release_plan(id, Install).is_err());
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    assert_eq!(install(&mut rt).unwrap()["sha256"], new.sha256);
+    rt.apply_release(rt.revision(), id, Check, true).unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["lastCheck"]["status"],
+        "latest"
+    );
+    m["artifact"]["source"]["repo"] = json!("other/repo");
+    put(&stack.services, id, m);
+    assert!(rt.apply_release(rt.revision(), id, Check, true).is_err());
+}
