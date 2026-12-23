@@ -96,6 +96,23 @@ It reports safe counts and the exit code, including when the child exits
 unsuccessfully. It omits raw case labels, identities, locations and artifacts.
 A green focused driver alone cannot qualify a full migration.
 
+## HTTP baseline (#2263; parent #2248)
+
+`node rust/acceptance/http.mjs ABSOLUTE_BIN_DIR --focused` compares actual
+reference and native dashboard listeners using generated service definitions.
+Build the reference first with `npm ci && npm run build`. Query strings and
+percent-encoded service IDs must preserve the selected service. The receipt
+also reports native auth/origin/role and malformed-input denials, and verifies
+natural shutdown before cleanup. Neither listener starts fixture services.
+The reference's implicit local-root behavior is not claimed as native auth
+parity; native authentication checks are separately labeled.
+
+Without `--focused` the same command exits nonzero while its explicit
+`outsideNativeProof` list is nonempty, even when every focused assertion passes.
+Configuration, updates, diagnostics, ingress and streaming/reconnect remain
+parent #2248 obligations. Descriptor hashing records inventory provenance;
+it does not constitute behavioral coverage.
+
 ### Isolated viewer ingress
 
 The Linux contracts scope runs ingress.mjs using an ephemeral Ed25519 issuer,
