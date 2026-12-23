@@ -2126,3 +2126,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
+#2329 · SPEC-2329 §§1–3 · Automate private Linux terminal custody and catalog Echo TUI under #2268.

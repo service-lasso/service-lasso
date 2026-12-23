@@ -74,6 +74,41 @@ fn main() {
             println!("parent-output");
             std::io::stdout().flush().unwrap();
         }
+        #[cfg(target_os = "linux")]
+        Some("pty") => {
+            use std::io::IsTerminal;
+            assert!(
+                std::io::stdin().is_terminal()
+                    && std::io::stdout().is_terminal()
+                    && std::io::stderr().is_terminal()
+            );
+            assert_eq!(unsafe { libc::tcgetpgrp(0) }, std::process::id() as i32);
+            let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+            loop {
+                assert_eq!(unsafe { libc::ioctl(0, libc::TIOCGWINSZ, &mut size) }, 0);
+                println!("size={}x{}", size.ws_row, size.ws_col);
+                let mut line = String::new();
+                if std::io::stdin().read_line(&mut line).unwrap() == 0 {
+                    return;
+                }
+                if line == "burst\n" {
+                    println!("{}end-burst", "x".repeat(131072));
+                }
+                if line == "pause\n" {
+                    // Canonical mode discards overlong lines. Use raw mode so
+                    // the kernel must apply backpressure to the PTY master.
+                    unsafe {
+                        let mut mode: libc::termios = std::mem::zeroed();
+                        assert_eq!(libc::tcgetattr(0, &mut mode), 0);
+                        libc::cfmakeraw(&mut mode);
+                        assert_eq!(libc::tcsetattr(0, libc::TCSANOW, &mode), 0);
+                    }
+                    println!("paused");
+                    sleep();
+                }
+                println!("accepted={}", line.trim());
+            }
+        }
         Some("task-success") => (),
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
