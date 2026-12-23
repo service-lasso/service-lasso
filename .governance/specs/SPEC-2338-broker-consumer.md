@@ -39,10 +39,11 @@ not genuinely proved. Require distinct exact-head review, native checks, normal
 develop landing, exact postmerge verification and owned issue/worktree closure.
 No live operator state, host trust changes, release, publication or cutover.
 
-Current staged checkpoint proves cold/warm generation, private environment and
-preflight denials. Production connection, change/rotation reaction and Windows
-consumers remain unqualified; prepared fixture sources stay outside automatic
-Cargo discovery until the prerequisite runtime wiring is integrated.
+Current staged source proves cold/warm generation, private environment,
+preflight denials and Core-mediated rotation/recovery. Production connection,
+external change events/operator API and Windows consumers remain unqualified;
+prepared fixture sources stay outside automatic Cargo discovery until the
+prerequisite runtime wiring is integrated.
 
 The staged rotation extension records a scope-bound pending receipt before the
 real Broker effect, then restarts only running, desired consumers with an exact

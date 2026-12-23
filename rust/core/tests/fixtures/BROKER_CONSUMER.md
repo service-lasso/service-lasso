@@ -18,8 +18,12 @@ production Broker store and confirmed enrollment. Real children verify cold and
 warm materialization, optional absence, operation replay and private native-state
 contents. Wrong token, unconfirmed authority, missing required inputs and default
 connector construction refuse effects. Fixture stdout contains closed outcomes,
-not values or keys. Full invocation remains nonzero for unproved production
-credential connection, change/rotation reaction and Windows consumer groups.
+not values or keys. Explicit Core-mediated rotation restarts exact-namespace
+consumers and preserves ordinary and unrelated owners. A real owner kill after
+the durable applied phase leaves a pending receipt; recovery rejects replay and
+a fresh restart verifies that the mutation did not repeat. Full invocation
+remains nonzero for production credential connection, external change events/
+operator API and Windows consumer groups.
 
 Canonical runtime/Cargo wiring follows the normal prerequisite landings. The
 recorded local assembly and wiring patch remain review evidence until then; this
