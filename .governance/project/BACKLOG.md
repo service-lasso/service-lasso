@@ -4,6 +4,7 @@
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
+- #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.

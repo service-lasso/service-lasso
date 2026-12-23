@@ -402,3 +402,47 @@ fn bounded_task_accepts_fast_exit_and_confirms_timeout_cleanup() {
     assert!(run("sleep", 0).is_err());
     run("task-success", 5000).unwrap();
 }
+
+#[test]
+fn private_task_output_requires_complete_pipes_and_released_tree() {
+    let _guard = fixture_scope();
+    let root = tempfile::tempdir().unwrap();
+    let lease = root.path().join("task-custody");
+    let launch = |mode| {
+        let mut s = spec(mode, None);
+        s.lease_path = Some(lease.clone());
+        s
+    };
+    for _ in 0..8 {
+        let out = OwnedService::run_task_output(
+            &custodian(),
+            launch("task-output"),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        assert_eq!(out.stdout(), b"private-task-output");
+        assert_eq!(out.stderr(), b"private-task-diagnostic");
+        assert!(std::fs::read(&lease).unwrap().is_empty());
+    }
+    let mut overflow = launch("task-output-overflow");
+    overflow.log_capacity = 64;
+    assert!(OwnedService::run_task_output(&custodian(), overflow, Duration::from_secs(5)).is_err());
+    assert!(std::fs::read(&lease).unwrap().is_empty());
+    assert!(
+        OwnedService::run_task_output(&custodian(), launch("exit"), Duration::from_secs(5))
+            .is_err()
+    );
+    assert!(OwnedService::run_task_output(
+        &custodian(),
+        launch("sleep"),
+        Duration::from_millis(200)
+    )
+    .is_err());
+    let port = address();
+    let mut tree = launch("task-output-tree");
+    tree.args.push(port.to_string());
+    let out = OwnedService::run_task_output(&custodian(), tree, Duration::from_secs(5)).unwrap();
+    assert!(String::from_utf8_lossy(out.stdout()).contains("parent-output"));
+    wait_closed(port);
+    assert!(std::fs::read(&lease).unwrap().is_empty());
+}

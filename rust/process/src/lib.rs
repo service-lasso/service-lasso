@@ -46,6 +46,20 @@ pub enum Request {
     Launch(Box<LaunchSpec>),
     Status,
     Stop,
+    FinishTask,
+}
+/// Private finite-task bytes. Deliberately neither Debug nor Serialize.
+pub struct TaskOutput {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+impl TaskOutput {
+    pub fn stdout(&self) -> &[u8] {
+        &self.stdout
+    }
+    pub fn stderr(&self) -> &[u8] {
+        &self.stderr
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
@@ -143,6 +157,23 @@ impl OwnedService {
     /// Run a bounded one-shot task. A process may finish before the first
     /// status request. A zero exit still requires confirmed tree teardown.
     pub fn run_task(custodian: &Path, spec: LaunchSpec, timeout: Duration) -> io::Result<()> {
+        Self::task(custodian, spec, timeout, false).map(|_| ())
+    }
+    /// Consume private output only after definitive tree and pipe closure.
+    /// Overflow and any failed task return no output; callers must never log it.
+    pub fn run_task_output(
+        custodian: &Path,
+        spec: LaunchSpec,
+        timeout: Duration,
+    ) -> io::Result<TaskOutput> {
+        Self::task(custodian, spec, timeout, true)
+    }
+    fn task(
+        custodian: &Path,
+        spec: LaunchSpec,
+        timeout: Duration,
+        capture: bool,
+    ) -> io::Result<TaskOutput> {
         if timeout.is_zero()
             || timeout > Duration::from_secs(300)
             || spec.health.is_some()
@@ -159,12 +190,30 @@ impl OwnedService {
             }
             let state = owner.request_before(Request::Status, deadline)?;
             if !state.running {
-                owner.stop()?;
-                return if state.exit_code == Some(0) {
-                    Ok(())
-                } else {
-                    Err(failure("task failed"))
-                };
+                if state.exit_code != Some(0) {
+                    owner.stop()?;
+                    return Err(failure("task failed"));
+                }
+                if !capture {
+                    owner.stop()?;
+                    return Ok(TaskOutput {
+                        stdout: Vec::new(),
+                        stderr: Vec::new(),
+                    });
+                }
+                let final_state = owner.finish_task()?;
+                if final_state.running
+                    || final_state.pid != state.pid
+                    || final_state.exit_code != Some(0)
+                    || final_state.stdout_dropped != 0
+                    || final_state.stderr_dropped != 0
+                {
+                    return Err(failure("task output incomplete"));
+                }
+                return Ok(TaskOutput {
+                    stdout: final_state.stdout,
+                    stderr: final_state.stderr,
+                });
             }
             if Instant::now() >= deadline {
                 owner.stop()?;
@@ -290,6 +339,23 @@ impl OwnedService {
             self.input.take();
         }
         result
+    }
+    fn finish_task(&mut self) -> io::Result<Snapshot> {
+        let result = self.request(Request::FinishTask);
+        self.input.take();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if self.child.try_wait()?.is_some() {
+                self.closed = true;
+                return result;
+            }
+            if Instant::now() >= deadline {
+                return Err(failure(
+                    "task custodian teardown deadline; custody retained",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
     pub fn status(&mut self) -> io::Result<Snapshot> {
         self.request(Request::Status)
