@@ -94,6 +94,17 @@ lookup exceeding 4,096 cumulative ancestor entries returns HTTP 413.
 This covers explicit manifest dependencies. Provider resolution, health
 diagnostics and full support bundles have independent proof obligations.
 
+### Full suite receipts (#2324)
+
+The final HTTP, operation, schedule, provider and client checks verify the
+driver's JSON independently of its exit code. Each driver emits one JSON
+object on stdout. Send diagnostics to stderr. The controller rejects malformed
+or duplicate keys, an unexpected suite name, incomplete required cases, focused
+runs, unsupported work, and HTTP comparisons tied to another reference digest.
+It reports safe counts and the exit code, including when the child exits
+unsuccessfully. It omits raw case labels, identities, locations and artifacts.
+A green focused driver alone cannot qualify a full migration.
+
 ## HTTP baseline (#2263; parent #2248)
 
 `node rust/acceptance/http.mjs ABSOLUTE_BIN_DIR --focused` compares actual

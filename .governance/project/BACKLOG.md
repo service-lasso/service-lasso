@@ -2113,6 +2113,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
 
+Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
+
 - #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).
 
 - #2349 — synchronize the isolated provider-observer fixture after genuine unresolved custody; SPEC-2349 OBS-1–3, SPEC-002 AC-4BY.2. Production observer and protected custody assertions unchanged.
