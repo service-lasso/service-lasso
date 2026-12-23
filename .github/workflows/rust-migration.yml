@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/adoption/migration/**
+      - services/**/service.json
       - rust/state/**
       - rust/api/**
       - rust/core/**
@@ -46,3 +47,4 @@ jobs:
         run: |
           cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway
           node rust/adoption/migration/run.mjs "$CARGO_TARGET_DIR/debug"
+          python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
