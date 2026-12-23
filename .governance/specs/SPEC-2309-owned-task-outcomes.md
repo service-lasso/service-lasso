@@ -46,3 +46,8 @@ remain unavailable. Counters contain no text and never derive totals from tails.
 Prove overflowed/suppressed windows, split CRLF, final fragments, forced teardown,
 read failure and genuine process EOF. Coordinate shared custody/request changes
 against reviewed #2302 and #2329 using an isolated integration overlay first.
+
+Count logical source records independently of nonempty lines: each LF terminates
+one record, including blank LF/CRLF records, plus a nonempty final fragment at EOF.
+Keep checked per-stream record totals so combinedEntries never infers from tails
+or sums the differently defined nonempty-line counts.
