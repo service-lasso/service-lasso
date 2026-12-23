@@ -48,6 +48,52 @@ fn main() {
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
+        #[cfg(target_os = "linux")]
+        Some("pty") => {
+            use std::io::IsTerminal;
+            assert!(
+                std::io::stdin().is_terminal()
+                    && std::io::stdout().is_terminal()
+                    && std::io::stderr().is_terminal()
+            );
+            assert_eq!(unsafe { libc::tcgetpgrp(0) }, std::process::id() as i32);
+            let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+            loop {
+                assert_eq!(unsafe { libc::ioctl(0, libc::TIOCGWINSZ, &mut size) }, 0);
+                println!("size={}x{}", size.ws_row, size.ws_col);
+                let mut line = String::new();
+                if std::io::stdin().read_line(&mut line).unwrap() == 0 {
+                    return;
+                }
+                if line == "burst\n" {
+                    println!("{}end-burst", "x".repeat(131072));
+                }
+                if line == "pause\n" {
+                    // Canonical mode discards overlong lines. Use raw mode so
+                    // the kernel must apply backpressure to the PTY master.
+                    unsafe {
+                        let mut mode: libc::termios = std::mem::zeroed();
+                        assert_eq!(libc::tcgetattr(0, &mut mode), 0);
+                        libc::cfmakeraw(&mut mode);
+                        assert_eq!(libc::tcsetattr(0, libc::TCSANOW, &mode), 0);
+                    }
+                    println!("paused");
+                    sleep();
+                }
+                println!("accepted={}", line.trim());
+            }
+        }
+        Some("task-success") => (),
+        Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
+        Some("task-next") => {
+            assert_eq!(std::fs::read("data/first").unwrap(), b"ok");
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/effects")
+                .unwrap();
+            f.write_all(b"x").unwrap();
+        }
         Some("capture") => {
             print!("split ");
             std::io::stdout().flush().unwrap();
@@ -70,6 +116,28 @@ fn main() {
             // This fixture targets only its own dedicated creator, then exits.
             unsafe { libc::kill(libc::getppid(), libc::SIGKILL) };
             thread::sleep(Duration::from_millis(150));
+        }
+        Some("provider-alias") => {
+            use std::{env, path::PathBuf};
+            let command = PathBuf::from(env::var_os("ALIAS_COMMAND").unwrap());
+            let root = PathBuf::from(env::var_os("ALIAS_ROOT").unwrap());
+            let key = &args[2];
+            assert_eq!(
+                command.canonicalize().unwrap(),
+                env::current_exe().unwrap().canonicalize().unwrap()
+            );
+            assert_eq!(command.parent().unwrap(), root);
+            assert_eq!(env::var_os(key).unwrap(), command);
+            assert_eq!(env::var_os(format!("{key}_HOME")).unwrap(), root);
+            if key == "PYTHON" {
+                assert_eq!(env::var_os("PYTHONPATH").unwrap(), root);
+            }
+            assert_eq!(env::var("MARKER").unwrap(), "consumer");
+            assert_eq!(env::var("SERVICE_ID").unwrap(), "consumer");
+            assert!(env::var_os("PATH").is_none());
+            assert_ne!(root, env::current_dir().unwrap());
+            std::fs::write("ready", "verified").unwrap();
+            sleep();
         }
         Some("env") => {
             println!(
