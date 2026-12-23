@@ -400,6 +400,135 @@ fn automatic_restart_obeys_budget_and_stop() {
     assert!(!rt.running("unstable"));
 }
 #[test]
+fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
+    let stack = Stack::new();
+    put(
+        &stack.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"args":["exit","7"],"env":{"PROVIDER_DECLARED":"yes"}}),
+    );
+    put(
+        &stack.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["@node"]}),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("consumer"));
+    let provider = call(&mut rt, "configure", "@node").unwrap();
+    assert_eq!(provider["healthy"], true);
+    assert_eq!(provider["running"], false);
+    assert!(call(&mut rt, "start", "consumer").unwrap()["running"] == true);
+    assert!(!rt.running("@node"));
+    assert!(rt.running("consumer"));
+    rt.shutdown().unwrap();
+    assert!(!rt.running("consumer"));
+}
+
+#[test]
+fn provider_preflight_failure_does_not_start_earlier_dependency() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"depend_on":["db"]}),
+    );
+    put(
+        &s.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["db","@node"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("db"));
+    assert!(!rt.running("consumer"));
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/db")
+            .exists()
+    );
+}
+
+#[test]
+fn nonexistent_provider_program_is_not_healthy_or_configured() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":s.services.join("absent-executable")}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "@node").is_err());
+    let status = call(&mut rt, "status", "@node").unwrap();
+    assert_eq!(status["healthy"], false);
+    assert_eq!(status["configured"], false);
+}
+
+#[test]
+fn daemonless_provider_readiness_allows_retry_and_rejects_changed_inputs() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":std::env::current_exe().unwrap(),"config":{"files":[{"path":"runtime/abi","content":"approved"}]}}),
+    );
+    put(
+        &s.services,
+        "unstable",
+        json!({"execservice":"@node","args":["--exact","transient_worker"],"depend_on":["@node"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":3,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "@node").unwrap();
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    let run = s.root.join(".service-lasso/native-state/services/run");
+    let cwd = run.join("unstable").join(&rt.inventory.digest);
+    let wait_ready = || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_ready();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.tick().unwrap();
+        let status = call(&mut rt, "status", "unstable").unwrap();
+        if status["running"] == true && status["pid"] != pid {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("@node"));
+    wait_ready();
+    fs::write(
+        run.join("@node")
+            .join(&rt.inventory.digest)
+            .join("runtime/abi"),
+        "changed",
+    )
+    .unwrap();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+        rt.tick().unwrap();
+    }
+    for _ in 0..5 {
+        rt.tick().unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("unstable"));
+    assert!(!rt.running("@node"));
+    assert!(!cwd.join("ready").exists());
+    rt.shutdown().unwrap();
+}
+
+#[test]
 fn unconfirmed_portless_tree_blocks_reopen() {
     let s = Stack::new();
     let mut rt = s.open().unwrap();
@@ -771,130 +900,66 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
 }
 
 #[test]
-fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
-    let stack = Stack::new();
-    put(
-        &stack.services,
-        "@node",
-        json!({"role":"provider","executable":tool("fixture"),"args":["exit","7"],"env":{"PROVIDER_DECLARED":"yes"}}),
-    );
-    put(
-        &stack.services,
-        "consumer",
-        json!({"execservice":"@node","args":["sleep"],"depend_on":["@node"]}),
-    );
-    let mut rt = stack.open().unwrap();
-    assert!(call(&mut rt, "start", "consumer").is_err());
-    assert!(!rt.running("consumer"));
-    let provider = call(&mut rt, "configure", "@node").unwrap();
-    assert_eq!(provider["healthy"], true);
-    assert_eq!(provider["running"], false);
-    assert!(call(&mut rt, "start", "consumer").unwrap()["running"] == true);
-    assert!(!rt.running("@node"));
-    assert!(rt.running("consumer"));
-    rt.shutdown().unwrap();
-    assert!(!rt.running("consumer"));
-}
-
-#[test]
-fn provider_preflight_failure_does_not_start_earlier_dependency() {
+fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    use sha2::{Digest, Sha256};
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
     put(
         &s.services,
-        "@node",
-        json!({"role":"provider","executable":tool("fixture"),"depend_on":["db"]}),
-    );
-    put(
-        &s.services,
-        "consumer",
-        json!({"execservice":"@node","args":["sleep"],"depend_on":["db","@node"]}),
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "script":{"executable":exe,"args":["worker.py"]},
+        "classpath":{"executable":exe,"args":["-cp","classes"]},
+        "directory":{"executable":exe,"args":["task-first"],"outputs":["data/result"]},
+        "cycle":{"executable":exe,"depend_on":["cycle"]},
+            "wrong":{"executable":"other","args":["task-success"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
+          }}}),
     );
     let mut rt = s.open().unwrap();
-    assert!(call(&mut rt, "start", "consumer").is_err());
-    assert!(!rt.running("db"));
-    assert!(!rt.running("consumer"));
-    assert!(
-        !s.root
-            .join(".service-lasso/native-state/services/run/db")
-            .exists()
-    );
-}
-
-#[test]
-fn nonexistent_provider_program_is_not_healthy_or_configured() {
-    let s = Stack::new();
-    put(
-        &s.services,
-        "@node",
-        json!({"role":"provider","executable":s.services.join("absent-executable")}),
-    );
+    for bad in [
+        "unknown",
+        "cycle",
+        "wrong",
+        "path",
+        "../finish",
+        "script",
+        "classpath",
+    ] {
+        assert!(rt.setup_binding(id, bad).is_err(), "{bad}");
+    }
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let hash = rt.setup_binding(id, "finish").unwrap();
+    assert!(rt.apply_setup(rt.revision(), id, "first", &hash).is_err());
+    assert!(!cwd.exists());
+    let revision = rt.revision();
+    rt.apply_setup(revision, id, "finish", &hash).unwrap();
+    assert!(rt.apply_setup(revision, id, "finish", &hash).is_err());
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    fs::create_dir(cwd.join("data/result")).unwrap();
+    fs::write(cwd.join("task-next"), "script").unwrap();
+    assert!(rt.setup_binding(id, "finish").is_err());
+    fs::remove_file(cwd.join("task-next")).unwrap();
+    for bad in ["exit", "missing", "timeout", "directory"] {
+        let binding = rt.setup_binding(id, bad).unwrap();
+        assert!(
+            rt.apply_setup(rt.revision(), id, bad, &binding).is_err(),
+            "{bad}"
+        );
+    }
+    drop(rt);
     let mut rt = s.open().unwrap();
-    assert!(call(&mut rt, "configure", "@node").is_err());
-    let status = call(&mut rt, "status", "@node").unwrap();
-    assert_eq!(status["healthy"], false);
-    assert_eq!(status["configured"], false);
-}
-
-#[test]
-fn daemonless_provider_readiness_allows_retry_and_rejects_changed_inputs() {
-    let s = Stack::new();
-    put(
-        &s.services,
-        "@node",
-        json!({"role":"provider","executable":std::env::current_exe().unwrap(),"config":{"files":[{"path":"runtime/abi","content":"approved"}]}}),
-    );
-    put(
-        &s.services,
-        "unstable",
-        json!({"execservice":"@node","args":["--exact","transient_worker"],"depend_on":["@node"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":3,"backoffSeconds":0}}),
-    );
-    let mut rt = s.open().unwrap();
-    call(&mut rt, "configure", "@node").unwrap();
-    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
-    let run = s.root.join(".service-lasso/native-state/services/run");
-    let cwd = run.join("unstable").join(&rt.inventory.digest);
-    let wait_ready = || {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while !cwd.join("ready").exists() {
-            assert!(Instant::now() < deadline);
-            thread::sleep(Duration::from_millis(10));
-        }
-    };
-    wait_ready();
-    fs::remove_file(cwd.join("ready")).unwrap();
-    fs::write(cwd.join("fail"), "").unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        rt.tick().unwrap();
-        let status = call(&mut rt, "status", "unstable").unwrap();
-        if status["running"] == true && status["pid"] != pid {
-            break;
-        }
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(!rt.running("@node"));
-    wait_ready();
-    fs::write(
-        run.join("@node")
-            .join(&rt.inventory.digest)
-            .join("runtime/abi"),
-        "changed",
-    )
-    .unwrap();
-    fs::remove_file(cwd.join("ready")).unwrap();
-    fs::write(cwd.join("fail"), "").unwrap();
-    while rt.running("unstable") {
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(10));
-        rt.tick().unwrap();
-    }
-    for _ in 0..5 {
-        rt.tick().unwrap();
-        thread::sleep(Duration::from_millis(10));
-    }
-    assert!(!rt.running("unstable"));
-    assert!(!rt.running("@node"));
-    assert!(!cwd.join("ready").exists());
-    rt.shutdown().unwrap();
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
