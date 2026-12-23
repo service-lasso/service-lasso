@@ -92,7 +92,7 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
       const deadline=Date.now()+4500;
       while(required.some(path=>!responses.has(path)) && Date.now()<deadline)
         await page.waitForTimeout(100);
-      const gaps=required.filter(path=>responses.get(path)!==200).map(path=>({path,status:responses.get(path)??null}));
+      const evidence=dashboardEvidence(responses);
       if(!prior){
         prior=token;
       }else{
@@ -105,7 +105,7 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
         assert.equal(await check(token),401);
         assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
       }
-      launches.push({dashboard:true,observerDenied:true,invalidLoginDenied:true,gaps});
+      launches.push({dashboard:true,observerDenied:true,invalidLoginDenied:true,...evidence});
     }finally{
       try{
         if(owner){
@@ -125,4 +125,13 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
     assert.equal(launches.length,2);
     return {launches,restartRevoked:true,logoutRevoked:true,complete:launches.every(row=>!row.gaps.length)};
   }};
+}
+
+// Only fixed route names and HTTP status codes may enter the public receipt.
+export function dashboardEvidence(responses){
+  const endpoints=required.map(path=>{
+    const status=responses.get(path);
+    return {path,status:Number.isInteger(status)&&status>=100&&status<=599?status:null};
+  });
+  return {endpoints,gaps:endpoints.filter(row=>row.status!==200)};
 }

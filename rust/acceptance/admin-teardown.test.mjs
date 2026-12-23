@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
-import {stopBrowser} from './admin-browser.mjs';
+import {stopBrowser,dashboardEvidence} from './admin-browser.mjs';
 
 test('graceful timeout terminates only the owned process and confirms exit',async()=>{
   const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
@@ -22,4 +22,17 @@ test('unconfirmed shutdown requires retention even when kill resolves',async()=>
   try{
     assert.equal(await stopBrowser({process:()=>child,close:async()=>{},kill:async()=>{}},20,20),'unconfirmed');
   }finally{clearTimeout(keepAlive);}
+});
+test('dashboard receipt requires every named route and excludes unrelated data',()=>{
+  const empty=dashboardEvidence(new Map());
+  assert.equal(empty.gaps.length,10);
+  const rows=new Map(empty.endpoints.map(({path})=>[path,200]));
+  assert.equal(rows.size,10);
+  assert.deepEqual(dashboardEvidence(rows).gaps,[]);
+  rows.set('/api/metrics',503);
+  rows.set('/api/dashboard','private');
+  rows.set('/unrelated-private',200);
+  const receipt=dashboardEvidence(rows);
+  assert.deepEqual(receipt.gaps,[{path:'/api/dashboard',status:null},{path:'/api/metrics',status:503}]);
+  assert.ok(!JSON.stringify(receipt).includes('private'));
 });

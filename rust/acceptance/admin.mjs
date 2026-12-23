@@ -43,6 +43,12 @@ try{
     stage='enrollment';
   };
   const setup=await runSetupAcceptance(bin,{onInitialized:run,onRestart:run});
+  if(!setup.ok&&stage==="enrollment"){
+    const failure=setup.failures?.[0];
+    if(["initialization","pinned-broker-acquisition","fresh-workspace-custody","fresh-http-readiness",
+      "protected-broker-producer","genuine-private-probe-enrollment","broker-unavailability-and-restart"].includes(failure))
+      stage=failure;
+  }
   assert.ok(setup.ok&&setup.hooks.initialized&&setup.hooks.restart);
   Object.assign(evidence,trial.receipt());
   assert.equal(await digest(proxy),evidence.proxy);
