@@ -148,3 +148,15 @@ declarations and Broker behavior (#2252), then qualify installation, update
 and client journeys (#2253). Static discovery alone cannot satisfy behavioral
 parity. No live workspace, identity provider, cutover or publication is required
 or authorized by these proofs.
+
+### R4/R5.2265 · Declared execution providers (#2252)
+
+Resolve `execservice` only through declared @node/@python/@java provider services.
+Require explicit provider installation and verified configuration before resolving
+consumer execution; use the verified provider executable and consumer argv, never
+provider version-probe argv or ambient PATH. Reject provider chains and unknown
+providers. Provider readiness reflects installed/configured state without spawning
+a daemon for role=provider. Keep provider environment below consumer overrides.
+Inventory checked-in declarations and preserve fail-closed denials for unsupported
+interactive, Broker secret mutation and isolation requirements until their actual
+native proof is present; an inventory is not behavioral qualification.

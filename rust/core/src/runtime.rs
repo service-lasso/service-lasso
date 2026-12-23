@@ -340,6 +340,18 @@ impl Runtime {
     }
     fn command(&self, id: &str) -> Result<(PathBuf, Vec<String>)> {
         let m = &self.inventory.services[id];
+        if let Some((provider_id, _)) = crate::provider::selected(m, &self.inventory.services)? {
+            let config = self.config_for_run(provider_id)?;
+            self.verify_run(provider_id, &config)
+                .context("provider not configured")?;
+            let (program, _) = self.command(provider_id)?;
+            let args = m
+                .get("args")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()?
+                .unwrap_or_default();
+            return Ok((program, args));
+        }
         if m.get("artifact").is_some() {
             let expected = self
                 .saved
@@ -381,7 +393,27 @@ impl Runtime {
             .unwrap_or(&self.inventory.digest);
         part(key)?;
         let cwd = self.base.join("run").join(id).join(key);
-        Config::with_root(&self.inventory.services[id], Some(&cwd))
+        let mut manifest = self.inventory.services[id].clone();
+        if let Some((provider_id, provider)) =
+            crate::provider::selected(&manifest, &self.inventory.services)?
+        {
+            let provider_config = self.config_for_run(provider_id)?;
+            self.verify_run(provider_id, &provider_config)
+                .context("provider not configured")?;
+            // Only declared provider env is inherited. Runtime path/identity variables
+            // are recomputed for the consumer, and its explicit overrides win.
+            let mut environment = serde_json::Map::new();
+            if let Some(values) = provider.get("env") {
+                for key in values.as_object().context("invalid provider env")?.keys() {
+                    environment.insert(key.clone(), V::String(provider_config.env[key].clone()));
+                }
+            }
+            if let Some(values) = manifest.get("env") {
+                environment.extend(values.as_object().context("invalid consumer env")?.clone());
+            }
+            manifest["env"] = V::Object(environment);
+        }
+        Config::with_root(&manifest, Some(&cwd))
     }
     fn run_path(&self, id: &str) -> PathBuf {
         self.base.join("run").join(id).join(
@@ -534,6 +566,13 @@ impl Runtime {
         }
         let mut started = Vec::<String>::new();
         for key in plan {
+            if self.inventory.services[&key]["role"] == "provider" {
+                let config = self.config_for_run(&key)?;
+                self.verify_run(&key, &config)
+                    .context("provider not configured")?;
+                self.command(&key)?;
+                continue;
+            }
             if self.running(&key) {
                 continue;
             }
@@ -607,6 +646,11 @@ impl Runtime {
             .config_for_run(id)
             .and_then(|cfg| self.verify_run(id, &cfg))
             .is_ok();
+        if self.inventory.services[id]["role"] == "provider" {
+            return Ok(
+                json!({"serviceId":id,"installed":installed,"configured":configured,"running":false,"healthy":installed && configured,"retryPending":false}),
+            );
+        }
         let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
         let Some(r) = self.live.get_mut(id) else {
             return Ok(
@@ -877,7 +921,6 @@ fn validate_policy(v: &V) -> Result<()> {
     for field in [
         "broker",
         "isolation",
-        "execservice",
         "execconfig",
         "requires",
         "portmapping",

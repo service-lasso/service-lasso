@@ -695,3 +695,29 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
             .exists()
     );
 }
+
+#[test]
+fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
+    let stack = Stack::new();
+    put(
+        &stack.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"args":["exit","7"],"env":{"PROVIDER_DECLARED":"yes"}}),
+    );
+    put(
+        &stack.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["@node"]}),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("consumer"));
+    let provider = call(&mut rt, "configure", "@node").unwrap();
+    assert_eq!(provider["healthy"], true);
+    assert_eq!(provider["running"], false);
+    assert!(call(&mut rt, "start", "consumer").unwrap()["running"] == true);
+    assert!(!rt.running("@node"));
+    assert!(rt.running("consumer"));
+    rt.shutdown().unwrap();
+    assert!(!rt.running("consumer"));
+}

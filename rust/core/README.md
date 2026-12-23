@@ -41,10 +41,16 @@ at capacity until archival is implemented. The separate recent audit view is
 bounded. This remains an opt-in development path under SPEC-2202.
 
 Launch preflight rejects unsupported policy declarations across the plan,
-including Broker materialization, custom isolation, provider execution,
+including Broker materialization, custom isolation,
 setup, hooks, interactive input and legacy health checks. Such services can
 still be inventoried. Direct execution requires an explicitly supported
-manifest. HTTP readiness uses one deadline across connect, write and all
+manifest. Explicit @node/@python/@java execservice consumers require a configured
+provider; use its verified executable with consumer arguments and declared provider
+environment below consumer overrides. Provider status is readiness without a daemon.
+Global exports and the other remaining provider declaration groups stay separately
+tracked under #2252. Run `node rust/acceptance/providers.mjs ABSOLUTE_BIN_DIR`
+for real Node/Python/Java consumers and inventory drift checking; this controller
+requires those interpreters plus javac. HTTP readiness uses one deadline across connect, write and all
 partial reads. A service cannot extend its budget by trickling status bytes.
 
 The native run directory supplies SERVICE_ROOT and SERVICE_PATH. Its data
