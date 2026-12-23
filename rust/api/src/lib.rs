@@ -18,6 +18,8 @@ pub enum Role {
     McpReader,
     AuditReader,
     LogReader,
+    Lifecycle,
+    Configuration,
     Observer,
     Admin,
 }
@@ -112,12 +114,20 @@ impl Query {
         }
         if matches!(
             self.role,
-            Role::McpReader | Role::AuditReader | Role::LogReader
+            Role::McpReader
+                | Role::AuditReader
+                | Role::LogReader
+                | Role::Lifecycle
+                | Role::Configuration
         ) || path == "/api/mcp"
         {
             if !matches!(
                 self.role,
-                Role::McpReader | Role::AuditReader | Role::LogReader
+                Role::McpReader
+                    | Role::AuditReader
+                    | Role::LogReader
+                    | Role::Lifecycle
+                    | Role::Configuration
             ) || self.method != "POST"
                 || self.target != "/api/mcp"
             {
@@ -274,5 +284,18 @@ impl Query {
             }
         }
         Ok(self.response(status, v))
+    }
+}
+
+pub fn guarded_tool(role: Role, name: &str) -> bool {
+    match name {
+        "service_lasso_start_service"
+        | "service_lasso_stop_service"
+        | "service_lasso_restart_service" => role == Role::Lifecycle,
+        "service_lasso_configure_service" => role == Role::Configuration,
+        "service_lasso_operation_status"
+        | "service_lasso_list_operations"
+        | "service_lasso_cancel_operation" => matches!(role, Role::Lifecycle | Role::Configuration),
+        _ => false,
     }
 }

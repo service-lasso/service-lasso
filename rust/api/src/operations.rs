@@ -6,6 +6,8 @@ use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
+#[path = "guarded.rs"]
+mod guarded;
 #[path = "logs.rs"]
 mod logs;
 type Reply = (u16, V);

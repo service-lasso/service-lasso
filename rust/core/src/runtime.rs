@@ -699,6 +699,21 @@ impl Runtime {
         self.record_effect(&id, &action, key, result.is_ok())?;
         result
     }
+    /// Return only the original public lifecycle flags. Never redispatch to
+    /// reconstruct a response, even after the current service state changes.
+    pub fn recorded_flags(&self, key: &str, id: &str, action: &str) -> Option<V> {
+        let receipt = self.saved.receipts.get(key)?;
+        if receipt.service != id
+            || receipt.action != action
+            || receipt.digest != self.inventory.digest
+        {
+            return None;
+        }
+        let v: V = serde_json::from_str(receipt.outcome.as_ref()?).ok()?;
+        Some(
+            json!({"serviceId":id,"installed":v["installed"].as_bool()?,"configured":v["configured"].as_bool()?,"running":v["running"].as_bool()?}),
+        )
+    }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
         ensure!(
             self.inventory.services.contains_key(id)

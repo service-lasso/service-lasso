@@ -5,6 +5,9 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
+static GUARDED: LazyLock<V> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("mcp-guarded.json")).expect("guarded descriptor")
+});
 const TOOLS: [&str; 10] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
@@ -253,6 +256,44 @@ pub fn respond(q: &Query) -> (u16, V) {
         super::Role::LogReader => Some(super::mcp_logs::TOOL),
         _ => None,
     };
+    if matches!(q.role, super::Role::Lifecycle | super::Role::Configuration) {
+        match b["method"].as_str().unwrap() {
+            "tools/call" => {
+                let name = p["name"].as_str().unwrap_or("");
+                if !super::guarded_tool(q.role, name) {
+                    return failure(-32602, "Unsupported tool");
+                }
+                return (200, json!({"guardedTool":name}));
+            }
+            "tools/list" => {
+                let tools: Vec<_> = CONTRACT["tools"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .chain(GUARDED.as_array().unwrap())
+                    .filter(|v| super::guarded_tool(q.role, v["name"].as_str().unwrap_or("")))
+                    .collect();
+                return (
+                    200,
+                    json!({"id":id,"jsonrpc":"2.0","result":{"tools":tools}}),
+                );
+            }
+            "resources/list" => {
+                return (
+                    200,
+                    json!({"id":id,"jsonrpc":"2.0","result":{"resources":[]}}),
+                );
+            }
+            "resources/templates/list" => {
+                return (
+                    200,
+                    json!({"id":id,"jsonrpc":"2.0","result":{"resourceTemplates":[]}}),
+                );
+            }
+            "resources/read" => return failure(-32000, "Resource unavailable"),
+            _ => (),
+        }
+    }
     let result = match b["method"].as_str().unwrap() {
         "initialize" => {
             let mut init = CONTRACT["init"].clone();

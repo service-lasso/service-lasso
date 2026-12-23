@@ -147,6 +147,7 @@ struct Call {
     body: V,
     role: Role,
     key: Option<String>,
+    actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
 #[derive(Clone)]
@@ -159,6 +160,8 @@ struct App {
     mcp: Option<[u8; 32]>,
     audit: Option<[u8; 32]>,
     logs: Option<[u8; 32]>,
+    lifecycle: Option<[u8; 32]>,
+    configuration: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -212,6 +215,16 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::LogReader
+        } else if app
+            .lifecycle
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::Lifecycle
+        } else if app
+            .configuration
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::Configuration
         } else if app
             .mcp
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -271,6 +284,7 @@ async fn handler(
             method: method.to_string(),
             target: uri.to_string(),
             body,
+            actor: token,
             key,
             reply,
         })
@@ -462,7 +476,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: call.body.clone(),
+        body: if matches!(call.role, Role::Lifecycle | Role::Configuration)
+            && call.body["method"] == "tools/call"
+        {
+            json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
+        } else {
+            call.body.clone()
+        },
         services,
         audit: if call.role == Role::AuditReader
             && call.body["method"] == "tools/call"
@@ -473,10 +493,24 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: format!(
-            "slrc_{:x}",
-            Sha256::digest(format!("{binding}:{:?}", call.role))
-        ),
+        binding: if matches!(call.role, Role::Lifecycle | Role::Configuration) {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest(
+                    [
+                        binding.as_bytes(),
+                        format!("{:?}", call.role).as_bytes(),
+                        &call.actor
+                    ]
+                    .concat()
+                )
+            )
+        } else {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest(format!("{binding}:{:?}", call.role))
+            )
+        },
     })
 }
 fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)> {
@@ -600,6 +634,12 @@ fn actor(
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if matches!(q.role, Role::Lifecycle | Role::Configuration) && !engine.extended {
+            let _ = call
+                .reply
+                .send((503, json!({"error":"guarded_unavailable"})));
+            continue;
+        }
         if matches!(q.role, Role::AuditReader | Role::LogReader) && !engine.extended {
             let code = if q.role == Role::AuditReader {
                 "audit_unavailable"
@@ -618,7 +658,27 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if let Some(read) = lasso_api::management_read(&q.target) {
+                    let reply = if matches!(q.role, Role::Lifecycle | Role::Configuration)
+                        && call.body["method"] == "tools/call"
+                    {
+                        let name = call.body["params"]["name"].as_str().unwrap_or("");
+                        if q.method == "POST"
+                            && q.target == "/api/mcp"
+                            && call.body["jsonrpc"] == "2.0"
+                            && (call.body["id"].is_string() || call.body["id"].is_i64())
+                            && lasso_api::guarded_tool(q.role, name)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"guardedTool":name})
+                        {
+                            operations.guarded(&mut rt, &q, &call.body)?
+                        } else {
+                            (
+                                200,
+                                json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
+                            )
+                        }
+                    } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
                             || q.method != "GET"
                             || d.status != 200
@@ -697,10 +757,32 @@ async fn main() -> Result<()> {
         logs.is_none_or(|k| ![Some(admin), Some(observer), audit, mcp].contains(&Some(k))),
         "logs require a distinct identity"
     );
-    let reserved: Vec<_> = [Some(admin), Some(observer), audit, mcp, logs]
-        .into_iter()
-        .flatten()
-        .collect();
+    let lifecycle = std::env::var_os("LASSO_MCP_LIFECYCLE_TOKEN")
+        .map(|_| credential("LASSO_MCP_LIFECYCLE_TOKEN"))
+        .transpose()?;
+    let configuration = std::env::var_os("LASSO_MCP_CONFIG_TOKEN")
+        .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
+        .transpose()?;
+    let reserved: Vec<_> = [
+        Some(admin),
+        Some(observer),
+        audit,
+        mcp,
+        logs,
+        lifecycle,
+        configuration,
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    ensure!(
+        reserved
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            == reserved.len(),
+        "distinct role credentials required"
+    );
     let broker = management::Broker::enrolled(&reserved)?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
@@ -747,6 +829,8 @@ async fn main() -> Result<()> {
             mcp,
             audit,
             logs,
+            lifecycle,
+            configuration,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
