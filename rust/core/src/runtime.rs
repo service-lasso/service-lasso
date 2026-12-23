@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+mod orchestration;
 mod setup;
 
 mod releases;
@@ -11,6 +12,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use orchestration::RuntimeAction;
 pub use releases::ReleaseAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
@@ -82,6 +84,7 @@ pub struct Runtime {
     order: Vec<String>,
     failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
+    fresh_startup: bool,
     blocked: bool,
     observer: fn(&str),
 }
@@ -165,6 +168,10 @@ impl Runtime {
             releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
             workspace,
+            fresh_startup: saved.phase == "stopped"
+                && saved.desired.is_empty()
+                && saved.suspended.is_empty()
+                && saved.owners.is_empty(),
             saved,
             revision,
             base,
@@ -615,15 +622,7 @@ impl Runtime {
         self.persist("process_spawned", Some(id))?;
         self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
-        let end = Instant::now() + Duration::from_secs(6);
-        loop {
-            ensure!(process.status()?.running, "early service exit");
-            if cfg.checks.iter().all(|c| c.check_until(end)) && Instant::now() < end {
-                break;
-            }
-            ensure!(Instant::now() < end, "health deadline");
-            thread::sleep(Duration::from_millis(40))
-        }
+        cfg.wait_ready(|| Ok(process.status()?.running))?;
         self.persist("owned_readiness_proven", Some(id))?;
         self.retry.remove(id);
         let launches = self.saved.launches.entry(id.into()).or_default();
@@ -774,7 +773,7 @@ impl Runtime {
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.checks.iter().all(|c|c.check()),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.healthy(),"exitCode":s.exit_code}),
         )
     }
     /// Reserve a request before process effects. A lost response never grants
@@ -975,7 +974,7 @@ impl Runtime {
                     }
                     r.probe_at = Instant::now()
                         + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
-                    if r.config.checks.iter().all(|c| c.check()) {
+                    if r.config.healthy() {
                         r.failures = 0;
                         continue;
                     }
