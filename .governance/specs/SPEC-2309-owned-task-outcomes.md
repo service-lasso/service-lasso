@@ -32,3 +32,17 @@ poll/cancel remain responsive and owned cleanup completes, preserving ambiguous
 state on failures. Distinct exact-head review, applicable Linux/Windows hosted
 gates, normal develop merge and matching postmerge proof remain required.
 No live operator state, host trust mutation, deployment or release.
+
+## Metrics source prerequisite
+
+Expose an authoritative stop_snapshot after descendant teardown, successful
+custodian exit and bounded output-reader EOF confirmation; retain stop as the
+idempotent compatibility wrapper. Count nonempty LF-delimited stdout/stderr rows
+before any bounded-window eviction, suppression or redaction. Remove one CR only
+immediately before LF; count a final nonempty fragment exactly once at definitive
+EOF. Standalone CR and whitespace rows count. Track each stream EOF and checked
+JS-safe overflow/completeness independently; gaps and unsupported PTY accounting
+remain unavailable. Counters contain no text and never derive totals from tails.
+Prove overflowed/suppressed windows, split CRLF, final fragments, forced teardown,
+read failure and genuine process EOF. Coordinate shared custody/request changes
+against reviewed #2302 and #2329 using an isolated integration overlay first.
