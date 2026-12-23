@@ -181,7 +181,9 @@ impl Client {
         if expected.len() != request.refs.len() {
             return Err(Error::InvalidConfiguration);
         }
-        let value = self.operation(Operation::Resolve, request).await?;
+        let mut body = serde_json::to_value(request).map_err(|_| Error::InvalidConfiguration)?;
+        body["purpose"] = "service_startup".into();
+        let value = self.operation(Operation::Resolve, &body).await?;
         if value["requestId"] != request.request_id {
             return Err(Error::InvalidResponse);
         }
@@ -252,7 +254,10 @@ impl Client {
         {
             return Err(Error::InvalidConfiguration);
         }
-        let value = self.operation(Operation::Writeback, request).await?;
+        let mut body = serde_json::to_value(request).map_err(|_| Error::InvalidConfiguration)?;
+        body["metadata"] =
+            serde_json::json!({"sourceId":format!("generated:{}",request.identity.service_id)});
+        let value = self.operation(Operation::Writeback, &body).await?;
         if value["requestId"] != request.request_id
             || value["serviceId"] != "@secretsbroker"
             || value["ownerServiceId"] != request.identity.service_id
