@@ -258,6 +258,7 @@ impl Policy {
                     || !w.allowed_namespaces.contains(&export.namespace)
                     || !w.allowed_operations.iter().any(|s| s == op)
                     || !allowed(&export.namespace, &capture.reference, op)
+                    || !allowed(&export.namespace, &capture.reference, "resolve")
                     || capture.source != "broker:generate"
                     || export.source != capture.source
                     || op != "create"
@@ -267,6 +268,7 @@ impl Policy {
                 refs.insert(format!("{}/{}", export.namespace, capture.reference));
                 namespaces.insert(export.namespace.clone());
                 operations.insert(op.into());
+                operations.insert("resolve".into());
             }
             for namespace in &w.allowed_namespaces {
                 for reference in &w.allowed_refs {

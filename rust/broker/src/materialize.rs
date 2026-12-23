@@ -134,6 +134,11 @@ impl Client {
                 full_values.insert(reference, value);
             }
         }
+        for export in policy.exports.iter().filter(|e| e.required) {
+            if !full_values.contains_key(&format!("{}/{}", export.namespace, export.reference)) {
+                return Err(Error::Denied);
+            }
+        }
         let mut values = BTreeMap::new();
         for import in &policy.imports {
             match full_values.remove(&format!("{}/{}", import.namespace, import.reference)) {
