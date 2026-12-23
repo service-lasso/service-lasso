@@ -103,7 +103,10 @@ fn running(tree: &mut Tree) -> io::Result<(bool, Option<i32>)> {
     if unsafe { info.si_pid() } == 0 {
         Ok((true, None))
     } else {
-        Ok((false, Some(unsafe { info.si_status() })))
+        Ok((
+            false,
+            (info.si_code == libc::CLD_EXITED).then(|| unsafe { info.si_status() }),
+        ))
     }
 }
 #[cfg(windows)]

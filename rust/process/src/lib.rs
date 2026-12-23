@@ -1,5 +1,6 @@
 //! Explicit trusted process launch and private-pipe custody. No PID adoption API.
 pub mod output;
+pub mod task;
 #[cfg(target_os = "linux")]
 pub mod terminal;
 use serde::{Deserialize, Serialize};
