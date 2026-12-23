@@ -487,6 +487,10 @@ impl Runtime {
         self.validate_current()?;
         validate_policy(&self.inventory.services[id])?;
         let cfg = self.config_for_run(id)?;
+        if self.inventory.services[id]["role"] == "provider" {
+            self.command(id)
+                .context("provider executable unavailable")?;
+        }
         self.materialize(id, &cfg)?;
         self.persist("configuration_materialized", Some(id))?;
         self.status(id)
@@ -563,14 +567,11 @@ impl Runtime {
         for key in &plan {
             validate_policy(&self.inventory.services[key])?;
             self.config_for_run(key)?;
+            self.command(key)?;
         }
         let mut started = Vec::<String>::new();
         for key in plan {
             if self.inventory.services[&key]["role"] == "provider" {
-                let config = self.config_for_run(&key)?;
-                self.verify_run(&key, &config)
-                    .context("provider not configured")?;
-                self.command(&key)?;
                 continue;
             }
             if self.running(&key) {
@@ -648,7 +649,7 @@ impl Runtime {
             .is_ok();
         if self.inventory.services[id]["role"] == "provider" {
             return Ok(
-                json!({"serviceId":id,"installed":installed,"configured":configured,"running":false,"healthy":installed && configured,"retryPending":false}),
+                json!({"serviceId":id,"installed":installed,"configured":configured,"running":false,"healthy":installed && configured && self.command(id).is_ok(),"retryPending":false}),
             );
         }
         let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));

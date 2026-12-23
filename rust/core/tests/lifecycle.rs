@@ -721,3 +721,42 @@ fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
     rt.shutdown().unwrap();
     assert!(!rt.running("consumer"));
 }
+
+#[test]
+fn provider_preflight_failure_does_not_start_earlier_dependency() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"depend_on":["db"]}),
+    );
+    put(
+        &s.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["db","@node"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("db"));
+    assert!(!rt.running("consumer"));
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/db")
+            .exists()
+    );
+}
+
+#[test]
+fn nonexistent_provider_program_is_not_healthy_or_configured() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":s.services.join("absent-executable")}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "@node").is_err());
+    let status = call(&mut rt, "status", "@node").unwrap();
+    assert_eq!(status["healthy"], false);
+    assert_eq!(status["configured"], false);
+}

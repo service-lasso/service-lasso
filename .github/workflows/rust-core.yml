@@ -60,4 +60,4 @@ jobs:
           java-version: '21'
       - name: Exercise actual provider consumers without runtime PATH
         shell: bash
-        run: node rust/acceptance/providers.mjs "$GITHUB_WORKSPACE/rust/core/target/debug"
+        run: node rust/acceptance/providers.mjs "$GITHUB_WORKSPACE/rust/core/target/debug" --focused

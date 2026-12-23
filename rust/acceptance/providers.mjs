@@ -26,6 +26,7 @@ function canonical(value) {
 }
 assert.equal(createHash('sha256').update(JSON.stringify(canonical(declarations))).digest('hex'),inventory.declarationsSha256,'provider inventory drift requires reviewed evidence update');
 const bin = process.argv[2];
+const focused = process.argv.slice(3).includes('--focused');
 assert.ok(bin && path.isAbsolute(bin), 'ABSOLUTE_BIN_DIR required');
 const suffix = process.platform === 'win32' ? '.exe' : '';
 async function executable(name) {
@@ -36,7 +37,12 @@ async function executable(name) {
   throw new Error(`required fixture runtime unavailable: ${name}`);
 }
 const root = await mkdtemp(path.join(os.tmpdir(), 'lasso-provider-'));
-let child, stopped = false;
+let child, exited, stopped = false;
+async function bounded(promise, milliseconds, message) {
+  let timer;
+  try { return await Promise.race([promise,new Promise((_,reject)=>timer=setTimeout(()=>reject(new Error(message)),milliseconds))]); }
+  finally {clearTimeout(timer)}
+}
 try {
   const workspace = path.join(root, 'workspace'), services = path.join(root, 'services');
   await mkdir(workspace, {mode:0o700}); await mkdir(services);
@@ -58,14 +64,20 @@ try {
     await put('consumer-'+id.slice(1),{execservice:id,args,depend_on:[id],env:{MARKER:'consumer'}});
   }
   await put('missing',{execservice:'@missing',args:[]});
+  await put('@broken',{role:'provider',executable:path.join(root,'missing-executable')});
   child = spawn(path.join(bin,'lasso-native'+suffix),['supervise',workspace,services,path.join(bin,'lasso-process-custodian'+suffix)],{
     env:{...Object.fromEntries(['SystemRoot','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:''},stdio:['pipe','pipe','inherit'],
   });
+  exited = new Promise(resolve=>{
+    child.once('exit',(code,signal)=>resolve({code,signal}));
+    child.once('error',error=>resolve({error}));
+  });
   const lines = createInterface({input:child.stdout})[Symbol.asyncIterator]();
   async function next() {
-    let timer;
-    try { return await Promise.race([lines.next().then(v=>{assert.ok(!v.done,'supervisor exited');return JSON.parse(v.value)}), new Promise((_,reject)=>timer=setTimeout(()=>reject(new Error('bounded supervisor response timeout')),10000))]); }
-    finally {clearTimeout(timer)}
+    return bounded(Promise.race([
+      lines.next().then(v=>{assert.ok(!v.done,'supervisor EOF');return JSON.parse(v.value)}),
+      exited.then(result=>{throw new Error(`supervisor exited: ${JSON.stringify(result)}`)}),
+    ]),10000,'bounded supervisor response timeout');
   }
   let generation=(await next()).generation;
   async function call(action,serviceId,expected=true) {
@@ -73,6 +85,8 @@ try {
     const result=await next();generation=result.generation;assert.equal(result.ok,expected,JSON.stringify(result));return result.result;
   }
   await call('start','missing',false);
+  await call('configure','@broken',false);
+  assert.equal((await call('status','@broken')).healthy,false);
   for(const [id] of definitions) {
     const consumer='consumer-'+id.slice(1);
     await call('start',consumer,false);
@@ -88,11 +102,17 @@ try {
     assert.match(output,/PROVIDER=consumer/);
     assert.equal((await call('stop',consumer)).running,false);
   }
-  const exit=new Promise((resolve,reject)=>{child.once('exit',(code)=>code===0?resolve():reject(new Error(`supervisor exit ${code}`)));child.once('error',reject)});
-  child.stdin.end();await exit;stopped=true;
-  console.log(JSON.stringify({suite:'providers',ok:true,runtimes:definitions.map(([id])=>id),cases:['not-ready','unknown-provider','consumer-argv','environment-override','no-provider-daemon','owned-stop','no-path']}));
-} finally {
-  if(child && !stopped){child.stdin.end();await new Promise(resolve=>{child.once('exit',resolve);setTimeout(resolve,8000)});}
+  child.stdin.end();
+  const outcome=await bounded(exited,10000,'supervisor teardown deadline');
+  assert.equal(outcome.code,0,JSON.stringify(outcome));stopped=true;
+  console.log(JSON.stringify({suite:'providers',ok:focused,focused,runtimes:definitions.map(([id])=>id),cases:['not-ready','unknown-provider','consumer-argv','environment-override','no-provider-daemon','owned-stop','no-path'],requiredRemainingIssues:inventory.requiredRemainingIssues}));
+  if(!focused)process.exitCode=1;
+ } finally {
+  if(child && !stopped){
+    child.stdin.end();
+    try {await bounded(exited,10000,`teardown unconfirmed; retained ${root}`);}
+    catch(error){console.error(error.message);process.exitCode=1;}
+  }
   if(!child || child.exitCode!==null)await rm(root,{recursive:true,force:true});
   else throw new Error(`teardown unconfirmed; retained ${root}`);
 }
