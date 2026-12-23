@@ -9,6 +9,7 @@
 - #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
+- #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
 
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
@@ -2124,4 +2125,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
-- #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.

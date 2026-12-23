@@ -1095,3 +1095,53 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
     assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
+
+#[test]
+fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
+    let stack = Stack::new();
+    let target = |args: &str, checks: Value| {
+        json!({"executable":tool("fixture"),"args":[args],
+        "ports":{"service":stack.port},"healthchecks":checks,"depend_on":["db"]})
+    };
+    let tcp =
+        json!({"type":"tcp","port":"${SERVICE_PORT}","retries":3,"interval":75,"start_period":40});
+    put(&stack.services, "web", target("sleep", json!([tcp])));
+    {
+        let mut rt = stack.open().unwrap();
+        let now = Instant::now();
+        assert!(call(&mut rt, "start", "web").is_err());
+        assert!(now.elapsed() >= Duration::from_millis(190));
+        assert!(!rt.running("web") && !rt.running("db"));
+        rt.shutdown().unwrap();
+    }
+    let mut optional = tcp.clone();
+    optional["required"] = json!(false);
+    optional["interval"] = json!(10000);
+    put(
+        &stack.services,
+        "web",
+        target(
+            "sleep",
+            json!([optional,{"type":"process","start_period":60}]),
+        ),
+    );
+    {
+        let mut rt = stack.open().unwrap();
+        let now = Instant::now();
+        assert_eq!(call(&mut rt, "start", "web").unwrap()["healthy"], true);
+        assert!(now.elapsed() >= Duration::from_millis(100));
+        rt.shutdown().unwrap();
+    }
+    put(
+        &stack.services,
+        "web",
+        target(
+            "exit",
+            json!([{"type":"process","required":false,"start_period":250}]),
+        ),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("web") && !rt.running("db"));
+    rt.shutdown().unwrap();
+}
