@@ -69,10 +69,10 @@ try {
       assert.deepEqual(await core.scanForSecretMaterial(data),[]);
     } finally {
       await Promise.all([server.stop(),server.stop()]);
-      clean=true;
     }
     for(const owned of [pid,leaf]) assert.throws(()=>process.kill(owned,0),{code:'ESRCH'});
     await assert.rejects(fetch(server.url+'/api/services',{signal:AbortSignal.timeout(3000)}),TypeError);
+    clean=true;
   }
   // A valid state envelope with an invalid ledger fails after the ready line.
   const directory=join(workspaceRoot,'.service-lasso/native-state');
