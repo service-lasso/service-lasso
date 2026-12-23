@@ -83,7 +83,8 @@ impl Installer {
         }
         let base = resolve(manifest, &Host::current())?;
         if let Some(value) = policy.get("candidate") {
-            let fixed: Candidate = serde_json::from_value(value.clone())?;
+            let mut fixed: Candidate = serde_json::from_value(value.clone())?;
+            fixed.sha256 = pin(&fixed.sha256)?;
             if fixed.tag != track {
                 return Err(invalid("fixed candidate requires exact catalog track"));
             }
