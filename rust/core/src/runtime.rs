@@ -577,6 +577,15 @@ impl Runtime {
         Ok(())
     }
     fn start(&mut self, id: &str) -> Result<()> {
+        let outcome = self.start_plan(id);
+        if outcome.is_err() {
+            self.failed_launches.insert(id.to_owned());
+        } else {
+            self.failed_launches.remove(id);
+        }
+        outcome
+    }
+    fn start_plan(&mut self, id: &str) -> Result<()> {
         self.validate_current()?;
         let plan = self.inventory.order(id)?;
         // Check every target before any dependency gets a process or files.
@@ -911,6 +920,7 @@ impl Runtime {
                 .is_some_and(|deadline| Instant::now() >= *deadline)
             {
                 self.retry.remove(&id);
+                self.failed_launches.insert(id.clone());
                 self.validate_current()?;
                 let dependencies = self.inventory.order(&id)?;
                 if dependencies

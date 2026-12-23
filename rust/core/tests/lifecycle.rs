@@ -287,7 +287,8 @@ fn released_echo() {
 
 #[test]
 fn transient_worker() {
-    if std::env::var("SERVICE_ID").as_deref() != Ok("unstable") {
+    let id = std::env::var("SERVICE_ID");
+    if !matches!(id.as_deref(), Ok("unstable" | "transient-db")) {
         return;
     }
     fs::write("ready", b"ok").unwrap();
@@ -296,7 +297,50 @@ fn transient_worker() {
         thread::sleep(Duration::from_millis(20));
     }
     let _ = fs::remove_file("fail");
-    std::process::exit(7)
+    if id.as_deref() == Ok("unstable") {
+        std::process::exit(7)
+    }
+}
+#[test]
+fn retry_with_missing_dependency_degrades_until_recovered() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "transient-db",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"]}),
+    );
+    put(
+        &s.services,
+        "unstable",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"],"depend_on":["transient-db"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":1,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "unstable").unwrap();
+    for id in ["transient-db", "unstable"] {
+        let cwd = s
+            .root
+            .join(".service-lasso/native-state/services/run")
+            .join(id)
+            .join(&rt.inventory.digest);
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        fs::write(cwd.join("fail"), "").unwrap();
+        while rt.running(id) {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+            rt.tick().unwrap();
+        }
+    }
+    rt.tick().unwrap();
+    assert!(rt.launch_failed("unstable"));
+    assert!(!rt.running("unstable"));
+    call(&mut rt, "start", "unstable").unwrap();
+    assert!(!rt.launch_failed("unstable"));
+    assert!(rt.running("transient-db"));
+    call(&mut rt, "stop", "unstable").unwrap();
 }
 #[test]
 fn automatic_restart_obeys_budget_and_stop() {
