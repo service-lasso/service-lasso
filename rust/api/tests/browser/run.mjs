@@ -11,7 +11,7 @@ import {createInterface} from 'node:readline';
 const bin = process.argv[2];
 assert.ok(bin && isAbsolute(bin), 'ABSOLUTE_BIN_DIR required');
 const root = await mkdtemp(join(tmpdir(), 'lasso-browser-'));
-let gateway, browser;
+let gateway, browser, gatewayExit;
 const credential = () => randomBytes(32).toString('hex');
 const admin = credential(), observer = credential();
 try {
@@ -27,6 +27,10 @@ try {
   await writeFile(join(services,'demo/service.json'), JSON.stringify({id:'demo',name:'Demo',executable:join(bin,'examples/log-emitter'),args:[]}));
   gateway = spawn(join(bin,'lasso-gateway'), [work,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')], {
     env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROWSER_SESSION_TTL_SECONDS:'3'},stdio:['pipe','pipe','inherit']
+  });
+  gatewayExit = new Promise(resolve => {
+    gateway.once('exit', (code, signal) => resolve({code, signal}));
+    gateway.once('error', () => resolve({code:null, signal:'spawn-error'}));
   });
   const lines = createInterface({input:gateway.stdout});
   const [line] = await once(lines,'line',{signal:AbortSignal.timeout(15000)});
@@ -52,7 +56,7 @@ try {
   assert.equal(await login(credential()),'401');
   assert.equal(await login(observer),'200');
   const observerSession=await page.evaluate(()=>window.sessionToken);
-  assert.notEqual(observerSession,observer);
+  assert.ok(typeof observerSession === 'string' && observerSession.length >= 32 && observerSession !== observer, 'issued session must be opaque and distinct');
   const read=await request('/api/services');
   assert.equal(read.status,200);
   assert.ok(read.body.includes('demo'));
@@ -71,9 +75,26 @@ try {
   await page.goto('http://127.0.0.1:17821/foreign');
   assert.equal(await page.evaluate(async target=>{try{await fetch(target+'/api/services');return false;}catch{return true;}},origin),true);
   for(const secret of [admin,observer,observerSession]) assert.ok(!read.body.includes(secret));
-  console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry and cross-origin refusal');
 } finally {
-  await browser?.close();
-  if(gateway){const ended=once(gateway,'exit');gateway.stdin.end();await ended;}
-  await rm(root,{recursive:true,force:true});
+  try {
+    try { await browser?.close(); }
+    finally {
+      if(gateway){
+        gateway.stdin.end();
+        let timeout;
+        const result = await Promise.race([
+          gatewayExit,
+          new Promise(resolve => { timeout=setTimeout(()=>resolve(null),10000); })
+        ]);
+        clearTimeout(timeout);
+        if(result === null){
+          gateway.kill('SIGKILL');
+          throw new Error('native gateway did not shut down within 10 seconds');
+        }
+        assert.ok(result.code === 0 && result.signal === null, 'native gateway must exit cleanly');
+      }
+    }
+  } finally { await rm(root,{recursive:true,force:true}); }
 }
+
+console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry, cross-origin refusal and clean native shutdown');
