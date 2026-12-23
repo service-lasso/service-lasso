@@ -1,5 +1,6 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 pub mod inbox;
+mod orchestration;
 mod setup;
 
 mod releases;
@@ -12,6 +13,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use orchestration::RuntimeAction;
 pub use releases::ReleaseAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
@@ -86,6 +88,7 @@ pub struct Runtime {
     order: Vec<String>,
     failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
+    fresh_startup: bool,
     blocked: bool,
     observer: fn(&str),
 }
@@ -180,6 +183,10 @@ impl Runtime {
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
+            fresh_startup: saved.phase == "stopped"
+                && saved.desired.is_empty()
+                && saved.suspended.is_empty()
+                && saved.owners.is_empty(),
             saved,
             revision,
             base,
