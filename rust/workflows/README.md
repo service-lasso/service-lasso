@@ -41,7 +41,9 @@ are needed. Gateway integration and all execution/scheduling remain #2207.
 
 ## Managed execution and scheduling (#2246)
 
-`automation::Engine::open(directory)` takes a nonblocking OS file lease. The
+`automation::Engine::open(directory)` takes a nonblocking OS file lease. New Unix ledger directories/files use 0700/0600; existing non-private or
+hardlinked Unix leaves are rejected. Windows ACL isolation remains the caller's
+responsibility. The
 directory must be private, policy-owned and protected from hostile concurrent
 filesystem replacement. Known redirected paths are rejected; this API is not an
 untrusted-path sandbox. A synced temporary ledger is atomically replaced and
@@ -49,7 +51,9 @@ Unix directory metadata is synced. Windows native tests cover process restart;
 Windows power-loss durability is not claimed. An incomplete `.next` file cannot
 supersede the last committed ledger. Corrupt/version-mismatched ledgers fail
 closed; ledger plans are revalidated on open. Maximum 1,024 retained occurrences
-and 16 MiB ledger; capacity exhaustion fails visibly and requires caller-managed
+and 16 MiB ledger; capacity exhaustion prevents new submissions/recurrences, records
+`schedule_capacity` on affected terminal runs and preserves execution/cancellation
+of previously accepted runs. Reclaiming capacity requires caller-managed
 retention/migration rather than silently deleting idempotency history.
 
 - `submit(key, service, action_id, parameters, due_at_ms, Schedule)` binds the
@@ -64,7 +68,8 @@ retention/migration rather than silently deleting idempotency history.
   confirmation, service lifecycle and bounded native capabilities. The engine
   never interprets a manifest command. Each effect is claimed durably first.
 - `cancel(id)` durably cancels all active occurrences in that schedule family,
-  including between workflow steps. A synchronous native call must finish or
+  including between workflow steps. Family tombstones also survive a missing
+  queued successor at the terminal-commit boundary. A synchronous native call must finish or
   implement its own cancellation/deadline before the next tick can intervene.
 - Success-dependent siblings skip after failure; `always` cleanup still runs.
   Restart marks an interrupted claimed effect failed and does not replay it.

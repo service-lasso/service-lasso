@@ -95,6 +95,8 @@ pub struct Run {
     pub status: Status,
     pub tasks: Vec<Task>,
     pub error: Option<String>,
+    #[serde(default)]
+    pub schedule_error: Option<String>,
     fingerprint: String,
     origin: String,
 }
@@ -102,6 +104,8 @@ pub struct Run {
 struct Ledger {
     version: u32,
     runs: Vec<Run>,
+    #[serde(default)]
+    cancelled_families: Vec<String>,
 }
 fn physical(path: &Path) -> Result<()> {
     for ancestor in path.ancestors() {
@@ -115,6 +119,41 @@ fn physical(path: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+fn private_file(path: &Path) -> Result<bool> {
+    physical(path)?;
+    match fs::symlink_metadata(path) {
+        Ok(meta) => {
+            if !meta.is_file() {
+                return Err(error(
+                    "workflow_storage",
+                    "ledger leaf must be a regular file",
+                ));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if meta.mode() & 0o077 != 0 || meta.nlink() != 1 {
+                    return Err(error(
+                        "workflow_storage",
+                        "ledger leaf must be private and unlinked",
+                    ));
+                }
+            }
+            Ok(true)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(error("workflow_storage", "ledger leaf unavailable")),
+    }
+}
+fn private_options() -> OpenOptions {
+    let mut options = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options
 }
 fn validate(ledger: &Ledger) -> Result<()> {
     let mut ids = std::collections::HashSet::new();
@@ -176,11 +215,28 @@ impl Engine {
         let directory = std::path::absolute(directory)
             .map_err(|_| error("workflow_storage", "invalid directory"))?;
         physical(&directory)?;
-        io(fs::create_dir_all(&directory))?;
-        for name in ["owner.lock", "ledger.json", "ledger.next"] {
-            physical(&directory.join(name))?;
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
         }
-        let lease = io(OpenOptions::new()
+        io(builder.create(&directory))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if io(fs::metadata(&directory))?.mode() & 0o077 != 0 {
+                return Err(error(
+                    "workflow_storage",
+                    "ledger directory must be private",
+                ));
+            }
+        }
+        for name in ["owner.lock", "ledger.json", "ledger.next"] {
+            private_file(&directory.join(name))?;
+        }
+        let lease = io(private_options()
             .create(true)
             .truncate(false)
             .read(true)
@@ -190,7 +246,7 @@ impl Engine {
             .try_lock()
             .map_err(|_| error("workflow_busy", "another workflow owner holds the ledger"))?;
         let path = directory.join("ledger.json");
-        let ledger = if path.exists() {
+        let ledger = if private_file(&path)? {
             if io(fs::metadata(&path))?.len() > MAX_BYTES {
                 return Err(error("workflow_limit", "ledger too large"));
             }
@@ -204,6 +260,7 @@ impl Engine {
             Ledger {
                 version: 1,
                 runs: Vec::new(),
+                cancelled_families: Vec::new(),
             }
         };
         validate(&ledger)?;
@@ -246,13 +303,11 @@ impl Engine {
                 return Err(error("workflow_limit", "ledger too large"));
             }
             let tmp = self.path.with_extension("next");
-            physical(&tmp)?;
-            physical(&self.path)?;
-            let mut f = io(OpenOptions::new()
-                .create(true)
-                .truncate(true)
-                .write(true)
-                .open(&tmp))?;
+            if private_file(&tmp)? {
+                io(fs::remove_file(&tmp))?;
+            }
+            private_file(&self.path)?;
+            let mut f = io(private_options().create_new(true).write(true).open(&tmp))?;
             io(f.write_all(&bytes))?;
             io(f.sync_all())?;
             drop(f);
@@ -279,6 +334,12 @@ impl Engine {
         due_at_ms: u64,
         schedule: Schedule,
     ) -> Result<String> {
+        if self.poisoned {
+            return Err(error(
+                "workflow_storage",
+                "reopen after failed ledger write",
+            ));
+        }
         if key.is_empty() || key.len() > 256 || key.starts_with("schedule:") {
             return Err(error("invalid_workflow", "invalid idempotency key"));
         }
@@ -286,7 +347,8 @@ impl Engine {
             return Err(error("workflow_limit", "service record too large"));
         }
         let interval = schedule.interval()?;
-        if matches!(schedule, Schedule::Cron { .. }) && due_at_ms % interval.unwrap() != 0 {
+        if matches!(schedule, Schedule::Cron { .. }) && !due_at_ms.is_multiple_of(interval.unwrap())
+        {
             return Err(error(
                 "unsupported_schedule",
                 "cron due time must align to UTC slot",
@@ -323,6 +385,7 @@ impl Engine {
             status: Status::Pending,
             tasks,
             error: None,
+            schedule_error: None,
             origin: id.clone(),
             fingerprint,
         });
@@ -339,6 +402,9 @@ impl Engine {
             .ok_or_else(|| error("unknown_run", "run not found"))?
             .origin
             .clone();
+        if !self.ledger.cancelled_families.contains(&origin) {
+            self.ledger.cancelled_families.push(origin.clone());
+        }
         for run in &mut self.ledger.runs {
             if run.origin == origin && matches!(run.status, Status::Pending | Status::Running) {
                 run.status = Status::Cancelled;
@@ -435,18 +501,23 @@ impl Engine {
     }
     fn schedule_next(&mut self) -> Result<()> {
         let mut next = Vec::new();
-        for run in &self.ledger.runs {
+        let mut blocked = Vec::new();
+        for (index, run) in self.ledger.runs.iter().enumerate() {
+            if self.ledger.cancelled_families.contains(&run.origin) {
+                continue;
+            }
             if matches!(run.status, Status::Succeeded | Status::Failed)
                 && let Some(interval) = run.schedule.interval()?
             {
-                let due = run
-                    .due_at_ms
-                    .checked_add(interval)
-                    .ok_or_else(|| error("workflow_limit", "schedule overflow"))?;
+                let Some(due) = run.due_at_ms.checked_add(interval) else {
+                    blocked.push((index, "schedule_overflow"));
+                    continue;
+                };
                 let key = format!("schedule:{}:{}", run.origin, due);
                 if !self.ledger.runs.iter().any(|r| r.key == key) {
                     if self.ledger.runs.len() + next.len() >= LIMIT {
-                        return Err(error("workflow_limit", "ledger capacity reached"));
+                        blocked.push((index, "schedule_capacity"));
+                        continue;
                     }
                     let mut scheduled = run.clone();
                     scheduled.id = format!("run-{}", self.ledger.runs.len() + next.len() + 1);
@@ -454,6 +525,7 @@ impl Engine {
                     scheduled.due_at_ms = due;
                     scheduled.status = Status::Pending;
                     scheduled.error = None;
+                    scheduled.schedule_error = None;
                     for task in &mut scheduled.tasks {
                         task.status = Status::Pending;
                         task.error = None;
@@ -462,7 +534,14 @@ impl Engine {
                 }
             }
         }
-        if !next.is_empty() {
+        let mut changed = !next.is_empty();
+        for (index, code) in blocked {
+            if self.ledger.runs[index].schedule_error.as_deref() != Some(code) {
+                self.ledger.runs[index].schedule_error = Some(code.into());
+                changed = true;
+            }
+        }
+        if changed {
             self.ledger.runs.extend(next);
             self.save()?;
         }

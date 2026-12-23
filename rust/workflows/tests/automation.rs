@@ -237,6 +237,15 @@ fn corrupt_ledger_fails_closed_and_torn_uncommitted_file_is_ignored() {
         .unwrap();
     drop(engine);
     fs::write(directory.join("ledger.next"), b"{broken").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(
+            directory.join("ledger.next"),
+            fs::Permissions::from_mode(0o600),
+        )
+        .unwrap();
+    }
     let engine = Engine::open(&directory).unwrap();
     assert_eq!(engine.runs().len(), 1);
     drop(engine);
@@ -290,4 +299,186 @@ fn interval_enqueue_is_repaired_after_terminal_commit_and_cancel_uses_family() {
     let mut engine = Engine::open(&directory).unwrap();
     assert!(engine.tick(100, &mut native).unwrap().is_none());
     assert_eq!(fs::read_to_string(w.0.join("write")).unwrap(), "effect\n");
+}
+
+#[test]
+fn family_cancel_survives_missing_successor_and_denial_boundary() {
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    let mut native = NativeFiles {
+        root: w.0.clone(),
+        denied: None,
+        crash: false,
+    };
+    let root = engine
+        .submit(
+            "family",
+            &service(),
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 10 },
+        )
+        .unwrap();
+    engine.tick(0, &mut native).unwrap();
+    drop(engine);
+    let path = dir.join("ledger.json");
+    let mut ledger: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    ledger["runs"].as_array_mut().unwrap().truncate(1);
+    fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
+    let mut engine = Engine::open(&dir).unwrap();
+    engine.cancel(&root).unwrap();
+    drop(engine);
+    let mut engine = Engine::open(&dir).unwrap();
+    assert!(engine.tick(100, &mut native).unwrap().is_none());
+    assert_eq!(engine.runs().len(), 1);
+    native.denied = Some("write".into());
+    let denied = engine
+        .submit(
+            "denied-family",
+            &service(),
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 10 },
+        )
+        .unwrap();
+    engine.tick(0, &mut native).unwrap();
+    engine.cancel(&denied).unwrap();
+    drop(engine);
+    native.denied = None;
+    let mut engine = Engine::open(&dir).unwrap();
+    assert!(engine.tick(100, &mut native).unwrap().is_none());
+    assert_eq!(engine.runs().len(), 2);
+    assert_eq!(fs::read_to_string(w.0.join("write")).unwrap(), "effect\n");
+}
+#[test]
+fn failed_save_never_acknowledges_uncommitted_idempotency() {
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    fs::create_dir(dir.join("ledger.next")).unwrap();
+    assert_eq!(
+        engine
+            .submit(
+                "unsaved",
+                &service(),
+                "write",
+                &json!({}),
+                0,
+                Schedule::Once
+            )
+            .unwrap_err()
+            .code,
+        "workflow_storage"
+    );
+    assert_eq!(
+        engine
+            .submit(
+                "unsaved",
+                &service(),
+                "write",
+                &json!({}),
+                0,
+                Schedule::Once
+            )
+            .unwrap_err()
+            .code,
+        "workflow_storage"
+    );
+    drop(engine);
+    fs::remove_dir(dir.join("ledger.next")).unwrap();
+    let engine = Engine::open(&dir).unwrap();
+    assert!(engine.runs().is_empty());
+}
+#[cfg(unix)]
+#[test]
+fn private_storage_rejects_hardlinks_without_changing_foreign_bytes() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    let foreign = w.0.join("foreign");
+    fs::write(&foreign, b"preserve").unwrap();
+    fs::set_permissions(&foreign, fs::Permissions::from_mode(0o600)).unwrap();
+    fs::hard_link(&foreign, dir.join("ledger.next")).unwrap();
+    assert!(
+        engine
+            .submit(
+                "hardlink",
+                &service(),
+                "write",
+                &json!({}),
+                0,
+                Schedule::Once
+            )
+            .is_err()
+    );
+    assert_eq!(fs::read(&foreign).unwrap(), b"preserve");
+    drop(engine);
+    assert_eq!(Engine::open(&dir).err().unwrap().code, "workflow_storage");
+    fs::remove_file(dir.join("ledger.next")).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(Engine::open(&dir).err().unwrap().code, "workflow_storage");
+}
+#[test]
+fn recurrence_capacity_does_not_block_accepted_work() {
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    let mut native = NativeFiles {
+        root: w.0.clone(),
+        denied: None,
+        crash: false,
+    };
+    let root = engine
+        .submit(
+            "recurring",
+            &service(),
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 10 },
+        )
+        .unwrap();
+    engine.tick(0, &mut native).unwrap();
+    let other = engine
+        .submit(
+            "accepted",
+            &service(),
+            "second",
+            &json!({}),
+            0,
+            Schedule::Once,
+        )
+        .unwrap();
+    drop(engine);
+    let path = dir.join("ledger.json");
+    let mut ledger: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    ledger["runs"].as_array_mut().unwrap().remove(1); // missing next occurrence at capacity
+    let template = ledger["runs"][1].clone();
+    for i in 3..=1024 {
+        let mut run = template.clone();
+        run["id"] = json!(format!("run-{i}"));
+        run["origin"] = run["id"].clone();
+        run["key"] = json!(format!("key-{i}"));
+        run["due_at_ms"] = json!(1000);
+        ledger["runs"].as_array_mut().unwrap().push(run);
+    }
+    // Existing other is run-3; make it unique relative to generated records.
+    ledger["runs"][1]["id"] = json!("accepted-run");
+    ledger["runs"][1]["origin"] = json!("accepted-run");
+    fs::write(&path, serde_json::to_vec(&ledger).unwrap()).unwrap();
+    let mut engine = Engine::open(&dir).unwrap();
+    assert_eq!(
+        engine.tick(0, &mut native).unwrap().as_deref(),
+        Some("accepted-run")
+    );
+    assert_eq!(engine.runs()[0].error.as_deref(), Some("schedule_capacity"));
+    assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "effect\n");
+    engine.cancel(&root).unwrap();
+    engine.cancel("run-3").unwrap();
+    assert_eq!(engine.runs()[2].status, Status::Cancelled);
+    let _ = other;
 }
