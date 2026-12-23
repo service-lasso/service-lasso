@@ -8,7 +8,7 @@ on:
       - services/@tui/service.json
       - services/echo-service/service.json
       - src/**
-      - packages/core/index.d.ts
+      - packages/core/**
       - package*.json
       - .github/workflows/rust-acceptance.yml
   push:
