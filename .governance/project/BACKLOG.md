@@ -1,5 +1,7 @@
 # Backlog
 
+- #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
+
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
