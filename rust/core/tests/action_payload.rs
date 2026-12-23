@@ -77,3 +77,38 @@ fn reference_identity_bounds_and_nested_schema_are_enforced() {
         .is_err()
     );
 }
+#[test]
+fn missing_payload_still_validates_entire_policy_and_unused_schema() {
+    for policy in [
+        json!({"required":"yes"}),
+        json!({"unsupported":true}),
+        json!({"inline":null}),
+        json!({"recordInlineFields":[7]}),
+        json!({"schema":{"properties":{"unused":{"type":"mystery"}}}}),
+        json!({"schema":{"required":[7]}}),
+    ] {
+        assert!(resolve(Some(&policy), None, None).is_err());
+    }
+}
+#[test]
+fn payload_depth_is_bounded_with_or_without_a_matching_schema() {
+    let mut nested = json!(0);
+    for _ in 0..18 {
+        nested = json!([nested]);
+    }
+    let value = json!({"nested":nested});
+    for policy in [
+        json!({"inline":true}),
+        json!({"inline":true,"schema":{"type":"object"}}),
+    ] {
+        assert!(resolve(Some(&policy), Some(&value), None).is_err());
+    }
+    assert!(
+        resolve(
+            Some(&json!({"references":true})),
+            None,
+            Some(("fixture", &value))
+        )
+        .is_err()
+    );
+}

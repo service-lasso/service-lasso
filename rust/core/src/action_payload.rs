@@ -8,7 +8,102 @@ pub struct Payload {
     pub value: Value,
     pub metadata: Value,
 }
+fn depth(value: &Value, level: usize) -> Result<()> {
+    ensure!(level <= 16, "action_payload_too_deep");
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                depth(item, level + 1)?;
+            }
+        }
+        Value::Object(items) => {
+            for item in items.values() {
+                depth(item, level + 1)?;
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+fn validate_rule(rule: &Value, level: usize) -> Result<()> {
+    ensure!(level <= 16, "invalid_action_payload_schema");
+    let rules = rule
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("invalid_action_payload_schema"))?;
+    ensure!(
+        rules.keys().all(|k| matches!(
+            k.as_str(),
+            "type" | "properties" | "required" | "additionalProperties"
+        )),
+        "unsupported_action_payload_schema"
+    );
+    if let Some(types) = rules.get("type") {
+        let known = |v: &Value| {
+            v.as_str().is_some_and(|s| {
+                matches!(
+                    s,
+                    "null" | "object" | "array" | "string" | "boolean" | "integer" | "number"
+                )
+            })
+        };
+        ensure!(
+            known(types)
+                || types
+                    .as_array()
+                    .is_some_and(|a| !a.is_empty() && a.len() <= 7 && a.iter().all(known)),
+            "invalid_action_payload_schema"
+        );
+    }
+    if let Some(p) = rules.get("properties") {
+        let p = p
+            .as_object()
+            .ok_or_else(|| anyhow::anyhow!("invalid_action_payload_schema"))?;
+        ensure!(p.len() <= 128, "invalid_action_payload_schema");
+        for rule in p.values() {
+            validate_rule(rule, level + 1)?;
+        }
+    }
+    if let Some(r) = rules.get("required") {
+        ensure!(
+            r.as_array()
+                .is_some_and(|a| a.len() <= 128 && a.iter().all(|v| v.is_string())),
+            "invalid_action_payload_schema"
+        );
+    }
+    if let Some(a) = rules.get("additionalProperties") {
+        ensure!(a.is_boolean(), "unsupported_action_payload_schema");
+    }
+    Ok(())
+}
+fn validate_policy(policy: &Value) -> Result<&Map<String, Value>> {
+    let p = bounded_object(policy)?;
+    ensure!(
+        p.keys().all(|k| matches!(
+            k.as_str(),
+            "required" | "inline" | "references" | "allowMixed" | "schema" | "recordInlineFields"
+        )),
+        "unsupported_action_payload_policy"
+    );
+    for key in ["required", "inline", "references", "allowMixed"] {
+        if let Some(v) = p.get(key) {
+            ensure!(v.is_boolean(), "invalid_action_payload_policy");
+        }
+    }
+    if let Some(fields) = p.get("recordInlineFields") {
+        ensure!(
+            fields
+                .as_array()
+                .is_some_and(|a| a.len() <= 128 && a.iter().all(Value::is_string)),
+            "invalid_action_payload_policy"
+        );
+    }
+    if let Some(rule) = p.get("schema") {
+        validate_rule(rule, 0)?;
+    }
+    Ok(p)
+}
 fn bounded_object(value: &Value) -> Result<&Map<String, Value>> {
+    depth(value, 0)?;
     ensure!(
         serde_json::to_vec(value)?.len() <= LIMIT,
         "action_payload_too_large"
@@ -119,12 +214,10 @@ pub fn resolve(
     inline: Option<&Value>,
     reference: Option<(&str, &Value)>,
 ) -> Result<Payload> {
+    let policy = policy.map(validate_policy).transpose()?;
     if inline.is_none() && reference.is_none() {
         ensure!(
-            policy
-                .and_then(|p| p.get("required"))
-                .and_then(Value::as_bool)
-                != Some(true),
+            policy.and_then(|p| p.get("required")) != Some(&json!(true)),
             "action_payload_required"
         );
         return Ok(Payload {
@@ -132,9 +225,7 @@ pub fn resolve(
             metadata: json!({"source":"none","referenceId":null,"inline":{}}),
         });
     }
-    let policy = policy
-        .and_then(Value::as_object)
-        .ok_or_else(|| anyhow::anyhow!("action_payload_not_allowed"))?;
+    let policy = policy.ok_or_else(|| anyhow::anyhow!("action_payload_not_allowed"))?;
     ensure!(
         policy.keys().all(|k| matches!(
             k.as_str(),
