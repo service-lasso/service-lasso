@@ -331,7 +331,28 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
-    if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
+    if method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security") {
+        let status = lasso_api::discovery::security(role);
+        let body = if uri.path() == "/api/security" {
+            json!({"security":status})
+        } else {
+            status
+        };
+        let mut response = Json(body).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
+    }
+    if (method == Method::GET && uri.path() == "/api/runtime/auth/first-run")
+        || (method == Method::POST && uri.path() == "/api/runtime/auth/first-run/acknowledge")
+    {
+        return error(503, "first_run_vault_not_ready");
+    }
+    if role == Role::Anonymous
+        && !(method == Method::GET
+            && matches!(uri.path(), "/api/health" | "/api/runtime/capabilities"))
+    {
         return error(401, "authentication_required");
     }
     let body = if bytes.is_empty() {
@@ -477,7 +498,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         }
     } else if call.role == Role::AuditReader {
         services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
-    } else if call.role != Role::Anonymous {
+    } else if call.role != Role::Anonymous
+        || (call.method == "GET"
+            && call.target.split('?').next() == Some("/api/runtime/capabilities"))
+    {
         let rows = rt.dispatch(Request {
             action: "list".into(),
             generation: None,
@@ -680,6 +704,8 @@ fn actor(
 ) -> Result<()> {
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
+    let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
     let mut interrupted_read = None;
@@ -692,6 +718,13 @@ fn actor(
         }
         if Instant::now() >= next {
             rt.tick()?;
+            if !fenced && engine.child.try_wait()?.is_none() {
+                scheduled.tick(&mut rt, &schedule_binding, |q| {
+                    let mut q = q.clone();
+                    q.epoch = engine.epoch;
+                    engine.decide(&q)
+                })?;
+            }
             if Instant::now() >= retire_at {
                 operations.retire(&mut rt)?;
                 retire_at = Instant::now() + Duration::from_secs(60);
@@ -812,6 +845,15 @@ fn actor(
                                 200,
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
+                        }
+                    } else if lasso_api::scheduled::route(&q) {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"scheduledRoute":true})
+                        {
+                            scheduled.handle(&rt, &q, call.key.as_deref())
+                        } else {
+                            (d.status, d.result)
                         }
                     } else if let Some(id) = lasso_api::service_config::route(&q.method, &q.target)
                     {

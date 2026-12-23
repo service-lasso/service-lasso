@@ -4,10 +4,12 @@ mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
+pub mod discovery;
 mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod operator;
+pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
 pub mod wire;
@@ -114,6 +116,9 @@ impl Query {
         if self.method == "GET" && path == "/api/health" {
             return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("CARGO_PKG_VERSION")}})));
         }
+        if self.method == "GET" && path == "/api/runtime/capabilities" {
+            return Ok(self.response(200, discovery::capabilities(&self.services)));
+        }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
@@ -144,6 +149,13 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if scheduled::route(self) {
+            return Ok(if self.role == Role::Admin {
+                self.response(200, json!({"scheduledRoute":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
         }
         if let Some(read) = management_read(&self.target) {
             if self.role != Role::Admin || self.method != "GET" {

@@ -116,7 +116,13 @@ fn selection_id(m: &V) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&s)?)))
 }
 fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
-    v.map_err(|_| anyhow::anyhow!("catalog admission or verification failed"))
+    v.map_err(|error| {
+        if let Some(fetch) = error.downcast_ref::<lasso_catalog::FetchFailure>() {
+            anyhow::anyhow!(fetch.to_string())
+        } else {
+            anyhow::anyhow!("catalog admission or verification failed")
+        }
+    })
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
