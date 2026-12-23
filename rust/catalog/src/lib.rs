@@ -2,6 +2,7 @@
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
 mod transport;
+mod update;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,6 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 pub use transport::{FetchFailure, FetchFailureKind};
+pub use update::Candidate;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
