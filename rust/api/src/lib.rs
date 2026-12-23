@@ -2,12 +2,17 @@
 mod audit;
 mod dashboard;
 mod dependencies;
+mod dependency_http;
 mod diagnostics;
+pub mod discovery;
 mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod scheduled;
+pub mod service_config;
+pub mod service_meta;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
@@ -21,6 +26,8 @@ pub enum Role {
     LogReader,
     Lifecycle,
     Configuration,
+    RuntimeAdmin,
+    Updates,
     Observer,
     Admin,
 }
@@ -110,6 +117,9 @@ impl Query {
         if self.method == "GET" && path == "/api/health" {
             return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("CARGO_PKG_VERSION")}})));
         }
+        if self.method == "GET" && path == "/api/runtime/capabilities" {
+            return Ok(self.response(200, discovery::capabilities(&self.services)));
+        }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
@@ -120,6 +130,8 @@ impl Query {
                 | Role::LogReader
                 | Role::Lifecycle
                 | Role::Configuration
+                | Role::RuntimeAdmin
+                | Role::Updates
         ) || path == "/api/mcp"
         {
             if !matches!(
@@ -129,6 +141,8 @@ impl Query {
                     | Role::LogReader
                     | Role::Lifecycle
                     | Role::Configuration
+                    | Role::RuntimeAdmin
+                    | Role::Updates
             ) || self.method != "POST"
                 || self.target != "/api/mcp"
             {
@@ -137,11 +151,31 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
+        if scheduled::route(self) {
+            return Ok(if self.role == Role::Admin {
+                self.response(200, json!({"scheduledRoute":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if let Some(read) = management_read(&self.target) {
             if self.role != Role::Admin || self.method != "GET" {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));
+        }
+        if service_config::route(&self.method, &self.target).is_some() {
+            return Ok(if service_config::allowed(self) {
+                self.response(200, json!({"serviceConfig":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if service_meta::route(self).is_some() {
+            return Ok(self.response(200, json!({"serviceMeta":true})));
+        }
+        if self.method == "PATCH" && path.ends_with("/meta") {
+            return Ok(self.reject(403, "permission_denied"));
         }
         if let Some((id, action)) = operator::route(self) {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
@@ -165,6 +199,9 @@ impl Query {
         }
         if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
             return Ok(dashboard::read(self));
+        }
+        if let Some(result) = dependency_http::read(self, path) {
+            return Ok(result);
         }
         if path == "/api/services" {
             return Ok(self.response(200, json!({"services":self.services})));
@@ -293,15 +330,24 @@ impl Query {
 
 pub fn guarded_tool(role: Role, name: &str) -> bool {
     match name {
+        "service_lasso_check_updates"
+        | "service_lasso_download_update"
+        | "service_lasso_install_update" => role == Role::Updates,
+        "service_lasso_start_all" | "service_lasso_stop_all" => role == Role::RuntimeAdmin,
+        "service_lasso_reload_runtime" => role == Role::Lifecycle,
+        "service_lasso_set_autostart" => role == Role::Configuration,
         "service_lasso_start_service"
         | "service_lasso_stop_service"
         | "service_lasso_restart_service" => role == Role::Lifecycle,
-        "service_lasso_install_service" | "service_lasso_configure_service" => {
-            role == Role::Configuration
-        }
+        "service_lasso_run_setup_step"
+        | "service_lasso_install_service"
+        | "service_lasso_configure_service" => role == Role::Configuration,
         "service_lasso_operation_status"
         | "service_lasso_list_operations"
-        | "service_lasso_cancel_operation" => matches!(role, Role::Lifecycle | Role::Configuration),
+        | "service_lasso_cancel_operation" => matches!(
+            role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ),
         _ => false,
     }
 }

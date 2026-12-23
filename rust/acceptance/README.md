@@ -24,6 +24,7 @@ its issue's behavioral contract and exit nonzero on missing evidence.
 | browser, workflow-scheduling, migration | #2245–2247 login and revocation, controlled time and restart, legacy readback and rollback refusal |
 | http.mjs | #2248 compare actual dispatch, aliases, auth profiles, reconnects and errors |
 | mcp.mjs | #2249 all guarded and read-only tools, resources and templates |
+| resume.mjs | #2274 Linux log cursor recovery, disconnects, logout and run replacement |
 | operations.mjs | #2250 durable audit, archive, cancellation and restart |
 | scheduled-api.mjs | #2251 supervised runs, scheduling and recovery |
 | providers.mjs | #2252 service declarations and Broker interoperability |
@@ -83,3 +84,61 @@ resources and seven templates. The SDK also verifies separate logs,
 configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
+
+The contracts scope exercises authenticated GET /api/dependencies and
+GET /api/dependencies/{id}/dependents against real reference and native
+listeners. Compare complete response bodies, including shortest paths
+through a diamond and missing-target semantics. Native selectors are
+decoded once and validated with the catalog identifier rules. A reverse
+lookup exceeding 4,096 cumulative ancestor entries returns HTTP 413.
+This covers explicit manifest dependencies. Provider resolution, health
+diagnostics and full support bundles have independent proof obligations.
+
+## HTTP baseline (#2263; parent #2248)
+
+`node rust/acceptance/http.mjs ABSOLUTE_BIN_DIR --focused` compares actual
+reference and native dashboard listeners using generated service definitions.
+Build the reference first with `npm ci && npm run build`. Query strings and
+percent-encoded service IDs must preserve the selected service. The receipt
+also reports native auth/origin/role and malformed-input denials, and verifies
+natural shutdown before cleanup. Neither listener starts fixture services.
+The reference's implicit local-root behavior is not claimed as native auth
+parity; native authentication checks are separately labeled.
+
+Without `--focused` the same command exits nonzero while its explicit
+`outsideNativeProof` list is nonempty, even when every focused assertion passes.
+Configuration, updates, diagnostics, ingress and streaming/reconnect remain
+parent #2248 obligations. Descriptor hashing records inventory provenance;
+it does not constitute behavioral coverage.
+
+### Isolated viewer ingress
+
+The Linux contracts scope runs ingress.mjs using an ephemeral Ed25519 issuer,
+the reference request policy and three real native gateway launches. It needs
+no account, external provider or credential. The gateway only opts in when
+both LASSO_VIEWER_INGRESS_PUBLIC_KEY (32 bytes as lowercase hex) and
+LASSO_VIEWER_INGRESS_WORKSPACE are configured by its launcher. That launcher
+must bind the issuer and workspace to this owner. The ready event then carries
+a fresh viewerChallenge. The profile is limited to GET /api/services. It
+cannot log in, issue sessions, use MCP or request effects. The authority signs
+the exact UTF-8 newline-separated fields in ingress.mjs without a final newline.
+Requests expire within 30 seconds and consume one nonce each. Only 4096 live
+nonces can be held, and a backward clock blocks admission until it catches up.
+The private issuer never runs inside the native server. This development
+profile does not establish compatibility with an unsigned proxy, production
+issuer deployment, other roles or administrative operations.
+
+### Explicit Linux embedding profile (#2289)
+
+The contracts and full scopes automatically run all six JS exports using
+the built Rust binaries. To repeat after the build, run
+`node rust/acceptance/embedded.mjs "$PWD/rust/api/target/debug"`.
+Only the embedding client and test controller require Node. Native starts
+take canonical absolute servicesRoot and private workspaceRoot directories,
+plus native with a trusted bin directory and distinct fresh 32-byte admin
+and observer credentials encoded as lowercase hex. Never populate those
+options from HTTP inputs or service manifests. The native handle exposes
+url, port, ownerPid and stop. The native app wraps that handle as apiServer.
+Other launch options fail before startup. Ordinary package calls are unchanged.
+This does not establish Node Server compatibility, cross-host qualification
+or the separately packaged Admin browser journey.
