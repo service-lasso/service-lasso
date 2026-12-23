@@ -52,6 +52,10 @@ jobs:
           npm run build
           binary=rust/core/target/debug/lasso-native
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example commandline --example endpoints
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
           node rust/core/tests/provider-aliases.mjs
           node rust/core/tests/readiness.mjs "$binary"
