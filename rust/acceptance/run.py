@@ -125,6 +125,14 @@ def main():
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("receipt-retention", lambda: command(
+            "cargo", "test", "--locked", "--manifest-path", "rust/core/Cargo.toml",
+            "--test", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history",
+            "--", "--exact", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("retired-replay", lambda: command(
+            "cargo", "test", "--locked", "--manifest-path", "rust/api/Cargo.toml",
+            "--test", "gateway", "native_gateway_ownership_authorization_and_replay",
+            "--", "--exact", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))

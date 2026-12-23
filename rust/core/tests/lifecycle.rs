@@ -811,6 +811,15 @@ fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
         .join(".service-lasso/native-state")
         .join(format!("receipts-{digest}.json"));
     drop(ws);
+    #[cfg(unix)]
+    {
+        let prior = file.with_extension("original");
+        fs::rename(&file, &prior).unwrap();
+        std::os::unix::fs::symlink(&prior, &file).unwrap();
+        assert!(s.open().is_err());
+        fs::remove_file(&file).unwrap();
+        fs::rename(&prior, &file).unwrap();
+    }
     fs::write(&file, b"{}").unwrap();
     assert!(s.open().is_err());
     fs::remove_file(file).unwrap();
