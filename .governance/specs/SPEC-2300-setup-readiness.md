@@ -33,6 +33,13 @@ HTTP 200 alone never grants adoption. Revalidate on every reopen/read. Ordinary
 atomic replacement preserving the validated logical identity is allowed;
 different identity requires explicit refusal, never automatic re-enrollment.
 
+The private runtime consumer may revalidate an explicitly initialized workspace's
+exact protected probe target/token through a read-only binding check. Fresh,
+unconfirmed, redirected or drifted identity must fail. The check returns no
+credentials or adoption capability, writes no state, and does not prove current
+Broker availability or integrity; the consumer must still perform its genuine
+private status and capability checks before effects.
+
 ## S3 · Public HTTP projection
 
 GET /api/setup/status is public only after ordinary host/origin/header ambiguity

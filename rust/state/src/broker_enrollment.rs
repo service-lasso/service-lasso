@@ -301,6 +301,16 @@ impl Workspace {
         Ok(())
     }
 
+    /// Revalidates private runtime inputs against existing explicit enrollment.
+    /// Returns no credential/capability and neither contacts the peer nor writes
+    /// authority. The consumer must independently prove live peer availability.
+    pub fn verify_broker_runtime_probe(&self, target: &str, token: &str) -> Result<()> {
+        if self.broker_setup_state()? != BrokerSetupState::Initialized {
+            return Err(Error::Corrupt);
+        }
+        check_probe_binding(self, target, token)
+    }
+
     /// Validates that the supervisor's private probe inputs belong to this exact
     /// protected identity. Does not contact a Broker or grant enrollment itself.
     pub fn broker_enrollment_candidate(
@@ -561,6 +571,70 @@ mod tests {
             BrokerSetupState::Initialized
         );
     }
+    #[test]
+    fn runtime_probe_requires_prior_confirmation_and_never_changes_authority() {
+        let (_root, mut workspace) = fixture();
+        assert!(
+            workspace
+                .verify_broker_runtime_probe("unix:/foreign", "wrong")
+                .is_err()
+        );
+        let (target, token) = install(&workspace);
+        assert!(
+            workspace
+                .verify_broker_runtime_probe(&target, &token)
+                .is_err()
+        );
+        // Unit-only confirmation models the probe. The wire fixture must use
+        // the genuine Broker before exercising the runtime consumer.
+        workspace
+            .broker_enrollment_candidate(&target, &token)
+            .unwrap()
+            .confirm(&mut workspace)
+            .unwrap();
+        let state = workspace
+            .path
+            .join(".service-lasso/native-state/state.json");
+        let before = std::fs::read(&state).unwrap();
+        assert!(
+            workspace
+                .verify_broker_runtime_probe(&target, &token)
+                .is_ok()
+        );
+        assert!(
+            workspace
+                .verify_broker_runtime_probe("unix:/foreign", &token)
+                .is_err()
+        );
+        assert!(
+            workspace
+                .verify_broker_runtime_probe(&target, "wrong")
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&state).unwrap(), before);
+        let path = workspace.path.clone();
+        drop(workspace);
+        let reopened = open_generated_broker_workspace(path).unwrap();
+        assert!(
+            reopened
+                .verify_broker_runtime_probe(&target, &token)
+                .is_ok()
+        );
+        assert_eq!(std::fs::read(&state).unwrap(), before);
+        std::fs::remove_file(
+            reopened
+                .path
+                .join(".service-lasso/secretsbroker/store.json"),
+        )
+        .unwrap();
+        assert!(
+            reopened
+                .verify_broker_runtime_probe(&target, &token)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&state).unwrap(), before);
+    }
+
     #[test]
     fn changed_metadata_or_generation_fences_pending_confirmation() {
         let (_root, mut workspace) = fixture();
