@@ -50,6 +50,13 @@ fn detail(q: &Query, s: &V) -> V {
     json!({"id":s["id"],"name":s["name"],"description":s["description"].as_str().filter(|v|!v.is_empty()),"version":s["version"],"role":s["role"],"enabled":s["enabled"],"lifecycle":{"installed":state["installed"],"configured":state["configured"],"running":state["running"]},"dependencies":s["dependencies"],"dependents":dependents,"providerRequirements":s["providerRequirements"],"ports":s["ports"]})
 }
 fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
+    if q.role == super::Role::LogReader {
+        return if name == super::mcp_logs::TOOL {
+            super::mcp_logs::payload(q, args)
+        } else {
+            Err("unsupported_tool")
+        };
+    }
     if q.role == super::Role::AuditReader {
         return if name == super::audit::TOOL {
             super::audit::search(q, args)
@@ -193,7 +200,11 @@ pub fn respond(q: &Query) -> (u16, V) {
         return failure(-32600, "Invalid JSON-RPC request");
     }
     let p = &b["params"];
-    let audit = q.role == super::Role::AuditReader;
+    let focused = match q.role {
+        super::Role::AuditReader => Some(super::audit::TOOL),
+        super::Role::LogReader => Some(super::mcp_logs::TOOL),
+        _ => None,
+    };
     let result = match b["method"].as_str().unwrap() {
         "initialize" => {
             let mut init = CONTRACT["init"].clone();
@@ -208,10 +219,12 @@ pub fn respond(q: &Query) -> (u16, V) {
         }
         "notifications/initialized" => return (202, V::Null),
         "ping" => json!({}),
-        "tools/list" if audit => json!({"tools":supported("tools","name",&[super::audit::TOOL])}),
-        "resources/list" if audit => json!({"resources":[]}),
-        "resources/templates/list" if audit => json!({"resourceTemplates":[]}),
-        "resources/read" if audit => return failure(-32000, "Resource unavailable"),
+        "tools/list" if let Some(name) = focused => {
+            json!({"tools":supported("tools","name",&[name])})
+        }
+        "resources/list" if focused.is_some() => json!({"resources":[]}),
+        "resources/templates/list" if focused.is_some() => json!({"resourceTemplates":[]}),
+        "resources/read" if focused.is_some() => return failure(-32000, "Resource unavailable"),
         "tools/list" => json!({"tools":supported("tools","name",&TOOLS)}),
         "resources/list" => json!({"resources":supported("resources","uri",&RESOURCES)}),
         "resources/templates/list" => {

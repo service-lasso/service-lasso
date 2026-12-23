@@ -154,6 +154,7 @@ struct App {
     host: String,
     mcp: Option<[u8; 32]>,
     audit: Option<[u8; 32]>,
+    logs: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -202,6 +203,11 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::AuditReader
+        } else if app
+            .logs
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::LogReader
         } else if app
             .mcp
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -323,6 +329,40 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     let mut services = Vec::new();
     if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
         // Health challenges depend only on the selected worker and generation.
+    } else if call.role == Role::LogReader {
+        let params = &call.body["params"];
+        if call.target == "/api/mcp"
+            && call.body["method"] == "tools/call"
+            && params["name"] == lasso_api::mcp_logs::TOOL
+            && let Ok(request) = lasso_api::mcp_logs::select(&params["arguments"])
+            && rt.inventory.services.contains_key(request.service)
+        {
+            let mut row = json!({"id":request.service});
+            if let Ok(snapshot) = rt.private_output(request.service)
+                && let Some(window) = snapshot.output
+                && window.dropped == 0
+            {
+                let total = window.events.len();
+                let end = request.cursor.unwrap_or(total);
+                let start = end.saturating_sub(request.limit);
+                if end > total {
+                    row["log"] = V::Null;
+                } else {
+                    let mut entries = Vec::new();
+                    for (i, event) in window.events.iter().enumerate().take(end).skip(start) {
+                        let (text, truncated) = lasso_operator_logs::redact_line(
+                            &event.text,
+                            &rt.inventory.root.join(request.service).to_string_lossy(),
+                            rt.workspace_root().to_str(),
+                        );
+                        let summary = display(&V::String(text), "");
+                        entries.push(json!({"source":{"kind":"current","archiveId":null,"lineNumber":i+1},"stream":event.stream,"summary":summary,"truncated":truncated}));
+                    }
+                    row["log"] = json!({"type":"default","totalLines":total,"cursor":end.to_string(),"nextCursor":(start>0).then(||start.to_string()),"limit":request.limit,"entries":entries});
+                }
+            }
+            services.push(row);
+        }
     } else if call.role == Role::AuditReader {
         services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
     } else if call.role != Role::Anonymous {
@@ -523,8 +563,13 @@ fn actor(
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
-        if q.role == Role::AuditReader && !engine.extended {
-            let _ = call.reply.send((503, json!({"error":"audit_unavailable"})));
+        if matches!(q.role, Role::AuditReader | Role::LogReader) && !engine.extended {
+            let code = if q.role == Role::AuditReader {
+                "audit_unavailable"
+            } else {
+                "logs_unavailable"
+            };
+            let _ = call.reply.send((503, json!({"error":code})));
             continue;
         }
         let limit = engine.limit();
@@ -608,7 +653,14 @@ async fn main() -> Result<()> {
         "audit requires a distinct identity"
     );
     ensure!(admin != observer, "roles require distinct credentials");
-    let reserved: Vec<_> = [Some(admin), Some(observer), audit, mcp]
+    let logs = std::env::var_os("LASSO_MCP_LOG_TOKEN")
+        .map(|_| credential("LASSO_MCP_LOG_TOKEN"))
+        .transpose()?;
+    ensure!(
+        logs.is_none_or(|k| ![Some(admin), Some(observer), audit, mcp].contains(&Some(k))),
+        "logs require a distinct identity"
+    );
+    let reserved: Vec<_> = [Some(admin), Some(observer), audit, mcp, logs]
         .into_iter()
         .flatten()
         .collect();
@@ -657,6 +709,7 @@ async fn main() -> Result<()> {
             observer,
             mcp,
             audit,
+            logs,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}

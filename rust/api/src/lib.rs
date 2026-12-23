@@ -3,6 +3,7 @@ mod audit;
 mod dashboard;
 mod dependencies;
 mod mcp;
+pub mod mcp_logs;
 pub mod operator;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -14,6 +15,7 @@ pub enum Role {
     Anonymous,
     McpReader,
     AuditReader,
+    LogReader,
     Observer,
     Admin,
 }
@@ -106,9 +108,15 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
-        if matches!(self.role, Role::McpReader | Role::AuditReader) || path == "/api/mcp" {
-            if !matches!(self.role, Role::McpReader | Role::AuditReader)
-                || self.method != "POST"
+        if matches!(
+            self.role,
+            Role::McpReader | Role::AuditReader | Role::LogReader
+        ) || path == "/api/mcp"
+        {
+            if !matches!(
+                self.role,
+                Role::McpReader | Role::AuditReader | Role::LogReader
+            ) || self.method != "POST"
                 || self.target != "/api/mcp"
             {
                 return Ok(self.reject(403, "permission_denied"));

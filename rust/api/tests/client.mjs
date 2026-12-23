@@ -4,16 +4,20 @@ import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/st
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {once} from 'node:events';
 import {tmpdir} from 'node:os';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
 
+import {getServiceRuntimeLogPaths} from '../../../dist/runtime/operator/logs.js';
+import {buildMcpLogsSummaryPayload} from '../../../dist/runtime/operator/mcp.js';
+import {createServiceRegistry} from '../../../dist/runtime/manager/DependencyGraph.js';
+
 const bin=resolve(process.argv[2]);
 const root=await mkdtemp(join(tmpdir(),'native-client-'));
 const key=()=>randomBytes(32).toString('hex');
-const admin=key(), observer=key(), token=key(), audit=key(), sentinel=key();
+const admin=key(), observer=key(), token=key(), audit=key(), logToken=key(), sentinel=key();
 const work=join(root,'work'), services=join(root,'services');
 await mkdir(work,{mode:0o700});
 await mkdir(join(services,'demo'),{recursive:true});
@@ -22,7 +26,7 @@ await writeFile(join(services,'demo','service.json'), JSON.stringify({
   env:{PRIVATE_VALUE:sentinel}
 }));
 const proc=spawn(join(bin,'lasso-gateway'),[work,services,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
-  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_READ_TOKEN:token,LASSO_MCP_AUDIT_TOKEN:audit},
+  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_READ_TOKEN:token,LASSO_MCP_AUDIT_TOKEN:audit,LASSO_MCP_LOG_TOKEN:logToken},
   stdio:['pipe','pipe','inherit']
 });
 const exit=once(proc,'exit');
@@ -90,6 +94,32 @@ try {
           rows=await page();
         }
         assert.deepEqual(rows.map(row=>row.text),['[REDACTED]','[REDACTED]']);
+        const logClient=new Client({name:'native-logs',version:'1.0.0'});
+        await logClient.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+logToken}}}));
+        try {
+          const name='service_lasso_logs_summary';
+          const call=(c,args)=>c.callTool({name,arguments:{serviceId:'demo',...args}});
+          assert.deepEqual((await logClient.listTools()).tools.map(t=>t.name),[name]);
+          assert.deepEqual((await logClient.listResources()).resources,[]);
+          for(const c of [client,auditor])assert.equal((await call(c,{})).isError,true);
+          assert.equal((await logClient.callTool({name:search,arguments:{}})).isError,true);
+          assert.equal((await request(logToken)).status,401);
+          const serviceRoot=join(root,'reference');
+          const discovered=[{manifest:{id:'demo'},serviceRoot}];
+          const context={discovered,registry:createServiceRegistry(discovered)};
+          const {logPath}=getServiceRuntimeLogPaths(serviceRoot);
+          await mkdir(dirname(logPath),{recursive:true});
+          await writeFile(logPath,rows.map(row=>JSON.stringify({level:row.stream,message:'[REDACTED]'})).join('\n')+'\n');
+          for(const args of [{},{limit:1},{cursor:'1',limit:1},{cursor:'0'}]){
+            const result=await call(logClient,args);
+            assert.ok(!result.isError);
+            for(const hidden of [sentinel,root,bin,admin,observer,token,audit,logToken])assert.ok(!JSON.stringify(result).includes(hidden));
+            const expected=await buildMcpLogsSummaryPayload(context,'demo',args);
+            assert.deepEqual({...result.structuredContent,generatedAt:expected.generatedAt},expected);
+          }
+          for(const args of [{limit:0},{limit:51},{cursor:'03'},{cursor:'3'},{serviceId:'missing'},{path:'elsewhere'}])
+            assert.equal((await call(logClient,args)).isError,true);
+        } finally {await logClient.close();}
         assert.deepEqual(await page('?search='+sentinel.slice(0,12)),[]);
       }
     }
@@ -109,7 +139,7 @@ try {
     }
     for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));
   } finally {await auditor.close();}
-  console.log('PASS unchanged MCP SDK, five reads, separate audit search, pagination, denied access and redaction');
+  console.log('PASS unchanged MCP SDK, five reads, separate log summary and audit search, pagination, denied access and redaction');
 } finally {
   await client.close();
   proc.stdin.end();
