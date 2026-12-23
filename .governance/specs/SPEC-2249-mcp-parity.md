@@ -28,3 +28,13 @@ pagination. Reject unsupported fields, stale cursors, missing custody, evicted
 history and unrelated identities. Never send raw captured output to the worker.
 Use the unchanged SDK with synthetic output and compare the reference JSONL
 projection. Report unavailable history without inventing entries.
+
+## Route discovery
+
+Project effective network and URL metadata for service_lasso_list_routes,
+the aggregate routes resource and per-service template. Generate Traefik
+intent only as metadata. Never resolve DNS, open a connection, expose URL
+credentials, query strings or fragments, or pass raw URL input to the policy
+worker. Test declared endpoints, legacy ports and aliases, unavailable and
+invalid destinations, collisions and local/remote visibility against the
+reference projector. This does not authorize any proxy configuration write.
