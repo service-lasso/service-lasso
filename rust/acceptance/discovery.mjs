@@ -35,6 +35,7 @@ try{
     assert.equal(a.body.capabilities.api.contractVersion,b.body.capabilities.api.contractVersion);
     assert.deepEqual(a.body.capabilities.baseline.serviceRoles,b.body.capabilities.baseline.serviceRoles);
     assert.equal(a.body.capabilities.baseline.discoveredServiceCount,2);
+    assert.equal(a.body.capabilities.api.endpointGroups.find(group=>group.id==='operator-mcp').mutating,true);
     assert.deepEqual(Object.keys(a.body.capabilities.features).sort(),Object.keys(b.body.capabilities.features).sort());
     for(const name of ['providerConnections','workflowFacade','updates','recovery','serviceFiles','lanBinding'])assert.equal(a.body.capabilities.features[name],false);
   });

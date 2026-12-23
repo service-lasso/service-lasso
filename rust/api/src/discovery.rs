@@ -34,7 +34,7 @@ pub fn capabilities(services: &[V]) -> V {
             group("services","Services",json!(["GET","POST"]),"/api/services",true),
             group("dashboard","Dashboard adapter",json!(["GET"]),"/api/dashboard",false),
             group("operator-v2","Operator v2",json!(["GET","POST"]),"/api/operator/v2",true),
-            group("operator-mcp","Operator MCP",json!(["POST"]),"/api/mcp",false)
+            group("operator-mcp","Operator MCP",json!(["POST"]),"/api/mcp",true)
         ]},
         "features":{"serviceDiscovery":true,"lifecycleActions":true,"runtimeOrchestration":false,"dashboardAdapter":true,"serviceMetadata":false,"updates":false,"recovery":false,"setupSteps":false,"dependencyGraph":true,"operatorVariables":false,"operatorNetwork":false,"operatorMetrics":false,"operatorTelemetry":false,"operatorLogShipping":false,"operatorLogs":true,"operatorMcp":true,"serviceFiles":false,"providerConnections":false,"workflowFacade":false,"localRouteGeneration":false,"lanBinding":false,"autostart":false,"monitor":true,"updateScheduler":false},
         "baseline":{"defaultServiceIds":[],"discoveredServiceCount":services.len(),"serviceRoles":roles},
