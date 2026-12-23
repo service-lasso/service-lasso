@@ -1,7 +1,39 @@
 use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use lasso_api::operator::{availability, available};
+use lasso_native::runtime::RuntimeAction;
+fn runtime_action(action: &str, id: &str) -> Option<RuntimeAction> {
+    match (action, id) {
+        ("runtime_start_all", "runtime") => Some(RuntimeAction::StartAll),
+        ("runtime_stop_all", "runtime") => Some(RuntimeAction::StopAll),
+        ("runtime_reload", "runtime") => Some(RuntimeAction::Reload),
+        ("runtime_set_autostart", "startup-on") => Some(RuntimeAction::SetAutostart(true)),
+        ("runtime_set_autostart", "startup-off") => Some(RuntimeAction::SetAutostart(false)),
+        _ => None,
+    }
+}
+use lasso_native::runtime::ReleaseAction;
+fn release_action(action: &str) -> Option<ReleaseAction> {
+    match action {
+        "update_check" => Some(ReleaseAction::Check),
+        "update_download" => Some(ReleaseAction::Download),
+        "update_install" => Some(ReleaseAction::Install),
+        _ => None,
+    }
+}
 fn verb(action: &str) -> Option<&str> {
+    if action == "setup_step_run" {
+        return Some(action);
+    }
+    if release_action(action).is_some() {
+        return Some(action);
+    }
+    if matches!(
+        action,
+        "runtime_start_all" | "runtime_stop_all" | "runtime_reload" | "runtime_set_autostart"
+    ) {
+        return Some(action);
+    }
     if action == "service_install" {
         Some("install")
     } else {
@@ -36,6 +68,7 @@ fn nonce() -> Result<String> {
     Ok(format!("{:032x}", u128::from_be_bytes(b)))
 }
 struct Plan {
+    setup: Option<(String, String)>,
     deadline: Instant,
     binding: String,
     revision: u64,
@@ -44,7 +77,18 @@ struct Plan {
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Flags {
+    #[serde(rename = "serviceId")]
+    id: String,
+    installed: bool,
+    configured: bool,
+    running: bool,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    flags: Vec<Flags>,
     binding: String,
     fingerprint: String,
     // Public operations address only the requested service, as required
@@ -89,7 +133,26 @@ impl Record {
                 .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
             && v["targets"] == json!([service])
             && self.confirmed_targets.len() <= 256
+            && (if v["status"] == "succeeded"
+                && v["actionId"].as_str().is_some_and(|a| {
+                    runtime_action(a, service).is_some()
+                        || release_action(a).is_some()
+                        || a == "setup_step_run"
+                }) {
+                self.flags
+                    .iter()
+                    .map(|f| &f.id)
+                    .eq(self.confirmed_targets.iter())
+            } else {
+                self.flags.is_empty()
+            })
             && match v["actionId"].as_str() {
+                Some(a) if a.starts_with("runtime_") => {
+                    runtime_action(a, service).is_some_and(|act| {
+                        !matches!(act, RuntimeAction::SetAutostart(_))
+                            || self.confirmed_targets.is_empty()
+                    })
+                }
                 Some("service_stop") => {
                     self.confirmed_targets.first().is_some_and(|s| s == service)
                 }
@@ -208,6 +271,9 @@ impl Operations {
         if b["definitionRevision"] != q.digest || b["expectedRevision"] != q.digest {
             return Ok(reject(409, "revision_conflict"));
         }
+        if action == "setup_step_run" && q.role != lasso_api::Role::Configuration {
+            return Ok(reject(403, "permission_denied"));
+        }
         if action == "install" && (q.role != lasso_api::Role::Configuration || !rt.can_install(id))
         {
             return Ok(reject(409, "dependency_blocked"));
@@ -218,7 +284,32 @@ impl Operations {
         if self.plans.len() >= 64 {
             return Ok(reject(429, "preview_limit"));
         }
-        let targets = if action == "stop" {
+        let targets = if let Some(act) = release_action(action) {
+            if q.role != lasso_api::Role::Updates {
+                return Ok(reject(403, "permission_denied"));
+            }
+            if rt.release_plan(id, act).is_err() {
+                return Ok(reject(409, "preflight_failed"));
+            }
+            vec![id.to_owned()]
+        } else if action.starts_with("runtime_") {
+            let allowed = match action {
+                "runtime_start_all" | "runtime_stop_all" => q.role == lasso_api::Role::RuntimeAdmin,
+                "runtime_reload" => q.role == lasso_api::Role::Lifecycle,
+                "runtime_set_autostart" => q.role == lasso_api::Role::Configuration,
+                _ => false,
+            };
+            if !allowed {
+                return Ok(reject(403, "permission_denied"));
+            }
+            let Some(act) = runtime_action(action, id) else {
+                return Ok(reject(400, "invalid_request"));
+            };
+            let Ok(targets) = rt.runtime_targets(act) else {
+                return Ok(reject(409, "dependency_blocked"));
+            };
+            targets
+        } else if action == "stop" {
             let Ok(targets) = rt.stop_targets(id) else {
                 return Ok(reject(409, "dependency_blocked"));
             };
@@ -245,6 +336,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
                 binding: q.binding.clone(),
                 revision: q.revision,
@@ -323,6 +415,12 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let setup = p.setup.clone();
+        if action == "setup_step_run"
+            && (setup.is_none() || q.role != lasso_api::Role::Configuration)
+        {
+            return Ok(reject(409, "confirmation_required"));
+        }
         let now = stamp(0);
         let operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
         let confirmed_targets = serde_json::from_value(v["targets"].clone())?;
@@ -330,6 +428,7 @@ impl Operations {
         self.records.insert(
             key.clone(),
             Record {
+                flags: vec![],
                 binding: q.binding.clone(),
                 fingerprint,
                 confirmed_targets,
@@ -349,15 +448,45 @@ impl Operations {
             return Ok(reject(409, "operation_capacity"));
         }
         self.save(rt)?;
-        let result = rt.execute_once(
-            Request {
-                action,
-                service_id: Some(id.to_owned()),
-                generation: Some(rt.revision()),
-                offline: q.role != lasso_api::Role::Configuration,
-            },
-            &key,
-        );
+        let targets = &self.records[&key].confirmed_targets;
+        let batch = if let Some((name, binding)) = setup {
+            Some(rt.apply_setup(rt.revision(), id, &name, &binding))
+        } else if let Some(act) = runtime_action(&action, id) {
+            Some(rt.apply_runtime(rt.revision(), act, targets))
+        } else {
+            release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
+        };
+        let result = if let Some(outcome) = batch {
+            if outcome.is_ok() {
+                let mut flags = Vec::new();
+                for id in targets {
+                    let state = rt.dispatch(Request {
+                        action: "status".into(),
+                        service_id: Some(id.clone()),
+                        generation: None,
+                        offline: true,
+                    })?;
+                    flags.push(Flags {
+                        id: id.clone(),
+                        installed: state["installed"] == true,
+                        configured: state["configured"] == true,
+                        running: state["running"] == true,
+                    });
+                }
+                self.records.get_mut(&key).unwrap().flags = flags;
+            }
+            outcome.map(|_| V::Null)
+        } else {
+            rt.execute_once(
+                Request {
+                    action,
+                    service_id: Some(id.to_owned()),
+                    generation: Some(rt.revision()),
+                    offline: q.role != lasso_api::Role::Configuration,
+                },
+                &key,
+            )
+        };
         let op = &mut self.records.get_mut(&key).unwrap().operation;
         finish(
             op,
