@@ -1,5 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod setup;
+
+mod releases;
 use crate::{
     config::Config,
     history::{self, History, Reason},
@@ -9,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use releases::ReleaseAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 use std::{
@@ -72,6 +75,7 @@ pub struct Runtime {
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
+    releases: BTreeMap<String, releases::Release>,
     saved: Saved,
     history: History,
     revision: u64,
@@ -165,6 +169,7 @@ impl Runtime {
         }
         let mut runtime = Self {
             retention,
+            releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
             workspace,
             saved,
@@ -192,6 +197,7 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
         runtime.persist("preflight_reconciliation", None)?;
@@ -258,15 +264,38 @@ impl Runtime {
     pub fn running(&self, id: &str) -> bool {
         self.live.contains_key(id)
     }
+    fn dependency_ready(&self, id: &str) -> bool {
+        let Some(manifest) = self.inventory.services.get(id) else {
+            return false;
+        };
+        if manifest["role"] != "provider" {
+            return self.running(id);
+        }
+        (|| -> Result<()> {
+            validate_policy(manifest)?;
+            let cfg = self.config_for_run(id)?;
+            self.verify_run(id, &cfg)?;
+            self.command(id)?;
+            Ok(())
+        })()
+        .is_ok()
+    }
     fn persist(&mut self, phase: &str, id: Option<&str>) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
         self.saved.phase = phase.into();
         self.saved.pending = id.map(str::to_owned);
+
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
         if !self.history.is_empty() {
             changes.push(Change::put(
                 history::KEY,
                 serde_json::to_value(&self.history)?,
+            ));
+        }
+        if !self.releases.is_empty() || self.workspace.read(releases::RELEASES)?.is_some() {
+            changes.push(Change::put(
+                releases::RELEASES,
+                serde_json::to_value(&self.releases)?,
             ));
         }
         let next = self.workspace.commit(self.revision, changes);
@@ -287,8 +316,7 @@ impl Runtime {
         Ok(())
     }
     fn acquire(&self, id: &str, offline: bool) -> Result<lasso_catalog::Receipt> {
-        let m = self.inventory.services.get(id).context("unknown service")?;
-        let selection = catalog(resolve(m, &Host::current()))?;
+        let selection = self.active_selection(id)?;
         let cache = directory(&self.base, "artifacts")?;
         catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
     }
@@ -368,6 +396,7 @@ impl Runtime {
             .installed
             .insert(id.into(), receipt.sha256.clone());
         self.saved.digest = next.digest.clone();
+        self.releases.remove(id);
         self.inventory = next;
         self.history.update(id, true);
         self.persist("updated", Some(id))?;
@@ -377,6 +406,18 @@ impl Runtime {
     }
     fn command(&self, id: &str) -> Result<(PathBuf, Vec<String>)> {
         let m = &self.inventory.services[id];
+        if let Some((provider_id, _)) = crate::provider::selected(m, &self.inventory.services)? {
+            let config = self.config_for_run(provider_id)?;
+            self.verify_run(provider_id, &config)
+                .context("provider not configured")?;
+            let (program, _) = self.command(provider_id)?;
+            let args = m
+                .get("args")
+                .map(|v| serde_json::from_value(v.clone()))
+                .transpose()?
+                .unwrap_or_default();
+            return Ok((program, args));
+        }
         if m.get("artifact").is_some() {
             let expected = self
                 .saved
@@ -418,7 +459,27 @@ impl Runtime {
             .unwrap_or(&self.inventory.digest);
         part(key)?;
         let cwd = self.base.join("run").join(id).join(key);
-        Config::with_root(&self.inventory.services[id], Some(&cwd))
+        let mut manifest = self.inventory.services[id].clone();
+        if let Some((provider_id, provider)) =
+            crate::provider::selected(&manifest, &self.inventory.services)?
+        {
+            let provider_config = self.config_for_run(provider_id)?;
+            self.verify_run(provider_id, &provider_config)
+                .context("provider not configured")?;
+            // Only declared provider env is inherited. Runtime path/identity variables
+            // are recomputed for the consumer, and its explicit overrides win.
+            let mut environment = serde_json::Map::new();
+            if let Some(values) = provider.get("env") {
+                for key in values.as_object().context("invalid provider env")?.keys() {
+                    environment.insert(key.clone(), V::String(provider_config.env[key].clone()));
+                }
+            }
+            if let Some(values) = manifest.get("env") {
+                environment.extend(values.as_object().context("invalid consumer env")?.clone());
+            }
+            manifest["env"] = V::Object(environment);
+        }
+        Config::with_root(&manifest, Some(&cwd))
     }
     fn run_path(&self, id: &str) -> PathBuf {
         self.base.join("run").join(id).join(
@@ -508,6 +569,10 @@ impl Runtime {
         self.validate_current()?;
         validate_policy(&self.inventory.services[id])?;
         let cfg = self.config_for_run(id)?;
+        if self.inventory.services[id]["role"] == "provider" {
+            self.command(id)
+                .context("provider executable unavailable")?;
+        }
         self.materialize(id, &cfg)?;
         self.persist("configuration_materialized", Some(id))?;
         self.status(id)
@@ -605,9 +670,13 @@ impl Runtime {
         for key in &plan {
             validate_policy(&self.inventory.services[key])?;
             self.config_for_run(key)?;
+            self.command(key)?;
         }
         let mut started = Vec::<String>::new();
         for key in plan {
+            if self.inventory.services[&key]["role"] == "provider" {
+                continue;
+            }
             if self.running(&key) {
                 continue;
             }
@@ -699,6 +768,11 @@ impl Runtime {
             .config_for_run(id)
             .and_then(|cfg| self.verify_run(id, &cfg))
             .is_ok();
+        if self.inventory.services[id]["role"] == "provider" {
+            return Ok(
+                json!({"serviceId":id,"installed":installed,"configured":configured,"running":false,"healthy":installed && configured && self.command(id).is_ok(),"retryPending":false}),
+            );
+        }
         let restarts = self.saved.launches.get(id).map(|n| n.saturating_sub(1));
         let Some(r) = self.live.get_mut(id) else {
             return Ok(
@@ -946,7 +1020,7 @@ impl Runtime {
                 let dependencies = self.inventory.order(&id)?;
                 if dependencies
                     .iter()
-                    .any(|key| key != &id && !self.running(key))
+                    .any(|key| key != &id && !self.dependency_ready(key))
                     || self.launch(&id).is_err()
                 {
                     self.history.monitor(&id, Reason::RestartFailed);
@@ -1014,7 +1088,6 @@ fn validate_policy(v: &V) -> Result<()> {
     for field in [
         "broker",
         "isolation",
-        "execservice",
         "execconfig",
         "requires",
         "portmapping",
