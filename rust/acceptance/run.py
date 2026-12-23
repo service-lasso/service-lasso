@@ -116,7 +116,8 @@ def main():
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
-            "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+            "--test", "automation", "--test", "calendar", "--test", "policies",
+            "--test", "ledger_versions", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))

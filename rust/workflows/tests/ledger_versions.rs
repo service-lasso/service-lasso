@@ -226,3 +226,74 @@ fn immutable_previous_reader_and_refused_policy_admission_preserve_v1() {
     assert_eq!(w.version(), 1);
     assert_eq!(fs::read(w.ledger()).unwrap(), bytes);
 }
+
+#[test]
+fn disabled_family_state_requires_v2_and_consistent_known_references() {
+    let w = Work::new();
+    let dir = w.0.join("ledger");
+    let mut e = Engine::open(&dir).unwrap();
+    e.submit("base", &service(), "write", &json!({}), 0, Schedule::Once)
+        .unwrap();
+    drop(e);
+    let mut v1: Value = serde_json::from_slice(&fs::read(w.ledger()).unwrap()).unwrap();
+    v1["disabled_families"] = json!(["run-1"]);
+    fs::write(w.ledger(), serde_json::to_vec(&v1).unwrap()).unwrap();
+    assert_eq!(Engine::open(&dir).err().unwrap().code, "workflow_storage");
+    let w = Work::new();
+    let dir = w.0.join("ledger");
+    let mut e = Engine::open(&dir).unwrap();
+    e.submit_with_policy(
+        "disable",
+        &service(),
+        "write",
+        &json!({}),
+        0,
+        Schedule::Interval { every_ms: 10 },
+        Policy {
+            concurrency_policy: ConcurrencyPolicy::SkipIfRunning,
+            failure_policy: FailurePolicy::DisableSchedule,
+        },
+    )
+    .unwrap();
+    struct Denied;
+    impl lasso_workflows::automation::ActionExecutor for Denied {
+        fn authorize(&mut self, _: &Value, _: &str, _: &Value) -> Result<()> {
+            Err(error("permission_denied", "denied"))
+        }
+        fn execute(&mut self, _: &Value, _: &str, _: &Value) -> Result<()> {
+            panic!("denied action executed")
+        }
+    }
+    e.tick(0, &mut Denied).unwrap();
+    drop(e);
+    let valid: Value = serde_json::from_slice(&fs::read(w.ledger()).unwrap()).unwrap();
+    drop(Engine::open(&dir).unwrap());
+    for kind in [
+        "unknown",
+        "duplicate",
+        "no-failure",
+        "wrong-policy",
+        "active-child",
+        "missing-origin",
+    ] {
+        let mut bad = valid.clone();
+        match kind {
+            "unknown" => bad["disabled_families"] = json!(["run-missing"]),
+            "duplicate" => bad["disabled_families"] = json!(["run-1", "run-1"]),
+            "no-failure" => bad["runs"][0]["status"] = json!("succeeded"),
+            "wrong-policy" => bad["runs"][0]["policy"]["failurePolicy"] = json!("record"),
+            "active-child" => bad["runs"][1]["status"] = json!("pending"),
+            "missing-origin" => {
+                bad["runs"].as_array_mut().unwrap().remove(0);
+            }
+            _ => unreachable!(),
+        }
+        fs::write(w.ledger(), serde_json::to_vec(&bad).unwrap()).unwrap();
+        assert_eq!(
+            Engine::open(&dir).err().unwrap().code,
+            "workflow_storage",
+            "{kind}"
+        );
+    }
+    assert!(!w.0.join("effects").exists());
+}

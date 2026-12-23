@@ -30,7 +30,9 @@ Add an explicit policy-aware submission interface. It remains separate from
 legacy submission so historical ledger identity/fingerprints are not silently
 changed. Policy-aware admission upgrades the private ledger to schema version 2
 only when that admission succeeds. The new reader supports v1/v2; v1 may not
-contain policy/retry state. An older v1-only reader must refuse v2 before effects.
+contain policy/retry or disabled-family state. V2 disable tombstones must refer to
+a consistent known family with disable policy, a recorded failure and no active
+occurrences; duplicate/unknown/inconsistent references fail closed. An older v1-only reader must refuse v2 before effects.
 No downgrade, stripping of deadlines or automatic rewrite into v1 is authorized.
 Rollback reconciliation and prior-version compatibility are tracked by #2287.
 Gateway admission selects policy only from the validated manifest

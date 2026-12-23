@@ -232,6 +232,39 @@ fn private_options() -> OpenOptions {
     options
 }
 fn validate(ledger: &Ledger) -> Result<()> {
+    if (ledger.version == 1 && !ledger.disabled_families.is_empty())
+        || ledger.disabled_families.len() > LIMIT
+    {
+        return Err(error(
+            "workflow_storage",
+            "disabled-family state requires ledger version 2",
+        ));
+    }
+    let mut disabled = std::collections::HashSet::new();
+    for origin in &ledger.disabled_families {
+        let first = ledger
+            .runs
+            .iter()
+            .find(|r| &r.id == origin && &r.origin == origin);
+        let consistent = first.is_some_and(|first| {
+            first
+                .policy
+                .is_some_and(|p| p.failure_policy == FailurePolicy::DisableSchedule)
+                && ledger.runs.iter().filter(|r| &r.origin == origin).all(|r| {
+                    r.policy == first.policy
+                        && !matches!(r.status, Status::Pending | Status::Running)
+                })
+                && ledger.runs.iter().any(|r| {
+                    &r.origin == origin
+                        && r.status == Status::Failed
+                        && r.schedule_error.as_deref() == Some("schedule_disabled")
+                })
+        });
+        if !disabled.insert(origin) || !consistent {
+            return Err(error("workflow_storage", "inconsistent disabled family"));
+        }
+    }
+
     let mut ids = std::collections::HashSet::new();
     let mut keys = std::collections::HashSet::new();
     for run in &ledger.runs {
