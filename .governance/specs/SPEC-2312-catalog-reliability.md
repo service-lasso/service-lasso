@@ -46,3 +46,11 @@ precede normal develop merge; verify the merged exact tree. No live state,
 publication, deployment, release or semantic adoption is authorized.
 
 Rate-limit handling follows [GitHub response-header guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit); long or unknown waits remain explicit refusal rather than early retries.
+
+## Windows offline fixture budget correction
+
+The actual Windows gate consumed its one-second fixture-wide budget during the
+first refused loopback connection, correctly reporting one bounded attempt.
+Use a ten-second fixture budget to prove all three logical refusals on both
+hosts, retaining exact attempt/category/privacy assertions and adding an explicit
+eleven-second observed wall bound. Production budgets and retry rules are unchanged.
