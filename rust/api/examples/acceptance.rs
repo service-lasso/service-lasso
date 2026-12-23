@@ -127,6 +127,13 @@ impl Stack {
                     "get_service",
                     "get_health",
                     "dependency_status",
+                    "config_drift",
+                    "list_routes",
+                    "secret_metadata",
+                    "diagnostics_summary",
+                    "update_status",
+                    "recovery_status",
+                    "runtime_status",
                 ][..],
             ),
             (AUDITOR, &["audit_search"][..]),
@@ -141,7 +148,7 @@ impl Stack {
                         .any(|v| v["name"] == format!("service_lasso_{name}")
                             && reference["tools"].as_array().unwrap().contains(v))
                 );
-                let args = if *name == "get_service" {
+                let args = if matches!(*name, "get_service" | "config_drift" | "recovery_status") {
                     json!({"serviceId":"demo"})
                 } else {
                     json!({})
@@ -174,21 +181,30 @@ impl Stack {
         ] {
             let found = self.rpc(READER, method, json!({}))?;
             let rows = found[field].as_array().context("resources")?;
-            ensure!(rows.len() == 3 && self.rpc(AUDITOR, method, json!({}))?[field] == json!([]));
+            ensure!(self.rpc(AUDITOR, method, json!({}))?[field] == json!([]));
             let mut distinct = std::collections::HashSet::new();
-            let expected = if group == "resources" {
-                [
+            let expected: &[&str] = if group == "resources" {
+                &[
                     "servicelasso://services",
                     "servicelasso://health",
                     "servicelasso://dependencies",
+                    "servicelasso://diagnostics",
+                    "servicelasso://runtime",
+                    "servicelasso://secret-metadata",
+                    "servicelasso://routes",
                 ]
             } else {
-                [
+                &[
                     "servicelasso://services/demo",
                     "servicelasso://services/demo/health",
                     "servicelasso://services/demo/dependencies",
+                    "servicelasso://services/demo/routes",
+                    "servicelasso://services/demo/drift",
+                    "servicelasso://services/demo/updates",
+                    "servicelasso://services/demo/recovery",
                 ]
             };
+            ensure!(rows.len() == expected.len());
             for row in rows {
                 ensure!(reference[group].as_array().unwrap().contains(row));
                 let uri = row[key]

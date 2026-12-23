@@ -1,0 +1,5491 @@
+[
+  {
+    "name": "service_lasso_start_service",
+    "title": "Start service",
+    "description": "Preflight or execute one confirmed service start through the shared runtime facade.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "const": "service-lasso-mcp-guarded-action.v1"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "action",
+        "status",
+        "ok",
+        "correlationId",
+        "preflight",
+        "confirmation",
+        "idempotency",
+        "summary",
+        "result",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_stop_service",
+    "title": "Stop service",
+    "description": "Preflight or execute one confirmed service stop through the shared runtime facade.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "const": "service-lasso-mcp-guarded-action.v1"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "action",
+        "status",
+        "ok",
+        "correlationId",
+        "preflight",
+        "confirmation",
+        "idempotency",
+        "summary",
+        "result",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_restart_service",
+    "title": "Restart service",
+    "description": "Preflight or execute one confirmed service restart with normal dependency, port, readiness, and recovery behavior.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "const": "service-lasso-mcp-guarded-action.v1"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "action",
+        "status",
+        "ok",
+        "correlationId",
+        "preflight",
+        "confirmation",
+        "idempotency",
+        "summary",
+        "result",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_install_service",
+    "title": "Install service",
+    "description": "Preflight or execute one confirmed manifest-owned service installation.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "service_lasso_configure_service",
+    "title": "Configure service",
+    "description": "Preflight or execute manifest-owned configuration without accepting raw configuration bodies.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_run_setup_step",
+    "title": "Run setup step",
+    "description": "Preflight or execute one named manifest-owned setup step; no arbitrary command input is accepted.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "stepId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@-]{0,199}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId",
+        "stepId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "service_lasso_check_updates",
+    "title": "Check service updates",
+    "description": "Preflight or execute one allowlisted update check through the shared update facade.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "service_lasso_download_update",
+    "title": "Download service update",
+    "description": "Preflight or execute one confirmed pinned update download.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "service_lasso_install_update",
+    "title": "Install service update",
+    "description": "Preflight or execute one confirmed update installation with rollback-readiness policy.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "serviceId": {
+          "type": "string",
+          "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "force": {
+          "type": "boolean"
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "serviceId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "service_lasso_start_all",
+    "title": "Start all services",
+    "description": "Preflight or execute the confirmed dependency-ordered runtime start plan.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_stop_all",
+    "title": "Stop all services",
+    "description": "Preflight or execute the confirmed dependency-ordered runtime stop plan.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_reload_runtime",
+    "title": "Reload runtime",
+    "description": "Preflight or execute the confirmed runtime reload that restarts the currently running services.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_set_autostart",
+    "title": "Set runtime autostart",
+    "description": "Preflight or execute a confirmed absolute automatic-startup preference change.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "autostart": {
+          "type": "boolean",
+          "description": "The absolute automatic-startup value bound into the confirmed preview."
+        },
+        "execute": {
+          "type": "boolean",
+          "description": "Omit or set false for preflight; true requests guarded execution."
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 200,
+          "pattern": "^(?!(?:AKIA|ASIA)[A-Z0-9]{16}$)(?!gh[pousr]_)(?!xox[a-z]-)(?![A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}$)[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$"
+        },
+        "confirmationId": {
+          "type": "string",
+          "pattern": "^mcp-confirmation-[0-9a-f-]{36}$"
+        },
+        "confirmationPhrase": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 200
+        },
+        "confirmationTtlSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 900
+        }
+      },
+      "required": [
+        "autostart"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "enum": [
+            "service-lasso-mcp-guarded-action.v1",
+            "service-lasso-mcp-operation-accepted.v1"
+          ]
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "service_start",
+            "service_stop",
+            "service_restart",
+            "service_reload",
+            "service_install",
+            "service_configure",
+            "setup_step_run",
+            "update_check",
+            "update_download",
+            "update_install",
+            "runtime_start_all",
+            "runtime_stop_all",
+            "runtime_reload",
+            "runtime_set_autostart"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "preflight",
+            "succeeded",
+            "failed",
+            "skipped",
+            "replayed"
+          ]
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "correlationId": {
+          "type": "string"
+        },
+        "preflight": {
+          "type": "object",
+          "properties": {
+            "planId": {
+              "type": "string"
+            },
+            "targets": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "effects": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "executable": {
+              "type": "boolean"
+            },
+            "skippedReason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "requiredProfile": {
+              "type": "string",
+              "enum": [
+                "observer",
+                "operator",
+                "maintainer",
+                "administrator"
+              ]
+            }
+          },
+          "required": [
+            "planId",
+            "targets",
+            "effects",
+            "executable",
+            "skippedReason",
+            "requiredProfile"
+          ],
+          "additionalProperties": false
+        },
+        "confirmation": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean"
+            },
+            "id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "not_required",
+                "pending",
+                "consumed"
+              ]
+            },
+            "expiresAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "confirmationPhrase": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "required",
+            "id",
+            "status",
+            "expiresAt"
+          ],
+          "additionalProperties": false
+        },
+        "idempotency": {
+          "type": "object",
+          "properties": {
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "replayed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "keyId",
+            "replayed"
+          ],
+          "additionalProperties": false
+        },
+        "summary": {
+          "type": "string"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "targets": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "effects": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "resultingState": {
+                  "maxItems": 100,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "serviceId": {
+                        "type": "string",
+                        "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                      },
+                      "installed": {
+                        "type": "boolean"
+                      },
+                      "configured": {
+                        "type": "boolean"
+                      },
+                      "running": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "serviceId",
+                      "installed",
+                      "configured",
+                      "running"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "targets",
+                "effects",
+                "resultingState"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "accepted": {
+          "type": "boolean",
+          "const": true
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "safety"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "service_lasso_cancel_operation",
+    "title": "Cancel operation",
+    "description": "Request safe cancellation of one durable MCP operation. Unsupported and too-late requests are non-destructive.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "operationId": {
+          "type": "string",
+          "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+        }
+      },
+      "required": [
+        "operationId"
+      ],
+      "additionalProperties": false
+    },
+    "outputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "contractVersion": {
+          "type": "string",
+          "const": "service-lasso-mcp-operation.v1"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "object",
+          "properties": {
+            "operationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-[0-9a-f-]{36}$"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "service_start",
+                "service_stop",
+                "service_restart",
+                "service_reload",
+                "service_install",
+                "service_configure",
+                "setup_step_run",
+                "update_check",
+                "update_download",
+                "update_install",
+                "runtime_start_all",
+                "runtime_stop_all",
+                "runtime_reload",
+                "runtime_set_autostart"
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "queued",
+                "running",
+                "cancelling",
+                "succeeded",
+                "failed",
+                "cancelled",
+                "skipped"
+              ]
+            },
+            "phase": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]{0,63}$"
+            },
+            "progress": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "summary": {
+              "type": "string",
+              "maxLength": 300
+            },
+            "createdAt": {
+              "type": "string"
+            },
+            "startedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "updatedAt": {
+              "type": "string"
+            },
+            "completedAt": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "expiresAt": {
+              "type": "string"
+            },
+            "targetIds": {
+              "maxItems": 100,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^@?[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+              }
+            },
+            "correlationId": {
+              "type": "string",
+              "pattern": "^mcp-operation-correlation-[0-9a-f-]{36}$"
+            },
+            "cancellationSupported": {
+              "type": "boolean"
+            },
+            "outcome": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled",
+                    "skipped"
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "ownership": {
+              "type": "string",
+              "enum": [
+                "own",
+                "other"
+              ]
+            }
+          },
+          "required": [
+            "operationId",
+            "action",
+            "status",
+            "phase",
+            "progress",
+            "summary",
+            "createdAt",
+            "startedAt",
+            "updatedAt",
+            "completedAt",
+            "expiresAt",
+            "targetIds",
+            "correlationId",
+            "cancellationSupported",
+            "outcome",
+            "ownership"
+          ],
+          "additionalProperties": false
+        },
+        "safety": {
+          "type": "object",
+          "properties": {
+            "mutating": {
+              "type": "boolean"
+            },
+            "redacted": {
+              "type": "boolean",
+              "const": true
+            },
+            "omittedSensitiveFields": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "mutating",
+            "redacted",
+            "omittedSensitiveFields"
+          ],
+          "additionalProperties": false
+        },
+        "cancellation": {
+          "type": "object",
+          "properties": {
+            "result": {
+              "type": "string",
+              "enum": [
+                "requested",
+                "unsupported",
+                "too_late"
+              ]
+            },
+            "terminal": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "result",
+            "terminal"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "contractVersion",
+        "generatedAt",
+        "operation",
+        "safety",
+        "cancellation"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]
