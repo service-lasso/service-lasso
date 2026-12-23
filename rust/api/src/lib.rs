@@ -2,6 +2,7 @@
 mod audit;
 mod dashboard;
 mod dependencies;
+mod dependency_http;
 mod diagnostics;
 mod history;
 mod mcp;
@@ -161,6 +162,9 @@ impl Query {
         }
         if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
             return Ok(dashboard::read(self));
+        }
+        if let Some(result) = dependency_http::read(self, path) {
+            return Ok(result);
         }
         if path == "/api/services" {
             return Ok(self.response(200, json!({"services":self.services})));

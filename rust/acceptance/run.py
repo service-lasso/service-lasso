@@ -120,6 +120,7 @@ def main():
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("mcp", mcp)
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+        check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(

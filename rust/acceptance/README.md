@@ -67,3 +67,12 @@ resources and seven templates. The SDK also verifies separate logs,
 configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
+
+The contracts scope exercises authenticated GET /api/dependencies and
+GET /api/dependencies/{id}/dependents against real reference and native
+listeners. Compare complete response bodies, including shortest paths
+through a diamond and missing-target semantics. Native selectors are
+decoded once and validated with the catalog identifier rules. A reverse
+lookup exceeding 4,096 cumulative ancestor entries returns HTTP 413.
+This covers explicit manifest dependencies. Provider resolution, health
+diagnostics and full support bundles have independent proof obligations.
