@@ -33,6 +33,12 @@ test('AC-2177-1/4 actual packed gate rejects archives, missing/altered catalog, 
   await pack();
   await assert.rejects(verify(), /missing or altered @tui/);
   await writeFile(manifest, original);
+  const adapter = path.join(packageRoot, 'native.js');
+  const adapterBytes = await readFile(adapter);
+  await rm(adapter);
+  await pack();
+  await assert.rejects(verify(), /missing required packed file: native.js/);
+  await writeFile(adapter, adapterBytes);
   const sbom = path.join(packageRoot, 'sbom.cdx.json');
   const sbomBytes = await readFile(sbom);
   await rm(sbom);

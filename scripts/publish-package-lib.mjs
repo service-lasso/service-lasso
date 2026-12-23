@@ -155,6 +155,7 @@ function buildPublishedPackageJson(version, rootPackageJson, scoped) {
       "dist",
       "index.js",
       "index.d.ts",
+      "native.js",
       "cli.js",
       "publish-artifact.json",
       "sbom.cdx.json",
@@ -203,6 +204,7 @@ async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorT
       ...PUBLISH_FILES,
       "index.js",
       "index.d.ts",
+      "native.js",
       "cli.js",
       "package.json",
       "publish-artifact.json",
@@ -233,58 +235,17 @@ async function writePublishScaffold({ repoRoot, artifactRoot, version, operatorT
     "utf8",
   );
 
-  await writeFile(
-    path.join(artifactRoot, "index.js"),
-    [
-      "async function loadRuntimeApp() {",
-      '  return import("./dist/runtime/app.js");',
-      "}",
-      "",
-      "async function loadApiServer() {",
-      '  return import("./dist/server/index.js");',
-      "}",
-      "",
-      "export async function startRuntimeApp(options = {}) {",
-      "  const runtimeModule = await loadRuntimeApp();",
-      "  return runtimeModule.startRuntimeApp(options);",
-      "}",
-      "",
-      "export const createRuntime = startRuntimeApp;",
-      "",
-      "export async function startApiServer(options = {}) {",
-      "  const serverModule = await loadApiServer();",
-      "  return serverModule.startApiServer(options);",
-      "}",
-      "",
-    ].join("\n"),
-    "utf8",
-  );
+  // Keep one canonical wrapper. Only the relative dist location changes.
+  for (const file of ["index.js", "index.d.ts", "native.js"]) {
+    const source = await readFile(path.join(repoRoot, "packages/core", file), "utf8");
+    await writeFile(path.join(artifactRoot, file), source.replaceAll("../../dist/", "./dist/"), "utf8");
+  }
 
   await writeFile(
     path.join(artifactRoot, "cli.js"),
     ["#!/usr/bin/env node", "", 'await import("./dist/cli.js");', ""].join(
       "\n",
     ),
-    "utf8",
-  );
-
-  await writeFile(
-    path.join(artifactRoot, "index.d.ts"),
-    [
-      'export type { RuntimeApp } from "./dist/runtime/app.js";',
-      'export type { ApiServerOptions, RunningApiServer } from "./dist/server/index.js";',
-      "",
-      "export declare function startRuntimeApp(",
-      '  options?: import("./dist/server/index.js").ApiServerOptions,',
-      '): Promise<import("./dist/runtime/app.js").RuntimeApp>;',
-      "",
-      "export declare const createRuntime: typeof startRuntimeApp;",
-      "",
-      "export declare function startApiServer(",
-      '  options?: import("./dist/server/index.js").ApiServerOptions,',
-      '): Promise<import("./dist/server/index.js").RunningApiServer>;',
-      "",
-    ].join("\n"),
     "utf8",
   );
 
@@ -327,7 +288,7 @@ export async function verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath
   }
   if (failure) throw failure;
   if (unpackedBytes > ORDINARY_NPM_MAX_UNPACKED_BYTES) throw new Error("ordinary npm unpacked-size limit exceeded");
-  for (const name of ["LICENSE", "README.md", "dist/index.js", "dist/cli.js", "index.js", "index.d.ts", "cli.js", "package.json", "publish-artifact.json", "sbom.cdx.json"]) {
+  for (const name of ["LICENSE", "README.md", "dist/index.js", "dist/cli.js", "index.js", "index.d.ts", "native.js", "cli.js", "package.json", "publish-artifact.json", "sbom.cdx.json"]) {
     if (!seen.has(`package/${name}`)) throw new Error(`ordinary npm missing required packed file: ${name}`);
   }
   await assertStableProviderPins(repoRoot);
