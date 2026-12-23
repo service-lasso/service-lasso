@@ -2112,6 +2112,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 | ISS-2089 | done | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | [Core #2093](https://github.com/service-lasso/service-lasso/pull/2093); exact immutable native/portable/provider and bundled Core consumer proofs recorded. |
 
+#2329 · SPEC-2329 §§1–3 · Automate private Linux terminal custody and catalog Echo TUI under #2268.
+
 | ISS-1869 | in_progress | Operator v2 managed terminal | SPEC-1869 TR-1..5 | Read-only leases, confirmed input and native PTY proof for TUI #189. |
 
 | ISS-1973 | in_progress | Read-only operator telemetry | SPEC-1973 TEL-1..4 | Closed real exporter/API counters and preserved stack/sample authorities, actual authenticated route and product proof. |
@@ -2124,4 +2126,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
-#2329 · SPEC-2329 §§1–3 · Automate private Linux terminal custody and catalog Echo TUI under #2268.
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
