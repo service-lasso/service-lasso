@@ -528,6 +528,61 @@ fn unsupported_launch_requirements_block_before_dependency_effects() {
 }
 
 #[test]
+fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let key = "f".repeat(64);
+    let other = "b".repeat(64);
+    let now = "2000-01-01T00:00:00Z";
+    let rows = json!({
+        (key.clone()):{"operation":{"status":"cancelled","outcome":"cancelled","expiresAt":now}},
+        (other.clone()):{"operation":{"status":"unknown_after_crash","outcome":"unknown_after_crash","expiresAt":now}}
+    });
+    rt.commit_operations(rt.revision(), rows).unwrap();
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let orphan = ws.stage_receipts(b"uncommitted").unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.retired_operation(&key));
+    assert_eq!(rt.retire_expired_operations().unwrap(), 1);
+    assert_eq!(rt.retire_expired_operations().unwrap(), 0);
+    assert!(rt.retired_operation(&key));
+    assert!(!rt.retired_operation(&other));
+    assert!(rt.operations().unwrap().unwrap().get(&other).is_some());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let start = serde_json::from_value(
+        json!({"action":"start","serviceId":"db","generation":rt.revision()}),
+    )
+    .unwrap();
+    assert!(rt.execute_once(start, &key).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let index = ws.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
+    let digest = index[0].as_str().unwrap();
+    assert_ne!(orphan, digest);
+    let file = s
+        .root
+        .join(".service-lasso/native-state")
+        .join(format!("receipts-{digest}.json"));
+    drop(ws);
+    #[cfg(unix)]
+    {
+        let prior = file.with_extension("original");
+        fs::rename(&file, &prior).unwrap();
+        std::os::unix::fs::symlink(&prior, &file).unwrap();
+        assert!(s.open().is_err());
+        fs::remove_file(&file).unwrap();
+        fs::rename(&prior, &file).unwrap();
+    }
+    fs::write(&file, b"{}").unwrap();
+    assert!(s.open().is_err());
+    fs::remove_file(file).unwrap();
+    assert!(s.open().is_err());
+}
+#[test]
 fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
     let s = Stack::new();
     let mut ws = lasso_state::Workspace::open(&s.root).unwrap();
@@ -771,57 +826,66 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
 }
 
 #[test]
-fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
+fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    use sha2::{Digest, Sha256};
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
+    put(
+        &s.services,
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "script":{"executable":exe,"args":["worker.py"]},
+        "classpath":{"executable":exe,"args":["-cp","classes"]},
+        "directory":{"executable":exe,"args":["task-first"],"outputs":["data/result"]},
+        "cycle":{"executable":exe,"depend_on":["cycle"]},
+            "wrong":{"executable":"other","args":["task-success"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
+          }}}),
+    );
     let mut rt = s.open().unwrap();
-    let key = "f".repeat(64);
-    let other = "b".repeat(64);
-    let now = "2000-01-01T00:00:00Z";
-    let rows = json!({
-        (key.clone()):{"operation":{"status":"cancelled","outcome":"cancelled","expiresAt":now}},
-        (other.clone()):{"operation":{"status":"unknown_after_crash","outcome":"unknown_after_crash","expiresAt":now}}
-    });
-    rt.commit_operations(rt.revision(), rows).unwrap();
-    drop(rt);
-    let ws = lasso_state::Workspace::open(&s.root).unwrap();
-    let orphan = ws.stage_receipts(b"uncommitted").unwrap();
-    drop(ws);
-    let mut rt = s.open().unwrap();
-    assert!(!rt.retired_operation(&key));
-    assert_eq!(rt.retire_expired_operations().unwrap(), 1);
-    assert_eq!(rt.retire_expired_operations().unwrap(), 0);
-    assert!(rt.retired_operation(&key));
-    assert!(!rt.retired_operation(&other));
-    assert!(rt.operations().unwrap().unwrap().get(&other).is_some());
-    drop(rt);
-    let mut rt = s.open().unwrap();
-    let start = serde_json::from_value(
-        json!({"action":"start","serviceId":"db","generation":rt.revision()}),
-    )
-    .unwrap();
-    assert!(rt.execute_once(start, &key).is_err());
-    assert!(!rt.running("db"));
-    drop(rt);
-    let ws = lasso_state::Workspace::open(&s.root).unwrap();
-    let index = ws.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
-    let digest = index[0].as_str().unwrap();
-    assert_ne!(orphan, digest);
-    let file = s
-        .root
-        .join(".service-lasso/native-state")
-        .join(format!("receipts-{digest}.json"));
-    drop(ws);
-    #[cfg(unix)]
-    {
-        let prior = file.with_extension("original");
-        fs::rename(&file, &prior).unwrap();
-        std::os::unix::fs::symlink(&prior, &file).unwrap();
-        assert!(s.open().is_err());
-        fs::remove_file(&file).unwrap();
-        fs::rename(&prior, &file).unwrap();
+    for bad in [
+        "unknown",
+        "cycle",
+        "wrong",
+        "path",
+        "../finish",
+        "script",
+        "classpath",
+    ] {
+        assert!(rt.setup_binding(id, bad).is_err(), "{bad}");
     }
-    fs::write(&file, b"{}").unwrap();
-    assert!(s.open().is_err());
-    fs::remove_file(file).unwrap();
-    assert!(s.open().is_err());
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let hash = rt.setup_binding(id, "finish").unwrap();
+    assert!(rt.apply_setup(rt.revision(), id, "first", &hash).is_err());
+    assert!(!cwd.exists());
+    let revision = rt.revision();
+    rt.apply_setup(revision, id, "finish", &hash).unwrap();
+    assert!(rt.apply_setup(revision, id, "finish", &hash).is_err());
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    fs::create_dir(cwd.join("data/result")).unwrap();
+    fs::write(cwd.join("task-next"), "script").unwrap();
+    assert!(rt.setup_binding(id, "finish").is_err());
+    fs::remove_file(cwd.join("task-next")).unwrap();
+    for bad in ["exit", "missing", "timeout", "directory"] {
+        let binding = rt.setup_binding(id, bad).unwrap();
+        assert!(
+            rt.apply_setup(rt.revision(), id, bad, &binding).is_err(),
+            "{bad}"
+        );
+    }
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
