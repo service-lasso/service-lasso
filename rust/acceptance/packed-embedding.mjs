@@ -4,6 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute,resolve} from 'node:path';
+import {getNpmCommand} from '../../scripts/npm-command-lib.mjs';
 import {stagePublishedPackage,verifyOrdinaryPackedPayload} from '../../scripts/publish-package-lib.mjs';
 
 const bin=process.argv[2];
@@ -18,8 +19,9 @@ try {
   assert.equal(payload.catalogEntries,2);
   await mkdir(consumer);
   await writeFile(join(consumer,'package.json'),JSON.stringify({private:true,type:'module'}));
-  execFileSync('npm',['install','--ignore-scripts','--no-fund','--no-audit',staged.packageArchivePath],
-    {cwd:consumer,timeout:180000,stdio:'pipe'});
+  const installer=getNpmCommand(['install','--ignore-scripts','--no-fund','--no-audit',staged.packageArchivePath]);
+  execFileSync(installer.command,installer.args,
+    {shell:false,cwd:consumer,timeout:180000,stdio:'pipe'});
   const pkg=join(consumer,'node_modules/@service-lasso/service-lasso');
   for(const file of ['index.js','index.d.ts','native.js']){
     const source=await readFile(join(repoRoot,'packages/core',file),'utf8');
