@@ -94,11 +94,11 @@ struct Declaration {
     writeback: Option<Writeback>,
 }
 pub struct Policy {
-    pub service_id: String,
-    pub workspace: String,
-    pub imports: Vec<Import>,
-    pub exports: Vec<Export>,
-    pub writeback: Option<Writeback>,
+    pub(crate) service_id: String,
+    pub(crate) workspace: String,
+    pub(crate) imports: Vec<Import>,
+    pub(crate) exports: Vec<Export>,
+    pub(crate) writeback: Option<Writeback>,
     refs: Vec<String>,
     namespaces: Vec<String>,
     operations: Vec<String>,
@@ -318,6 +318,21 @@ impl Policy {
             operations: self.operations.clone(),
             transport_binding: None,
         }
+    }
+    pub fn service_id(&self) -> &str {
+        &self.service_id
+    }
+    pub fn workspace(&self) -> &str {
+        &self.workspace
+    }
+    pub fn imports(&self) -> &[Import] {
+        &self.imports
+    }
+    pub fn exports(&self) -> &[Export] {
+        &self.exports
+    }
+    pub fn writeback(&self) -> Option<&Writeback> {
+        self.writeback.as_ref()
     }
     pub fn references(&self) -> &[String] {
         &self.refs
