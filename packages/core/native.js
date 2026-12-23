@@ -41,6 +41,14 @@ export async function startNative(options) {
     const {event,api} = JSON.parse(line);
     if (event !== 'ready' || !/^http:\/\/127\.0\.0\.1:\d+$/.test(api) || child.exitCode !== null)
       throw new Error('Invalid gateway readiness');
+    // Gateway readiness precedes opening the operator ledger. A successful
+    // authenticated inventory proves that the supervisor can serve work.
+    const response = await fetch(api + '/api/services', {
+      headers: {'x-service-lasso-admin-token':observer},
+      redirect:'error', signal:AbortSignal.timeout(10000)
+    });
+    if (response.status !== 200 || !Array.isArray((await response.json()).services))
+      throw new Error('Native supervisor admission failed');
     return {url:api,port:Number(new URL(api).port),ownerPid:child.pid,stop};
   } catch (error) {
     await stop().catch(() => {});
