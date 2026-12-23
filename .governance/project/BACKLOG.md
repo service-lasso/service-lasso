@@ -6,6 +6,7 @@
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
+- #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
 
@@ -2122,3 +2123,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
+
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
