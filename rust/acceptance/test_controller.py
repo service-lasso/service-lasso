@@ -69,9 +69,29 @@ class Receipts(unittest.TestCase):
         row = dict(suite=self.suite, ok=True, runtimes=["@java", "@node", "@python"],
                    cases=sorted(run.suite_receipts.REQUIRED[self.suite]), requiredRemainingIssues={})
         self.assertTrue(self.check(row)["ok"])
+        for malformed in (dict.fromkeys(row["runtimes"]), ["@java"] * 3):
+            self.assertFalse(self.check(dict(row, runtimes=malformed))["ok"])
         row["requiredRemainingIssues"] = {"2268": "private-marker"}
         self.assertFalse(self.check(row)["ok"])
         self.assertNotIn("private-marker", json.dumps(self.check(row)))
+
+    def test_operations_requires_explicit_disposition(self):
+        self.suite = "operations"
+        row = dict(suite=self.suite, ok=True, focused=False,
+                   passed=sorted(run.suite_receipts.REQUIRED[self.suite]))
+        self.assertFalse(self.check(row)["ok"])
+        self.assertTrue(self.check(dict(row, remaining=[]))["ok"])
+
+    def test_overflow_terminates_owned_noisy_driver(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "reference.json").write_text("{}")
+            driver = path / "noisy.mjs"
+            driver.write_text("process.stdout.write('X'.repeat(300000));"
+                              "setTimeout(() => process.exit(0), 5000);")
+            report = run.suite_receipts.execute(self.suite, driver, path, path)
+            self.assertEqual(report["error"], "oversizedReceipt")
+            self.assertNotEqual(report["exitCode"], 0)
 
     def test_actual_subprocess_with_unfinished_success_stays_red(self):
         with tempfile.TemporaryDirectory() as folder:

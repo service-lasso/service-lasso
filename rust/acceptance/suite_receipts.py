@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 import subprocess
-import tempfile
+import threading
 
 LIMIT = 256 * 1024
 REQUIRED = {
@@ -21,7 +21,7 @@ REQUIRED = {
     "providers": {"not-ready", "unknown-provider", "consumer-argv", "environment-override",
                   "no-provider-daemon", "owned-stop", "no-path"},
 }
-GAPS = {"http": "outsideNativeProof", "scheduled-api": "unsupported",
+GAPS = {"operations": "remaining", "http": "outsideNativeProof", "scheduled-api": "unsupported",
         "providers": "requiredRemainingIssues", "clients": "remaining"}
 
 
@@ -84,6 +84,7 @@ def assess(name, raw, code, reference):
             require(value["referenceDigest"] == hashlib.sha256(reference).hexdigest())
             require(isinstance(value["failures"], list) and isinstance(value["qualified"], bool))
         if name == "providers":
+            require(isinstance(value["runtimes"], list))
             require(sorted(value["runtimes"]) == ["@java", "@node", "@python"])
         if value.get("focused", False) is not False:
             blocked["focused"] = True
@@ -100,10 +101,32 @@ def assess(name, raw, code, reference):
 
 
 def execute(name, driver, binary, root):
-    # Keep noisy/invalid output off the JSON stream and out of controller memory.
-    with tempfile.TemporaryFile() as stream:
-        completed = subprocess.run(["node", driver, binary], cwd=root, timeout=900,
-                                   stdout=stream, check=False)
-        stream.seek(0)
-        return assess(name, stream.read(LIMIT + 1), completed.returncode,
-                      (driver.parent / "reference.json").read_bytes())
+    # Drain concurrently so even a driver that never closes stdout has a deadline.
+    # The reader owns the pipe. Keep at most LIMIT + 1 bytes, including on Windows.
+    done = threading.Event()
+    raw = bytearray()
+    with subprocess.Popen(["node", driver, binary], cwd=root, stdout=subprocess.PIPE,
+                          bufsize=0) as process:
+        def collect():
+            try:
+                while len(raw) <= LIMIT:
+                    chunk = process.stdout.read(min(65536, LIMIT + 1 - len(raw)))
+                    if not chunk:
+                        break
+                    raw.extend(chunk)
+            finally:
+                done.set()
+
+        reader = threading.Thread(target=collect, daemon=True)
+        reader.start()
+        try:
+            if not done.wait(900):
+                raise subprocess.TimeoutExpired(process.args, 900)
+            if len(raw) > LIMIT:
+                process.kill()
+            code = process.wait(timeout=10)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+        return assess(name, bytes(raw), code, (driver.parent / "reference.json").read_bytes())
