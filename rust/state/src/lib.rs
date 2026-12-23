@@ -2,9 +2,11 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod broker;
 mod io;
 mod json;
 mod legacy;
+pub use broker::BrokerRuntimePresence;
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
@@ -296,6 +298,13 @@ impl Workspace {
 
     /// Read-only inspection of existing Service Lasso formats. Never imports PID
     /// authority or repairs originals. Every component is traversed without links.
+    /// Redacted fixed-path reference Broker runtime identity/store inspection.
+    /// Errors must never be interpreted as a fresh workspace.
+    pub fn broker_runtime_presence(&self) -> Result<BrokerRuntimePresence> {
+        broker::inspect(self)
+    }
+
+    /// Read-only inspection of existing Service Lasso formats; never adopts processes.
     pub fn inspect(&self, policy: &Policy) -> Inspection {
         legacy::inspect(self, policy)
     }

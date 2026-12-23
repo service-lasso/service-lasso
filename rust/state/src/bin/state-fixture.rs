@@ -11,7 +11,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.len() < 3 {
         return Err(
-            "usage: state-fixture ABSOLUTE_DISPOSABLE_ROOT hold|commit|inspect [phase]".into(),
+            "usage: state-fixture ABSOLUTE_DISPOSABLE_ROOT hold|commit|inspect|broker-presence [phase]".into(),
         );
     }
     if args[2] == "create" {
@@ -36,6 +36,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 },
             )?;
         }
+        "broker-presence" => println!(
+            "{}",
+            serde_json::to_string(&workspace.broker_runtime_presence()?)?
+        ),
         "inspect" => {
             let inspections: Vec<_> = WORKSPACE_POLICIES
                 .iter()

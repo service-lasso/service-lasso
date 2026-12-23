@@ -9,7 +9,9 @@ Provide a redacted, read-only native projection of the reference
 `store.json`. Reuse native state owner/ACL, no-follow, regular-file, hardlink,
 size, replacement and duplicate-key defenses. Read only the fixed owned paths.
 Validate workspace identity, required credential fields, exact workspace paths,
-transport and transport binding. No raw credential document, credential bytes,
+transport and current-owner transport binding. Store schema must be version 1,
+serviceId @secretsbroker, with an object secrets inventory. Presence inspection
+is bounded to the native 4 MiB quota; oversized stores fail closed. No raw credential document, credential bytes,
 or path details enter the public projection or error text.
 
 ## R2 · Recovery semantics
@@ -20,7 +22,10 @@ An existing store with missing/invalid credentials, invalid owner/permissions,
 redirection, malformed records or unsupported version must never become fresh.
 Initialized identity/store remains initialized when a private Broker availability
 probe reports locked or unavailable. Disk presence does not establish unlocked
-or reachable readiness. HTTP #2300 owns that projection; no bootstrap mutation
+or reachable readiness. A crate-private equality-only witness binds credential bytes plus held workspace
+and Broker directory identities. Revalidate current protected store schema and
+fixed path each time; legitimate atomic store replacement preserves the witness.
+HTTP #2300 owns that projection; no bootstrap mutation
 or credential generation is included here.
 
 ## R3 · Proof and delivery

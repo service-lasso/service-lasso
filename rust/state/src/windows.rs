@@ -190,6 +190,12 @@ pub(crate) fn create(
 }
 
 pub(crate) fn validate(file: &std::fs::File) -> Result<()> {
+    validate_access(file, false)
+}
+pub(crate) fn validate_private(file: &std::fs::File) -> Result<()> {
+    validate_access(file, true)
+}
+fn validate_access(file: &std::fs::File, private: bool) -> Result<()> {
     unsafe {
         let mut sid = ptr::null_mut();
         let mut acl = ptr::null_mut();
@@ -223,7 +229,8 @@ pub(crate) fn validate(file: &std::fs::File) -> Result<()> {
                     // Data, append, EA, delete-child, attributes, delete, DAC,
                     // owner, generic-write and generic-all are mutation rights.
                     const MUTATE: u32 = 0x40000000 | 0x10000000 | 0x000d0156;
-                    if ace.Mask & MUTATE != 0 {
+                    if ace.Mask & (MUTATE | if private { 0x80000000 | 0x00000089 } else { 0 }) != 0
+                    {
                         let writer = ptr::addr_of!(ace.SidStart).cast_mut().cast();
                         if EqualSid(writer, user) == 0
                             && IsWellKnownSid(writer, WinLocalSystemSid) == 0
@@ -236,5 +243,148 @@ pub(crate) fn validate(file: &std::fs::File) -> Result<()> {
             }
         }
         Ok(())
+    }
+}
+
+/// Existing current-user DPAPI envelope only; never writes a credential or key.
+pub(crate) fn unprotect(encoded: &str) -> Result<Vec<u8>> {
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPT_STRING_BASE64, CRYPTPROTECT_UI_FORBIDDEN, CryptStringToBinaryW,
+        CryptUnprotectData,
+    };
+    if encoded.len() > crate::MAX_BYTES {
+        return Err(Error::Oversized);
+    }
+    let wide: Vec<u16> = encoded.encode_utf16().collect();
+    let mut len = 0;
+    unsafe {
+        if CryptStringToBinaryW(
+            wide.as_ptr(),
+            wide.len() as u32,
+            CRYPT_STRING_BASE64,
+            ptr::null_mut(),
+            &mut len,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        ) == 0
+        {
+            return Err(Error::Corrupt);
+        }
+        if len as usize > crate::MAX_BYTES {
+            return Err(Error::Oversized);
+        }
+        let mut ciphertext = vec![0u8; len as usize];
+        if CryptStringToBinaryW(
+            wide.as_ptr(),
+            wide.len() as u32,
+            CRYPT_STRING_BASE64,
+            ciphertext.as_mut_ptr(),
+            &mut len,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        ) == 0
+        {
+            return Err(Error::Corrupt);
+        }
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: len,
+            pbData: ciphertext.as_mut_ptr(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: ptr::null_mut(),
+        };
+        if CryptUnprotectData(
+            &input,
+            ptr::null_mut(),
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut output,
+        ) == 0
+        {
+            return Err(Error::Corrupt);
+        }
+        let _allocation = Local(output.pbData.cast());
+        let bytes = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
+        let result = if bytes.is_empty() || bytes.len() > crate::MAX_BYTES {
+            Err(Error::Oversized)
+        } else {
+            Ok(bytes.to_vec())
+        };
+        bytes.fill(0);
+        result
+    }
+}
+
+pub(crate) fn current_sid() -> Result<String> {
+    unsafe {
+        let storage = user()?;
+        let sid = (*(storage.as_ptr().cast::<TOKEN_USER>())).User.Sid;
+        let mut text = ptr::null_mut();
+        if ConvertSidToStringSidW(sid, &mut text) == 0 {
+            return Err(Error::Owner);
+        }
+        let _text = Local(text.cast());
+        let mut len = 0;
+        while *text.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16(std::slice::from_raw_parts(text, len)).map_err(|_| Error::Corrupt)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn protect_fixture(bytes: &[u8]) -> String {
+    use windows_sys::Win32::Security::Cryptography::{
+        CRYPT_INTEGER_BLOB, CRYPT_STRING_BASE64, CRYPT_STRING_NOCRLF, CRYPTPROTECT_UI_FORBIDDEN,
+        CryptBinaryToStringW, CryptProtectData,
+    };
+    unsafe {
+        let input = CRYPT_INTEGER_BLOB {
+            cbData: bytes.len() as u32,
+            pbData: bytes.as_ptr().cast_mut(),
+        };
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: ptr::null_mut(),
+        };
+        assert_ne!(
+            CryptProtectData(
+                &input,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut output
+            ),
+            0
+        );
+        let _output = Local(output.pbData.cast());
+        let mut len = 0;
+        assert_ne!(
+            CryptBinaryToStringW(
+                output.pbData,
+                output.cbData,
+                CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF,
+                ptr::null_mut(),
+                &mut len
+            ),
+            0
+        );
+        let mut encoded = vec![0u16; len as usize];
+        assert_ne!(
+            CryptBinaryToStringW(
+                output.pbData,
+                output.cbData,
+                CRYPT_STRING_BASE64 | CRYPT_STRING_NOCRLF,
+                encoded.as_mut_ptr(),
+                &mut len
+            ),
+            0
+        );
+        String::from_utf16(&encoded[..len as usize].split(|c| *c == 0).next().unwrap()).unwrap()
     }
 }
