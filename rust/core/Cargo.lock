@@ -755,6 +755,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lasso-audit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "lasso-catalog"
 version = "0.1.0"
 dependencies = [
@@ -786,6 +796,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "lasso-audit",
  "lasso-catalog",
  "lasso-engine-prototype",
  "lasso-process",
