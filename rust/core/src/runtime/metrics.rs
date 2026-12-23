@@ -34,6 +34,11 @@ pub enum Fault {
     Capacity,
     CounterOverflow,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LaunchFailure {
+    NotStarted,
+    Uncertain,
+}
 #[derive(Clone, Copy, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct LineCounts {
@@ -286,13 +291,13 @@ impl MetricsLedger {
     }
     /// Only a trusted process outcome can establish that no child started.
     /// Ambiguous failures retain the reservation and make only this service unknown.
-    pub fn launch_failed(&mut self, id: &str, definitely_not_started: bool) -> Result<()> {
+    pub fn launch_failed(&mut self, id: &str, classification: LaunchFailure) -> Result<()> {
         let mut row = self.row(id)?;
         ensure!(
             row.pending_restart.is_some() && row.current.is_none(),
             "metrics source unavailable"
         );
-        if definitely_not_started {
+        if classification == LaunchFailure::NotStarted {
             row.pending_restart = None;
         } else {
             row.fault = Some(Fault::UncertainLaunch);

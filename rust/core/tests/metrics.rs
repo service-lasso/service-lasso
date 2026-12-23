@@ -40,7 +40,9 @@ fn empty_documents_after_prior_commits_cannot_recreate_pristine_provenance() {
     assert!(fresh_metrics_document(&workspace).is_err());
 }
 
-use lasso_native::runtime::metrics::{Fault, LineCounts, MetricsLedger, Observation, Termination};
+use lasso_native::runtime::metrics::{
+    Fault, LaunchFailure, LineCounts, MetricsLedger, Observation, Termination,
+};
 fn ledger() -> MetricsLedger {
     MetricsLedger::from_pristine(
         &json!({"version":1,"state":"pristine"}),
@@ -268,13 +270,17 @@ fn reserved_launch_failure_requires_classification_and_preserves_other_services(
         MetricsLedger::from_pristine(&marker, &"a".repeat(64), ["fixture".into(), "other".into()])
             .unwrap();
     ledger.reserve_launch("fixture", false).unwrap();
-    ledger.launch_failed("fixture", true).unwrap();
+    ledger
+        .launch_failed("fixture", LaunchFailure::NotStarted)
+        .unwrap();
     assert_eq!(
         ledger.projection("fixture", false, None, None).unwrap()["process"]["launchCount"],
         0
     );
     ledger.reserve_launch("fixture", false).unwrap();
-    ledger.launch_failed("fixture", false).unwrap();
+    ledger
+        .launch_failed("fixture", LaunchFailure::Uncertain)
+        .unwrap();
     assert!(ledger.projection("fixture", false, None, None).is_err());
     assert_eq!(
         ledger.projection("other", false, None, None).unwrap()["process"]["launchCount"],
@@ -284,4 +290,34 @@ fn reserved_launch_failure_requires_classification_and_preserves_other_services(
     reopened.recover();
     assert!(reopened.projection("fixture", false, None, None).is_err());
     assert!(reopened.projection("other", false, None, None).is_ok());
+}
+
+#[test]
+fn running_projection_keeps_current_duration_separate_from_completed_total() {
+    let mut ledger = ledger();
+    start(&mut ledger, false);
+    let current = ledger
+        .projection("fixture", true, Some(7), Some(30))
+        .unwrap();
+    assert_eq!(current["process"]["currentRunDurationMs"], 30);
+    assert_eq!(current["process"]["totalRunDurationMs"], 0);
+    ledger
+        .finished(
+            "fixture",
+            Termination::Stopped,
+            "2026-12-23T00:00:01Z",
+            Observation {
+                pid: 7,
+                counts: counts(),
+                elapsed_ms: 40,
+                complete: true,
+            },
+        )
+        .unwrap();
+    start(&mut ledger, true);
+    let current = ledger
+        .projection("fixture", true, Some(7), Some(10))
+        .unwrap();
+    assert_eq!(current["process"]["totalRunDurationMs"], 40);
+    assert_eq!(current["process"]["currentRunDurationMs"], 10);
 }
