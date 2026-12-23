@@ -22,10 +22,13 @@ let ref,child,exit;
 const passed=[];
 try{
   await mkdir(work,{mode:0o700});
-  for(const [id,deps] of Object.entries({'@db':[],api:['@db'],cache:['@db'],frontend:['cache','api'],leaf:['frontend'],solo:[]})){
+  for(const [id,deps] of Object.entries({'@db':[],api:['@db'],cache:['@db'],frontend:['cache','api'],leaf:['frontend'],solo:[],java:[],consumer:['api']})){
     await mkdir(join(catalog,id),{recursive:true});
     await writeFile(join(catalog,id,'service.json'),JSON.stringify({
       id,name:id+' service',description:'Generated',depend_on:deps,executable:join(bin,'lasso-process-fixture'),
+      ...(id==='java'?{role:'provider',provides:{java:'17.0.18'},serviceorder:5}:{}),
+      ...(id==='api'?{serviceorder:10}:{}),
+      ...(id==='consumer'?{requires:{java:'>=17'}}:{}),
       args:['sleep'],env:{PRIVATE_VALUE:sentinel}
     }));
   }
@@ -47,7 +50,7 @@ try{
     for(const secret of [root,admin,observer,sentinel])assert.ok(!text.includes(secret));
     return JSON.parse(text);
   }
-  for(const path of ['/api/dependencies','/api/dependencies?view=full',...['%40db','api','solo','absent','%66rontend'].map(id=>'/api/dependencies/'+id+'/dependents?view=all')]){
+  for(const path of ['/api/dependencies','/api/dependencies?view=full',...['%40db','api','java','solo','absent','%66rontend'].map(id=>'/api/dependencies/'+id+'/dependents?view=all')]){
     const expected=await read(ref.url,path,200);
     for(const identity of [observer,admin])assert.deepEqual(await read(api,path,200,identity),expected);
     await read(api,path,401);
@@ -58,12 +61,17 @@ try{
     passed.push(bad);
   }
 }finally{
+  const closed=await Promise.allSettled([ref?.stop(),(async()=>{
   if(child){
     child.stdin.end();
     const timer=setTimeout(()=>child.kill('SIGKILL'),10000);
     try{assert.equal((await exit)[0],0);}finally{clearTimeout(timer);}
   }
-  await ref?.stop();
+  })()]);
+  if(closed.some(r=>r.status==='rejected')){
+    console.error('Retained unconfirmed diagnostic owners at '+root);
+    throw new Error('diagnostic listener shutdown failed');
+  }
   await rm(root,{recursive:true,force:true});
 }
 console.log(JSON.stringify({ok:true,passed}));

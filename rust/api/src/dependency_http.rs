@@ -43,14 +43,13 @@ pub(super) fn read(q: &Query, path: &str) -> Option<Decision> {
     let mut reverse: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut edges = Vec::new();
     for &to in &keys {
-        let mut deps = by_id[to]["dependencies"]
+        let deps = by_id[to]["dependencies"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(V::as_str)
             .collect::<Vec<_>>();
-        deps.sort_by(|a, b| locale(a, b));
-        deps.dedup();
+        // The supervisor resolves providers and orders dependencies by serviceorder.
         for from in deps {
             reverse.entry(from).or_default().push(to);
             if target.is_none() {
