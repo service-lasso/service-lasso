@@ -11,6 +11,10 @@ Free labels, identifiers, targets and port names reject path/control material;
 bind addresses and protocol/transport/exposure metadata use closed validation.
 Only fixed public port selectors, endpoint bind/port and derived safe URL selectors, and SERVICE_ID are resolved; general variable
 and secret resolution remains outside this profile.
+Raw and intermediate selector output is capped at 4 KiB, collections at 512
+entries and the closed public selector map at 2,048 entries before traversal.
+Substitution scans only selectors actually present and never recursively expands
+a replacement. Explicit non-string bind/label fields refuse the source.
 
 The checked-in catalog measured at bb490408 has 17 services and 49 declared endpoints; its
 reference network JSON is 9,566 bytes, below the 32 KiB projection cap. Oversized
