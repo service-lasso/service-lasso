@@ -29,6 +29,7 @@ pub enum Termination {
 #[serde(rename_all = "snake_case")]
 pub enum Fault {
     Interrupted,
+    UncertainLaunch,
     IncompleteOutput,
     Capacity,
     CounterOverflow,
@@ -96,6 +97,8 @@ struct Row {
     current_logs: LineCounts,
     archived_log_totals: LineCounts,
     completed_log_runs: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fault: Option<Fault>,
 }
 fn bounded_add(a: u64, b: u64) -> Result<u64> {
     a.checked_add(b)
@@ -191,8 +194,6 @@ pub struct MetricsLedger {
     state: String,
     epoch: String,
     services: std::collections::BTreeMap<String, Row>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fault: Option<Fault>,
 }
 impl MetricsLedger {
     /// Caller must also prove the trusted initial vector and absence of prior
@@ -219,7 +220,6 @@ impl MetricsLedger {
             state: "ready".into(),
             epoch: epoch.into(),
             services,
-            fault: None,
         };
         ledger.validate()?;
         Ok(ledger)
@@ -255,26 +255,50 @@ impl MetricsLedger {
         self.validate()?;
         Ok(serde_json::to_value(self)?)
     }
-    pub fn mark_unavailable(&mut self, fault: Fault) {
-        if self.fault.is_none() {
-            self.fault = Some(fault);
+    pub fn mark_service_unavailable(&mut self, id: &str, fault: Fault) -> Result<()> {
+        let row = self
+            .services
+            .get_mut(id)
+            .ok_or_else(|| anyhow::anyhow!("metrics source unavailable"))?;
+        if row.fault.is_none() {
+            row.fault = Some(fault);
         }
+        Ok(())
     }
     pub fn recover(&mut self) {
-        if self
-            .services
-            .values()
-            .any(|r| r.current.is_some() || r.pending_restart.is_some())
-        {
-            self.mark_unavailable(Fault::Interrupted);
+        for row in self.services.values_mut() {
+            if row.fault.is_none() {
+                if row.pending_restart.is_some() {
+                    row.fault = Some(Fault::UncertainLaunch);
+                } else if row.current.is_some() {
+                    row.fault = Some(Fault::Interrupted);
+                }
+            }
         }
     }
     fn row(&self, id: &str) -> Result<Row> {
-        ensure!(self.fault.is_none(), "metrics source unavailable");
-        self.services
+        let row = self
+            .services
             .get(id)
-            .cloned()
-            .ok_or_else(|| anyhow::anyhow!("metrics source unavailable"))
+            .ok_or_else(|| anyhow::anyhow!("metrics source unavailable"))?;
+        ensure!(row.fault.is_none(), "metrics source unavailable");
+        Ok(row.clone())
+    }
+    /// Only a trusted process outcome can establish that no child started.
+    /// Ambiguous failures retain the reservation and make only this service unknown.
+    pub fn launch_failed(&mut self, id: &str, definitely_not_started: bool) -> Result<()> {
+        let mut row = self.row(id)?;
+        ensure!(
+            row.pending_restart.is_some() && row.current.is_none(),
+            "metrics source unavailable"
+        );
+        if definitely_not_started {
+            row.pending_restart = None;
+        } else {
+            row.fault = Some(Fault::UncertainLaunch);
+        }
+        self.services.insert(id.into(), row);
+        Ok(())
     }
     pub fn reserve_launch(&mut self, id: &str, restart: bool) -> Result<()> {
         let mut row = self.row(id)?;

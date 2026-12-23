@@ -187,7 +187,9 @@ fn source_metadata_and_identity_refusals_are_transactional() {
             .projection("fixture", true, Some(7), Some(9))
             .is_err()
     );
-    ledger.mark_unavailable(Fault::IncompleteOutput);
+    ledger
+        .mark_service_unavailable("fixture", Fault::IncompleteOutput)
+        .unwrap();
     assert!(
         ledger
             .projection("fixture", true, Some(7), Some(20))
@@ -257,4 +259,29 @@ fn accounting_overflow_refuses_without_partial_terminal_mutation() {
         .is_err()
     );
     assert_eq!(full.document().unwrap(), before);
+}
+
+#[test]
+fn reserved_launch_failure_requires_classification_and_preserves_other_services() {
+    let marker = json!({"version":1,"state":"pristine"});
+    let mut ledger =
+        MetricsLedger::from_pristine(&marker, &"a".repeat(64), ["fixture".into(), "other".into()])
+            .unwrap();
+    ledger.reserve_launch("fixture", false).unwrap();
+    ledger.launch_failed("fixture", true).unwrap();
+    assert_eq!(
+        ledger.projection("fixture", false, None, None).unwrap()["process"]["launchCount"],
+        0
+    );
+    ledger.reserve_launch("fixture", false).unwrap();
+    ledger.launch_failed("fixture", false).unwrap();
+    assert!(ledger.projection("fixture", false, None, None).is_err());
+    assert_eq!(
+        ledger.projection("other", false, None, None).unwrap()["process"]["launchCount"],
+        0
+    );
+    let mut reopened = MetricsLedger::decode(ledger.document().unwrap()).unwrap();
+    reopened.recover();
+    assert!(reopened.projection("fixture", false, None, None).is_err());
+    assert!(reopened.projection("other", false, None, None).is_ok());
 }
