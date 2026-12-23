@@ -1,0 +1,62 @@
+# Unattended migration acceptance
+
+From a clean Linux checkout with Python 3.11+, Node 22/npm, stable Rust and
+the Chromium system libraries used in rust-browser.yml, run
+
+    python3 rust/acceptance/run.py > acceptance.json
+
+This provisions locked npm and Cargo dependencies, builds the reference,
+creates isolated fixtures and runs the suites sequentially. The browser suite
+downloads its own browser. The signed trial uses Python cryptography or
+installs it in a temporary venv if missing. Use --prepared to reuse installed
+npm dependencies. No running service, existing workspace, external identity
+provider or operator credential is an input. Diagnostics go to stderr. Never
+point a proof at a live installation.
+
+The default exits nonzero if any suite fails, a required journey is absent,
+or reference descriptors extend beyond the native proof. The JSON distinguishes
+the selected scope's result from full qualification. Each new parity suite
+under this directory receives the absolute binary directory and must assert
+its issue's behavioral contract and exit nonzero on missing evidence.
+
+| Suite | Required behavior |
+| --- | --- |
+| browser, workflow-scheduling, migration | #2245–2247 login and revocation, controlled time and restart, legacy readback and rollback refusal |
+| http.mjs | #2248 compare actual dispatch, aliases, auth profiles, reconnects and errors |
+| mcp.mjs | #2249 all guarded and read-only tools, resources and templates |
+| operations.mjs | #2250 durable audit, archive, cancellation and restart |
+| scheduled-api.mjs | #2251 supervised runs, scheduling and recovery |
+| providers.mjs | #2252 service declarations and Broker interoperability |
+| clients.mjs | #2253 installation, updates and client matrix |
+
+## Focused proof
+
+Use --scope contracts on Linux for native checks, inventory, descriptor
+equality, unchanged MCP SDK and Broker. Use --scope native on Linux or Windows
+for locked builds and a fresh five-file bundle. The controller checks both
+successful operation and a deliberate failure after service start, including
+exit status and workspace removal. It records the SHA-256 of every binary.
+Neither focused scope can qualify migration.
+
+The bundle runs offline without Python, Node, Cargo, user data or network
+access beyond loopback. Copy the acceptance executable from debug/examples
+and lasso-gateway, lasso-api, lasso-process-custodian and lasso-process-fixture
+from debug into one trusted directory. Run from that directory with
+`./acceptance .` (Windows `.\acceptance.exe .`). The second argument
+`--inject-failure` deliberately exits 1. The gateway gets an empty PATH.
+Only a generated host-local workspace is used. The runner suppresses response
+bodies in failures, reports the failed stage and retains the private workspace
+if shutdown cannot be confirmed.
+
+## Maintaining coverage
+
+inventory.cjs scans TypeScript API literals, selected server, proxy and MCP
+dispatch conditions, delegated handlers and embedding exports. It compares
+guarded capability discovery against the declared union, hashes descriptors
+and records resource and template identifiers. Dispatch decisions include
+denials and repeated conditions. They cannot be counted as unique endpoints
+or proof of client behavior. Review changes in reference.json after running
+`node rust/acceptance/inventory.cjs --record` on a freshly built reference.
+Update the executable checks and matching coverage in run.py together.
+The runner currently exercises five tools, three resources and three
+templates. The remaining entries are listed in outsideNativeProof.

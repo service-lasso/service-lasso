@@ -1,0 +1,47 @@
+"""Controller failure tests with no live processes or external state."""
+import contextlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import run
+
+
+class Disposition(unittest.TestCase):
+    def test_unconfirmed_shutdown_preserves_workspace(self):
+        for timeout in (True, False):
+            with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as root:
+                base = Path(root)
+                for name in ["lasso-api", "lasso-gateway", "lasso-process-custodian",
+                             "lasso-process-fixture", "examples/acceptance"]:
+                    binary = base / (name + run.EXE)
+                    binary.parent.mkdir(exist_ok=True)
+                    binary.touch()
+                bundle = base / "proof"
+                bundle.mkdir()
+                receipt = bundle / "temp" / "receipt"
+
+                def fault(args, **kwargs):
+                    receipt.write_bytes(b"retained")
+                    if timeout:
+                        raise subprocess.TimeoutExpired(args, 120)
+                    return subprocess.CompletedProcess(args, 1, json.dumps({
+                        "ok": False, "passed": [], "failed": "shutdown"}))
+
+                log = io.StringIO()
+                with (patch.object(run, "BIN", base), patch.object(run, "build"),
+                      patch.object(tempfile, "mkdtemp", return_value=str(bundle)),
+                      patch.object(subprocess, "run", side_effect=fault),
+                      contextlib.redirect_stderr(log),
+                      self.assertRaises(subprocess.TimeoutExpired if timeout else RuntimeError)):
+                    run.native()
+                self.assertEqual(receipt.read_bytes(), b"retained")
+                self.assertIn(str(bundle), log.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
