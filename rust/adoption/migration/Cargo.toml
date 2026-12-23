@@ -6,6 +6,7 @@ publish = false
 
 [dependencies]
 lasso-state = { path = "../../state" }
+lasso-native = { path = "../../core" }
 anyhow = "1"
 serde_json = "1"
 sha2 = "0.10"
