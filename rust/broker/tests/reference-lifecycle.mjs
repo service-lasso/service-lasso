@@ -37,8 +37,9 @@ try {
     if(ready)break;if(child.exitCode!==null)throw new Error('reference Broker exited: '+stderr.replaceAll(token,'[token]').replaceAll(signing,'[signing]').replaceAll(env.SECRETSBROKER_MASTER_KEY,'[master]'));await new Promise(resolve=>setTimeout(resolve,40));
   }
   assert.ok(ready,'reference Broker readiness');
-  function lease(operations=['resolve','create','rotate'],refs=[fullRef],expires=Date.now()+120000){
-    const args=['admin','launch-lease','issue','--service-id',service,'--workspace-id',workspace,'--jti',randomUUID(),'--issued-at',new Date(Math.min(Date.now()-1000,expires-60000)).toISOString(),'--expires-at',new Date(expires).toISOString(),'--allowed-namespace',namespace,'--transport-binding-kind',kind,'--transport-binding-subject',subject];
+  function lease(operations=['resolve','create','rotate'],refs=[fullRef],expires=Date.now()+120000,namespaces=[namespace]){
+    const args=['admin','launch-lease','issue','--service-id',service,'--workspace-id',workspace,'--jti',randomUUID(),'--issued-at',new Date(Math.min(Date.now()-1000,expires-60000)).toISOString(),'--expires-at',new Date(expires).toISOString(),'--transport-binding-kind',kind,'--transport-binding-subject',subject];
+    for(const allowedNamespace of namespaces)args.push('--allowed-namespace',allowedNamespace);
     for(const operation of operations)args.push('--operation',operation);
     for(const ref of refs)args.push('--allowed-ref',ref);
     const output=JSON.parse(execFileSync(broker,args,{env,cwd:root,timeout:10000,encoding:'utf8',maxBuffer:65536}));assert.equal(output.outcome,'ready');return output.lease;
@@ -59,7 +60,8 @@ try {
   const auto='sample.AUTO',optional='sample.OPTIONAL';
   const manifest={id:service,broker:{imports:[{namespace,ref:auto,as:'TOKEN',required:true},{namespace,ref:optional,as:'OPTIONAL',required:false}],accessPolicy:{serviceId:service,workspace,grants:[{namespace,refs:[auto,optional],operations:['resolve','create'],purpose:'disposable materialization proof'}]},writeback:{allowedNamespaces:[namespace],allowedOperations:['create'],allowedRefs:[auto],allowOverwrite:false,generatedSecrets:[{ref:auto,source:'broker:generate',required:true}]},exports:[{namespace,ref:auto,source:'broker:generate',required:true}]}};
   function materialize(count,selectedManifest=manifest,denied=false){
-    const leases=Array.from({length:count},()=>lease(['resolve','create'],selectedManifest.broker.imports.map(i=>i.namespace+'/'+i.ref)));
+    const entries=[...selectedManifest.broker.imports,...selectedManifest.broker.exports];
+    const leases=Array.from({length:count},()=>lease(['resolve','create'],[...new Set(entries.map(i=>i.namespace+'/'+i.ref))],Date.now()+120000,[...new Set(entries.map(i=>i.namespace))]));
     const input={target,token,lease:{},service,workspace,namespace,reference:auto,expected:'',requestId:randomUUID(),action:'materialize',leases,manifest:selectedManifest};
     const response=spawnSync(native,[],{input:JSON.stringify(input),env:{...Object.fromEntries(['SystemRoot','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:''},cwd:root,encoding:'utf8',timeout:10000,maxBuffer:65536});
     assert.equal(response.status,denied?1:0,response.stderr);if(denied){assert.match(response.stderr,/^Denied/);return;}const result=JSON.parse(response.stdout);assert.equal(result.materialized,true);assert.ok(result.length>=32);assert.equal(result.optionalAbsent,true);assert.equal(result.leasesUsed,count);return result.digest;
@@ -69,6 +71,13 @@ try {
   blocked.broker.imports[0].ref='sample.BLOCKED';blocked.broker.writeback.allowedRefs=['sample.BLOCKED'];blocked.broker.writeback.generatedSecrets[0].ref='sample.BLOCKED';blocked.broker.exports[0].ref='sample.BLOCKED';blocked.broker.accessPolicy.grants[0].refs=['sample.BLOCKED',optional];
   materialize(1,blocked,true);
   assert.deepEqual(invoke('resolve','',lease(['resolve'],[namespace+'/sample.BLOCKED']),false,'sample.BLOCKED'),{resolved:false,outcome:'missing_ref'});
+
+  const cross=structuredClone(manifest),otherNamespace=namespace+'/unavailable',leaf='sample.COLLISION';
+  cross.broker.imports=[{namespace:otherNamespace,ref:leaf,as:'TOKEN',required:true}];
+  cross.broker.writeback.allowedRefs=[leaf];cross.broker.writeback.generatedSecrets[0].ref=leaf;cross.broker.exports[0].ref=leaf;
+  cross.broker.accessPolicy.grants=[{namespace:otherNamespace,refs:[leaf],operations:['resolve'],purpose:'missing external input'},{namespace,refs:[leaf],operations:['resolve','create'],purpose:'separate local producer'}];
+  materialize(3,cross,true);
+  assert.deepEqual(invoke('resolve','',lease(['resolve'],[namespace+'/'+leaf]),false,leaf),{resolved:false,outcome:'missing_ref'},'a different namespace producer must remain untouched');
 
   const first=randomBytes(32).toString('base64url');
   assert.deepEqual(invoke('create',first,lease(['resolve']),true),{denied:true});
@@ -81,7 +90,7 @@ try {
   assert.deepEqual(invoke('resolve',second),{resolved:true,matches:true});
   const stored=await readFile(env.SECRETSBROKER_STORE_PATH,'utf8');for(const secret of [first,second])assert.ok(!stored.includes(secret),'encrypted reference store');
   child.kill('SIGTERM');await bounded(exited,8000,'reference Broker teardown');closed=true;
-  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','broker-generation','cold-materialization','warm-no-overwrite','optional-import','required-input-denial-before-generation','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
+  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','broker-generation','cold-materialization','warm-no-overwrite','optional-import','required-input-denial-before-generation','cross-namespace-denial-before-generation','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
 }finally{
   if(child&&!closed){child.kill('SIGTERM');await bounded(exited,8000,`reference teardown unconfirmed; retained ${root}`)}
   if(!child||child.exitCode!==null||child.signalCode!==null)await rm(root,{recursive:true,force:true});

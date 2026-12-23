@@ -74,9 +74,13 @@ impl Client {
                 Some(Decision::Unavailable { outcome, .. })
                     if matches!(outcome.as_str(), "missing" | "missing_ref")
                         && policy.writeback.as_ref().is_some_and(|w| {
-                            w.generated_secrets
-                                .iter()
-                                .any(|g| g.reference == import.reference)
+                            w.generated_secrets.iter().any(|g| {
+                                g.reference == import.reference
+                                    && policy.exports.iter().any(|e| {
+                                        e.reference == g.reference
+                                            && e.namespace == import.namespace
+                                    })
+                            })
                         }) => {}
                 _ => return Err(Error::Denied),
             }
