@@ -195,8 +195,10 @@ impl Policy {
         let mut namespaces = BTreeSet::new();
         let mut operations = BTreeSet::new();
         let mut aliases = BTreeSet::new();
+        let mut import_refs = BTreeSet::new();
         for import in &d.imports {
-            if !reference(&import.namespace)
+            if !import_refs.insert(import.reference.clone())
+                || !reference(&import.namespace)
                 || !reference(&import.reference)
                 || !allowed(&import.namespace, &import.reference, "resolve")
                 || import.alias.as_deref().is_some_and(|a| {
@@ -279,6 +281,18 @@ impl Policy {
                 }
             }
         } else if !d.exports.is_empty() {
+            return fail();
+        }
+        if refs.len() > 128
+            || namespaces.len() > 128
+            || d.exports.iter().any(|e| {
+                d.writeback.as_ref().is_none_or(|w| {
+                    !w.generated_secrets
+                        .iter()
+                        .any(|g| g.reference == e.reference)
+                })
+            })
+        {
             return fail();
         }
         Ok(Some(Self {

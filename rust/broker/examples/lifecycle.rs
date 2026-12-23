@@ -3,8 +3,11 @@ use lasso_broker::{
     Auth, Client, Decision, Identity, Options, ProvisionRequest, ResolveRequest, WritePolicy,
     WritebackRequest, resolve,
 };
+use lasso_broker::{IssuedLease, LeaseIssuer, policy::Policy};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::VecDeque;
 use std::{
     io::{self, Read},
     time::Duration,
@@ -22,6 +25,26 @@ struct Input {
     expected: String,
     request_id: String,
     action: String,
+    #[serde(default)]
+    leases: Vec<Value>,
+    manifest: Option<Value>,
+}
+struct Issuer {
+    leases: VecDeque<Value>,
+    sequence: u64,
+}
+impl LeaseIssuer for Issuer {
+    fn issue(&mut self, _: &Policy) -> Result<IssuedLease, lasso_broker::Error> {
+        self.sequence += 1;
+        Ok(IssuedLease {
+            lease: self
+                .leases
+                .pop_front()
+                .ok_or(lasso_broker::Error::InvalidConfiguration)?,
+            request_id: format!("materialize-{}", self.sequence),
+            expires_at: "2099-01-01T00:00:00Z".into(),
+        })
+    }
 }
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
@@ -56,7 +79,22 @@ async fn run() -> Result<(), String> {
     .map_err(|e| format!("{e:?}"))?;
     let client = Client::new(target, Auth::TokenHeader, &i.token, Duration::from_secs(3))
         .map_err(|e| format!("{e:?}"))?;
-    let result = if i.action == "resolve" {
+    let result = if i.action == "materialize" {
+        let policy = Policy::parse(&i.manifest.ok_or("manifest")?, &i.workspace)
+            .map_err(|e| format!("{e:?}"))?
+            .ok_or("policy")?;
+        let mut issuer = Issuer {
+            leases: i.leases.into(),
+            sequence: 0,
+        };
+        let values = client
+            .materialize(&policy, &mut issuer)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let aliases = values.aliases(&policy);
+        let token = aliases.get("TOKEN").ok_or("required import")?;
+        json!({"materialized":true,"length":token.len(),"digest":format!("{:x}",Sha256::digest(token.as_bytes())),"optionalAbsent":!aliases.contains_key("OPTIONAL"),"leasesUsed":issuer.sequence})
+    } else if i.action == "resolve" {
         let rows = client
             .resolve(&ResolveRequest {
                 request_id: i.request_id,

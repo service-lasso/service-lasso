@@ -56,6 +56,20 @@ try {
   assert.deepEqual(invoke('resolve','',lease(['resolve'],[fullRef],Date.now()-1000),true),{denied:true});
   assert.deepEqual(invoke('generate','',lease(['create'],[namespace+'/sample.GENERATED']),false,'sample.GENERATED'),{generated:true});
   assert.deepEqual(invoke('resolve','',lease(['resolve'],[namespace+'/sample.GENERATED']),false,'sample.GENERATED'),{resolved:true,matches:false});
+  const auto='sample.AUTO',optional='sample.OPTIONAL';
+  const manifest={id:service,broker:{imports:[{namespace,ref:auto,as:'TOKEN',required:true},{namespace,ref:optional,as:'OPTIONAL',required:false}],accessPolicy:{serviceId:service,workspace,grants:[{namespace,refs:[auto,optional],operations:['resolve','create'],purpose:'disposable materialization proof'}]},writeback:{allowedNamespaces:[namespace],allowedOperations:['create'],allowedRefs:[auto],allowOverwrite:false,generatedSecrets:[{ref:auto,source:'broker:generate',required:true}]},exports:[{namespace,ref:auto,source:'broker:generate',required:true}]}};
+  function materialize(count,selectedManifest=manifest,denied=false){
+    const leases=Array.from({length:count},()=>lease(['resolve','create'],selectedManifest.broker.imports.map(i=>i.namespace+'/'+i.ref)));
+    const input={target,token,lease:{},service,workspace,namespace,reference:auto,expected:'',requestId:randomUUID(),action:'materialize',leases,manifest:selectedManifest};
+    const response=spawnSync(native,[],{input:JSON.stringify(input),env:{...Object.fromEntries(['SystemRoot','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:''},cwd:root,encoding:'utf8',timeout:10000,maxBuffer:65536});
+    assert.equal(response.status,denied?1:0,response.stderr);if(denied){assert.match(response.stderr,/^Denied/);return;}const result=JSON.parse(response.stdout);assert.equal(result.materialized,true);assert.ok(result.length>=32);assert.equal(result.optionalAbsent,true);assert.equal(result.leasesUsed,count);return result.digest;
+  }
+  assert.equal(materialize(3),materialize(1),'warm launch preserves the generated producer');
+  const blocked=structuredClone(manifest);blocked.broker.imports[1].required=true;
+  blocked.broker.imports[0].ref='sample.BLOCKED';blocked.broker.writeback.allowedRefs=['sample.BLOCKED'];blocked.broker.writeback.generatedSecrets[0].ref='sample.BLOCKED';blocked.broker.exports[0].ref='sample.BLOCKED';blocked.broker.accessPolicy.grants[0].refs=['sample.BLOCKED',optional];
+  materialize(1,blocked,true);
+  assert.deepEqual(invoke('resolve','',lease(['resolve'],[namespace+'/sample.BLOCKED']),false,'sample.BLOCKED'),{resolved:false,outcome:'missing_ref'});
+
   const first=randomBytes(32).toString('base64url');
   assert.deepEqual(invoke('create',first,lease(['resolve']),true),{denied:true});
   assert.deepEqual(invoke('create',first),{written:true});
@@ -67,7 +81,7 @@ try {
   assert.deepEqual(invoke('resolve',second),{resolved:true,matches:true});
   const stored=await readFile(env.SECRETSBROKER_STORE_PATH,'utf8');for(const secret of [first,second])assert.ok(!stored.includes(secret),'encrypted reference store');
   child.kill('SIGTERM');await bounded(exited,8000,'reference Broker teardown');closed=true;
-  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','broker-generation','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
+  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','broker-generation','cold-materialization','warm-no-overwrite','optional-import','required-input-denial-before-generation','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
 }finally{
   if(child&&!closed){child.kill('SIGTERM');await bounded(exited,8000,`reference teardown unconfirmed; retained ${root}`)}
   if(!child||child.exitCode!==null||child.signalCode!==null)await rm(root,{recursive:true,force:true});

@@ -1,5 +1,7 @@
 //! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
 mod lifecycle;
+mod materialize;
+pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
 pub mod policy;
 use http_body_util::{BodyExt, Full};
 use hyper::{Request, body::Bytes, client::conn::http1, header::HeaderValue};

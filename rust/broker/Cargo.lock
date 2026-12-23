@@ -286,6 +286,7 @@ dependencies = [
  "lasso-state",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "tokio",
 ]
