@@ -6,6 +6,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
+import {ownedLifecycle} from './admin-lifecycle.mjs';
 import {browserTrial} from './admin-browser.mjs';
 import {runSetupAcceptance} from './setup.mjs';
 
@@ -35,22 +36,32 @@ try{
   const {startServiceAdminServer}=await import(pathToFileURL(proxy));
   const distDir=join(root,'dist');
   evidence.html=await digest(join(distDir,'index.html'));
-  trial=browserTrial({chromium,startServiceAdminServer,distDir});
-  stage='enrollment';
-  const run=async args=>{
-    stage='browser';
-    await trial.exercise(args);
+  const journey=async populated=>{
+    trial=browserTrial({chromium,startServiceAdminServer,distDir});
     stage='enrollment';
+    let epoch;
+    const run=async args=>{
+      if(populated){
+        stage='owned-lifecycle';
+        epoch=await ownedLifecycle(args,epoch);
+      }
+      stage='browser';
+      await trial.exercise(args);
+      stage='enrollment';
+    };
+    const setup=await runSetupAcceptance(bin,{onInitialized:run,onRestart:run});
+    if(!setup.ok&&stage==="enrollment"){
+      const failure=setup.failures?.[0];
+      if(["initialization","pinned-broker-acquisition","fresh-workspace-custody","fresh-http-readiness",
+        "protected-broker-producer","genuine-private-probe-enrollment","broker-unavailability-and-restart"].includes(failure))
+        stage=failure;
+    }
+    assert.ok(setup.ok&&setup.hooks.initialized&&setup.hooks.restart);
+    return trial.receipt();
   };
-  const setup=await runSetupAcceptance(bin,{onInitialized:run,onRestart:run});
-  if(!setup.ok&&stage==="enrollment"){
-    const failure=setup.failures?.[0];
-    if(["initialization","pinned-broker-acquisition","fresh-workspace-custody","fresh-http-readiness",
-      "protected-broker-producer","genuine-private-probe-enrollment","broker-unavailability-and-restart"].includes(failure))
-      stage=failure;
-  }
-  assert.ok(setup.ok&&setup.hooks.initialized&&setup.hooks.restart);
-  Object.assign(evidence,trial.receipt());
+  Object.assign(evidence,await journey(false));
+  evidence.populated=await journey(true);
+  assert.ok(evidence.populated.complete,'populated dashboard incomplete');
   assert.equal(await digest(proxy),evidence.proxy);
   assert.equal(await digest(join(distDir,'index.html')),evidence.html);
   stage='cleanup';

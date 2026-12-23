@@ -1,0 +1,34 @@
+// Only the generated demo workspace passed by runSetupAcceptance is eligible.
+import assert from 'node:assert/strict';
+
+export async function ownedLifecycle({api,admin}, priorEpoch){
+  const origin=new URL(api);
+  assert.equal(origin.protocol,'http:');
+  assert.equal(origin.hostname,'127.0.0.1');
+  const call=async(path,method='GET')=>{
+    const r=await fetch(new URL(path,origin),{
+      method,signal:AbortSignal.timeout(10000),redirect:'error',
+      headers:{authorization:'Bearer '+admin,'content-type':'application/json'},
+      body:method==='POST'?JSON.stringify({confirm:true}):undefined
+    });
+    return {status:r.status,body:await r.json()};
+  };
+  if(priorEpoch===undefined){
+    assert.equal((await call('/api/metrics')).status,503);
+    for(const action of ['start','stop']){
+      const result=await call('/api/services/demo/'+action,'POST');
+      assert.equal(result.status,200,action);
+    }
+  }
+  const metrics=await call('/api/metrics');
+  assert.equal(metrics.status,200);
+  assert.equal(metrics.body.services.length,1);
+  const row=metrics.body.services[0];
+  const epoch=row.provenance.epoch;
+  assert.ok(typeof epoch==='string'&&epoch.length>0&&epoch.length<=128);
+  if(priorEpoch!==undefined)assert.ok(epoch===priorEpoch,'metrics epoch changed');
+  assert.equal(row.process.launchCount,1);
+  assert.equal(row.process.stopCount,1);
+  assert.equal(row.process.running,false);
+  return epoch;
+}

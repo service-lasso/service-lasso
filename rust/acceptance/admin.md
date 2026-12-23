@@ -19,3 +19,8 @@ This selects the named build's runtime and UI, records file digests and
 requires the login, wrong-token, observer denial, restart and logout
 journeys. It reports each incomplete dashboard request and always returns
 qualified=false. Asset download alone cannot satisfy an installed test.
+
+Each invocation also starts an independent disposable workspace and requires
+a real demo launch and stop. It checks the metrics epoch and cumulative
+counts before and after restart, then repeats the browser checks on both
+launches. The populated result cannot conceal any fresh-workspace gaps.
