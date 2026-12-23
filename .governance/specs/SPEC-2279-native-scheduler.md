@@ -10,7 +10,9 @@ names and calendar extensions, with an embedded IANA timezone database.
 Reject malformed fields, unknown zones, seconds/year fields and macros explicitly.
 The reviewed parser is `croner`; the timezone implementation is `chrono-tz`.
 Day-of-month/day-of-week follow the parser's default Vixie OR semantics.
-Bound expression length, calendar search and retained occurrences. Scheduling
+Bound expressions to 128 bytes, each next-occurrence search to eight calendar
+years and 2,881 wall candidates, and retained occurrences to existing limits.
+Dates outside the reviewed parser year range fail visibly. Scheduling
 uses caller-supplied UTC milliseconds; it never consults host local time.
 
 Each admitted slot is a valid absolute UTC occurrence. For a nonexistent local

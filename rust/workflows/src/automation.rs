@@ -18,6 +18,17 @@ fn io<T>(r: std::io::Result<T>) -> Result<T> {
 pub trait ActionExecutor {
     fn authorize(&mut self, service: &Value, action_id: &str, parameters: &Value) -> Result<()>;
     fn execute(&mut self, service: &Value, action_id: &str, parameters: &Value) -> Result<()>;
+    /// False unless the executor can prove no ambiguous effect occurred and
+    /// repetition is safe. Manifest opt-in is independently required.
+    fn retry_safe_failure(
+        &mut self,
+        _service: &Value,
+        _action_id: &str,
+        _parameters: &Value,
+        _failure: &crate::PlanError,
+    ) -> bool {
+        false
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -29,49 +40,76 @@ pub enum Status {
     Cancelled,
     Skipped,
 }
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConcurrencyPolicy {
+    SkipIfRunning,
+    AllowParallel,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum FailurePolicy {
+    Record,
+    Retry,
+    DisableSchedule,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Policy {
+    pub concurrency_policy: ConcurrencyPolicy,
+    pub failure_policy: FailurePolicy,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum Schedule {
     Once,
     Interval {
         every_ms: u64,
     },
-    /// Supported reference cron subset: `* * * * *` or `*/N * * * *`, UTC only.
+    /// Five-field calendar cron with an explicit embedded IANA timezone.
     Cron {
         expression: String,
         timezone: String,
     },
 }
 impl Schedule {
-    fn interval(&self) -> Result<Option<u64>> {
+    fn validate(&self) -> Result<()> {
         match self {
-            Self::Once => Ok(None),
-            Self::Interval { every_ms } if *every_ms > 0 => Ok(Some(*every_ms)),
+            Self::Once => Ok(()),
+            Self::Interval { every_ms } if *every_ms > 0 => Ok(()),
             Self::Cron {
                 expression,
                 timezone,
-            } if timezone == "UTC" => {
-                let parts: Vec<_> = expression.split_whitespace().collect();
-                if parts.len() == 5 && parts[1..] == ["*", "*", "*", "*"] {
-                    let n = if parts[0] == "*" {
-                        Some(1)
-                    } else {
-                        parts[0]
-                            .strip_prefix("*/")
-                            .and_then(|s| s.parse::<u64>().ok())
-                    };
-                    if let Some(n) = n.filter(|n| *n > 0 && *n <= 60 && 60 % n == 0) {
-                        return Ok(Some(n * 60_000));
-                    }
-                }
-                Err(error(
-                    "unsupported_schedule",
-                    "supported UTC cron: * or */N minutes, N divides 60",
-                ))
-            }
-            _ => Err(error(
+            } => crate::calendar::validate(expression, timezone),
+            _ => Err(error("unsupported_schedule", "invalid interval")),
+        }
+    }
+    pub fn validate_due(&self, due_at_ms: u64) -> Result<()> {
+        self.validate()?;
+        if let Self::Cron {
+            expression,
+            timezone,
+        } = self
+            && !crate::calendar::matches(expression, timezone, due_at_ms)?
+        {
+            return Err(error(
                 "unsupported_schedule",
-                "invalid interval or unsupported timezone",
-            )),
+                "first due time is not a calendar occurrence",
+            ));
+        }
+        Ok(())
+    }
+    pub fn next_after(&self, after_ms: u64) -> Result<Option<u64>> {
+        self.validate()?;
+        match self {
+            Self::Once => Ok(None),
+            Self::Interval { every_ms } => after_ms
+                .checked_add(*every_ms)
+                .map(Some)
+                .ok_or_else(|| error("schedule_overflow", "interval overflow")),
+            Self::Cron {
+                expression,
+                timezone,
+            } => crate::calendar::next(expression, timezone, after_ms).map(Some),
         }
     }
 }
@@ -82,6 +120,10 @@ pub struct Task {
     pub requires: Vec<usize>,
     pub status: Status,
     pub error: Option<String>,
+    #[serde(default)]
+    pub attempts: u8,
+    #[serde(default)]
+    pub retry_at_ms: Option<u64>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Run {
@@ -92,6 +134,8 @@ pub struct Run {
     pub parameters: Value,
     pub due_at_ms: u64,
     pub schedule: Schedule,
+    #[serde(default)]
+    pub policy: Option<Policy>,
     pub status: Status,
     pub tasks: Vec<Task>,
     pub error: Option<String>,
@@ -106,6 +150,10 @@ struct Ledger {
     runs: Vec<Run>,
     #[serde(default)]
     cancelled_families: Vec<String>,
+    #[serde(default)]
+    disabled_families: Vec<String>,
+    #[serde(default)]
+    last_run: Option<String>,
 }
 fn physical(path: &Path) -> Result<()> {
     for ancestor in path.ancestors() {
@@ -193,7 +241,24 @@ fn validate(ledger: &Ledger) -> Result<()> {
                 "duplicate or invalid ledger identity",
             ));
         }
-        run.schedule.interval()?;
+        run.schedule.validate_due(run.due_at_ms)?;
+        for task in &run.tasks {
+            if task.attempts > 3
+                || task.retry_at_ms.is_some_and(|due| {
+                    task.status != Status::Pending
+                        || task.attempts == 0
+                        || task.attempts >= 3
+                        || !run
+                            .policy
+                            .is_some_and(|p| p.failure_policy == FailurePolicy::Retry)
+                        || run.service["manifest"]["actions"][&task.action_id]["retrySafe"] != true
+                        || due < run.due_at_ms
+                })
+            {
+                return Err(error("workflow_storage", "invalid retry state"));
+            }
+        }
+
         let plan = plan_action(&run.service, &run.action_id, &run.parameters)?;
         let mut tasks = Vec::new();
         flatten(&plan, &[], &mut tasks);
@@ -224,6 +289,8 @@ fn flatten(plan: &PlannedAction, guards: &[usize], tasks: &mut Vec<Task>) {
             requires: guards.to_vec(),
             status: Status::Pending,
             error: None,
+            attempts: 0,
+            retry_at_ms: None,
         });
     } else {
         let mut prior = Vec::new();
@@ -289,6 +356,8 @@ impl Engine {
                 version: 1,
                 runs: Vec::new(),
                 cancelled_families: Vec::new(),
+                disabled_families: Vec::new(),
+                last_run: None,
             }
         };
         validate(&ledger)?;
@@ -313,6 +382,9 @@ impl Engine {
             }
         }
         if changed {
+            for index in 0..engine.ledger.runs.len() {
+                engine.apply_failure_policy(index);
+            }
             engine.save()?;
         }
         Ok(engine)
@@ -362,6 +434,42 @@ impl Engine {
         due_at_ms: u64,
         schedule: Schedule,
     ) -> Result<String> {
+        self.submit_internal(
+            key, service, action_id, parameters, due_at_ms, schedule, None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn submit_with_policy(
+        &mut self,
+        key: &str,
+        service: &Value,
+        action_id: &str,
+        parameters: &Value,
+        due_at_ms: u64,
+        schedule: Schedule,
+        policy: Policy,
+    ) -> Result<String> {
+        self.submit_internal(
+            key,
+            service,
+            action_id,
+            parameters,
+            due_at_ms,
+            schedule,
+            Some(policy),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn submit_internal(
+        &mut self,
+        key: &str,
+        service: &Value,
+        action_id: &str,
+        parameters: &Value,
+        due_at_ms: u64,
+        schedule: Schedule,
+        policy: Option<Policy>,
+    ) -> Result<String> {
         if self.poisoned {
             return Err(error(
                 "workflow_storage",
@@ -374,16 +482,13 @@ impl Engine {
         if serde_json::to_vec(service).map_or(true, |b| b.len() > 262144) {
             return Err(error("workflow_limit", "service record too large"));
         }
-        let interval = schedule.interval()?;
-        if matches!(schedule, Schedule::Cron { .. }) && !due_at_ms.is_multiple_of(interval.unwrap())
-        {
-            return Err(error(
-                "unsupported_schedule",
-                "cron due time must align to UTC slot",
-            ));
-        }
-        let fingerprint =
-            serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule)).unwrap();
+        schedule.validate_due(due_at_ms)?;
+        let fingerprint = if let Some(policy) = policy {
+            serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule, policy))
+                .unwrap()
+        } else {
+            serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule)).unwrap()
+        };
         if let Some(run) = self.ledger.runs.iter().find(|r| r.key == key) {
             return if run.fingerprint == fingerprint {
                 Ok(run.id.clone())
@@ -410,6 +515,7 @@ impl Engine {
             parameters: parameters.clone(),
             due_at_ms,
             schedule,
+            policy,
             status: Status::Pending,
             tasks,
             error: None,
@@ -457,10 +563,37 @@ impl Engine {
                 "reopen after failed ledger write",
             ));
         }
-        self.schedule_next()?;
-        let Some(index) = self.ledger.runs.iter().position(|r| {
-            r.due_at_ms <= now_ms && matches!(r.status, Status::Pending | Status::Running)
-        }) else {
+        self.schedule_next(now_ms)?;
+        self.skip_overlapping(now_ms)?;
+        let ready = |r: &Run| {
+            r.due_at_ms <= now_ms
+                && matches!(r.status, Status::Pending | Status::Running)
+                && r.tasks
+                    .iter()
+                    .find(|t| t.status == Status::Pending)
+                    .is_some_and(|t| {
+                        t.retry_at_ms.is_none_or(|due| due <= now_ms)
+                            && t.requires.iter().all(|i| {
+                                !matches!(r.tasks[*i].status, Status::Pending | Status::Running)
+                            })
+                    })
+        };
+        let legacy = self
+            .ledger
+            .runs
+            .iter()
+            .position(|r| r.policy.is_none() && ready(r));
+        let last = self
+            .ledger
+            .last_run
+            .as_ref()
+            .and_then(|id| self.ledger.runs.iter().position(|r| &r.id == id));
+        let selected = legacy.or_else(|| {
+            (0..self.ledger.runs.len())
+                .map(|offset| (last.map_or(0, |i| i + 1) + offset) % self.ledger.runs.len())
+                .find(|i| ready(&self.ledger.runs[*i]))
+        });
+        let Some(index) = selected else {
             return Ok(None);
         };
         let run = &self.ledger.runs[index];
@@ -477,6 +610,7 @@ impl Engine {
         if let Err(e) = authorize(&plan, &run.service, executor) {
             self.ledger.runs[index].status = Status::Failed;
             self.ledger.runs[index].error = Some(bounded_code(&e.code));
+            self.apply_failure_policy(index);
             self.save()?;
             return Ok(Some(self.ledger.runs[index].id.clone()));
         }
@@ -493,6 +627,7 @@ impl Engine {
         }
         let next = run.tasks.iter().position(|t| {
             t.status == Status::Pending
+                && t.retry_at_ms.is_none_or(|due| due <= now_ms)
                 && t.requires
                     .iter()
                     .all(|i| run.tasks[*i].status == Status::Succeeded)
@@ -500,6 +635,11 @@ impl Engine {
         if let Some(task) = next {
             run.status = Status::Running;
             run.tasks[task].status = Status::Running;
+            run.tasks[task].attempts = run.tasks[task]
+                .attempts
+                .checked_add(1)
+                .ok_or_else(|| error("workflow_storage", "attempt counter exhausted"))?;
+            run.tasks[task].retry_at_ms = None;
             self.save()?; // durable claim MUST precede effect
             self.poisoned = true; // an unwinding executor requires reopen/reconciliation
             let run = &self.ledger.runs[index];
@@ -508,13 +648,33 @@ impl Engine {
                 &run.tasks[task].action_id,
                 &run.tasks[task].parameters,
             );
+            let retry = result.as_ref().err().is_some_and(|e| {
+                run.policy
+                    .is_some_and(|p| p.failure_policy == FailurePolicy::Retry)
+                    && run.tasks[task].attempts < 3
+                    && run.service["manifest"]["actions"][&run.tasks[task].action_id]["retrySafe"]
+                        == true
+                    && executor.retry_safe_failure(
+                        &run.service,
+                        &run.tasks[task].action_id,
+                        &run.tasks[task].parameters,
+                        e,
+                    )
+            });
             self.poisoned = false;
             let task = &mut self.ledger.runs[index].tasks[task];
             match result {
-                Ok(()) => task.status = Status::Succeeded,
+                Ok(()) => {
+                    task.status = Status::Succeeded;
+                    task.error = None;
+                }
                 Err(e) => {
                     task.status = Status::Failed;
                     task.error = Some(bounded_code(&e.code));
+                    if retry && let Some(due) = now_ms.checked_add(60_000) {
+                        task.status = Status::Pending;
+                        task.retry_at_ms = Some(due);
+                    }
                 }
             }
         }
@@ -526,24 +686,102 @@ impl Engine {
                 Status::Succeeded
             };
         }
-        self.save()?;
+        self.apply_failure_policy(index);
         let id = self.ledger.runs[index].id.clone();
-        self.schedule_next()?;
+        self.ledger.last_run = Some(id.clone());
+        self.save()?;
+        self.schedule_next(now_ms)?;
         Ok(Some(id))
     }
-    fn schedule_next(&mut self) -> Result<()> {
+    fn apply_failure_policy(&mut self, index: usize) {
+        let run = &self.ledger.runs[index];
+        if run.status != Status::Failed
+            || !run
+                .policy
+                .is_some_and(|p| p.failure_policy == FailurePolicy::DisableSchedule)
+        {
+            return;
+        }
+        let origin = run.origin.clone();
+        if !self.ledger.disabled_families.contains(&origin) {
+            self.ledger.disabled_families.push(origin.clone());
+        }
+        self.ledger.runs[index].schedule_error = Some("schedule_disabled".into());
+        for (other, run) in self.ledger.runs.iter_mut().enumerate() {
+            if other != index
+                && run.origin == origin
+                && matches!(run.status, Status::Pending | Status::Running)
+            {
+                run.status = Status::Skipped;
+                run.error = Some("schedule_disabled".into());
+                for task in &mut run.tasks {
+                    if task.status == Status::Pending {
+                        task.status = Status::Skipped;
+                    }
+                }
+            }
+        }
+    }
+    fn skip_overlapping(&mut self, now_ms: u64) -> Result<()> {
+        let mut changed = false;
+        for index in 0..self.ledger.runs.len() {
+            let run = &self.ledger.runs[index];
+            if run.status != Status::Pending
+                || run.due_at_ms > now_ms
+                || !run
+                    .policy
+                    .is_some_and(|p| p.concurrency_policy == ConcurrencyPolicy::SkipIfRunning)
+            {
+                continue;
+            }
+            if self.ledger.runs.iter().any(|other| {
+                other.status == Status::Running
+                    && other.service["manifest"]["id"] == run.service["manifest"]["id"]
+                    && other.action_id == run.action_id
+            }) {
+                let run = &mut self.ledger.runs[index];
+                run.status = Status::Skipped;
+                run.error = Some("action_already_running".into());
+                for task in &mut run.tasks {
+                    task.status = Status::Skipped;
+                }
+                changed = true;
+            }
+        }
+        if changed {
+            self.save()?;
+        }
+        Ok(())
+    }
+    fn schedule_next(&mut self, now_ms: u64) -> Result<()> {
         let mut next = Vec::new();
         let mut blocked = Vec::new();
         for (index, run) in self.ledger.runs.iter().enumerate() {
-            if self.ledger.cancelled_families.contains(&run.origin) {
+            if self.ledger.cancelled_families.contains(&run.origin)
+                || self.ledger.disabled_families.contains(&run.origin)
+            {
                 continue;
             }
-            if matches!(run.status, Status::Succeeded | Status::Failed)
-                && let Some(interval) = run.schedule.interval()?
+            if (run.policy.is_some() && run.due_at_ms <= now_ms)
+                || matches!(
+                    run.status,
+                    Status::Succeeded | Status::Failed | Status::Skipped
+                )
             {
-                let Some(due) = run.due_at_ms.checked_add(interval) else {
-                    blocked.push((index, "schedule_overflow"));
-                    continue;
+                let due = match run.schedule.next_after(run.due_at_ms) {
+                    Ok(Some(due)) => due,
+                    Ok(None) => continue,
+                    Err(e) => {
+                        blocked.push((
+                            index,
+                            if e.code == "schedule_overflow" {
+                                "schedule_overflow"
+                            } else {
+                                "schedule_exhausted"
+                            },
+                        ));
+                        continue;
+                    }
                 };
                 let key = format!("schedule:{}:{}", run.origin, due);
                 if !self.ledger.runs.iter().any(|r| r.key == key) {
@@ -561,6 +799,8 @@ impl Engine {
                     for task in &mut scheduled.tasks {
                         task.status = Status::Pending;
                         task.error = None;
+                        task.attempts = 0;
+                        task.retry_at_ms = None;
                     }
                     next.push(scheduled);
                     if admitted_bytes(&self.ledger, &next)? > MAX_BYTES {

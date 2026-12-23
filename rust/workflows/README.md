@@ -60,9 +60,10 @@ retention/migration rather than silently deleting idempotency history.
 - `submit(key, service, action_id, parameters, due_at_ms, Schedule)` binds the
   complete request to an idempotency key. Changed requests conflict. Due time and
   interval use caller-supplied UTC milliseconds; no wall clock or sleeping thread.
-- `Schedule::Once`, positive millisecond `Interval`, and UTC minute cron
-  `* * * * *` / `*/N * * * *` (N divides 60) are supported. Cron registration
-  requires an aligned first due slot. Other cron/timezone inputs are rejected.
+- `Schedule::Once`, positive millisecond `Interval`, and five-field calendar
+  `Cron` with an explicit embedded IANA timezone are supported. Cron registration
+  requires an actual first due occurrence. CAL-1 in SPEC-2279 supersedes the
+  original uniform UTC subset; see calendar and explicit policy semantics below.
 - `tick(now_ms, executor)` performs at most one leaf effect, with current
   authorization for every node, including workflow containers, on every tick.
   `ActionExecutor` belongs to the gateway: it must enforce permissions,
@@ -76,10 +77,11 @@ retention/migration rather than silently deleting idempotency history.
   Restart marks an interrupted claimed effect failed and does not replay it.
   This is at-most-once attempt semantics: effects interrupted before completion
   need explicit operator reconciliation. It does not claim exactly-once effects.
-- Recurrences queue one deterministic next slot after terminal completion.
-  A crash between terminal commit and enqueue is repaired at the next tick.
-  Catch-up is bounded to one effect per tick and occurrences never overlap.
-  Failure still advances an interval; no implicit retry of the failed effect.
+- Legacy `submit` recurrences queue a deterministic next slot after terminal
+  completion. A crash between terminal commit and enqueue is repaired at the next
+  tick. Legacy catch-up remains bounded to one effect per tick without overlap.
+  Its record behavior never implicitly retries failed effects. Opted-in native
+  policy submissions use the extended semantics below.
 
 The old `execute(plan)` remains an explicit denial: planning alone grants no
 capability. Gateway API wiring is separate #2251. No background scheduling runs
@@ -97,3 +99,40 @@ restart/deduplication/cancellation, policy denial/revocation, failure/always
 cleanup, OS lease release on process death, no replay of uncertain effects,
 corruption refusal and incomplete temporary-file recovery. It is native library
 proof, not gateway/client parity or live workspace acceptance.
+
+## Calendar and explicit native policies (#2279)
+
+`calendar::next` and `calendar::matches` use reviewed `croner` parsing and
+embedded `chrono-tz` IANA data, never host local time. Five fields support ranges,
+lists, steps, names and parser calendar extensions, with Vixie day-of-month/week
+OR behavior. Seconds/year fields, macros and unknown zones fail visibly. A next
+search is bounded to eight calendar years and 2,881 wall candidates; expressions
+are at most 128 bytes and parser year limits apply. Gaps are skipped. Repeated
+local wall times use the earlier UTC instant once, including after reopen.
+Irregular steps such as `*/7` follow actual calendar slots rather than a constant
+seven-minute interval. Existing Interval semantics remain unchanged.
+
+`submit_with_policy(..., Policy)` explicitly binds concurrency/failure policy to
+the request fingerprint. Historical `submit` fingerprints and absent policy
+remain compatible; no stored family is silently upgraded. `skip-if-running`
+records overlapping due slots for the same service/action as skipped.
+`allow-parallel` progresses active workflows fairly between ticks while keeping
+every native leaf call serialized under the one owner. It does not execute
+multiple native calls simultaneously. `record` advances after failure;
+`disable-schedule` persists family disable and skips queued successors.
+
+`retry` allows at most three attempts per task, one minute apart, only when both
+the action declares `retrySafe: true` and the executor's `retry_safe_failure`
+attests a definite safe failure. That trait method defaults to false. Claimed
+ambiguous/crashed effects and authorization failures never retry. Attempt count
+and retry deadline persist, successful siblings stay succeeded, and pending
+retries do not permit always-cleanup to run prematurely. Cancellation still
+cancels the whole queued family. These are native policy choices, since the
+TypeScript registry exposes failure policy without implementing those semantics.
+
+The native tests add actual isolated append effects across timezone/DST reopen,
+clock reversal, overlap, retry/exhaustion/opt-in denial, disable/cancel and abrupt
+process death with PATH empty. `tests/calendar.rs` provides direct calendar
+expectations; `tests/policies.rs` verifies effects and durable state. Gateway
+integration is sequenced after #2251 and remains required for complete #2279
+closure. Dagu execution and broader service-action/client parity are not implied.

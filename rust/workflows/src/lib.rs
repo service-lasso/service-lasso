@@ -349,3 +349,4 @@ pub fn execute(_plan: &PlannedAction) -> Result<()> {
 }
 
 pub mod automation;
+pub mod calendar;
