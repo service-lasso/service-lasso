@@ -57,6 +57,23 @@ impl BrokerRuntimeMetadataBinding {
     }
 }
 
+// Nonsecret root/owner equality only; enrollment authority is recorded separately.
+pub(crate) fn root_enrollment_commitment(workspace: &Workspace) -> Result<String> {
+    workspace.verify()?;
+    let mut identity = Sha256::new();
+    identity.update(b"service-lasso.broker-enrollment-root.v1");
+    identity.update(workspace.path.as_os_str().as_encoded_bytes());
+    io::hash_identity(&mut identity, &workspace.root.dir_metadata()?);
+    #[cfg(unix)]
+    identity.update(unsafe { libc::geteuid() }.to_le_bytes());
+    #[cfg(windows)]
+    identity.update(crate::windows::current_sid()?.as_bytes());
+    Ok(format!(
+        "broker-enrollment-root-v1:{:x}",
+        identity.finalize()
+    ))
+}
+
 pub(crate) fn inspect(workspace: &Workspace) -> Result<BrokerRuntimePresence> {
     Ok(inspect_bound(workspace)?.0)
 }
@@ -95,7 +112,7 @@ pub(crate) fn inspect_bound(
     };
     let mut identity = Sha256::new();
     identity.update(b"service-lasso.broker-runtime-binding.v1");
-    io::hash_identity(&mut identity, &workspace.root.dir_metadata()?);
+    identity.update(root_enrollment_commitment(workspace)?.as_bytes());
     io::hash_identity(&mut identity, &broker.dir_metadata()?);
     identity.update(&bytes);
     let parsed = json::parse(&bytes, 256 * 1024, 64);
@@ -323,6 +340,16 @@ mod tests {
             &serde_json::to_vec(&envelope).unwrap(),
         )
         .unwrap();
+    }
+    #[test]
+    fn fresh_root_commitment_is_stable_and_bound_to_root_owner() {
+        let (_tmp, w) = fixture();
+        let (_other, other) = fixture();
+        let commitment = root_enrollment_commitment(&w).unwrap();
+        assert_eq!(commitment, root_enrollment_commitment(&w).unwrap());
+        assert_ne!(commitment, root_enrollment_commitment(&other).unwrap());
+        assert!(commitment.starts_with("broker-enrollment-root-v1:"));
+        assert!(!commitment.contains(w.path.to_str().unwrap()));
     }
     #[test]
     fn fresh_and_existing_store_are_distinct_without_credentials() {

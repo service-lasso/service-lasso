@@ -26,7 +26,10 @@ or reachable readiness. A crate-private metadata-only equality witness binds cre
 workspace/Broker directory identities, and the pinned reference logical
 keyId/vaultId/rootActorId verified against the credential masterKey and fixed path.
 This witness never authorizes replacement-store adoption or proves decryption;
-explicit enrollment and a genuine private Broker probe remain required. Revalidate current protected store schema and
+explicit enrollment and a genuine private Broker probe remain required.
+A separate crate-private root/owner commitment is available before credentials
+exist, binding verified held root identity, exact admitted path and actual UID/SID.
+It grants no adoption authority and exposes no raw owner/path details. Revalidate current protected store schema and
 fixed path each time; legitimate atomic store replacement preserves the witness.
 HTTP #2300 owns that projection; no bootstrap mutation
 or credential generation is included here.
