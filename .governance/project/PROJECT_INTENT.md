@@ -8,6 +8,8 @@ Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable na
 
 Development #2251 binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
+Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Integration follows #2251; live adoption and release remain excluded.
+
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.
 
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
