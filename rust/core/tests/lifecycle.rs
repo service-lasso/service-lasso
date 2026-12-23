@@ -705,18 +705,29 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
         &s.services,
         id,
         json!({"executable":exe,"args":["sleep"],"setup":{"steps":{
-          "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
-          "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
-          "cycle":{"executable":exe,"depend_on":["cycle"]},
-          "wrong":{"executable":"other","args":["task-success"]},
-          "exit":{"executable":exe,"args":["exit"]},
-          "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
-          "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
-          "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
-        }}}),
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "script":{"executable":exe,"args":["worker.py"]},
+        "classpath":{"executable":exe,"args":["-cp","classes"]},
+        "directory":{"executable":exe,"args":["task-first"],"outputs":["data/result"]},
+        "cycle":{"executable":exe,"depend_on":["cycle"]},
+            "wrong":{"executable":"other","args":["task-success"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
+          }}}),
     );
     let mut rt = s.open().unwrap();
-    for bad in ["unknown", "cycle", "wrong", "path", "../finish"] {
+    for bad in [
+        "unknown",
+        "cycle",
+        "wrong",
+        "path",
+        "../finish",
+        "script",
+        "classpath",
+    ] {
         assert!(rt.setup_binding(id, bad).is_err(), "{bad}");
     }
     let cwd = s
@@ -731,7 +742,11 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     assert!(rt.apply_setup(revision, id, "finish", &hash).is_err());
     rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
     assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
-    for bad in ["exit", "missing", "timeout"] {
+    fs::create_dir(cwd.join("data/result")).unwrap();
+    fs::write(cwd.join("task-next"), "script").unwrap();
+    assert!(rt.setup_binding(id, "finish").is_err());
+    fs::remove_file(cwd.join("task-next")).unwrap();
+    for bad in ["exit", "missing", "timeout", "directory"] {
         let binding = rt.setup_binding(id, bad).unwrap();
         assert!(
             rt.apply_setup(rt.revision(), id, bad, &binding).is_err(),

@@ -49,6 +49,27 @@ fn visit(
     ordered.push(id.into());
     Ok(())
 }
+fn literal_arguments(spec: &LaunchSpec) -> Result<()> {
+    ensure!(spec.args.len() <= 32, "too many setup arguments");
+    for arg in &spec.args {
+        ensure!(
+            arg.len() <= 128
+                && arg
+                    .as_bytes()
+                    .first()
+                    .is_some_and(u8::is_ascii_alphanumeric)
+                && arg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
+            "setup argument requires file or interpreter binding"
+        );
+        match fs::symlink_metadata(spec.cwd.join(arg)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            _ => bail!("unbound setup input"),
+        }
+    }
+    Ok(())
+}
 fn outputs_present(cwd: &Path, outputs: &[String]) -> Result<bool> {
     let mut present = true;
     for path in outputs {
@@ -59,7 +80,7 @@ fn outputs_present(cwd: &Path, outputs: &[String]) -> Result<bool> {
             p.push(piece);
             match fs::symlink_metadata(&p) {
                 Ok(m) => {
-                    plain(&p, m.is_dir())?;
+                    plain(&p, pieces.peek().is_some())?;
                     ensure!(
                         m.is_dir() || pieces.peek().is_none(),
                         "invalid setup output ancestor"
@@ -162,6 +183,7 @@ impl Runtime {
                 startup_timeout_ms: 5000,
                 lease_path: Some(self.base.join("run").join(id).join("custody.lock")),
             };
+            literal_arguments(&spec)?;
             tasks.push(Prepared {
                 spec,
                 timeout: Duration::from_secs(seconds),
@@ -188,6 +210,7 @@ impl Runtime {
         let cwd = self.materialize(id, &cfg)?;
         for task in &tasks {
             task.spec.validate()?;
+            literal_arguments(&task.spec)?;
             outputs_present(&cwd, &task.outputs)?;
         }
         self.persist("setup_reserved", Some(id))?;
@@ -196,6 +219,11 @@ impl Runtime {
             if outputs_present(&cwd, &task.outputs)? && task.optional {
                 continue;
             }
+            literal_arguments(&task.spec)?;
+            ensure!(
+                self.setup_binding(id, name)? == binding,
+                "changed setup inputs"
+            );
             OwnedService::run_task(&self.custodian, task.spec, task.timeout)?;
             self.verify_run(id, &cfg)?;
             ensure!(
