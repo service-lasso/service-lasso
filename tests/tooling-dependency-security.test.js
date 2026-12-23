@@ -193,3 +193,13 @@ test("all tooling audit resolutions use the intended upstream packages", () => {
   assert.equal(lock.packages["node_modules/domutils"].resolved, "packages/domutils-compat");
   assert.equal(lock.packages["node_modules/domutils-upstream"].name, "domutils");
 });
+
+test("ES module consumers retain named DOM traversal exports", async () => {
+  const html = '<article><section class="entry">Ready</section></article>';
+  const parser = await import("htmlparser2");
+  const css = await import("css-select");
+  const tree = parser.parseDocument(html);
+  assert.equal(css.selectAll("article > section.entry", tree).length, 1);
+  const { load } = await import("cheerio");
+  assert.equal(load(html)("article > section.entry").text(), "Ready");
+});

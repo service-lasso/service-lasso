@@ -4,6 +4,7 @@
   "private": true,
   "type": "commonjs",
   "main": "./index.js",
+  "exports": { "import": "./index.mjs", "require": "./index.js" },
   "description": "Private docs compatibility adapter for legacy selector clients of domutils 4.",
   "dependencies": {
     "domutils-upstream": "npm:domutils@4.1.2",
