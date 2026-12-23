@@ -490,6 +490,8 @@ fn final_stop_snapshot_has_source_totals_after_real_eof() {
     let counts = window.counts.unwrap();
     assert_eq!(counts.stdout.lines, 1003);
     assert_eq!(counts.stderr.lines, 2);
+    assert_eq!(counts.stdout.records, 1005);
+    assert_eq!(counts.stderr.records, 4);
     assert!(counts.stdout.eof && counts.stdout.complete);
     assert!(counts.stderr.eof && counts.stderr.complete);
     assert!(!state.running);

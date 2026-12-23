@@ -25,6 +25,7 @@ pub struct Event {
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct StreamCount {
     pub lines: u64,
+    pub records: u64,
     pub eof: bool,
     pub complete: bool,
     #[serde(skip)]
@@ -40,6 +41,13 @@ impl StreamCount {
             self.lines += 1;
         }
     }
+    fn record(&mut self) {
+        if self.records == 9_007_199_254_740_991 {
+            self.complete = false;
+        } else {
+            self.records += 1;
+        }
+    }
     fn append(&mut self, bytes: &[u8]) {
         if self.eof {
             self.complete = false;
@@ -47,6 +55,7 @@ impl StreamCount {
         }
         for &b in bytes {
             if b == b'\n' {
+                self.record();
                 if self.pending_len > 1 || (self.pending_len == 1 && !self.last_cr) {
                     self.increment();
                 }
@@ -66,6 +75,7 @@ impl StreamCount {
         self.eof = clean;
         self.complete &= clean;
         if clean && self.pending_len > 0 {
+            self.record();
             self.increment();
         }
         self.pending_len = 0;
@@ -254,6 +264,9 @@ mod tests {
         c.finish(Stream::Stderr, true);
         let after = c.snapshot().counts.unwrap();
         assert_eq!(after.stdout.lines, 3);
+        assert_eq!(before.stdout.records, 4);
+        assert_eq!(after.stdout.records, 5);
+        assert_eq!(after.stderr.records, 1);
         assert_eq!(after.stderr.lines, 1);
         assert!(after.stdout.eof && after.stdout.complete);
         let mut flood = Capture::new();
@@ -271,6 +284,7 @@ mod tests {
     fn count_gap_overflow_and_duplicate_eof_never_claim_complete() {
         let mut c = Capture::new();
         c.counter(Stream::Stdout).lines = 9_007_199_254_740_991;
+        c.counter(Stream::Stdout).records = 9_007_199_254_740_991;
         c.append(Stream::Stdout, b"x\n");
         c.finish(Stream::Stdout, true);
         c.finish(Stream::Stderr, false);
@@ -278,6 +292,7 @@ mod tests {
         assert!(!counts.stdout.complete);
         assert!(!counts.stderr.complete && !counts.stderr.eof);
         assert_eq!(counts.stdout.lines, 9_007_199_254_740_991);
+        assert_eq!(counts.stdout.records, 9_007_199_254_740_991);
         let mut c = Capture::new();
         c.append(Stream::Stdout, b"tail");
         c.finish(Stream::Stdout, true);
