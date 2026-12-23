@@ -27,6 +27,7 @@ use std::{
 };
 
 mod audit_history;
+mod metadata;
 mod retention;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
@@ -481,6 +482,14 @@ impl Runtime {
                 for key in values.as_object().context("invalid provider env")?.keys() {
                     environment.insert(key.clone(), V::String(provider_config.env[key].clone()));
                 }
+            }
+            if provider.get("globalenv").is_some() {
+                let receipt = self.acquire(provider_id, true)?;
+                ensure!(
+                    self.saved.installed.get(provider_id) == Some(&receipt.sha256),
+                    "provider installation changed"
+                );
+                crate::provider::bind_aliases(provider, &receipt, &mut environment)?;
             }
             if let Some(values) = manifest.get("env") {
                 environment.extend(values.as_object().context("invalid consumer env")?.clone());
@@ -1100,6 +1109,7 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    crate::provider::aliases(v)?;
     for field in [
         "broker",
         "isolation",
@@ -1113,7 +1123,6 @@ fn validate_policy(v: &V) -> Result<()> {
         "terminal",
         "stdin",
         "healthcheck",
-        "globalenv",
     ] {
         ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
     }

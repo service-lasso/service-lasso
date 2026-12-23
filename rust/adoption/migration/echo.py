@@ -88,7 +88,10 @@ def write(marker):
     assert marker in events()
 
 
+import echo_snapshot
+
 def previous(folder, marker, replay=False):
+    assert not (folder/"state.json").exists()
     env = dict(PATH="", ECHO_PORT=str(ports["service"]),
                ECHO_HTTP_HEALTH_PORT=str(ports["health"]),
                ECHO_TCP_PORT=str(ports["tcp_health"]), ECHO_DB_PATH="./echo.sqlite",
@@ -104,6 +107,7 @@ def previous(folder, marker, replay=False):
                 time.sleep(.05)
         else:
             raise TimeoutError("previous owner failed readiness")
+        echo_snapshot.observe(folder, request, url, proc.pid)
         if replay:
             assert marker in events() and second in events()
         else:
@@ -142,6 +146,7 @@ try:
     program, = native.glob(".service-lasso/native-state/services/artifacts/*/payload/echo-service")
     first, second = secrets.token_hex(16), secrets.token_hex(16)
     previous(legacy, first)
+    original_state = echo_snapshot.capture_legacy(root, migrate)
     db = legacy / "echo.sqlite"
     original = db.read_bytes()
     db.write_bytes(b"invalid database")
@@ -169,11 +174,17 @@ try:
     assert migrate("echo-import") == imported
     assert imported["digest"] == sha256(original).hexdigest()
     with gateway() as call:
-        assert call("start")["healthy"]
+        runtime, = native.glob(".service-lasso/native-state/services/run/echo-service/*/runtime")
+        assert not (runtime / "state.json").exists()
+        started = call("start")
+        assert started["healthy"]
+        migrate("archive-echo-native", "workspace lease is already held")
+        echo_snapshot.observe(runtime, request, url, started["pid"])
         assert first in events()
         migrate("echo-return", "workspace lease is already held")
         write(second)
         assert not call("stop")["running"]
+    echo_snapshot.capture_native(root, migrate, original_state, runtime)
     backup = root / "backup/echo.sqlite"
     backup.write_bytes(b"changed")
     migrate("echo-return", "source or backup drift")
@@ -183,7 +194,7 @@ try:
     previous(restored, first, True)
     assert db.read_bytes() == backup.read_bytes() == original
     print(json.dumps(dict(ok=True, schema="echo.events", imported=imported,
-                          returned=returned, previousOwnerReadback=True, refusals=7,
+                          returned=returned, previousOwnerReadback=True, retiredSnapshots=2, snapshotRefusals=4, refusals=7,
                           declarations=inventory, supported=["echo-service/ECHO_DB_PATH"],
                           qualified=False)))
 except BaseException:

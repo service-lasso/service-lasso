@@ -1,6 +1,6 @@
 # Production-format migration rehearsal
 
-Development #2247, SPEC-2202 R1/R4/R7. This unattended Linux controller generates
+Development #2247, SPEC-2202 R1/R4/R7. This unattended Linux and Windows controller generates
 all fixtures, starts/stops the real reference owner, and invokes Rust for every
 import, native edit and restore. No source workspace argument, account,
 credential, installed service or manual fixture setup is needed.
@@ -54,9 +54,31 @@ The same controller runs in `rust-migration.yml`; a failure preserves its genera
 root and prints its path. Successful roots are removed by their owner.
 
 This bounded format does not qualify arbitrary service databases, credential
-stores, operator ledgers, all native lifecycle state translation, Windows migration,
+stores, operator ledgers, all native lifecycle state translation,
 or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
+
+### Metadata API trial (#2297)
+
+The refusal-only subprocess now verifies GET /api/services/meta and
+PATCH /api/services/migration-demo/meta over real loopback HTTP. The
+native supervisor binds the imported single-service fixture to its
+generated catalog. It records only authenticated attribution, changed
+field names and a scoped replay digest. The harness reopens the gateway,
+replays the original request and reads the newest edit with the previous
+TypeScript reader from an isolated exported copy. The separate general
+rollback check must still reject unmapped native lifecycle writes.
+This only proves the declared metadata format. Numeric coordinates
+outside the bounded integer migration schema cannot be exported. The
+runtime API accepts finite coordinates. Ledger capacity is 128 keyed
+mutations before explicit reconciliation. No live state is read.
+
+On Windows use a local drive and pass the absolute debug directory to Node.
+The driver uses Windows PowerShell to restrict each new temporary root to
+the current account and verify the protected ACL before writing fixtures.
+It exercises a junction and a hard link without requiring symlink privileges.
+The two hosted jobs run independently. Only a successful native job supplies
+execution evidence for that host. Cross-compilation checks compilation alone.
 
 ### Startup preference handover (#2287, requires native orchestration #2259)
 
