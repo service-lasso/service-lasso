@@ -25,3 +25,8 @@ effects. Script, classpath, provider and config-file arguments need separate
 input binding before support. Outputs must be regular files. The reference
 creates field can also designate directories, which remain unsupported in
 this bounded profile. Reject symlinks or other redirects in either case.
+
+Manifests must explicitly declare setup.nativeSubcommandsSha256 for a
+reviewed native subcommand binary. This pins the approved executable ABI
+independently of step arguments. Refuse interpreter entry points, implicit
+provider selection, unpinned programs and binary drift before launch.
