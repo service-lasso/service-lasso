@@ -1,0 +1,34 @@
+# Owned task terminal outcomes (#2309)
+
+Active · Development · Consumers #2278 / #2280 · Prerequisite #2302
+
+## R1 · Responsive ownership
+
+Expose a distinct owned one-shot task handle. Starting returns a controller
+handle; supervisor polling and cancellation requests do not wait on custody IPC.
+One controller exclusively owns the custodian and input lease through completion.
+Bound task deadlines to 300 seconds. Preserve the existing success-only task API.
+HTTP/action orchestration remains with #2278/#2280; no route changes belong here.
+
+## R2 · Definitive terminal outcomes
+
+Return Running until there is an observed terminal outcome. The terminal DTO
+carries observed optional exit code, deadline/cancellation cause and private
+bounded stdout/stderr. It implements neither Debug nor Serialize. Nonzero exit
+is an observed terminal failure, not an invented transport error or successful
+command. Never synthesize an exit code from cancellation, signal or timeout.
+No terminal bytes are released until authoritative descendant teardown, pipe EOF,
+complete bounded capture and successful custodian confirmation. Launch, protocol,
+IPC, capture/cleanup ambiguity remain typed failures with retained custody evidence.
+Cancellation request acceptance is distinct from confirmed terminal cancellation.
+
+## R3 · Proof and sequencing
+
+Implement after the reviewed #2302 output prerequisite lands on develop; do not
+copy or modify that frozen candidate. Use isolated generated real process fixtures
+for zero/nonzero exit, timeout, cancellation during launch/run/teardown, output
+overflow, failed custodian and live inherited-pipe descendants. Prove supervisor
+poll/cancel remain responsive and owned cleanup completes, preserving ambiguous
+state on failures. Distinct exact-head review, applicable Linux/Windows hosted
+gates, normal develop merge and matching postmerge proof remain required.
+No live operator state, host trust mutation, deployment or release.
