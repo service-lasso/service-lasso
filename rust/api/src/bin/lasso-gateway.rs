@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../ingress.rs"]
+mod ingress;
 #[path = "../management.rs"]
 mod management;
 #[path = "../operations.rs"]
@@ -154,6 +156,7 @@ struct Call {
 }
 #[derive(Clone)]
 struct App {
+    ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
     admin: [u8; 32],
@@ -199,6 +202,27 @@ async fn handler(
     if bearer.next().is_some() || (standard.is_some() && local.is_some()) {
         return error(401, "ambiguous_identity");
     }
+    let viewer = if ingress::claimed(&headers) {
+        if standard.is_some()
+            || local.is_some()
+            || method != Method::GET
+            || uri.path() != "/api/services"
+            || uri.query().is_some()
+            || !bytes.is_empty()
+        {
+            return error(401, "invalid_ingress");
+        }
+        let Some(actor) = app
+            .ingress
+            .as_ref()
+            .and_then(|i| i.verify(&headers, &app.host))
+        else {
+            return error(401, "invalid_ingress");
+        };
+        Some(actor)
+    } else {
+        None
+    };
     let token = hash(if let Some(raw) = standard {
         raw.as_bytes().strip_prefix(b"Bearer ").unwrap_or_default()
     } else {
@@ -254,7 +278,9 @@ async fn handler(
         app.sessions.revoke(&token);
         return Json(json!({"ok":true})).into_response();
     }
-    let role = if uri.path() == "/api/mcp" {
+    let role = if viewer.is_some() {
+        Role::Observer
+    } else if uri.path() == "/api/mcp" {
         if standard.is_none() {
             return error(401, "authentication_required");
         }
@@ -337,7 +363,7 @@ async fn handler(
             method: method.to_string(),
             target: uri.to_string(),
             body,
-            actor: token,
+            actor: viewer.unwrap_or(token),
             key,
             reply,
         })
@@ -894,6 +920,8 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
+    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
+    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
         let mut rt = Runtime::open(&args[0], &args[1], &args[2])?;
@@ -905,16 +933,18 @@ async fn main() -> Result<()> {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
         rt.apply_startup()?;
-        println!(
-            "{}",
-            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
-        );
+        let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
+        if let Some(value) = challenge {
+            ready["viewerChallenge"] = json!(value);
+        }
+        println!("{ready}");
         actor(rt, path, engine, channel, rx, stop, binding)
     });
     let app = Router::new()
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            ingress,
             broker,
             sender,
             admin,

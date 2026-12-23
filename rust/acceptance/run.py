@@ -129,6 +129,8 @@ def main():
             check("npm", lambda: command("npm", "ci"))
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
+        check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))

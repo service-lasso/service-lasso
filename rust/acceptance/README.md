@@ -94,6 +94,23 @@ lookup exceeding 4,096 cumulative ancestor entries returns HTTP 413.
 This covers explicit manifest dependencies. Provider resolution, health
 diagnostics and full support bundles have independent proof obligations.
 
+### Isolated viewer ingress
+
+The Linux contracts scope runs ingress.mjs using an ephemeral Ed25519 issuer,
+the reference request policy and three real native gateway launches. It needs
+no account, external provider or credential. The gateway only opts in when
+both LASSO_VIEWER_INGRESS_PUBLIC_KEY (32 bytes as lowercase hex) and
+LASSO_VIEWER_INGRESS_WORKSPACE are configured by its launcher. That launcher
+must bind the issuer and workspace to this owner. The ready event then carries
+a fresh viewerChallenge. The profile is limited to GET /api/services. It
+cannot log in, issue sessions, use MCP or request effects. The authority signs
+the exact UTF-8 newline-separated fields in ingress.mjs without a final newline.
+Requests expire within 30 seconds and consume one nonce each. Only 4096 live
+nonces can be held, and a backward clock blocks admission until it catches up.
+The private issuer never runs inside the native server. This development
+profile does not establish compatibility with an unsigned proxy, production
+issuer deployment, other roles or administrative operations.
+
 ### Explicit Linux embedding profile (#2289)
 
 The contracts and full scopes automatically run all six JS exports using
