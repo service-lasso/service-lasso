@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub mod inbox;
 mod setup;
 use crate::{
     config::Config,
@@ -25,6 +26,8 @@ const KEY: &str = "lifecycle-v1";
 #[serde(deny_unknown_fields)]
 struct Saved {
     root: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox_epoch: Option<String>,
     digest: String,
     desired: BTreeSet<String>,
     installed: BTreeMap<String, String>,
@@ -69,6 +72,7 @@ pub struct Runtime {
     revision: u64,
     live: BTreeMap<String, Running>,
     base: PathBuf,
+    inbox: inbox::Source,
     workspace_root: PathBuf,
     physical_root: PathBuf,
     custodian: PathBuf,
@@ -132,7 +136,9 @@ impl Runtime {
         }
         let workspace = Workspace::open(root)?;
         let revision = workspace.generation()?;
-        let saved: Saved = match workspace.read(KEY)? {
+        let saved_value = workspace.read(KEY)?;
+        let had_lifecycle = saved_value.is_some();
+        let mut saved: Saved = match saved_value {
             Some(value) => serde_json::from_value(value)?,
             None => Saved {
                 root: inventory.root.clone(),
@@ -153,8 +159,17 @@ impl Runtime {
         for key in saved.data_paths.values() {
             part(key)?;
         }
+        let mut inbox = inbox::Source::load(workspace.read(inbox::KEY)?);
+        if saved.inbox_epoch.as_deref() != Some(inbox::EPOCH) {
+            if !had_lifecycle && inbox.pristine() {
+                saved.inbox_epoch = Some(inbox::EPOCH.into());
+            } else {
+                inbox = inbox::Source::load(None);
+            }
+        }
         let mut runtime = Self {
             history: History::load(workspace.read(history::KEY)?)?,
+            inbox,
             workspace,
             saved,
             revision,
@@ -251,6 +266,9 @@ impl Runtime {
         self.saved.phase = phase.into();
         self.saved.pending = id.map(str::to_owned);
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
+        if let Some(value) = self.inbox.document()? {
+            changes.push(Change::put(inbox::KEY, value));
+        }
         if !self.history.is_empty() {
             changes.push(Change::put(
                 history::KEY,
@@ -358,6 +376,7 @@ impl Runtime {
         self.saved.digest = next.digest.clone();
         self.inventory = next;
         self.history.update(id, true);
+        self.inbox_fact("update_installed", id, inbox::Fact::UpdateInstalled)?;
         self.persist("updated", Some(id))?;
         Ok(
             json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
@@ -415,6 +434,61 @@ impl Runtime {
                 .get(id)
                 .unwrap_or(&self.inventory.digest),
         )
+    }
+    /// The policy child receives only the closed counts wrapper, never ledger items.
+    pub fn inbox_counts(&self) -> Result<V> {
+        ensure!(!self.blocked, "Inbox source unavailable");
+        ensure!(
+            self.workspace.generation()? == self.revision
+                && self.workspace.read(inbox::KEY)? == self.inbox.document()?,
+            "Inbox committed source changed"
+        );
+        self.inbox.counts()
+    }
+    pub fn transition_inbox(
+        &mut self,
+        expected: u64,
+        id: &str,
+        action: inbox::Transition,
+    ) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision,
+            "stale Inbox generation"
+        );
+        if self.inbox.transition(id, action)? {
+            self.persist("inbox_transition", None)?;
+        }
+        Ok(())
+    }
+    /// Trusted producer callback only; deliberately absent from policy dispatch.
+    pub fn observe_inbox_fact(&mut self, expected: u64, id: &str, fact: inbox::Fact) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision && self.inbox.available(),
+            "Inbox source unavailable or stale"
+        );
+        ensure!(
+            id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid Inbox producer correlation"
+        );
+        use sha2::{Digest, Sha256};
+        let identity = format!(
+            "{:x}",
+            Sha256::digest(format!("native-inbox:producer-observation:{id}").as_bytes())
+        );
+        if self.inbox.record(&identity, fact)? {
+            self.persist("inbox_observed", None)?;
+        }
+        ensure!(self.inbox.available(), "Inbox capacity unavailable");
+        Ok(())
+    }
+    fn inbox_fact(&mut self, domain: &str, id: &str, fact: inbox::Fact) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let identity = format!(
+            "{:x}",
+            Sha256::digest(format!("native-inbox:{domain}:{id}:{}", self.revision).as_bytes())
+        );
+        self.inbox.record(&identity, fact)?;
+        Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
         self.history.recovery(id)
@@ -784,6 +858,15 @@ impl Runtime {
         if action == "restart" {
             self.history.restart(id, ok);
         }
+        if !ok && action != "update" {
+            // The immutable accepted effect identity makes replay a no-op.
+            use sha2::{Digest, Sha256};
+            let identity = format!(
+                "{:x}",
+                Sha256::digest(format!("native-inbox:failed-effect:{key}").as_bytes())
+            );
+            self.inbox.record(&identity, inbox::Fact::LifecycleFailed)?;
+        }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();
         }
@@ -842,6 +925,7 @@ impl Runtime {
                 let outcome = self.update(id, request.offline);
                 if outcome.is_err() && !self.blocked {
                     self.history.update(id, false);
+                    self.inbox_fact("update_failed", id, inbox::Fact::UpdateFailed)?;
                     self.persist("update_failed", Some(id))?;
                 }
                 return outcome;
@@ -902,6 +986,7 @@ impl Runtime {
                     && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
                 self.terminate(&id)?;
                 if restart {
+                    self.inbox_fact("health_unhealthy", &id, inbox::Fact::HealthUnhealthy)?;
                     self.history.monitor(
                         &id,
                         if s.running {
@@ -933,6 +1018,7 @@ impl Runtime {
                     self.schedule(&id)?;
                 } else {
                     self.history.monitor(&id, Reason::Healthy);
+                    self.inbox_fact("health_recovered", &id, inbox::Fact::HealthRecovered)?;
                     self.persist("generation_committed", None)?
                 }
             }

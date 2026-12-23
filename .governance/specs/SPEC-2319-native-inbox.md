@@ -35,6 +35,8 @@ or project uncommitted events after persistence failure. Keep unavailable produc
 families explicitly unqualified in parent coverage. Metrics owns its independent
 module/key; shared Runtime persistence entries remain separate and sequenced.
 HTTP role decisions and the redacted read DTO adapter belong to #2316.
+A closed lifecycle epoch fences older readers; lifecycle state written without
+the epoch alongside an existing ledger makes counts unavailable, never backfilled.
 
 ## R4 · Proof and delivery
 
