@@ -6,6 +6,7 @@
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
+- #2251 — In progress: SPEC-2202 R5.2251 authenticated native workflow runs and declared schedules; generated fixture restart, effects and denial proof.
 - #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
@@ -2124,4 +2125,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
-- #2251 — In progress: SPEC-2202 R5.2251 authenticated native workflow runs and declared schedules; generated fixture restart, effects and denial proof.
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
