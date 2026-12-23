@@ -10,6 +10,7 @@
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 - #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
+- #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
 
