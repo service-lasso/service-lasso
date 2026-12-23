@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+mod orchestration;
 use crate::{
     config::Config,
     manifest::{Inventory, part, plain},
@@ -7,6 +8,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use orchestration::RuntimeAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 use std::{
@@ -71,6 +73,7 @@ pub struct Runtime {
     custodian: PathBuf,
     order: Vec<String>,
     retry: BTreeMap<String, Instant>,
+    fresh_startup: bool,
     blocked: bool,
     observer: fn(&str),
 }
@@ -151,6 +154,10 @@ impl Runtime {
         }
         let mut runtime = Self {
             workspace,
+            fresh_startup: saved.phase == "stopped"
+                && saved.desired.is_empty()
+                && saved.suspended.is_empty()
+                && saved.owners.is_empty(),
             saved,
             revision,
             base,

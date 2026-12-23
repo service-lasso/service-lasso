@@ -618,7 +618,7 @@ async fn main() -> Result<()> {
     );
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let mut rt = Runtime::open(&args[0], &args[1], &args[2])?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -626,6 +626,7 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
+        rt.apply_startup()?;
         println!(
             "{}",
             json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})

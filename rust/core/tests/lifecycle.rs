@@ -695,3 +695,87 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
             .exists()
     );
 }
+
+#[test]
+fn runtime_actions_are_ordered_fenced_and_rollback_new_launches() {
+    use lasso_native::runtime::RuntimeAction::*;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "off",
+        json!({"enabled":false,"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    let planned = rt.runtime_targets(StartAll).unwrap();
+    assert_eq!(planned, ["db", "web"]);
+    let revision = rt.revision();
+    assert!(rt.apply_runtime(revision, StartAll, &planned[1..]).is_err());
+    let held = TcpListener::bind(("127.0.0.1", s.port)).unwrap();
+    assert!(rt.apply_runtime(revision, StartAll, &planned).is_err());
+    assert!(!rt.running("db"));
+    let db = call(&mut rt, "start", "db").unwrap()["pid"].clone();
+    assert!(rt.apply_runtime(revision, StartAll, &planned).is_err());
+    let pending = rt.runtime_targets(StartAll).unwrap();
+    assert_eq!(pending, ["web"]);
+    assert!(rt.apply_runtime(rt.revision(), StartAll, &pending).is_err());
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], db);
+    drop(held);
+    rt.apply_runtime(rt.revision(), StartAll, &pending).unwrap();
+    assert!(!rt.running("off"));
+    assert!(rt.runtime_targets(StartAll).unwrap().is_empty());
+    let reload = rt.runtime_targets(Reload).unwrap();
+    assert_eq!(reload, planned);
+    let web = call(&mut rt, "status", "web").unwrap()["pid"].clone();
+    rt.apply_runtime(rt.revision(), Reload, &reload).unwrap();
+    assert_ne!(call(&mut rt, "status", "web").unwrap()["pid"], web);
+    assert_ne!(call(&mut rt, "status", "db").unwrap()["pid"], db);
+    let stop = rt.runtime_targets(StopAll).unwrap();
+    assert_eq!(stop, ["web", "db"]);
+    rt.apply_runtime(rt.revision(), StopAll, &stop).unwrap();
+    assert!(!rt.running("db") && !rt.running("web"));
+    s.released();
+}
+
+#[test]
+fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
+    use lasso_native::runtime::RuntimeAction::*;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "auto",
+        json!({"autostart":true,"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("auto"));
+    let rev = rt.revision();
+    rt.apply_runtime(rev, SetAutostart(true), &[]).unwrap();
+    assert!(rt.apply_runtime(rev, SetAutostart(false), &[]).is_err());
+    assert!(rt.autostart_enabled().unwrap());
+    assert!(!rt.running("auto"));
+    rt.shutdown().unwrap();
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.running("auto"));
+    rt.apply_startup().unwrap();
+    assert!(rt.running("auto") && rt.running("db") && !rt.running("web"));
+    call(&mut rt, "stop", "auto").unwrap();
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("auto"));
+    rt.shutdown().unwrap();
+    drop(rt);
+    put(
+        &s.services,
+        "new",
+        json!({"autostart":true,"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("new") && !rt.running("auto"));
+    rt.apply_runtime(rt.revision(), SetAutostart(false), &[])
+        .unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.shutdown().unwrap();
+}
