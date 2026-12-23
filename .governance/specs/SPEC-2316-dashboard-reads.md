@@ -28,7 +28,9 @@ bounded-window inference or zeros for missing history. Inbox counts require an
 initialized owned durable ledger, not absence of a file or reference adoption.
 An unsupported, missing, ambiguous or corrupt source returns a fixed 503 with
 its source explicitly unavailable. Empty success is valid only for a verified
-initialized empty source. Nullable fields and narrow provenance describe partial
+initialized empty source. Validate producer availability before iterating services,
+including a catalog with no services; an empty collection cannot bypass missing,
+pristine or corrupt producer classification. Nullable fields and narrow provenance describe partial
 native projections; they do not establish full reference-schema parity.
 
 ## D3 · Independent producer dependencies
