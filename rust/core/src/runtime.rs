@@ -1,5 +1,6 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
+pub use actions::{CommandInput, CommandOrigin};
 mod setup;
 use crate::{
     config::Config,

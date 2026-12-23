@@ -3,6 +3,19 @@ use super::*;
 use crate::action_payload;
 use std::io::Read;
 
+/// Selected by authenticated orchestration, never from caller source metadata.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CommandOrigin {
+    Manual,
+    Schedule,
+}
+pub struct CommandInput<'a> {
+    pub params: &'a V,
+    pub inline: Option<&'a V>,
+    pub reference_id: Option<&'a str>,
+    pub confirmed: bool,
+    pub origin: CommandOrigin,
+}
 impl Runtime {
     /// Binds a command declaration and its private input to current workspace
     /// custody. The API must independently authenticate/authorize the owner.
@@ -10,11 +23,15 @@ impl Runtime {
         &self,
         id: &str,
         action_id: &str,
-        params: &V,
-        inline: Option<&V>,
-        reference_id: Option<&str>,
-        confirmed: bool,
+        input: CommandInput<'_>,
     ) -> Result<String> {
+        let CommandInput {
+            params,
+            inline,
+            reference_id,
+            confirmed,
+            origin,
+        } = input;
         part(id)?;
         part(action_id)?;
         ensure!(!self.blocked, "workspace recovery required");
@@ -55,6 +72,10 @@ impl Runtime {
             }
         }
         ensure!(
+            action.get("manualOnly") != Some(&json!(true)) || origin == CommandOrigin::Manual,
+            "manual_only_action"
+        );
+        ensure!(
             action.get("requiresConfirmation") != Some(&json!(true)) || confirmed,
             "confirmation required"
         );
@@ -81,6 +102,7 @@ impl Runtime {
             params.is_object() && serde_json::to_vec(params)?.len() <= 65_536,
             "invalid action params"
         );
+        action_payload::authorize(action.get("payload"), inline.is_some(), reference_id)?;
         // A native run directory belongs to the leased workspace. References
         // cannot select paths in the source checkout or another service.
         let reference = if let Some(reference_id) = reference_id {
@@ -201,6 +223,7 @@ impl Runtime {
             &payload.metadata,
             reference_id,
             confirmed,
+            origin == CommandOrigin::Manual,
             &spec,
             seconds,
         ))?);

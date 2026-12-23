@@ -1,4 +1,4 @@
-use lasso_native::runtime::Runtime;
+use lasso_native::runtime::{CommandInput, CommandOrigin, Runtime};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -32,10 +32,13 @@ fn command_admission_binds_real_native_bytes_inputs_and_current_declaration() {
         rt.command_action_binding(
             "fixture",
             "capture",
-            params,
-            Some(&json!({"value":2})),
-            None,
-            confirmed,
+            CommandInput {
+                params,
+                inline: Some(&json!({"value":2})),
+                reference_id: None,
+                confirmed,
+                origin: CommandOrigin::Manual,
+            },
         )
     };
     assert!(bind(&rt, &json!({}), false).is_err());
@@ -54,4 +57,74 @@ fn command_admission_binds_real_native_bytes_inputs_and_current_declaration() {
         bind(&rt, &json!({}), true).is_err(),
         "reopen cannot approve changed executable pin"
     );
+}
+#[test]
+fn reference_policy_denial_precedes_missing_path_and_manual_only_origin() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let services = dir.path().join("services");
+    let folder = services.join("fixture");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("service.json");
+    let mut m = json!({"id":"fixture","name":"Fixture","executable":fixture(),"actions":{"capture":{"mode":"command","manualOnly":true,"payload":{"inline":true}}}});
+    let custodian = fixture().with_file_name(format!(
+        "lasso-process-custodian{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let params = json!({});
+    for policy in [
+        json!({"inline":true}),
+        json!({"references":true}),
+        json!({"inline":true,"references":true}),
+    ] {
+        m["actions"]["capture"]["payload"] = policy;
+        fs::write(&file, m.to_string()).unwrap();
+        let rt = Runtime::open(&root, &services, &custodian).unwrap();
+        let expected = if m["actions"]["capture"]["payload"]["inline"] != true {
+            "inline_action_payload_not_allowed"
+        } else if m["actions"]["capture"]["payload"]["references"] != true {
+            "referenced_action_payload_not_allowed"
+        } else {
+            "mixed_action_payload_not_allowed"
+        };
+        let cwd = root
+            .join(".service-lasso/native-state/services/run/fixture")
+            .join(&rt.inventory.digest);
+        fs::create_dir_all(cwd.join(".state/action-payloads")).unwrap();
+        fs::create_dir_all(cwd.join("data")).unwrap();
+        fs::write(cwd.join(".state/action-payloads/existing.json"), "{}").unwrap();
+        for id in ["missing", "existing"] {
+            let error = rt
+                .command_action_binding(
+                    "fixture",
+                    "capture",
+                    CommandInput {
+                        params: &params,
+                        inline: Some(&params),
+                        reference_id: Some(id),
+                        confirmed: true,
+                        origin: CommandOrigin::Manual,
+                    },
+                )
+                .err()
+                .unwrap();
+            assert_eq!(error.to_string(), expected);
+        }
+        let error = rt
+            .command_action_binding(
+                "fixture",
+                "capture",
+                CommandInput {
+                    params: &params,
+                    inline: None,
+                    reference_id: None,
+                    confirmed: true,
+                    origin: CommandOrigin::Schedule,
+                },
+            )
+            .err()
+            .unwrap();
+        assert_eq!(error.to_string(), "manual_only_action");
+    }
 }

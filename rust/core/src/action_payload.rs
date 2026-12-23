@@ -207,6 +207,49 @@ fn schema(value: &Value, rule: &Value, depth: usize) -> Result<()> {
     }
     Ok(())
 }
+/// Checks declaration gates before a caller opens any stored payload file.
+pub fn authorize(policy: Option<&Value>, inline: bool, reference: Option<&str>) -> Result<()> {
+    let policy = policy.map(validate_policy).transpose()?;
+    if !inline && reference.is_none() {
+        ensure!(
+            policy.and_then(|p| p.get("required")) != Some(&json!(true)),
+            "action_payload_required"
+        );
+        return Ok(());
+    }
+    let p = policy.ok_or_else(|| anyhow::anyhow!("action_payload_not_allowed"))?;
+    if inline {
+        ensure!(
+            p.get("inline") == Some(&json!(true)),
+            "inline_action_payload_not_allowed"
+        );
+    }
+    if reference.is_some() {
+        ensure!(
+            p.get("references") == Some(&json!(true)),
+            "referenced_action_payload_not_allowed"
+        );
+    }
+    if inline && reference.is_some() {
+        ensure!(
+            p.get("allowMixed") == Some(&json!(true)),
+            "mixed_action_payload_not_allowed"
+        );
+    }
+    if let Some(id) = reference {
+        ensure!(
+            !id.is_empty()
+                && id.len() <= 128
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+                && id != "."
+                && id != "..",
+            "invalid_action_payload_ref"
+        );
+    }
+    Ok(())
+}
 /// `reference` is trusted supervisor input, never a body field. This function
 /// neither reads a client path nor grants authority to read a reference.
 pub fn resolve(
@@ -214,6 +257,7 @@ pub fn resolve(
     inline: Option<&Value>,
     reference: Option<(&str, &Value)>,
 ) -> Result<Payload> {
+    authorize(policy, inline.is_some(), reference.map(|(id, _)| id))?;
     let policy = policy.map(validate_policy).transpose()?;
     if inline.is_none() && reference.is_none() {
         ensure!(
