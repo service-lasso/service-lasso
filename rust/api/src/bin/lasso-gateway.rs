@@ -339,7 +339,8 @@ async fn handler(
     } else {
         if !(method == Method::POST
             || (method == Method::PUT
-                && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some()))
+                && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
+            || (method == Method::PATCH && uri.path().ends_with("/meta")))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -813,6 +814,21 @@ fn actor(
                             match rt.config_document(&id) {
                                 Ok(v) => (200, v),
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
+                            }
+                        }
+                    } else if let Some(target) = lasso_api::service_meta::route(&q) {
+                        if d.effect.is_some()
+                            || d.status != 200
+                            || d.result != json!({"serviceMeta":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if let Some(id) = target {
+                            rt.patch_metadata(q.revision, &id, &q.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"metadata_unavailable"})))
+                        } else {
+                            match rt.service_metadata() {
+                                Ok(data) => (200, data),
+                                Err(_) => (503, json!({"error":"metadata_unavailable"})),
                             }
                         }
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
