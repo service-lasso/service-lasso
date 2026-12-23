@@ -59,3 +59,17 @@ release, successful restart, durable chain or live capability from a declaration
 Compare defaults with the reference, verify successful and failed events,
 newest-first paging, invalid cursors, safe omissions and reopening. Distinguish
 service updates from signed supervisor worker trials.
+
+## Confirmed operator actions
+
+Enroll an optional independent lifecycle identity for MCP start, stop and
+restart. Neither ordinary MCP reads, logs, audit nor REST credentials acquire
+this authority. Keep confirmation phrases and idempotency keys on the owner
+side. Require matching worker classification, actor, epoch, workspace revision,
+action, target, dependency order and unexpired single-use confirmation before
+dispatch through the existing supervised operation ledger. Exact retries
+return a redacted result without repeating effects. Reopen, replay, mismatched
+roles/actions, malformed parameters, stale state, expiration and observer
+denials must be exercised through the SDK. Persist no raw credentials,
+phrases or request keys. Expose only the caller's operation status, pagination
+and truthful cancellation result. Add separate scopes for subsequent profiles.
