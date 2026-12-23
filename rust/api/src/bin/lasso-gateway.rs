@@ -508,6 +508,22 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
+            let dependencies = if call.target.split('?').next().is_some_and(|path| {
+                path == "/api/dependencies" || path.starts_with("/api/dependencies/")
+            }) {
+                json!(
+                    rt.inventory
+                        .graph
+                        .dependencies(id)
+                        .map_err(anyhow::Error::msg)?
+                )
+            } else {
+                m["depend_on"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into()
+            };
             let occupied = if call.role == Role::McpReader
                 && status["running"] != true
                 && ((call.body["method"] == "tools/call"
@@ -527,7 +543,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             } else {
                 None
             };
-            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
                 let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
