@@ -228,6 +228,12 @@ mod tests {
             match listener.accept() {
                 Ok((stream, _)) => {
                     stream.set_nonblocking(false).unwrap();
+                    stream
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    stream
+                        .set_write_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
                     return stream;
                 }
                 Err(error)
@@ -435,7 +441,10 @@ mod tests {
             let mut line = String::new();
             loop {
                 line.clear();
-                reader.read_line(&mut line).unwrap();
+                assert!(
+                    reader.read_line(&mut line).unwrap() > 0,
+                    "fixture request closed"
+                );
                 if line == "\r\n" {
                     break;
                 }
