@@ -349,3 +349,77 @@ pub fn create_private_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
     io::create_private(path.as_ref())?;
     Workspace::open(path)
 }
+
+// These operations are deliberately limited to a declared catalog member.
+// They are used only while the dedicated catalog's Workspace lease is held.
+impl Workspace {
+    pub fn catalog_marker(&self, create: bool) -> Result<()> {
+        self.verify()?;
+        const NAME: &str = ".native-writable-catalog";
+        const CONTENT: &[u8] = b"service-lasso.writable-catalog.v1\n";
+        if create {
+            io::write_new(&self.root, NAME, CONTENT)?;
+        }
+        if io::read(&self.root, NAME)?.as_deref() != Some(CONTENT) {
+            return Err(Error::Corrupt);
+        }
+        self.verify()
+    }
+    fn catalog_directory(&self, id: &str, create: bool) -> Result<Dir> {
+        let name = id.strip_prefix('@').unwrap_or(id);
+        if !io::safe_name(name) || id.len() > 128 || name.contains('@') {
+            return Err(Error::UnsafePath);
+        }
+        self.verify()?;
+        io::child(&self.root, id, create)
+    }
+    fn catalog_identity(&self, id: &str, held: &Dir) -> Result<()> {
+        self.verify()?;
+        let named = self.catalog_directory(id, false)?;
+        if !io::same(&held.dir_metadata()?, &named.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        Ok(())
+    }
+    pub fn catalog_create(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        let directory = self.catalog_directory(id, true)?;
+        io::write_new(&directory, "service.json", bytes)?;
+        self.catalog_identity(id, &directory)
+    }
+    pub fn catalog_read(&self, id: &str) -> Result<Vec<u8>> {
+        let directory = self.catalog_directory(id, false)?;
+        let bytes = io::read(&directory, "service.json")?.ok_or(Error::Corrupt)?;
+        self.catalog_identity(id, &directory)?;
+        Ok(bytes)
+    }
+    pub fn catalog_publish(&self, id: &str, expected: &str, bytes: &[u8]) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let directory = self.catalog_directory(id, false)?;
+        let prior = io::read(&directory, "service.json")?.ok_or(Error::Corrupt)?;
+        if format!("{:x}", Sha256::digest(&prior)) != expected {
+            return Err(Error::Corrupt);
+        }
+        match io::read(&directory, "service.pending.json")? {
+            Some(prior) if prior != bytes => return Err(Error::Corrupt),
+            Some(_) => (),
+            None => io::write_new(&directory, "service.pending.json", bytes)?,
+        }
+        self.catalog_identity(id, &directory)?;
+        directory.rename("service.pending.json", &directory, "service.json")?;
+        io::sync_dir(&directory)?;
+        if io::read(&directory, "service.json")?.as_deref() != Some(bytes) {
+            return Err(Error::Corrupt);
+        }
+        self.catalog_identity(id, &directory)
+    }
+    pub fn catalog_abort_stage(&self, id: &str, expected: &[u8]) -> Result<()> {
+        let directory = self.catalog_directory(id, false)?;
+        if let Some(bytes) = io::read(&directory, "service.pending.json")? {
+            if bytes != expected {
+                return Err(Error::Corrupt);
+            }
+            io::remove(&directory, "service.pending.json")?;
+        }
+        self.catalog_identity(id, &directory)
+    }
+}

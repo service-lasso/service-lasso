@@ -299,7 +299,9 @@ async fn handler(
     let body = if bytes.is_empty() {
         V::Null
     } else {
-        if method != Method::POST
+        if !(method == Method::POST
+            || (method == Method::PUT
+                && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some()))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -534,7 +536,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if matches!(call.role, Role::Lifecycle | Role::Configuration)
+        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+            json!({"editorIntent":true})
+        } else if matches!(call.role, Role::Lifecycle | Role::Configuration)
             && call.body["method"] == "tools/call"
         {
             json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
@@ -736,6 +740,23 @@ fn actor(
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
                         }
+                    } else if let Some(id) = lasso_api::service_config::route(&q.method, &q.target)
+                    {
+                        if !lasso_api::service_config::allowed(&q)
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"serviceConfig":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if q.method == "PUT" {
+                            rt.save_config_document(&id, &call.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"catalog_unavailable"})))
+                        } else {
+                            match rt.config_document(&id) {
+                                Ok(v) => (200, v),
+                                Err(_) => (409, json!({"error":"catalog_unavailable"})),
+                            }
+                        }
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
                             || q.method != "GET"
@@ -787,6 +808,15 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|p| p == "--prepare-editor") {
+        ensure!(
+            args.len() == 4,
+            "expected --prepare-editor SOURCE NEW_CATALOG FRESH_WORKSPACE"
+        );
+        lasso_native::runtime::prepare_catalog(&args[1], &args[2], &args[3])?;
+        println!("{}", json!({"prepared":true}));
+        return Ok(());
+    }
     ensure!(
         (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
         "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
@@ -873,9 +903,19 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
+    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
+        Ok(v) if v == "1" => true,
+        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
+        Err(std::env::VarError::NotPresent) => false,
+        Err(e) => return Err(e.into()),
+    };
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let rt = if writable {
+            Runtime::open_writable(&args[0], &args[1], &args[2])?
+        } else {
+            Runtime::open(&args[0], &args[1], &args[2])?
+        };
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
