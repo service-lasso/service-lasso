@@ -2,6 +2,7 @@
 import base64
 import fcntl
 import json
+import atexit
 import os
 from pathlib import Path
 import secrets
@@ -19,6 +20,14 @@ if not __debug__ or sys.platform != "linux" or len(sys.argv) != 2:
 os.umask(0o077)
 bins = Path(sys.argv[1]).resolve(strict=True)
 root = Path(tempfile.mkdtemp(prefix="lasso-migration-"))
+stage = "acquisition"
+
+
+def retained():
+    print(json.dumps(dict(ok=False, failed=stage, retained=str(root))), file=sys.stderr)
+
+
+atexit.register(retained)
 (root / "REHEARSAL").write_text("generated-only-v1\n")
 lease = (root / "store.lock").open("xb")
 program = Path(subprocess.check_output(
@@ -116,6 +125,7 @@ def exercise(folder, expected, append=None):
 
 old, new = secrets.token_hex(16), secrets.token_hex(16)
 legacy = root / "legacy"
+stage = "legacy-owner"
 legacy.mkdir()
 exercise(legacy, [old], old)
 link = legacy / "redirect"
@@ -132,15 +142,21 @@ db.unlink()
 (root / "native").mkdir()
 transfer("observe-import", "occupied destination")
 (root / "native").rmdir()
+stage = "import"
 transfer("observe-import")
+stage = "native-owner"
 exercise(root / "native", [old, new], new)
 drift = legacy / "changed"
 drift.write_bytes(b"changed")
 transfer("observe-return", "source or backup drift")
 drift.unlink()
+stage = "rollback"
 transfer("observe-return")
+stage = "previous-reader"
 exercise(root / "return", [old, new])
 lease.close()
+stage = "cleanup"
 shutil.rmtree(root)
+atexit.unregister(retained)
 print(json.dumps(dict(ok=True, schema="openobserve.local.disk", imported=1,
                       returned=2, previousOwnerReadback=True, refusals=8, qualified=False)))
