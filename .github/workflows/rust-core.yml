@@ -49,3 +49,7 @@ jobs:
           binary=rust/core/target/debug/lasso-native
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
           node rust/core/tests/reference.mjs "$binary"
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example commandline
+          parser=rust/core/target/debug/examples/commandline
+          if [ "$RUNNER_OS" = Windows ]; then parser="$parser.exe"; fi
+          node rust/core/tests/commandline.mjs "$parser"

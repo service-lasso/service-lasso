@@ -272,6 +272,28 @@ impl Config {
             files,
         })
     }
+    pub fn commandline(&self, line: &str) -> Result<Vec<String>> {
+        // A variable may supply argument data but never additional quote syntax.
+        for cap in TOKEN.captures_iter(line) {
+            let name = &cap[1];
+            let value = self
+                .env
+                .get(name)
+                .context("unresolved commandline variable")?;
+            ensure!(
+                !value.contains(['\'', '"', '\n', '\r']) && !value.ends_with('\\'),
+                "ambiguous commandline variable"
+            );
+        }
+        let expanded = expand(line, &self.env)?;
+        let args = crate::commandline::parse(&expanded)?;
+        // Reject unquoted substitutions that would change argument boundaries.
+        ensure!(
+            self.args(&crate::commandline::parse(line)?)? == args,
+            "ambiguous argument boundaries"
+        );
+        Ok(args)
+    }
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
         raw.iter().map(|arg| expand(arg, &self.env)).collect()
     }

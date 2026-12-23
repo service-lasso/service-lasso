@@ -834,3 +834,33 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
     assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
+
+#[test]
+fn platform_commandline_overrides_argv_without_a_shell() {
+    let s = Stack::new();
+    let platform = lasso_native::manifest::host().0;
+    let service = |line: &str| {
+        json!({"executable":tool("fixture"),"args":["sleep"],"ports":{"service":s.port},
+      "commandline":{"default":"sleep",(platform):line},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}]})
+    };
+    put(
+        &s.services,
+        "selected",
+        service(r#"leaf "127.0.0.1:${SERVICE_PORT}" "; echo literal""#),
+    );
+    let mut rt = s.open().unwrap();
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    s.released();
+    drop(rt);
+    for line in [
+        "leaf 'unclosed",
+        "leaf ${UNDECLARED}",
+        "leaf ${endpoint.unknown.port}",
+    ] {
+        put(&s.services, "selected", service(line));
+        let mut rt = s.open().unwrap();
+        assert!(call(&mut rt, "start", "selected").is_err());
+        s.released();
+    }
+}

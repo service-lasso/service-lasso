@@ -1,3 +1,4 @@
+pub mod commandline;
 mod config;
 pub mod driver;
 mod history;
