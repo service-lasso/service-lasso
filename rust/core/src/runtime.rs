@@ -679,6 +679,21 @@ impl Runtime {
         let cfg = self.config_for_run(id)?;
         validate_policy(&self.inventory.services[id])?;
         let (program, args) = self.command(id)?;
+        let args = if let Some(line) =
+            crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
+        {
+            setup::native_program(&program)?;
+            #[cfg(windows)]
+            ensure!(
+                program
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("exe")),
+                "native executable required"
+            );
+            cfg.commandline(line)?
+        } else {
+            cfg.args(&args)?
+        };
         let held: Vec<_> = cfg
             .ports
             .iter()
@@ -689,7 +704,7 @@ impl Runtime {
         let service = self.base.join("run").join(id);
         let spec = LaunchSpec {
             program,
-            args: cfg.args(&args)?,
+            args,
             cwd,
             env: cfg.env.clone(),
             ports: cfg.ports.clone(),
@@ -1180,7 +1195,6 @@ fn validate_policy(v: &V) -> Result<()> {
         "hooks",
         "doctor",
         "setup",
-        "commandline",
         "outputvarregex",
         "terminal",
         "stdin",
