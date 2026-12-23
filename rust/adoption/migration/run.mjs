@@ -12,8 +12,16 @@ import {fileURLToPath} from 'node:url';
 assert.equal(process.platform,'linux','Linux rehearsal; other hosts remain unqualified');
 assert.ok(process.argv[2] && isAbsolute(process.argv[2]),'absolute trusted binary directory required');
 const bin=resolve(process.argv[2]);
+const scenario=process.argv[3]??'supported';
+assert.ok(['supported','refusal-only'].includes(scenario),'unknown rehearsal scenario');
+for(const key of Object.keys(process.env)){
+  if(key.startsWith('SERVICE_LASSO_') || key.startsWith('LASSO_'))delete process.env[key];
+}
 const root=await mkdtemp(join(tmpdir(),'lasso-migration-'));
 const legacy=join(root,'legacy'),native=join(root,'native'),service=join(root,'service');
+const home=join(root,'home');
+await mkdir(home,{mode:0o700});
+for(const key of ['HOME','USERPROFILE','APPDATA','LOCALAPPDATA','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME'])process.env[key]=home;
 const file=join(service,'.state/meta.json');
 process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH=join(root,'instances.json');
 process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=join(root,'ports.json');
@@ -25,7 +33,7 @@ const {readRuntimeEndpointAllocationPlan}=await import('../../../dist/runtime/po
 const {writeServiceMeta,readServiceMetaRevision,compareAndSwapServiceMeta}=await import('../../../dist/runtime/state/meta.js');
 const {withCrossProcessFileLock}=await import('../../../dist/runtime/security/cross-process-file-lock.js');
 const digest=b=>createHash('sha256').update(b).digest('hex');
-const report={schemaVersion:'service-lasso.migration-evidence.v1',host:process.platform,arch:process.arch,
+const report={schemaVersion:'service-lasso.migration-evidence.v1',host:process.platform,arch:process.arch,scenario,
   supportedSchemas:['.state/meta.json: favorite:boolean, dependencyGraphPosition:null|{x,y} bounded integers',
     'five reference lifecycle envelopes: validated read-only archive, no PID adoption'],
   remainingCases:['Windows migration execution','service databases and arbitrary service data','secrets and operator ledgers',
@@ -141,24 +149,32 @@ try{
     run('restore');run('restore');
     assert.equal(JSON.stringify(run('inspect').documents['migration-backup']),backup);
     assert.deepEqual(await readers(),before,'reference lifecycle envelope originals changed');
+    if(scenario==='refusal-only'){
     await gateway();
     const accepted=run('inspect');
     assert.ok(Object.keys(accepted.documents).length>2,'gateway must accept real lifecycle writes');
     assert.match(run('restore',1),/unmapped accepted native writes/);
     assert.deepEqual(run('inspect'),accepted,'failed rollback lost accepted writes');
+      report.checks.push('independent generated-root gateway/API/custodian start/stop with empty PATH; rollback refuses unmapped writes and retains exact accepted snapshot; no subsequent old-owner mutation');
+    }
     report.checks.push('reference lifecycle and metadata locks held; native lease excludes migration contenders',
       'invalid/duplicate/unknown metadata schema, future lifecycle version, foreign workspace identity and redirected metadata refused',
       'verified archive; idempotent import; stale generation refusal',
       'real process kill/reopen at all five native commit phases; accepted edits and backup retained',
-      'conflicting legacy edit refused; restore before/staged/after interruption resumed idempotently',
-      'actual gateway/API/custodian start/stop with empty PATH; rollback refuses unmapped writes and retains exact accepted snapshot');
+      'conflicting legacy edit refused; restore before/staged/after interruption resumed idempotently');
   }));
+  if(scenario==='supported'){
   const after=await readServiceMetaRevision(service);
   assert.deepEqual(after.meta,{favorite:true,dependencyGraphPosition:{x:87,y:-19}});
   await assert.rejects(compareAndSwapServiceMeta(service,prior.revision,{favorite:false}),/Metadata changed/);
   await compareAndSwapServiceMeta(service,after.revision,{favorite:false});
   assert.equal((await readServiceMetaRevision(service)).meta.favorite,false);
   report.checks.push('actual old-owner strict reader sees native edits; stale CAS refused; current CAS accepted');
+    const independent=spawnSync(process.execPath,[fileURLToPath(import.meta.url),bin,'refusal-only'],{encoding:'utf8',timeout:120000,maxBuffer:2*1024*1024});
+    assert.equal(independent.status,0,independent.stderr);
+    report.unmappedTrial=JSON.parse(independent.stdout);
+    assert.equal(report.unmappedTrial.scenario,'refusal-only');
+  }
   console.log(JSON.stringify(report,null,2));ok=true;
 }finally{
   if(ok)await rm(root,{recursive:true,force:true});

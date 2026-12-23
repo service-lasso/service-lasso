@@ -16,7 +16,8 @@ node rust/adoption/migration/run.mjs "$CARGO_TARGET_DIR/debug"
 ```
 
 The controller creates private temporary roots and redirects both host registries
-before importing the reference. The actual server produces nonempty ownership and
+before importing the reference. It clears inherited SERVICE_LASSO_/LASSO_
+settings and credentials and uses a temporary home and XDG directories. The actual server produces nonempty ownership and
 generation records, instance state, startup transaction and endpoint allocation.
 Five actual reference readers check them. Rust validates their schema and workspace
 identity through lasso-state, stores original bytes with SHA-256 in a journaled
@@ -42,10 +43,12 @@ The real previous-owner strict reader sees native edits; a stale reference CAS
 fails and a fresh CAS succeeds. Restore invalidates reference revisions through
 the changed metadata bytes, retaining the reference nonce file.
 
-The actual gateway, API and custodian then start/stop a real child from the
-imported native workspace with an empty PATH. These runtime writes are currently
+After successful supported restoration and old-owner CAS, the controller starts
+a second independent generated-root trial. Its actual gateway, API and custodian
+start/stop a real child from that imported native workspace with an empty PATH. These runtime writes are currently
 outside the admitted reverse translator. A further rollback must refuse them,
 retain the entire accepted native snapshot, and leave restored metadata intact.
+No old-owner mutations follow this refusal.
 The report includes `supportedSchemas`, `remainingCases`, host and binary hashes.
 The same controller runs in `rust-migration.yml`; a failure preserves its generated
 root and prints its path. Successful roots are removed by their owner.
