@@ -446,3 +446,17 @@ fn private_task_output_requires_complete_pipes_and_released_tree() {
     wait_closed(port);
     assert!(std::fs::read(&lease).unwrap().is_empty());
 }
+
+#[test]
+fn task_output_rejects_failed_custodian_after_a_success_reply() {
+    let _guard = fixture_scope();
+    let fault = PathBuf::from(env!(
+        "CARGO_BIN_EXE_lasso-process-failed-task-reply-fixture"
+    ));
+    let result =
+        OwnedService::run_task_output(&fault, spec("task-success", None), Duration::from_secs(5));
+    assert!(
+        matches!(result,Err(error) if error.to_string()=="task custodian did not exit successfully"),
+        "failed custodian must release no private bytes"
+    );
+}

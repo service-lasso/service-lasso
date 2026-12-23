@@ -345,9 +345,13 @@ impl OwnedService {
         self.input.take();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if self.child.try_wait()?.is_some() {
+            if let Some(status) = self.child.try_wait()? {
                 self.closed = true;
-                return result;
+                return if status.success() {
+                    result
+                } else {
+                    Err(failure("task custodian did not exit successfully"))
+                };
             }
             if Instant::now() >= deadline {
                 return Err(failure(

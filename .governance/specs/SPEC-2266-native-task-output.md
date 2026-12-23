@@ -6,7 +6,7 @@ consume reference Broker CLI leases. Preserve existing run_task and stop
 contracts. No new remote command endpoint or ambient executable selection.
 
 Return output only after zero leader exit, confirmed owned-tree teardown,
-custodian exit and EOF from both capture readers. Bound execution, teardown
+successful custodian exit and EOF from both capture readers. Bound execution, teardown
 and reader-drain grace. Any nonzero exit, timeout, read failure, lost custody
 or dropped output fails closed without returning partial bytes. Keep the
 output container non-Debug/non-Serialize; do not write values into logs,
