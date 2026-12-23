@@ -5,21 +5,23 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
-const TOOLS: [&str; 4] = [
+const TOOLS: [&str; 5] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
     "service_lasso_dependency_status",
+    "service_lasso_config_drift",
 ];
 const RESOURCES: [&str; 3] = [
     "servicelasso://services",
     "servicelasso://health",
     "servicelasso://dependencies",
 ];
-const TEMPLATES: [&str; 3] = [
+const TEMPLATES: [&str; 4] = [
     "servicelasso://services/{serviceId}",
     "servicelasso://services/{serviceId}/health",
     "servicelasso://services/{serviceId}/dependencies",
+    "servicelasso://services/{serviceId}/drift",
 ];
 
 fn supported(group: &str, key: &str, names: &[&str]) -> V {
@@ -112,7 +114,19 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         } else {
             None
         };
-        if name == TOOLS[3] {
+        if name == TOOLS[4] {
+            let service = one.ok_or("invalid_request")?;
+            let drift = service.get("drift").ok_or("read_unavailable")?;
+            result["serviceId"] = service["id"].clone();
+            result["checkedAt"] = result["generatedAt"].clone();
+            result["configured"] = drift["configured"].clone();
+            result["summary"] = drift["summary"].clone();
+            result["artifacts"] = drift["artifacts"].clone();
+            result["safety"]["omittedSensitiveFields"] = json!([
+                "relative and absolute config paths",
+                "desired and current hashes, sizes, previews, and values"
+            ]);
+        } else if name == TOOLS[3] {
             super::dependencies::project(q, one, &mut result);
         } else if name == TOOLS[1] {
             result["service"] = detail(q, one.ok_or("invalid_request")?);
@@ -156,6 +170,8 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
         (id, TOOLS[2])
     } else if let Some(id) = rest.strip_suffix("/dependencies") {
         (id, TOOLS[3])
+    } else if let Some(id) = rest.strip_suffix("/drift") {
+        (id, TOOLS[4])
     } else {
         (rest, TOOLS[1])
     };

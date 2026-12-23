@@ -391,6 +391,16 @@ impl Runtime {
                 .unwrap_or(&self.inventory.digest),
         )
     }
+    pub fn config_drift(&self, id: &str) -> Result<V> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
+        let mut drift =
+            self.config_for_run(id)?
+                .drift(&self.workspace_root, &self.run_path(id), id)?;
+        // Reference drift reports whether configuration was applied, separately
+        // from whether those previously materialized files still match.
+        drift["configured"] = json!(self.saved.data_paths.contains_key(id));
+        Ok(drift)
+    }
     fn verify_run(&self, id: &str, cfg: &Config) -> Result<()> {
         let cwd = self.run_path(id);
         // Validate every native ancestor before accessing declarations, including

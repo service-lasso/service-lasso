@@ -35,9 +35,9 @@ try {
   assert.equal(denied.status,401);
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+token}}}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,4);
+  assert.equal(tools.length,5);
   for(const tool of tools){
-    const result=await client.callTool({name:tool.name,arguments:tool.name.endsWith('get_service')?{serviceId:'demo'}:{}});
+    const result=await client.callTool({name:tool.name,arguments:/_(get_service|config_drift)$/.test(tool.name)?{serviceId:'demo'}:{}});
     assert.ok(!result.isError,tool.name);
     assert.equal(result.structuredContent.contractVersion,'service-lasso-mcp.v1');
     const text=JSON.stringify(result);
@@ -109,7 +109,7 @@ try {
     }
     for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));
   } finally {await auditor.close();}
-  console.log('PASS unchanged MCP SDK, four reads, separate audit search, pagination, denied access and redaction');
+  console.log('PASS unchanged MCP SDK, five reads, separate audit search, pagination, denied access and redaction');
 } finally {
   await client.close();
   proc.stdin.end();

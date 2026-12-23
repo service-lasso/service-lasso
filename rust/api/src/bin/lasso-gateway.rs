@@ -355,6 +355,21 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 None
             };
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            if call.role == Role::McpReader && call.target == "/api/mcp" {
+                let params = &call.body["params"];
+                let requested = match call.body["method"].as_str() {
+                    Some("tools/call") if params["name"] == "service_lasso_config_drift" => {
+                        params["arguments"]["serviceId"] == id
+                    }
+                    Some("resources/read") => params["uri"].as_str().is_some_and(|uri| {
+                        uri.replace("%40", "@") == format!("servicelasso://services/{id}/drift")
+                    }),
+                    _ => false,
+                };
+                if requested && let Ok(report) = rt.config_drift(id) {
+                    services.last_mut().unwrap()["drift"] = report;
+                }
+            }
             if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
                 services.last_mut().unwrap()["customIsolation"] = json!(true);
             }

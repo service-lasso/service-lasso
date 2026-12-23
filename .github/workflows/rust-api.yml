@@ -55,6 +55,7 @@ jobs:
           node rust/api/tests/contracts.mjs
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
