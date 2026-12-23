@@ -11,6 +11,113 @@ from unittest.mock import patch
 import run
 
 
+class Receipts(unittest.TestCase):
+    def setUp(self):
+        self.suite = "scheduled-api"
+        self.good = {"suite": self.suite, "ok": True, "unsupported": [],
+                     "passed": sorted(run.suite_receipts.REQUIRED[self.suite])}
+
+    def check(self, receipt, code=0):
+        raw = receipt if isinstance(receipt, bytes) else json.dumps(receipt).encode()
+        return run.suite_receipts.assess(self.suite, raw, code, b"reference")
+
+    def test_only_complete_evidence_with_successful_exit_qualifies(self):
+        self.assertTrue(self.check(self.good)["ok"])
+        self.assertFalse(self.check(self.good, 1)["ok"])
+        for delta in (dict(focused=True), dict(qualified=False), dict(ok=1),
+                      dict(suite="http"), dict(passed=[]), dict(passed=["other"]),
+                      dict(passed=self.good["passed"] * 2), dict(unsupported=None),
+                      dict(unsupported=["command"]), dict(remainingCases=["admin"])):
+            self.assertFalse(self.check(dict(self.good, **delta))["ok"])
+        del self.good["unsupported"]
+        self.assertFalse(self.check(self.good)["ok"])
+
+    def test_rejects_ambiguous_or_unbounded_output(self):
+        valid = json.dumps(self.good).encode()
+        for raw in (b"", b"null", b"[]", b"\xff", valid + valid,
+                    b'{"ok":false,' + valid[1:], b'{"n":NaN,' + valid[1:],
+                    valid + b" " * run.suite_receipts.LIMIT):
+            self.assertFalse(self.check(raw)["ok"])
+
+    def test_failures_are_counted_without_private_data(self):
+        report = self.check(dict(self.good, unsupported=["private-marker"],
+                                 raw="private-marker", failures=["private-marker"]), 1)
+        self.assertEqual(report["blockers"], {"unsupported": 1, "failures": 1})
+        self.assertEqual(report["exitCode"], 1)
+        self.assertNotIn("private-marker", json.dumps(report))
+
+    def test_http_inventory_binding(self):
+        self.suite = "http"
+        row = dict(suite="http", ok=True, qualified=True, failures=[], outsideNativeProof=[],
+                   passed=sorted(run.suite_receipts.REQUIRED["http"]), referenceDigest="stale")
+        self.assertFalse(self.check(row)["ok"])
+        row["referenceDigest"] = run.hashlib.sha256(b"reference").hexdigest()
+        self.assertTrue(self.check(row)["ok"])
+
+    def test_client_reuse_and_provider_dispositions(self):
+        self.suite = "clients"
+        digest = "a" * 64
+        row = dict(suite=self.suite, ok=True, remaining=[], reconnected=True, cliReads=6,
+                   operators={key: dict(offline=True, sha256=digest, binarySha256=digest)
+                              for key in ("@cli", "@tui")},
+                   echo=dict(cold=dict(sha256=digest, reused=False),
+                             warm=dict(sha256=digest, reused=True)))
+        self.assertTrue(self.check(row)["ok"])
+        row["echo"]["warm"]["sha256"] = "b" * 64
+        self.assertFalse(self.check(row)["ok"])
+        self.suite = "providers"
+        row = dict(suite=self.suite, ok=True, runtimes=["@java", "@node", "@python"],
+                   cases=sorted(run.suite_receipts.REQUIRED[self.suite]), requiredRemainingIssues={})
+        self.assertTrue(self.check(row)["ok"])
+        for malformed in (dict.fromkeys(row["runtimes"]), ["@java"] * 3):
+            self.assertFalse(self.check(dict(row, runtimes=malformed))["ok"])
+        row["requiredRemainingIssues"] = {"2268": "private-marker"}
+        self.assertFalse(self.check(row)["ok"])
+        self.assertNotIn("private-marker", json.dumps(self.check(row)))
+
+    def test_operations_requires_explicit_disposition(self):
+        self.suite = "operations"
+        row = dict(suite=self.suite, ok=True, focused=False,
+                   passed=sorted(run.suite_receipts.REQUIRED[self.suite]))
+        self.assertFalse(self.check(row)["ok"])
+        self.assertTrue(self.check(dict(row, remaining=[]))["ok"])
+
+    def test_unconfirmed_termination_has_no_unbounded_wait(self):
+        with patch.object(subprocess, "Popen") as start:
+            driver = start.return_value
+            driver.stdout = io.BytesIO(b"{}")
+            driver.wait.side_effect = subprocess.TimeoutExpired("driver", 10)
+            driver.poll.return_value = None
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run.suite_receipts.execute(self.suite, Path("driver"), Path("."), Path("."))
+            driver.kill.assert_called_once()
+            self.assertEqual([call.kwargs for call in driver.wait.call_args_list],
+                             [{"timeout": 10}, {"timeout": 10}])
+            driver.__exit__.assert_not_called()
+
+    def test_overflow_terminates_owned_noisy_driver(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "reference.json").write_text("{}")
+            driver = path / "noisy.mjs"
+            driver.write_text("process.stdout.write('X'.repeat(300000));"
+                              "setTimeout(() => process.exit(0), 5000);")
+            report = run.suite_receipts.execute(self.suite, driver, path, path)
+            self.assertEqual(report["error"], "oversizedReceipt")
+            self.assertNotEqual(report["exitCode"], 0)
+
+    def test_actual_subprocess_with_unfinished_success_stays_red(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "reference.json").write_text("{}")
+            driver = path / "scheduled-api.mjs"
+            value = dict(self.good, unsupported=["command"])
+            driver.write_text("console.log(JSON.stringify(" + json.dumps(value) + "));")
+            report = run.suite_receipts.execute(self.suite, driver, path, path)
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["blockers"], {"unsupported": 1})
+
+
 class Coverage(unittest.TestCase):
     def test_only_successful_calls_count(self):
         ref = {"tools": {"a": "hash", "b": "hash"}, "resources": ["r"], "templates": ["t"]}

@@ -43,7 +43,7 @@ try {
   for(const row of Object.values(operators))delete row.command;
   await rm(root,{recursive:true});
   const focused=process.argv.includes('--linux-operators');
-  console.log(JSON.stringify({ok:focused,operators,echo,cliReads:6,reconnected:true,
+  console.log(JSON.stringify({suite:"clients",focused,ok:focused,operators,echo,cliReads:6,reconnected:true,
     remaining:['Admin','embedded','channel-upgrade','supported-host-matrix']}));
   if(!focused)process.exitCode=1;
 } catch(error) {
