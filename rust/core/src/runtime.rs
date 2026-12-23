@@ -1,6 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 use crate::{
     config::Config,
+    history::{self, History, Reason},
     manifest::{Inventory, part, plain},
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -63,6 +64,7 @@ pub struct Runtime {
     pub inventory: Inventory,
     workspace: Workspace,
     saved: Saved,
+    history: History,
     revision: u64,
     live: BTreeMap<String, Running>,
     base: PathBuf,
@@ -70,6 +72,7 @@ pub struct Runtime {
     physical_root: PathBuf,
     custodian: PathBuf,
     order: Vec<String>,
+    failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
     blocked: bool,
     observer: fn(&str),
@@ -150,6 +153,7 @@ impl Runtime {
             part(key)?;
         }
         let mut runtime = Self {
+            history: History::load(workspace.read(history::KEY)?)?,
             workspace,
             saved,
             revision,
@@ -160,6 +164,7 @@ impl Runtime {
             inventory,
             custodian: custodian.to_owned(),
             live: BTreeMap::new(),
+            failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
             blocked: false,
             observer: |_| {},
@@ -260,10 +265,14 @@ impl Runtime {
         ensure!(!self.blocked, "reopen required");
         self.saved.phase = phase.into();
         self.saved.pending = id.map(str::to_owned);
-        let next = self.workspace.commit(
-            self.revision,
-            vec![Change::put(KEY, serde_json::to_value(&self.saved)?)],
-        );
+        let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
+        if !self.history.is_empty() {
+            changes.push(Change::put(
+                history::KEY,
+                serde_json::to_value(&self.history)?,
+            ));
+        }
+        let next = self.workspace.commit(self.revision, changes);
         if next.is_err() {
             self.blocked = true
         }
@@ -286,8 +295,20 @@ impl Runtime {
         let cache = directory(&self.base, "artifacts")?;
         catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
     }
+    pub fn can_install(&self, id: &str) -> bool {
+        !self.running(id)
+            && !self.retry.contains_key(id)
+            && self
+                .inventory
+                .services
+                .get(id)
+                .is_some_and(|m| resolve(m, &Host::current()).is_ok())
+    }
     fn install(&mut self, id: &str, offline: bool) -> Result<V> {
-        ensure!(!self.running(id), "stop before installation");
+        ensure!(
+            self.can_install(id),
+            "requires a stopped service with a valid artifact"
+        );
         self.validate_current()?;
         let receipt = self.acquire(id, offline)?;
         self.saved
@@ -297,8 +318,10 @@ impl Runtime {
             .installed
             .insert(id.into(), receipt.sha256.clone());
         self.persist("installed", Some(id))?;
+        let state = self.status(id)?;
         Ok(
-            json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
+            json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size,
+                "installed":state["installed"],"configured":state["configured"],"running":state["running"]}),
         )
     }
     /// Only a new version or release selection for the same stopped service
@@ -349,6 +372,7 @@ impl Runtime {
             .insert(id.into(), receipt.sha256.clone());
         self.saved.digest = next.digest.clone();
         self.inventory = next;
+        self.history.update(id, true);
         self.persist("updated", Some(id))?;
         Ok(
             json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
@@ -439,6 +463,22 @@ impl Runtime {
                 .unwrap_or(&self.inventory.digest),
         )
     }
+    pub fn recovery_history(&self, id: &str) -> V {
+        self.history.recovery(id)
+    }
+    pub fn update_status(&self, id: &str) -> V {
+        self.history.update_status(id)
+    }
+    pub fn config_drift(&self, id: &str) -> Result<V> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
+        let mut drift =
+            self.config_for_run(id)?
+                .drift(&self.workspace_root, &self.run_path(id), id)?;
+        // Reference drift reports whether configuration was applied, separately
+        // from whether those previously materialized files still match.
+        drift["configured"] = json!(self.saved.data_paths.contains_key(id));
+        Ok(drift)
+    }
     fn verify_run(&self, id: &str, cfg: &Config) -> Result<()> {
         let cwd = self.run_path(id);
         // Validate every native ancestor before accessing declarations, including
@@ -511,7 +551,19 @@ impl Runtime {
         self.persist("configuration_materialized", Some(id))?;
         self.status(id)
     }
+    pub fn launch_failed(&self, id: &str) -> bool {
+        self.failed_launches.contains(id)
+    }
     fn launch(&mut self, id: &str) -> Result<()> {
+        let outcome = self.try_launch(id);
+        if outcome.is_err() {
+            self.failed_launches.insert(id.to_owned());
+        } else {
+            self.failed_launches.remove(id);
+        }
+        outcome
+    }
+    fn try_launch(&mut self, id: &str) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
@@ -577,6 +629,15 @@ impl Runtime {
         Ok(())
     }
     fn start(&mut self, id: &str) -> Result<()> {
+        let outcome = self.start_plan(id);
+        if outcome.is_err() {
+            self.failed_launches.insert(id.to_owned());
+        } else {
+            self.failed_launches.remove(id);
+        }
+        outcome
+    }
+    fn start_plan(&mut self, id: &str) -> Result<()> {
         self.validate_current()?;
         let plan = self.inventory.order(id)?;
         // Check every target before any dependency gets a process or files.
@@ -617,7 +678,9 @@ impl Runtime {
         self.retry.remove(id);
         Ok(())
     }
-    fn stop(&mut self, id: &str) -> Result<()> {
+    /// The same ordered release set drives confirmation and effect.
+    pub fn stop_targets(&self, id: &str) -> Result<Vec<String>> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
         let mut required = BTreeSet::new();
         for desired in &self.saved.desired {
             if desired != id {
@@ -625,12 +688,28 @@ impl Runtime {
             }
         }
         ensure!(!required.contains(id), "required by running service");
+        let mut targets = vec![id.to_string()];
+        targets.extend(
+            self.order
+                .iter()
+                .rev()
+                .filter(|key| {
+                    key.as_str() != id
+                        && !required.contains(*key)
+                        && (self.live.contains_key(*key)
+                            || self.retry.contains_key(*key)
+                            || self.saved.owners.contains_key(*key))
+                })
+                .cloned(),
+        );
+        Ok(targets)
+    }
+    fn stop(&mut self, id: &str) -> Result<()> {
+        let targets = self.stop_targets(id)?;
         self.saved.desired.remove(id);
         self.persist("stopping", Some(id))?;
-        for key in self.order.clone().into_iter().rev() {
-            if !required.contains(&key) {
-                self.terminate(&key)?;
-            }
+        for key in targets {
+            self.terminate(&key)?;
         }
         self.persist("generation_committed", None)
     }
@@ -736,6 +815,21 @@ impl Runtime {
         self.record_effect(&id, &action, key, result.is_ok())?;
         result
     }
+    /// Return only the original public lifecycle flags. Never redispatch to
+    /// reconstruct a response, even after the current service state changes.
+    pub fn recorded_flags(&self, key: &str, id: &str, action: &str) -> Option<V> {
+        let receipt = self.saved.receipts.get(key)?;
+        if receipt.service != id
+            || receipt.action != action
+            || receipt.digest != self.inventory.digest
+        {
+            return None;
+        }
+        let v: V = serde_json::from_str(receipt.outcome.as_ref()?).ok()?;
+        Some(
+            json!({"serviceId":id,"installed":v["installed"].as_bool()?,"configured":v["configured"].as_bool()?,"running":v["running"].as_bool()?}),
+        )
+    }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
         ensure!(
             self.inventory.services.contains_key(id)
@@ -747,6 +841,9 @@ impl Runtime {
                 && key.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid audit fields"
         );
+        if action == "restart" {
+            self.history.restart(id, ok);
+        }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();
         }
@@ -801,7 +898,14 @@ impl Runtime {
         match request.action.as_str() {
             "configure" => return self.configure(id),
             "install" => return self.install(id, request.offline),
-            "update" => return self.update(id, request.offline),
+            "update" => {
+                let outcome = self.update(id, request.offline);
+                if outcome.is_err() && !self.blocked {
+                    self.history.update(id, false);
+                    self.persist("update_failed", Some(id))?;
+                }
+                return outcome;
+            }
             "start" => {
                 self.saved.attempts.remove(id);
                 self.start(id)?;
@@ -858,6 +962,14 @@ impl Runtime {
                     && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
                 self.terminate(&id)?;
                 if restart {
+                    self.history.monitor(
+                        &id,
+                        if s.running {
+                            Reason::Unhealthy
+                        } else {
+                            Reason::Crashed
+                        },
+                    );
                     self.schedule(&id)?
                 } else {
                     self.saved.suspended.insert(id.clone());
@@ -869,6 +981,7 @@ impl Runtime {
                 .is_some_and(|deadline| Instant::now() >= *deadline)
             {
                 self.retry.remove(&id);
+                self.failed_launches.insert(id.clone());
                 self.validate_current()?;
                 let dependencies = self.inventory.order(&id)?;
                 if dependencies
@@ -876,8 +989,10 @@ impl Runtime {
                     .any(|key| key != &id && !self.dependency_ready(key))
                     || self.launch(&id).is_err()
                 {
+                    self.history.monitor(&id, Reason::RestartFailed);
                     self.schedule(&id)?;
                 } else {
+                    self.history.monitor(&id, Reason::Healthy);
                     self.persist("generation_committed", None)?
                 }
             }
@@ -889,6 +1004,7 @@ impl Runtime {
         let policy = &self.inventory.services[id]["restartPolicy"];
         if u64::from(*count) >= policy["maxAttempts"].as_u64().unwrap_or(3) {
             self.saved.suspended.insert(id.into());
+            self.history.monitor(id, Reason::MaxAttempts);
             return self.persist("retries_exhausted", Some(id));
         }
         let delay = Duration::from_secs(policy["backoffSeconds"].as_u64().unwrap_or(5));

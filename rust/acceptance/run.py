@@ -77,16 +77,25 @@ def signed_trial():
         command(python, script, BIN)
 
 
-def missing(reference):
-    # Only count wire cases exercised successfully by the bundled executable.
-    supported = {
-        "tools": {"service_lasso_" + name for name in
-                  ["list_services", "get_service", "get_health", "dependency_status", "audit_search"]},
-        "resources": {"servicelasso://" + name for name in ["services", "health", "dependencies"]},
-        "templates": {"servicelasso://services/{serviceId}" + suffix
-                      for suffix in ["", "/health", "/dependencies"]},
-    }
-    return {key: sorted(set(reference[key]) - names) for key, names in supported.items()}
+def mcp():
+    run = subprocess.run(["node", HERE / "mcp.mjs", BIN], cwd=ROOT, check=True,
+                         timeout=180, stdout=subprocess.PIPE)
+    evidence = json.loads(run.stdout)
+    if not isinstance(evidence, dict) or set(evidence) != {"tools", "resources", "templates", "denied"}:
+        raise ValueError("missing SDK receipt")
+    for names in evidence.values():
+        if (not isinstance(names, list) or not names or
+                not all(isinstance(name, str) for name in names) or names != sorted(set(names))):
+            raise ValueError("invalid SDK evidence")
+    return evidence
+
+
+def missing(reference, results):
+    # Only successful SDK journeys qualify. Never infer a call from discovery.
+    receipt = results.get("mcp", {})
+    evidence = receipt.get("evidence", {}) if receipt.get("ok") else {}
+    return {key: sorted(set(reference[key]) - set(evidence.get(key, [])))
+            for key in ["tools", "resources", "templates"]}
 
 
 def main():
@@ -109,8 +118,7 @@ def main():
             check("npm", lambda: command("npm", "ci"))
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
-        check("descriptors", lambda: command("node", "rust/api/tests/contracts.mjs"))
-        check("sdk", lambda: command("node", "rust/api/tests/client.mjs", BIN))
+        check("mcp", mcp)
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
         check("core-build", lambda: build("core", "--bins"))
@@ -127,7 +135,7 @@ def main():
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
-        for issue, name in [(2248, "http"), (2249, "mcp"), (2250, "operations"),
+        for issue, name in [(2248, "http"), (2250, "operations"),
                             (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
             if not path.is_file():
@@ -135,7 +143,7 @@ def main():
             else:
                 check(name, lambda: command("node", path, BIN))
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
-    gaps = missing(reference)
+    gaps = missing(reference, results)
     ok = all(item["ok"] for item in results.values())
     qualified = args.scope == "all" and ok and not any(gaps.values())
     print(json.dumps({"scope": args.scope, "checks": results, "outsideNativeProof": gaps,
