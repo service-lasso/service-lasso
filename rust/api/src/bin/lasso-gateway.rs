@@ -1,3 +1,5 @@
+#[path = "../browser.rs"]
+mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../management.rs"]
@@ -162,6 +164,7 @@ struct App {
     logs: Option<[u8; 32]>,
     lifecycle: Option<[u8; 32]>,
     configuration: Option<[u8; 32]>,
+    sessions: std::sync::Arc<browser::Sessions>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -178,7 +181,10 @@ async fn handler(
     bytes: Bytes,
 ) -> Response {
     if headers.get("host").map(|v| v.as_bytes()) != Some(app.host.as_bytes())
-        || headers.contains_key("origin")
+        || headers.get_all("origin").iter().count() > 1
+        || headers
+            .get("origin")
+            .is_some_and(|v| v.as_bytes() != format!("http://{}", app.host).as_bytes())
         || uri.authority().is_some()
     {
         return error(403, "invalid_origin");
@@ -200,6 +206,53 @@ async fn handler(
     });
     if tokens.next().is_some() {
         return error(401, "ambiguous_identity");
+    }
+    if uri.path() == "/api/runtime/auth/local" && method == Method::POST {
+        if standard.is_some() || local.is_some() {
+            return error(401, "ambiguous_identity");
+        }
+        if headers
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.split(';').next())
+            != Some("application/json")
+        {
+            return error(415, "expected_json");
+        }
+        let Ok(body) = lasso_state::decode_bounded_json(&bytes) else {
+            return error(400, "invalid_request");
+        };
+        if body["method"] != "token"
+            || body["token"]
+                .as_str()
+                .is_none_or(|s| s.is_empty() || s.len() > 512)
+        {
+            return error(400, "invalid_request");
+        }
+        let provided = hash(body["token"].as_str().unwrap().as_bytes());
+        let role = if bool::from(app.admin.ct_eq(&provided)) {
+            Role::Admin
+        } else if bool::from(app.observer.ct_eq(&provided)) {
+            Role::Observer
+        } else {
+            return error(401, "local_auth_rejected");
+        };
+        let Some(token) = app.sessions.issue(role) else {
+            return error(503, "session_limit");
+        };
+        let mut response = Json(json!({"auth":{"actor":{"authenticated":true,"kind":"local-token","actorId":if role == Role::Admin {"local-admin-token"} else {"local-observer-token"}},"mode":"local-token","blockers":[]},"session":{"kind":"local-token","token":token}})).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
+    }
+    let session_role = app.sessions.role(&token);
+    if uri.path() == "/api/runtime/auth/logout" && method == Method::POST {
+        if session_role.is_none() {
+            return error(401, "authentication_required");
+        }
+        app.sessions.revoke(&token);
+        return Json(json!({"ok":true})).into_response();
     }
     let role = if uri.path() == "/api/mcp" {
         if standard.is_none() {
@@ -238,7 +291,7 @@ async fn handler(
     } else if bool::from(app.observer.ct_eq(&token)) {
         Role::Observer
     } else {
-        Role::Anonymous
+        session_role.unwrap_or(Role::Anonymous)
     };
     if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
         return error(401, "authentication_required");
@@ -789,6 +842,19 @@ async fn main() -> Result<()> {
         "distinct role credentials required"
     );
     let broker = management::Broker::enrolled(&reserved)?;
+    // The production default matches LOCAL_OPERATOR_SESSION_TTL_MS. Operators
+    // may shorten, never extend, the absolute lifetime (also used by CI).
+    let session_seconds = std::env::var("LASSO_BROWSER_SESSION_TTL_SECONDS")
+        .ok()
+        .map(|s| s.parse::<u64>())
+        .transpose()?
+        .unwrap_or(43200);
+    ensure!(
+        (1..=43200).contains(&session_seconds),
+        "invalid browser session lifetime"
+    );
+    let sessions =
+        std::sync::Arc::new(browser::Sessions::new(Duration::from_secs(session_seconds)));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
@@ -836,6 +902,7 @@ async fn main() -> Result<()> {
             logs,
             lifecycle,
             configuration,
+            sessions,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
