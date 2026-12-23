@@ -334,4 +334,14 @@ mod tests {
         m["broker"]["writeback"]["allowedRefs"] = json!(["other"]);
         assert!(Policy::parse(&m, "fixture").is_err());
     }
+    #[test]
+    fn checked_in_sample_compiles_exact_declared_policy() {
+        let m: Value = serde_json::from_str(include_str!(
+            "../../../services/node-sample-service/service.json"
+        ))
+        .unwrap();
+        let p = Policy::parse(&m, "local-demo").unwrap().unwrap();
+        assert_eq!(p.imports.len(), 2);
+        assert_eq!(p.writeback.unwrap().generated_secrets.len(), 1);
+    }
 }

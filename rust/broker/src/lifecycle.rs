@@ -9,6 +9,7 @@ pub(crate) enum Operation {
     Status,
     Resolve,
     Writeback,
+    Provision,
 }
 impl Operation {
     pub(crate) fn method(self) -> &'static str {
@@ -22,6 +23,7 @@ impl Operation {
             Self::Status => "/v1/management/lifecycle/status",
             Self::Resolve => "/v1/resolve",
             Self::Writeback => "/v1/writeback",
+            Self::Provision => "/v1/provisioning/operations/apply",
         }
     }
 }
@@ -188,6 +190,17 @@ pub struct WritePolicy {
     pub allowed_namespaces: Vec<String>,
     pub allowed_operations: Vec<String>,
 }
+pub struct ProvisionRequest {
+    pub request_id: String,
+    pub workspace_id: String,
+    pub identity: Identity,
+    pub identity_lease: Value,
+    pub policy: WritePolicy,
+    pub namespace: String,
+    pub reference: String,
+    pub operation: String,
+    pub reason: String,
+}
 impl Client {
     async fn operation(&self, operation: Operation, body: &impl Serialize) -> Result<Value, Error> {
         let payload = serde_json::to_vec(body).map_err(|_| Error::InvalidConfiguration)?;
@@ -262,6 +275,45 @@ impl Client {
             return Err(Error::InvalidResponse);
         }
         Ok(decisions)
+    }
+    pub async fn provision(&self, request: &ProvisionRequest) -> Result<(), Error> {
+        if !text(&request.request_id, 128)
+            || !text(&request.workspace_id, 128)
+            || !text(&request.identity.service_id, 128)
+            || !lease(&request.identity_lease)
+            || !reference(&request.namespace)
+            || !reference(&request.reference)
+            || !matches!(request.operation.as_str(), "create" | "rotate")
+            || !request
+                .policy
+                .allowed_namespaces
+                .contains(&request.namespace)
+            || !request
+                .policy
+                .allowed_operations
+                .contains(&request.operation)
+            || request.reason.trim().is_empty()
+            || request.reason.len() > 1024
+        {
+            return Err(Error::InvalidConfiguration);
+        }
+        let full_ref = format!("{}/{}", request.namespace, request.reference);
+        let body = serde_json::json!({"requestId":request.request_id,"workspaceId":request.workspace_id,"serviceId":request.identity.service_id,"ref":full_ref,
+            "operation":request.operation,"generationMode":"broker_generated","reason":request.reason,"confirm":true,
+            "identity":request.identity,"identityLease":request.identity_lease,"policy":request.policy,
+            "generatedValuePolicy":{"kind":"opaque","lengthClass":"32_bytes","entropyClass":"cryptographic","rotationPolicy":"first_run_then_operator_rotation"}});
+        let value = self.operation(Operation::Provision, &body).await?;
+        if value["requestId"] != request.request_id
+            || value["serviceId"] != "@secretsbroker"
+            || value["ownerServiceId"] != request.identity.service_id
+            || value["ref"] != full_ref
+            || value["operation"] != request.operation
+            || value["outcome"] != "applied"
+            || value["applied"] != true
+        {
+            return Err(Error::InvalidResponse);
+        }
+        Ok(())
     }
     pub async fn writeback(&self, request: &WritebackRequest) -> Result<(), Error> {
         if !text(&request.request_id, 128)

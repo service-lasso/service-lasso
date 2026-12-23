@@ -43,8 +43,8 @@ try {
     for(const ref of refs)args.push('--allowed-ref',ref);
     const output=JSON.parse(execFileSync(broker,args,{env,cwd:root,timeout:10000,encoding:'utf8',maxBuffer:65536}));assert.equal(output.outcome,'ready');return output.lease;
   }
-  function invoke(action,expected='',identity=lease(),denied=false){
-    const input={target,token,lease:identity,service,workspace,namespace,reference,expected,requestId:randomUUID(),action};
+  function invoke(action,expected='',identity=lease(),denied=false,selectedRef=reference){
+    const input={target,token,lease:identity,service,workspace,namespace,reference:selectedRef,expected,requestId:randomUUID(),action};
     const response=spawnSync(native,[],{input:JSON.stringify(input),env:{...Object.fromEntries(['SystemRoot','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:''},cwd:root,encoding:'utf8',timeout:10000,maxBuffer:65536});
     const result=response.stdout;
     for(const secret of [token,signing,expected].filter(Boolean))assert.ok(!(result+response.stderr).includes(secret));
@@ -54,6 +54,8 @@ try {
   }
   assert.deepEqual(invoke('resolve'),{resolved:false,outcome:'missing_ref'});
   assert.deepEqual(invoke('resolve','',lease(['resolve'],[fullRef],Date.now()-1000),true),{denied:true});
+  assert.deepEqual(invoke('generate','',lease(['create'],[namespace+'/sample.GENERATED']),false,'sample.GENERATED'),{generated:true});
+  assert.deepEqual(invoke('resolve','',lease(['resolve'],[namespace+'/sample.GENERATED']),false,'sample.GENERATED'),{resolved:true,matches:false});
   const first=randomBytes(32).toString('base64url');
   assert.deepEqual(invoke('create',first,lease(['resolve']),true),{denied:true});
   assert.deepEqual(invoke('create',first),{written:true});
@@ -65,7 +67,7 @@ try {
   assert.deepEqual(invoke('resolve',second),{resolved:true,matches:true});
   const stored=await readFile(env.SECRETSBROKER_STORE_PATH,'utf8');for(const secret of [first,second])assert.ok(!stored.includes(secret),'encrypted reference store');
   child.kill('SIGTERM');await bounded(exited,8000,'reference Broker teardown');closed=true;
-  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
+  console.log(JSON.stringify({suite:'native-broker-protocol',ok:true,cases:['missing','broker-generation','create','resolve','lease-replay-denial','scope-denial','expired-lease-denial','write-operation-denial','rotate','encrypted-store','no-secret-output']}));
 }finally{
   if(child&&!closed){child.kill('SIGTERM');await bounded(exited,8000,`reference teardown unconfirmed; retained ${root}`)}
   if(!child||child.exitCode!==null||child.signalCode!==null)await rm(root,{recursive:true,force:true});

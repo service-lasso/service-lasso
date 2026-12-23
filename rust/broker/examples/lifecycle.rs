@@ -1,7 +1,7 @@
 //! Disposable reference-peer controller. Emits decisions only, never values or leases.
 use lasso_broker::{
-    Auth, Client, Decision, Identity, Options, ResolveRequest, WritePolicy, WritebackRequest,
-    resolve,
+    Auth, Client, Decision, Identity, Options, ProvisionRequest, ResolveRequest, WritePolicy,
+    WritebackRequest, resolve,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -73,6 +73,28 @@ async fn run() -> Result<(), String> {
             }
             Decision::Unavailable { outcome, .. } => json!({"resolved":false,"outcome":outcome}),
         }
+    } else if i.action == "generate" {
+        client
+            .provision(&ProvisionRequest {
+                request_id: i.request_id,
+                workspace_id: i.workspace,
+                identity: Identity {
+                    service_id: i.service,
+                    expires_at: "2099-01-01T00:00:00Z".into(),
+                },
+                identity_lease: i.lease,
+                policy: WritePolicy {
+                    allowed_namespaces: vec![i.namespace.clone()],
+                    allowed_operations: vec!["create".into()],
+                },
+                namespace: i.namespace,
+                reference: i.reference,
+                operation: "create".into(),
+                reason: "disposable reference protocol proof".into(),
+            })
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        json!({"generated":true})
     } else {
         client
             .writeback(&WritebackRequest {
