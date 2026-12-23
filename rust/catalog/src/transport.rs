@@ -221,6 +221,25 @@ mod tests {
             atomic::{AtomicUsize, Ordering},
         },
     };
+    fn accept_before(listener: &TcpListener) -> std::net::TcpStream {
+        listener.set_nonblocking(true).unwrap();
+        let start = Instant::now();
+        loop {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    stream.set_nonblocking(false).unwrap();
+                    return stream;
+                }
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && start.elapsed() < Duration::from_secs(3) =>
+                {
+                    thread::sleep(Duration::from_millis(2))
+                }
+                _ => panic!("fixture request deadline"),
+            }
+        }
+    }
     fn trial(
         responses: Vec<String>,
     ) -> (Transport, String, Arc<AtomicUsize>, thread::JoinHandle<()>) {
@@ -233,7 +252,7 @@ mod tests {
         let observed = count.clone();
         let handle = thread::spawn(move || {
             for response in responses {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = accept_before(&listener);
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -411,7 +430,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/fixture", listener.local_addr().unwrap());
         let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = accept_before(&listener);
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut line = String::new();
             loop {
