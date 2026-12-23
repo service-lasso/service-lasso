@@ -10,3 +10,15 @@ across checked-in Linux, Windows and Darwin declarations and generated
 cases. Exercise real child launch, denial and teardown. Keep provider
 globalenv, endpoint allocation and commandlines requiring those selectors
 unqualified until lifecycle and permission proofs pass.
+
+## Local endpoint selectors
+
+Project bracketed endpoint selectors using each declared IPv4 loopback TCP
+endpoint and its allocated preferred port. Refuse unavailable preferred
+ports until alternate allocation is reconciled with the workspace lease.
+Admit only local web URLs targeting a declared endpoint. Keep selector
+variables separate from child environment entries. Compare all current
+Caddy, Traefik and OpenObserve selector values with the real reference
+builder and exercise a held-port refusal and actual child health.
+Future dynamic allocation, cross-service exports and full provider
+launch readiness retain separate acceptance obligations.
