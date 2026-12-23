@@ -9,12 +9,22 @@ export type {
   SecretLeakSentinel,
 } from "../../dist/testing/secretLeakHarness.js";
 
+/** Explicit Linux development profile. Caller supplies trusted binaries and isolated roots. */
+export interface NativeOptions {
+  native: {bin: string; admin: string; observer: string};
+  workspaceRoot: string;
+  servicesRoot: string;
+}
+export type NativeServer = Pick<import("../../dist/server/index.js").RunningApiServer,
+  "url" | "port" | "ownerPid" | "stop">;
+export declare function startRuntimeApp(options: NativeOptions): Promise<{mode: "native"; apiServer: NativeServer}>;
 export declare function startRuntimeApp(
   options?: import("../../dist/server/index.js").ApiServerOptions,
 ): Promise<import("../../dist/runtime/app.js").RuntimeApp>;
 
 export declare const createRuntime: typeof startRuntimeApp;
 
+export declare function startApiServer(options: NativeOptions): Promise<NativeServer>;
 export declare function startApiServer(
   options?: import("../../dist/server/index.js").ApiServerOptions,
 ): Promise<import("../../dist/server/index.js").RunningApiServer>;

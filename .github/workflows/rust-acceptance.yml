@@ -5,7 +5,7 @@ on:
     paths: &inputs
       - rust/**
       - src/**
-      - packages/core/index.d.ts
+      - packages/core/**
       - package*.json
       - .github/workflows/rust-acceptance.yml
   push:
