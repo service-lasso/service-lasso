@@ -85,6 +85,23 @@ configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
 
+## HTTP baseline (#2263; parent #2248)
+
+`node rust/acceptance/http.mjs ABSOLUTE_BIN_DIR --focused` compares actual
+reference and native dashboard listeners using generated service definitions.
+Build the reference first with `npm ci && npm run build`. Query strings and
+percent-encoded service IDs must preserve the selected service. The receipt
+also reports native auth/origin/role and malformed-input denials, and verifies
+natural shutdown before cleanup. Neither listener starts fixture services.
+The reference's implicit local-root behavior is not claimed as native auth
+parity; native authentication checks are separately labeled.
+
+Without `--focused` the same command exits nonzero while its explicit
+`outsideNativeProof` list is nonempty, even when every focused assertion passes.
+Configuration, updates, diagnostics, ingress and streaming/reconnect remain
+parent #2248 obligations. Descriptor hashing records inventory provenance;
+it does not constitute behavioral coverage.
+
 ### Isolated viewer ingress
 
 The Linux contracts scope runs ingress.mjs using an ephemeral Ed25519 issuer,
