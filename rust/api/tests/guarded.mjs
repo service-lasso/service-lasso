@@ -233,7 +233,7 @@ async function catalogFixture() {
     );
     const payload = join(active, "payload");
     await mkdir(payload, { recursive: true, mode: 0o700 });
-    await writeFile(join(payload, "fixture"), data);
+    await writeFile(join(payload, "fixture"), data, { mode: 0o600 });
     await writeFile(
       join(active, "receipt.json"),
       JSON.stringify({
