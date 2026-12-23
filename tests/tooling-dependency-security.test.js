@@ -48,7 +48,7 @@ test("compression releases its actual gzip stream after a client disconnect", { 
 test("every copy of the six newly reported tooling roots uses its official patched release", () => {
   const patched = {
     compression: "1.8.2", joi: "17.13.9", katex: "0.18.2",
-    "postcss-selector-parser": "7.1.6", "source-map-js": "1.3.0", tinypool: "2.1.2",
+    "postcss-selector-parser": "7.2.1", "source-map-js": "1.3.0", tinypool: "2.1.2",
   };
   for (const [name, version] of Object.entries(patched)) {
     const copies = Object.entries(lock.packages).filter(([path]) =>
@@ -160,4 +160,36 @@ test("Tinypool retains the Docusaurus worker contract and ignores inherited work
   } finally {
     await pool.destroy();
   }
+});
+
+test("legacy selector consumers retain DOM traversal with the upgraded parser stack", () => {
+  const html = '<article><section class="entry">Ready</section></article>';
+  for (const load of [require, createRequire(require.resolve("renderkid"))]) {
+    const tree = load("htmlparser2").parseDocument(html);
+    const css = load("css-select");
+    const items = css.selectAll("article > section.entry", tree);
+    assert.equal(items.length, 1);
+    assert.equal(css.is(items[0], css.compile(".entry")), true);
+    assert.deepEqual(load("domutils").removeSubsets([items[0], items[0].parent]), [items[0].parent]);
+  }
+  const $ = require("cheerio").load(html);
+  assert.equal($("article > section.entry").text(), "Ready");
+  const parser = require("parse5");
+  const { adapter: treeAdapter } = require("parse5-htmlparser2-tree-adapter");
+  const parsed = parser.parseFragment(html, { treeAdapter });
+  assert.equal(parser.serialize(parsed, { treeAdapter }), html);
+});
+
+test("all tooling audit resolutions use the intended upstream packages", () => {
+  const expected = {
+    "domutils-upstream": ["4.1.2"], "css-what": ["8.1.0"], "es-toolkit": ["1.53.1"],
+    parse5: ["8.1.1"], semver: ["6.3.2", "7.8.6"],
+  };
+  for (const [name, versions] of Object.entries(expected)) {
+    const copies = Object.entries(lock.packages).filter(([path]) =>
+      path === 'node_modules/' + name || path.endsWith('/node_modules/' + name));
+    assert.deepEqual([...new Set(copies.map(([, entry]) => entry.version))].sort(), versions, name);
+  }
+  assert.equal(lock.packages["node_modules/domutils"].resolved, "packages/domutils-compat");
+  assert.equal(lock.packages["node_modules/domutils-upstream"].name, "domutils");
 });

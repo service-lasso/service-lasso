@@ -1,0 +1,12 @@
+{
+  "name": "domutils",
+  "version": "4.1.2+service-lasso.1",
+  "private": true,
+  "type": "commonjs",
+  "main": "./index.js",
+  "description": "Private docs compatibility adapter for legacy selector clients of domutils 4.",
+  "dependencies": {
+    "domutils-upstream": "npm:domutils@4.1.2",
+    "domhandler": "5.0.3"
+  }
+}
