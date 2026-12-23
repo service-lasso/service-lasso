@@ -104,3 +104,18 @@ Reject running, retrying, absent or invalid selections. Use normal verified
 catalog acquisition, with an isolated prepopulated cache for offline SDK tests.
 No artifact selection, URL, file path, arguments or environment from the caller.
 Preserve original public flags across replay without leaking artifact metadata.
+
+## Guarded setup, update and supervisor profiles
+
+Build from the already admitted setup and catalog release owners. Expose
+setup execution only to the configuration profile. Isolate check, download
+and install under a distinct update profile with no caller URLs, shell
+arguments or ambient credentials. Verify the real SDK descriptors, snapshot
+readback, deny cases, confirmed execution, durable replay, stale identity
+and restart. Permit only catalog-pinned artifacts in generated workspaces.
+Never fabricate a running provider for a dependency target.
+
+Sequence runtime administration, restart of the running set and the startup
+setting behind #2259, and cancellable update dispatch behind #2293. Only
+advertise the profiles actually wired in each reviewed candidate. The full
+controller must remain unqualified while any executable cases are missing.
