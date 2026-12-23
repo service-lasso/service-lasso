@@ -9,8 +9,9 @@ source metadata is owned by providers2252; API projection integration by rest224
 - MET-1: Runtime::metrics_snapshot(serviceId) returns a closed reference-shaped
   projection or a source-unavailable error (API503). Unknown lifetime counters
   never become zero. Reads do not initialize or persist the producer. Initialize
-  only during first real authorized lifecycle execution in demonstrably pristine
-  native ownership; prior lifecycle state without metrics is unknown. A trusted
+  only during the first real approved native persistence effect (lifecycle,
+  configuration, claim or trusted producer write) in demonstrably pristine native
+  ownership; prior lifecycle state without metrics is unknown. A trusted
   NEW-root initializer calls runtime::metrics::fresh_metrics_document(&Workspace)
   at generation0 with an empty snapshot, combining service-metrics-v1 pristine
   marker, Broker origin and Inbox factory results atomically. The marker is exactly
@@ -43,6 +44,10 @@ source metadata is owned by providers2252; API projection integration by rest224
   epochs in direct lifecycle writers such as operation receipt retention.
   Producer admission/capacity failure must precede command owner/claim mutation;
   retrying a denied first claim cannot return an uncommitted Running record.
+  Trusted Inbox observations/transitions deny Fresh before mutation, preflight a
+  bounded temporary source, and co-initialize only for a valid changed write.
+  Invalid, duplicate and no-op requests cannot promote metrics or leave an
+  uncommitted Inbox change when metrics admission fails.
 
 ## Accounting
 
@@ -97,3 +102,11 @@ source metadata is owned by providers2252; API projection integration by rest224
   unavailable through independent gateway restart. A dependency and dependent
   must each undergo an actual crash/restart with durable counters; this metrics
   slice does not add dependency-outage quiescing semantics.
+
+- PROOF-4: Fresh trusted Inbox observation/transition calls refuse without any
+  persisted change. On an actual enrolled paired-pristine root, the first valid
+  trusted producer observation co-commits a known-zero service epoch with its Inbox
+  fact; a subsequent real item transition and independent restart retain both.
+  Invalid/no-op requests and oversized first-write capacity failures preserve
+  source state. A controlled trusted callback proves writer ordering only, without
+  claiming automatic security-event pipeline coverage.
