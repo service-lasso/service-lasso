@@ -122,6 +122,7 @@ def main():
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("catalog-admin", lambda: command("node", HERE / "admin.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))

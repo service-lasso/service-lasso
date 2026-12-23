@@ -1,0 +1,101 @@
+// Chromium lifecycle owned by the generated enrollment controller. No live profile.
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {once} from 'node:events';
+import {isAbsolute} from 'node:path';
+
+const key='service-lasso.local-operator-session';
+const required=['/api/setup/status','/api/runtime/security','/api/runtime/auth/local',
+  '/api/dashboard','/api/dashboard/services','/api/operator/inbox/counts',
+  '/api/runtime/instance','/api/network','/api/metrics',
+  '/api/services/%40secretsbroker/operations/telemetry'];
+const credential=()=>randomBytes(32).toString('hex');
+const bounded=async(promise,ms)=>{
+  let timer;
+  try{return await Promise.race([promise,new Promise((_,reject)=>{
+    timer=setTimeout(()=>reject(new Error('Admin teardown deadline')),ms);
+  })]);}finally{clearTimeout(timer);}
+};
+export function browserTrial({chromium,startServiceAdminServer,distDir}) {
+  assert.ok(isAbsolute(distDir));
+  let prior=null;
+  const launches=[];
+  async function exercise({api,observer}) {
+    assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
+    assert.ok(launches.length<2);
+    const server=await startServiceAdminServer({
+      port:0,host:'127.0.0.1',nativeSessions:true,runtimeApiBaseUrl:api,distDir,
+    });
+    let browser;
+    try{
+      browser=await chromium.launch();
+      const page=await browser.newPage();
+      page.setDefaultTimeout(12000);
+      const origin='http://127.0.0.1:'+server.address().port;
+      const responses=new Map();
+      await page.route('**/*',route=>{
+        const url=new URL(route.request().url());
+        return url.origin===origin?route.continue():route.abort();
+      });
+      page.on('response',response=>{
+        const url=new URL(response.url());
+        if(url.origin===origin&&required.includes(url.pathname))responses.set(url.pathname,response.status());
+      });
+      await page.goto(origin);
+      const field=page.locator('#local-admin-token');
+      await field.waitFor({state:'visible'});
+      const check=async(token,write=false)=>page.evaluate(async({token,write})=>{
+        const headers={'content-type':'application/json'};
+        if(token)headers['x-service-lasso-admin-token']=token;
+        return (await fetch(write?'/api/services/demo/start':'/api/services',{
+          method:write?'POST':'GET',headers,body:write?'{"confirm":true}':undefined,
+          redirect:'error',signal:AbortSignal.timeout(5000)})).status;
+      },{token,write});
+      assert.equal(await check(null),401);
+      if(prior)assert.equal(await check(prior),401);
+      const login=async(token,status)=>{
+        await field.fill(token);
+        const result=page.waitForResponse(r=>r.url()===origin+'/api/runtime/auth/local'&&r.request().method()==='POST');
+        await page.getByRole('button',{name:'Continue with token',exact:true}).click();
+        assert.equal((await result).status(),status);
+      };
+      await login(credential(),401);
+      assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
+      await login(observer,200);
+      await page.getByRole('heading',{name:'Dashboard',exact:true}).first().waitFor();
+      await page.getByText('local-observer-token',{exact:true}).first().waitFor();
+      const token=await page.evaluate(key=>sessionStorage.getItem(key),key);
+      assert.ok(token&&token!==observer&&token!==prior,'expected fresh browser session');
+      assert.equal(await check(token),200);
+      assert.equal(await check(token,true),403);
+      // Observe real background reads. Never replace missing requests with synthetic data.
+      const deadline=Date.now()+4500;
+      while(required.some(path=>!responses.has(path)) && Date.now()<deadline)
+        await page.waitForTimeout(100);
+      const gaps=required.filter(path=>responses.get(path)!==200).map(path=>({path,status:responses.get(path)??null}));
+      if(!prior){
+        prior=token;
+      }else{
+        await page.locator('button[aria-haspopup="menu"]').filter({hasText:'Local instance'}).first().click();
+        await page.getByRole('menuitem',{name:'Sign out'}).click();
+        const revoke=page.waitForResponse(r=>r.url()===origin+'/api/runtime/auth/logout'&&r.request().method()==='POST');
+        await page.getByRole('button',{name:'Sign out',exact:true}).click();
+        assert.equal((await revoke).status(),200);
+        await field.waitFor({state:'visible'});
+        assert.equal(await check(token),401);
+        assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
+      }
+      launches.push({dashboard:true,observerDenied:true,invalidLoginDenied:true,gaps});
+    }finally{
+      try{if(browser)await bounded(browser.close(),8000);}
+      finally{
+        const closed=once(server,'close',{signal:AbortSignal.timeout(5000)});
+        server.close();server.closeAllConnections();await closed;
+      }
+    }
+  }
+  return {exercise,receipt(){
+    assert.equal(launches.length,2);
+    return {launches,restartRevoked:true,logoutRevoked:true,complete:launches.every(row=>!row.gaps.length)};
+  }};
+}
