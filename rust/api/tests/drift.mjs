@@ -18,6 +18,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   buildMcpConfigDriftPayload,
+  buildMcpUpdatesPayload,
+  buildMcpRecoveryPayload,
   buildMcpRoutesPayload,
   buildMcpSecretMetadataPayload,
   buildMcpDiagnosticsSummaryPayload,
@@ -207,6 +209,68 @@ try {
         );
     }
   }
+  const history = (name, args) =>
+    client.callTool({ name: "service_lasso_" + name, arguments: args });
+  const updates = "update_status",
+    recovery = "recovery_status";
+  for (const id of ["demo", "network"])
+    setLifecycleState(id, { ...getLifecycleState(id), installed: true });
+  const stable = (payload) =>
+    JSON.parse(
+      JSON.stringify(payload, (k, v) => {
+        if (["generatedAt", "updatedAt"].includes(k)) {
+          assert.ok(Number.isFinite(Date.parse(v)));
+          return "timestamp";
+        }
+        return v;
+      }),
+    );
+  for (const args of [
+    { limit: 1 },
+    { cursor: "1" },
+    { serviceId: "demo" },
+    { serviceId: "network" },
+  ]) {
+    const expected = await buildMcpUpdatesPayload(context, args);
+    const actual = await history(updates, args);
+    assert.deepEqual(stable(actual.structuredContent), stable(expected));
+    if (args.serviceId) {
+      const read = await client.readResource({
+        uri: "servicelasso://services/" + args.serviceId + "/updates",
+      });
+      assert.deepEqual(
+        stable(JSON.parse(read.contents[0].text)),
+        stable(expected),
+      );
+    }
+  }
+  const baseline = await buildMcpRecoveryPayload(context, "demo");
+  const recover = async (args) =>
+    (await history(recovery, { serviceId: "demo", ...args })).structuredContent;
+  assert.deepEqual(stable(await recover({})), stable(baseline));
+  const readRecovery = async () =>
+    JSON.parse(
+      (
+        await client.readResource({
+          uri: "servicelasso://services/demo/recovery",
+        })
+      ).contents[0].text,
+    );
+  assert.deepEqual(stable(await readRecovery()), stable(baseline));
+  for (const tool of [updates, recovery]) {
+    for (const args of [
+      { limit: 0 },
+      { limit: 101 },
+      { cursor: "03" },
+      { cursor: "9" },
+      { serviceId: "absent" },
+      { path: "elsewhere" },
+    ])
+      assert.equal(
+        (await history(tool, { serviceId: "demo", ...args })).isError,
+        true,
+      );
+  }
   const routeTool = "service_lasso_list_routes";
   for (const serviceId of [undefined, "network", "demo"]) {
     const routes = JSON.parse(
@@ -316,6 +380,31 @@ try {
     await writeFile(join(reference, file.path), file.content);
   setLifecycleState("demo", { ...getLifecycleState("demo"), configured: true });
   await compare();
+  async function action(verb, key, status) {
+    const response = await fetch(new URL("/api/services/demo/" + verb, url), {
+      method: "POST",
+      headers: {
+        authorization: "Bearer " + admin,
+        "content-type": "application/json",
+        "idempotency-key": key,
+      },
+      body: JSON.stringify({ confirm: true }),
+    });
+    assert.equal(response.status, status);
+  }
+  await action("restart", "rejected", 409);
+  await action("start", "start", 200);
+  await action("restart", "once", 200);
+  await action("restart", "once", 200);
+  await action("stop", "stop", 200);
+  const first = await recover({ limit: 1 });
+  assert.deepEqual(first.pagination, { total: 2, limit: 1, nextCursor: "1" });
+  assert.equal(first.events[0].ok, true);
+  assert.equal((await recover({ cursor: "1" })).events[0].ok, false);
+  assert.deepEqual(
+    (await readRecovery()).events.map((e) => e.kind),
+    ["restart", "restart"],
+  );
   for (const base of [native, reference]) {
     await writeFile(join(base, files[0].path), "operator edit");
     await rm(join(base, files[1].path));

@@ -401,6 +401,18 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
+                let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
+                if params["name"] == "service_lasso_update_status"
+                    || resource == format!("servicelasso://services/{id}/updates")
+                {
+                    services.last_mut().unwrap()["update"] = rt.update_status(id);
+                }
+                if (params["name"] == "service_lasso_recovery_status"
+                    && params["arguments"]["serviceId"] == id)
+                    || resource == format!("servicelasso://services/{id}/recovery")
+                {
+                    services.last_mut().unwrap()["recovery"] = rt.recovery_history(id);
+                }
                 if (matches!(
                     params["name"].as_str(),
                     Some("service_lasso_secret_metadata" | "service_lasso_diagnostics_summary")

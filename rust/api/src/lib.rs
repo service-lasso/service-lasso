@@ -3,6 +3,7 @@ mod audit;
 mod dashboard;
 mod dependencies;
 mod diagnostics;
+mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod operator;

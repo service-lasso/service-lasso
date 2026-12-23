@@ -254,6 +254,7 @@ fn released_echo() {
         rt.dispatch(serde_json::from_value(json!({"action":"update","offline":true,"serviceId":"echo-service","generation":rt.revision()})).unwrap())
     };
     assert!(offline(&mut rt).is_err());
+    assert_eq!(rt.update_status("echo-service")["state"], "failed");
     assert_eq!(rt.inventory.digest, original);
     m["version"] = json!("0.3.0-next");
     put(&s.services, "echo-service", m);
@@ -263,6 +264,7 @@ fn released_echo() {
         install["sha256"]
     );
     assert_eq!(offline(&mut rt).unwrap()["reused"], true);
+    assert_eq!(rt.update_status("echo-service")["state"], "installed");
     assert_ne!(rt.inventory.digest, original);
     assert_eq!(
         call(&mut rt, "start", "echo-service").unwrap()["healthy"],
@@ -321,6 +323,22 @@ fn automatic_restart_obeys_budget_and_stop() {
     drop(rt);
     let mut rt = s.open().unwrap();
     assert!(!rt.running("unstable"));
+    let history = rt.recovery_history("unstable");
+    assert_eq!(history[0]["reason"], "max_attempts");
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["reason"] == "crashed")
+    );
+    assert!(
+        history
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["reason"] == "healthy")
+    );
     call(&mut rt, "start", "unstable").unwrap();
     call(&mut rt, "stop", "unstable").unwrap();
     rt.tick().unwrap();
@@ -369,6 +387,7 @@ fn replay_after_lost_ack_and_crash_never_repeats_restart() {
     );
     assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], pid);
     assert_eq!(rt.audit().len(), 1);
+    assert_eq!(rt.recovery_history("db").as_array().unwrap().len(), 1);
     rt.shutdown().unwrap();
 }
 #[test]

@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
-const TOOLS: [&str; 8] = [
+const TOOLS: [&str; 10] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
@@ -14,6 +14,8 @@ const TOOLS: [&str; 8] = [
     "service_lasso_list_routes",
     "service_lasso_secret_metadata",
     "service_lasso_diagnostics_summary",
+    "service_lasso_update_status",
+    "service_lasso_recovery_status",
 ];
 const RESOURCES: [&str; 6] = [
     "servicelasso://services",
@@ -23,12 +25,14 @@ const RESOURCES: [&str; 6] = [
     "servicelasso://secret-metadata",
     "servicelasso://diagnostics",
 ];
-const TEMPLATES: [&str; 5] = [
+const TEMPLATES: [&str; 7] = [
     "servicelasso://services/{serviceId}",
     "servicelasso://services/{serviceId}/health",
     "servicelasso://services/{serviceId}/dependencies",
     "servicelasso://services/{serviceId}/drift",
     "servicelasso://services/{serviceId}/routes",
+    "servicelasso://services/{serviceId}/updates",
+    "servicelasso://services/{serviceId}/recovery",
 ];
 
 fn supported(group: &str, key: &str, names: &[&str]) -> V {
@@ -75,7 +79,9 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         return Err("invalid_request");
     };
     let mut result = json!({"contractVersion":"service-lasso-mcp.v1","generatedAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"safety":{"redacted":true,"mutating":false}});
-    if name == TOOLS[0] {
+    if name == TOOLS[8] || name == TOOLS[9] {
+        super::history::project(q, args, &mut result, name == TOOLS[9])?;
+    } else if name == TOOLS[0] {
         if obj
             .keys()
             .any(|k| !matches!(k.as_str(), "cursor" | "limit"))
@@ -217,6 +223,10 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
         (id, TOOLS[4])
     } else if let Some(id) = rest.strip_suffix("/routes") {
         (id, TOOLS[5])
+    } else if let Some(id) = rest.strip_suffix("/updates") {
+        (id, TOOLS[8])
+    } else if let Some(id) = rest.strip_suffix("/recovery") {
+        (id, TOOLS[9])
     } else {
         (rest, TOOLS[1])
     };
