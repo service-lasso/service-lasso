@@ -8,6 +8,7 @@ pub mod discovery;
 mod history;
 mod mcp;
 pub mod mcp_logs;
+pub mod observability;
 pub mod operator;
 pub mod scheduled;
 pub mod service_config;
@@ -192,6 +193,9 @@ impl Query {
         }
         if self.method != "GET" {
             return Ok(self.reject(405, "method_not_allowed"));
+        }
+        if let Some(response) = observability::read(self, path) {
+            return Ok(response);
         }
         if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
             return Ok(dashboard::read(self));

@@ -6,6 +6,8 @@ mod declarations;
 mod ingress;
 #[path = "../management.rs"]
 mod management;
+#[path = "../observability_source.rs"]
+mod observability_source;
 #[path = "../operations.rs"]
 mod operations;
 #[path = "../routes.rs"]
@@ -153,6 +155,10 @@ struct Call {
     key: Option<String>,
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
+}
+struct OwnerIdentity {
+    binding: String,
+    session: observability_source::Session,
 }
 #[derive(Clone)]
 struct App {
@@ -700,8 +706,9 @@ fn actor(
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
-    binding: String,
+    identity: OwnerIdentity,
 ) -> Result<()> {
+    let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
@@ -795,7 +802,20 @@ fn actor(
                 .send((503, json!({"error":"worker_unavailable"})));
             continue;
         }
-        let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if call.method == "GET"
+            && let Some(kind) =
+                lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
+        {
+            q.services.clear();
+            q.audit.clear();
+            q.body = if matches!(call.role, Role::Admin | Role::Observer) {
+                observability_source::project(&rt, kind, &session)
+                    .unwrap_or_else(|_| json!({"observability":{"kind":kind,"available":false}}))
+            } else {
+                V::Null
+            };
+        }
         if matches!(
             q.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
@@ -1052,6 +1072,7 @@ async fn main() -> Result<()> {
         Err(e) => return Err(e.into()),
     };
     let origin = host.clone();
+    let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
         let mut rt = if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
@@ -1071,7 +1092,15 @@ async fn main() -> Result<()> {
             ready["viewerChallenge"] = json!(value);
         }
         println!("{ready}");
-        actor(rt, path, engine, channel, rx, stop, binding)
+        actor(
+            rt,
+            path,
+            engine,
+            channel,
+            rx,
+            stop,
+            OwnerIdentity { binding, session },
+        )
     });
     let app = Router::new()
         .fallback(handler)
