@@ -1109,6 +1109,11 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
         fs::create_dir_all(&root).unwrap();
         command = root.join("tool");
         fs::write(&command, data).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&command, fs::Permissions::from_mode(0o600)).unwrap();
+        }
         let receipt = Receipt {
             selection,
             sha256: digest(data.as_bytes()),

@@ -2136,3 +2136,5 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 
 Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and automated reverse-reader checks under #2285.
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
+
+Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
