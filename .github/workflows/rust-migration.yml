@@ -1,0 +1,48 @@
+name: Rust production-format migration
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/adoption/migration/**
+      - rust/state/**
+      - rust/api/**
+      - rust/core/**
+      - rust/process/**
+      - src/runtime/**
+      - src/server/**
+      - package-lock.json
+      - .github/workflows/rust-migration.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  migration:
+    name: Linux production-format migration rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/migration-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - name: Build the real reference and native owners
+        run: |
+          npm ci
+          npm run build
+          cargo fmt --manifest-path rust/adoption/migration/Cargo.toml --check
+          cargo clippy --locked --manifest-path rust/adoption/migration/Cargo.toml --all-targets -- -D warnings
+          cargo build --locked --manifest-path rust/adoption/migration/Cargo.toml
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins
+      - name: Exercise real gateway and unattended production-format migration
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway
+          node rust/adoption/migration/run.mjs "$CARGO_TARGET_DIR/debug"
