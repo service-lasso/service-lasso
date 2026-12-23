@@ -1,0 +1,137 @@
+"""Unattended migration checks. Only the controller needs build tools."""
+import argparse
+import hashlib
+import importlib.util
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "rust/api/target")).resolve()
+BIN = TARGET / "debug"
+EXE = ".exe" if os.name == "nt" else ""
+STAGES = ["bootstrap", "authorization", "configuration", "start-replay",
+          "mcp-discovery", "mcp-resources", "mcp-denials", "stop-audit", "drift", "cleanup"]
+
+
+def command(*args, **kwargs):
+    subprocess.run(args, cwd=ROOT, check=True, timeout=900, stdout=sys.stderr, **kwargs)
+
+
+def build(crate, *targets):
+    command("cargo", "build", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
+            *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
+
+
+def native():
+    build("process", "--bins")
+    build("api", "--bins", "--examples")
+    with tempfile.TemporaryDirectory(prefix="lasso-proof-") as directory:
+        bundle = Path(directory)
+        files = {}
+        for name in ["lasso-gateway", "lasso-api", "lasso-process-custodian",
+                     "lasso-process-fixture", "examples/acceptance"]:
+            path = Path(shutil.copy2(BIN / (name + EXE), bundle))
+            with path.open("rb") as stream:
+                files[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
+        work = bundle / "temp"
+        work.mkdir()
+        env = {key: os.environ[key] for key in ["SystemRoot"] if key in os.environ}
+        env.update(PATH="", TEMP=str(work), TMPDIR=str(work), TMP=str(work))
+        for fault in [False, True]:
+            args = [bundle / ("acceptance" + EXE), bundle]
+            if fault:
+                args.append("--inject-failure")
+            result = subprocess.run(args, cwd=bundle, env=env, capture_output=True, timeout=120)
+            report = json.loads(result.stdout)
+            expected = {"suite": "native", "ok": not fault,
+                        "failed": "injected-after-start" if fault else None,
+                        "passed": STAGES[:4] + ["cleanup"] if fault else STAGES}
+            if result.returncode != int(fault) or report != expected or any(work.iterdir()):
+                raise RuntimeError("native proof, injection or cleanup failed")
+        return {"binaries": files, "cases": STAGES, "failureInjection": True}
+
+
+def signed_trial():
+    script = "rust/api/tests/update.py"
+    if importlib.util.find_spec("cryptography"):
+        command(sys.executable, script, BIN)
+        return
+    with tempfile.TemporaryDirectory(prefix="lasso-trial-") as directory:
+        command(sys.executable, "-m", "venv", directory)
+        python = Path(directory) / "bin/python"
+        command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
+        command(python, script, BIN)
+
+
+def missing(reference):
+    # Only count wire cases exercised successfully by the bundled executable.
+    supported = {
+        "tools": {"service_lasso_" + name for name in
+                  ["list_services", "get_service", "get_health", "dependency_status", "audit_search"]},
+        "resources": {"servicelasso://" + name for name in ["services", "health", "dependencies"]},
+        "templates": {"servicelasso://services/{serviceId}" + suffix
+                      for suffix in ["", "/health", "/dependencies"]},
+    }
+    return {key: sorted(set(reference[key]) - names) for key, names in supported.items()}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--scope", choices=["native", "contracts", "all"], default="all")
+    parser.add_argument("--prepared", action="store_true", help="reuse installed npm dependencies")
+    args = parser.parse_args()
+    results = {}
+
+    def check(name, fn):
+        try:
+            results[name] = {"ok": True, "evidence": fn()}
+        except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
+            # Never mirror arbitrary response bodies or command environments.
+            results[name] = {"ok": False, "error": type(exc).__name__}
+
+    check("native", native)
+    if args.scope != "native":
+        if not args.prepared:
+            check("npm", lambda: command("npm", "ci"))
+        check("reference-build", lambda: command("npm", "run", "build"))
+        check("inventory", lambda: command("node", HERE / "inventory.cjs"))
+        check("descriptors", lambda: command("node", "rust/api/tests/contracts.mjs"))
+        check("sdk", lambda: command("node", "rust/api/tests/client.mjs", BIN))
+        check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+    if args.scope == "all":
+        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("workflow-scheduling", lambda: command(
+            "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
+            "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("migration-build", lambda: build("adoption/migration", "--bins"))
+        check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
+        check("update", signed_trial)
+        for name in ["isolation", "scale"]:
+            check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
+        # Require executable receipts for every parity lane. A missing suite
+        # cannot turn green by shrinking the reference snapshot.
+        for issue, name in [(2248, "http"), (2249, "mcp"), (2250, "operations"),
+                            (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
+            path = HERE / (name + ".mjs")
+            if not path.is_file():
+                results[name] = {"ok": False, "missingSuite": issue}
+            else:
+                check(name, lambda: command("node", path, BIN))
+    reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
+    gaps = missing(reference)
+    ok = all(item["ok"] for item in results.values())
+    qualified = args.scope == "all" and ok and not any(gaps.values())
+    print(json.dumps({"scope": args.scope, "checks": results, "outsideNativeProof": gaps,
+                      "qualified": qualified, "ok": qualified if args.scope == "all" else ok}))
+    return int(not (qualified if args.scope == "all" else ok))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
