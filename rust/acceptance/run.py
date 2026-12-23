@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import suite_receipts
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -168,7 +169,10 @@ def main():
             if not path.is_file():
                 results[name] = {"ok": False, "missingSuite": issue}
             else:
-                check(name, lambda: command("node", path, BIN))
+                try:
+                    results[name] = suite_receipts.execute(name, path, BIN, ROOT)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    results[name] = {"ok": False, "error": type(exc).__name__}
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
     gaps = missing(reference, results)
     ok = all(item["ok"] for item in results.values())
