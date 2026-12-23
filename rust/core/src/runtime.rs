@@ -173,7 +173,6 @@ impl Runtime {
             }
         }
         let mut workspace = Workspace::open(root)?;
-        let revision = workspace.generation()?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
