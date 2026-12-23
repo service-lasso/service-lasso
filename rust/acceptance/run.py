@@ -130,6 +130,9 @@ def main():
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
+        check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
+        check("openobserve-store", lambda: command(
+            sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
