@@ -23,9 +23,16 @@ struct Body {
     actor: Option<Value>,
     #[serde(default)]
     params: Map<String, Value>,
+    #[serde(default, deserialize_with = "present")]
     payload: Option<Map<String, Value>>,
     payload_ref: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     confirm: Option<bool>,
+}
+fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 /// Private values deliberately have neither Debug nor Serialize implementations.
 pub struct Request {

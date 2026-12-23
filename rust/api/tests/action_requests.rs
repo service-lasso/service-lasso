@@ -27,6 +27,8 @@ fn malformed_unbounded_or_unknown_request_fails_without_echoing_material() {
         br#"{"source":"external"}"#,
         br#"{"workflowId":" "}"#,
         br#"{"params":null}"#,
+        br#"{"payload":null}"#,
+        br#"{"confirm":null}"#,
         br#"{"confirm":true,"confirm":false}"#,
     ] {
         let error = Request::parse(bytes).err().unwrap();
