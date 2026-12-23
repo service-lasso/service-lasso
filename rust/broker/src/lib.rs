@@ -16,6 +16,7 @@ pub enum Error {
     TooLarge,
 }
 use Error::*;
+mod telemetry;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -157,17 +158,33 @@ impl Client {
         })
     }
     pub async fn status(&self) -> Result<Status, Error> {
-        tokio::time::timeout(self.deadline, self.connect())
-            .await
-            .map_err(|_| Timeout)?
+        let data = tokio::time::timeout(
+            self.deadline,
+            self.connect("/v1/management/lifecycle/status"),
+        )
+        .await
+        .map_err(|_| Timeout)??;
+        let r: Reply = serde_json::from_slice(&data).map_err(|_| InvalidResponse)?;
+        if r.service_id != "@secretsbroker"
+            || !matches!(r.outcome.as_str(), "ready" | "unavailable")
+            || r.key.secret_count > 9_007_199_254_740_991
+        {
+            return Err(InvalidResponse);
+        }
+        Ok(Status {
+            ready: r.outcome == "ready",
+            key_available: r.key.available,
+            secret_count: r.key.secret_count,
+        })
     }
-    async fn connect(&self) -> Result<Status, Error> {
+    async fn connect(&self, path_name: &'static str) -> Result<Vec<u8>, Error> {
         match &self.target.0 {
             Endpoint::Tcp(port) => {
                 self.exchange(
                     tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, *port))
                         .await
                         .map_err(|_| Unavailable)?,
+                    path_name,
                 )
                 .await
             }
@@ -178,6 +195,7 @@ impl Client {
                         tokio::net::UnixStream::connect(path)
                             .await
                             .map_err(|_| Unavailable)?,
+                        path_name,
                     )
                     .await;
                 #[cfg(not(unix))]
@@ -193,6 +211,7 @@ impl Client {
                         tokio::net::windows::named_pipe::ClientOptions::new()
                             .open(path)
                             .map_err(|_| Unavailable)?,
+                        path_name,
                     )
                     .await;
                 #[cfg(not(windows))]
@@ -203,13 +222,17 @@ impl Client {
             }
         }
     }
-    async fn exchange<T: AsyncRead + AsyncWrite + Unpin>(&self, io: T) -> Result<Status, Error> {
+    async fn exchange<T: AsyncRead + AsyncWrite + Unpin>(
+        &self,
+        io: T,
+        path_name: &'static str,
+    ) -> Result<Vec<u8>, Error> {
         let (mut sender, connection) = http1::Builder::new()
             .max_buf_size(32768)
             .handshake(TokioIo::new(io))
             .await
             .map_err(|_| Unavailable)?;
-        let request = Request::get("/v1/management/lifecycle/status")
+        let request = Request::get(path_name)
             .header("host", "127.0.0.1")
             .header("connection", "close")
             .header("accept", "application/json")
@@ -244,18 +267,7 @@ impl Client {
                 }
                 data.extend_from_slice(&chunk);
             }
-            let r: Reply = serde_json::from_slice(&data).map_err(|_| InvalidResponse)?;
-            if r.service_id != "@secretsbroker"
-                || !matches!(r.outcome.as_str(), "ready" | "unavailable")
-                || r.key.secret_count > 9_007_199_254_740_991
-            {
-                return Err(InvalidResponse);
-            }
-            Ok(Status {
-                ready: r.outcome == "ready",
-                key_available: r.key.available,
-                secret_count: r.key.secret_count,
-            })
+            Ok(data)
         };
         tokio::pin!(receive);
         // One deadline owns both futures. Cancellation drops the physical connection.

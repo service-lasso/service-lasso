@@ -55,9 +55,14 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub fn management_allowed(role: Role, read: &str) -> bool {
+    role == Role::Admin || (role == Role::Observer && read == "telemetry")
+}
 pub fn management_read(target: &str) -> Option<&'static str> {
     match target {
         "/api/workflows/registry" => Some("registry"),
+        "/api/services/%40secretsbroker/operations/telemetry"
+        | "/api/services/@secretsbroker/operations/telemetry" => Some("telemetry"),
         "/api/services/%40secretsbroker/lifecycle/status"
         | "/api/services/@secretsbroker/lifecycle/status" => Some("broker"),
         _ => None,
@@ -137,7 +142,7 @@ impl Query {
             return Ok(self.response(status, v));
         }
         if let Some(read) = management_read(&self.target) {
-            if self.role != Role::Admin || self.method != "GET" {
+            if !management_allowed(self.role, read) || self.method != "GET" {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));

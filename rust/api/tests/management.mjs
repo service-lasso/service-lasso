@@ -11,7 +11,7 @@ import {createInterface} from 'node:readline';
 import {buildManagedWorkflowRegistry} from '../../../dist/runtime/workflows/registry.js';
 
 const key=()=>randomBytes(32).toString('hex');
-const admin=key(), observer=key(), privateToken=key(), sentinel=key();
+const mcp=key(), admin=key(), observer=key(), privateToken=key(), sentinel=key();
 const root=await mkdtemp(join(tmpdir(),'management-')), bin=resolve(process.argv[2]);
 const workspace=join(root,'work'), catalog=join(root,'services'), serviceRoot=join(catalog,'demo');
 await mkdir(workspace,{mode:0o700});
@@ -22,10 +22,35 @@ const manifest={id:'demo',name:'Demo',executable:join(bin,'lasso-process-fixture
 const manifestPath=join(serviceRoot,'service.json');
 await writeFile(manifestPath,JSON.stringify(manifest));
 const reference=buildManagedWorkflowRegistry([{manifest,manifestPath,serviceRoot}]).workflows[0];
-let calls=0;
+let calls=0, telemetryCalls=0;
+const snapshot={
+  serviceId:'@secretsbroker',apiVersion:'secretsbroker.local/v1',
+  contractVersion:'service-lasso.secretsbroker.telemetry-preview.v1',
+  outcome:'ready',generatedAt:new Date().toISOString(),
+  counters:{operations:[{operation:'key_initialize',outcome:'ready',count:2}],
+    policyDecisions:[],localApiAuthFailures:5,activeLockouts:1,
+    providerStates:[{id:'local',state:'connected',outcome:'ready',count:1}],
+    sourceStates:[],auditRecords:[]},
+  safety:{lowCardinalityLabels:true,valueMaterialIncluded:false}
+};
 const server=createServer((req,res)=>{
   calls++;
   assert.equal(req.method,'GET');
+  if(req.url==='/v1/telemetry'){
+    assert.equal(req.headers['x-secretsbroker-token'],privateToken);
+    assert.equal(req.headers.authorization,undefined);
+    const reply=structuredClone(snapshot);
+    reply.exporter={raw:sentinel};reply.signals=[privateToken];
+    switch(++telemetryCalls){
+      case 3:reply.safety.valueMaterialIncluded=true;break;
+      case 4:reply.counters.operations[0].operation=sentinel;break;
+      case 5:reply.counters.localApiAuthFailures=-1;break;
+      case 6:reply.generatedAt='2026-02-31T00:00:00Z';break;
+      case 7:reply.counters.raw=privateToken;break;
+      case 8:res.end('{"serviceId":"unexpected",'+JSON.stringify(reply).slice(1));return;
+    }
+    res.end(JSON.stringify(reply));return;
+  }
   assert.equal(req.url,'/v1/management/lifecycle/status');
   assert.equal(req.headers['x-secretsbroker-token'],privateToken);
   assert.equal(req.headers.authorization,undefined);
@@ -36,7 +61,7 @@ const server=createServer((req,res)=>{
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const proc=spawn(join(bin,'lasso-gateway'),[workspace,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
-  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,
+  env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_READ_TOKEN:mcp,
     LASSO_BROKER_STATUS_TOKEN:privateToken,LASSO_BROKER_STATUS_TARGET:'tcp:'+server.address().port},
   stdio:['pipe','pipe','inherit']});
 const exit=once(proc,'exit');
@@ -65,6 +90,17 @@ try{
   assert.deepEqual((await get(broker,admin,200)).key,{available:true,secretCount:3});
   await get(broker,admin,503);
   assert.equal(calls,2);
+  const telemetry='/api/services/%40secretsbroker/operations/telemetry';
+  await get(telemetry,mcp,401); // MCP credentials are not accepted on REST.
+  await get(telemetry,key(),401);
+  await get(telemetry+'?url=other',observer,404);
+  assert.equal(calls,2);
+  assert.deepEqual(await get(telemetry,observer,200),snapshot);
+  assert.deepEqual(await get(telemetry.replace('%40','@'),admin,200),snapshot);
+  for(let i=0;i<6;i++)await get(telemetry,observer,503);
+  assert.equal(telemetryCalls,8);
+  assert.deepEqual(await get(telemetry,observer,200),snapshot);
+  console.log('PASS Broker telemetry metadata, role, malformed and recovery checks');
   console.log('PASS managed workflow identity, private Broker read, observer denial, path and payload filtering');
 }finally{
   server.close();

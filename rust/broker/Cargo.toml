@@ -5,6 +5,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
+lasso-state = {path="../state"}
 http-body-util = "0.1"
 hyper = {version="1",features=["client","http1"]}
 hyper-util = {version="0.1",features=["tokio"]}
