@@ -20,7 +20,8 @@ existing real cold acquisition tests; do not seed them to obtain a pass.
   host paths or upstream error strings. Preserve generic verification refusal for
   nontransport admission failures until separately reviewed.
 - CAT-2: Retry only identical idempotent GET requests for bounded transient
-  conditions. At most three total attempts and one 120-second per-GET wall budget,
+  conditions. At most three fetch attempts (each retains the existing redirect
+  cap) and one 120-second per-fetch wall budget,
   including delays and streaming. Use bounded backoff; obey a supported short
   Retry-After delay, stop immediately for a longer/unsupported server delay.
   Never retry authorization/identity/digest/archive/path/host refusals as success,
@@ -43,3 +44,5 @@ Own rust/catalog lib/transport/tests and minimal Core catalog error mapping.
 Preserve other workers' process/action changes. Distinct review and actual gates
 precede normal develop merge; verify the merged exact tree. No live state,
 publication, deployment, release or semantic adoption is authorized.
+
+Rate-limit handling follows [GitHub response-header guidance](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit); long or unknown waits remain explicit refusal rather than early retries.
