@@ -82,6 +82,19 @@ class Receipts(unittest.TestCase):
         self.assertFalse(self.check(row)["ok"])
         self.assertTrue(self.check(dict(row, remaining=[]))["ok"])
 
+    def test_unconfirmed_termination_has_no_unbounded_wait(self):
+        with patch.object(subprocess, "Popen") as start:
+            driver = start.return_value
+            driver.stdout = io.BytesIO(b"{}")
+            driver.wait.side_effect = subprocess.TimeoutExpired("driver", 10)
+            driver.poll.return_value = None
+            with self.assertRaises(subprocess.TimeoutExpired):
+                run.suite_receipts.execute(self.suite, Path("driver"), Path("."), Path("."))
+            driver.kill.assert_called_once()
+            self.assertEqual([call.kwargs for call in driver.wait.call_args_list],
+                             [{"timeout": 10}, {"timeout": 10}])
+            driver.__exit__.assert_not_called()
+
     def test_overflow_terminates_owned_noisy_driver(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

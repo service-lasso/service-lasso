@@ -105,28 +105,34 @@ def execute(name, driver, binary, root):
     # The reader owns the pipe. Keep at most LIMIT + 1 bytes, including on Windows.
     done = threading.Event()
     raw = bytearray()
-    with subprocess.Popen(["node", driver, binary], cwd=root, stdout=subprocess.PIPE,
-                          bufsize=0) as process:
-        def collect():
-            try:
+    process = subprocess.Popen(["node", driver, binary], cwd=root,
+                               stdout=subprocess.PIPE, bufsize=0)
+    failed = threading.Event()
+
+    def collect():
+        try:
+            with process.stdout as stream:
                 while len(raw) <= LIMIT:
-                    chunk = process.stdout.read(min(65536, LIMIT + 1 - len(raw)))
+                    chunk = stream.read(min(65536, LIMIT + 1 - len(raw)))
                     if not chunk:
                         break
                     raw.extend(chunk)
-            finally:
-                done.set()
-
-        reader = threading.Thread(target=collect, daemon=True)
-        reader.start()
-        try:
-            if not done.wait(900):
-                raise subprocess.TimeoutExpired(process.args, 900)
-            if len(raw) > LIMIT:
-                process.kill()
-            code = process.wait(timeout=10)
+        except OSError:
+            failed.set()
         finally:
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-        return assess(name, bytes(raw), code, (driver.parent / "reference.json").read_bytes())
+            done.set()
+
+    try:
+        threading.Thread(target=collect, daemon=True).start()
+        if not done.wait(900):
+            raise subprocess.TimeoutExpired(process.args, 900)
+        if len(raw) > LIMIT or failed.is_set():
+            process.kill()
+        code = process.wait(timeout=10)
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait(timeout=10)
+    if failed.is_set():
+        return {"ok": False, "exitCode": code, "error": "receiptReadFailed"}
+    return assess(name, bytes(raw), code, (driver.parent / "reference.json").read_bytes())
