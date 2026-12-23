@@ -264,6 +264,13 @@ impl Scheduled {
         {
             return failure("unsupported_source");
         }
+        if ["workflowId", "scheduleId"].iter().any(|k| {
+            q.body
+                .get(*k)
+                .is_some_and(|v| !v.as_str().is_some_and(identifier))
+        }) {
+            return failure("invalid_workflow_identity");
+        }
         let empty = json!({});
         let params = q.body.get("params").unwrap_or(&empty);
         // Lifecycle capabilities have no payload-bearing process inputs.

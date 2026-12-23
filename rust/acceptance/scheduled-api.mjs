@@ -43,7 +43,7 @@ async function until(fn,ms=10000){const end=Date.now()+ms;while(Date.now()<end){
 async function request(path,{body,token=admin,status=200,idempotency}={}){
   const headers={authorization:`Bearer ${token}`};if(body!==undefined)headers['content-type']='application/json';if(idempotency)headers['idempotency-key']=idempotency;
   const response=await fetch(api+path,{method:body===undefined?'GET':'POST',headers,body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(8000)});
-  const raw=await response.text();for(const hidden of [root,admin,observer,sentinel])assert.ok(!raw.includes(hidden),'private data projected');
+  const raw=await response.text();for(const hidden of [root,admin,observer,sentinel])for(const representation of [hidden,JSON.stringify(hidden).slice(1,-1)])assert.ok(!raw.includes(representation),'private data projected');
   assert.equal(response.status,status,`${path}: ${raw}`);return JSON.parse(raw);
 }
 const route=a=>`/api/services/demo/actions/${a}/runs`;
@@ -60,7 +60,7 @@ try{
   await request(route('start'),{body:{confirm:true},token:observer,status:403,idempotency:key()});
   await request(route('start'),{body:{},status:409,idempotency:key()});
   await request(route('start'),{body:{confirm:true},status:409});
-  for(const [action,extra] of [['command',{}],['restricted',{}],['start',{actor:'admin'}],['start',{payloadRef:'private'}],['start',{payload:{password:sentinel}}]])
+  for(const [action,extra] of [['command',{}],['restricted',{}],['start',{actor:'admin'}],['start',{payloadRef:'private'}],['start',{payload:{password:sentinel}}],['start',{workflowId:root}]])
     await request(route(action),{body:{confirm:true,...extra},status:409,idempotency:key()});
   assert.equal((await status()).running,false);passed.push('authentication-confirmation-capability-denials');
   const manualKey=key();const first=await submit('start',manualKey);assert.equal((await terminal('start',first.run.runId)).status,'succeeded');
