@@ -99,7 +99,8 @@ impl Runtime {
                 RuntimeAction::StartAll => {
                     self.inventory.services[*id]["enabled"] != false && !self.running(id)
                 }
-                RuntimeAction::StopAll | RuntimeAction::Reload => self.running(id),
+                RuntimeAction::StopAll => self.running(id) || self.saved.desired.contains(*id),
+                RuntimeAction::Reload => self.running(id),
                 RuntimeAction::SetAutostart(_) => false,
             })
             .cloned()

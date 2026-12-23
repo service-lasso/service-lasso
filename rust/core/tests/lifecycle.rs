@@ -779,3 +779,37 @@ fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
     assert!(!rt.autostart_enabled().unwrap());
     rt.shutdown().unwrap();
 }
+
+#[test]
+fn stop_all_clears_suspended_intent_before_reopen() {
+    use lasso_native::runtime::RuntimeAction::StopAll;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "unstable",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"]}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "unstable").unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/unstable")
+        .join(&rt.inventory.digest);
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(20));
+        rt.tick().unwrap();
+    }
+    let targets = rt.runtime_targets(StopAll).unwrap();
+    assert_eq!(targets, ["unstable"]);
+    rt.apply_runtime(rt.revision(), StopAll, &targets).unwrap();
+    assert!(rt.runtime_targets(StopAll).unwrap().is_empty());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(rt.runtime_targets(StopAll).unwrap().is_empty());
+    call(&mut rt, "start", "web").unwrap();
+    call(&mut rt, "stop", "web").unwrap();
+    assert!(!rt.running("db"));
+}
