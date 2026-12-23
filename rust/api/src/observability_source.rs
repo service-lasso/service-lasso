@@ -11,7 +11,7 @@ use std::{
 use url::Url;
 
 static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)password|token|secret|credential|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
+    Regex::new(r"(?i)password|token|secret|credential|session_cookie|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
 });
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new("([a-z0-9])([A-Z])").unwrap());
 static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9]+").unwrap());
@@ -341,7 +341,12 @@ mod tests {
             assert!(network("demo", &json!({"endpoints":[entry]})).is_none());
         }
         assert!(network("demo", &json!({"ports":{"/tmp/private-port-canary":8080}})).is_none());
-        for marker in ["token=canary", "secret:canary", "credential:canary"] {
+        for marker in [
+            "token=canary",
+            "secret:canary",
+            "credential:canary",
+            "session_cookie=canary",
+        ] {
             assert!(network("demo",&json!({"endpoints":[{"id":"endpoint","label":marker,"kind":"network","port":{"default":8080}}]})).is_none());
             assert!(network("demo", &json!({"portmapping":{(marker):8080}})).is_none());
         }
