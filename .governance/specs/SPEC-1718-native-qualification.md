@@ -1,0 +1,11 @@
+# Migration qualification dependency refresh (#1718)
+
+Active extension of SPEC-007 AC-7F/AC-7G. Release qualification on the
+Rust migration is stopping at the unchanged production audit. Replace the
+outdated local cache policy copy only if the published upstream release
+passes every existing behavior regression. Require the supported upstream
+Vary handling, preserve the pinned patched braces and image workspaces,
+and verify all Hono copies. Keep audit levels, observation, lock integrity
+and production checks intact. Exercise locked install, package boundaries,
+cache behavior, MCP contracts, build and both existing audit scripts.
+Keep the prior evidence immutable. No approval for publication or rollout.
