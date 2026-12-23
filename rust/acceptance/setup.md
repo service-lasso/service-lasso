@@ -29,8 +29,10 @@ runSetupAcceptance(bin, { onInitialized, onRestart } = {})
 ```
 
 Each supplied function receives `{ api, observer, admin }` once: after genuine
-enrollment and gateway launch while Broker is live, then after gateway restart
-with Broker stopped. Credentials remain in memory and never enter CLI arguments,
+enrollment and gateway launch while Broker is live, then after a real Broker
+unavailability check, private Broker restart and gateway restart. Both initialized
+gateways receive the matching private Broker read enrollment; that credential
+never reaches a callback. Credentials remain in memory and never enter CLI arguments,
 the policy worker or responses. The controller imports its trusted Chromium
 module explicitly; no environment-selected import is supported. Each callback
 must bound and close its own browser in `finally`. A hook failure fails the

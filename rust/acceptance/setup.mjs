@@ -19,9 +19,9 @@ export async function runSetupAcceptance(bin, {onInitialized,onRestart} = {}) {
  let stage='initialization';
  const gateway=join(bin,'lasso-gateway');
 const parent=await mkdtemp(join(tmpdir(),'sl2300-enrollment-')),root=join(parent,'workspace');
-let child,done,native,clean=true,success=false;
+let child,done,native,clean=true,success=false,brokerIdentity={};
 const admin=randomBytes(32).toString('hex'),observer=randomBytes(32).toString('hex');
-const launch=async()=>{native=fixture(gateway,[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1'});return native.ready;};
+const launch=async()=>{native=fixture(gateway,[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity});return native.ready;};
 const read=async(api,path,token,method='GET',body)=>{const r=await fetch(api+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});if(path==='/api/setup/status')assert.equal(r.headers.get('cache-control'),'no-store');const text=await r.text();for(const secret of [root,admin,observer])assert.ok(!text.includes(secret));const bodyValue=JSON.parse(text);if(path==='/api/setup/status'&&r.status===200)assert.equal(bodyValue.setup.operator.osUsername,userInfo().username);return {status:r.status,body:bodyValue};};
 const bounded=async(p,ms)=>{let timer;try{return await Promise.race([p,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('bound')),ms))]);}finally{clearTimeout(timer);}};
 const command=(args,env={PATH:''})=>spawnSync(gateway,args,{env,encoding:'utf8',timeout:10000});
@@ -56,9 +56,11 @@ try{
  const key=spawnSync(broker,['key','initialize','--store',c.storePath,'--audit',c.auditPath],{env,cwd:root,encoding:'utf8',timeout:10000});
  assert.equal(key.status,0,'real key initialization');
  const enrollment={PATH:'',LASSO_BROKER_STATUS_TARGET:'unix:'+socket,LASSO_BROKER_STATUS_TOKEN:c.apiToken};
+ brokerIdentity={LASSO_BROKER_STATUS_TARGET:enrollment.LASSO_BROKER_STATUS_TARGET,LASSO_BROKER_STATUS_TOKEN:enrollment.LASSO_BROKER_STATUS_TOKEN};
  const before=await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8');
  assert.notEqual(command(['--enroll-broker-workspace',root],enrollment).status,0,'absent genuine Broker denied');
  assert.equal(await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8'),before);
+ const startBroker=async()=>{
  child=spawn(broker,['serve','--transport','unix-socket','--unix-socket',socket],{env,cwd:root,stdio:'ignore'});
  done=new Promise(resolve=>{child.once('close',(code,signal)=>resolve({code,signal}));child.once('error',()=>resolve({error:true}));});
  let ready=false;
@@ -67,6 +69,8 @@ try{
   if(!ready){assert.equal(child.exitCode,null);await new Promise(resolve=>setTimeout(resolve,40));}
  }
  assert.ok(ready,'real Broker ready');
+ };
+ await startBroker();
  assert.notEqual(command(['--enroll-broker-workspace',root],{...enrollment,LASSO_BROKER_STATUS_TOKEN:randomBytes(32).toString('hex')}).status,0);
  assert.equal(await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8'),before);
  stage='genuine-private-probe-enrollment';
@@ -84,12 +88,13 @@ try{
  stage='broker-unavailability-and-restart';
  child.kill('SIGTERM');await bounded(done,3000);child=null;
  assert.equal((await read(api,'/api/setup/status')).body.setup.vault.ready,true,'unavailable Broker remains initialized');
+ await startBroker();
  assert.equal(await native.close(),true);native=null;
  api=await launch();assert.equal((await read(api,'/api/setup/status')).body.setup.setupMode,false,'restart preserves initialization');
  stage='restart-trusted-hook';
  if(onRestart)await onRestart({api,observer,admin});
  assert.equal(await native.close(),true);native=null;
- success=true;result={suite:'setup-readiness',ok:true,proof:'real private Broker enrollment',passed:['new-only-origin','protected-reference-identity','real-key-initialize','missing-private-probe-denied-without-write','wrong-private-token-denied-without-write','genuine-bound-probe-commits-authority','no-private-material-in-native-enrollment-record','fresh-public-http-without-lifecycle-write','fresh-effect-denial','bootstrap-unavailable','initialized-public-http','unavailable-remains-initialized','restart-preserves-initialization'],qualified:false,hooks:{initialized:Boolean(onInitialized),restart:Boolean(onRestart)},outsideNativeProof:['native-fresh-bootstrap','protected-local-operator-authentication','windows-producer-qualification','packaged-admin-browser']};
+ success=true;result={suite:'setup-readiness',ok:true,proof:'real private Broker enrollment',passed:['new-only-origin','protected-reference-identity','real-key-initialize','missing-private-probe-denied-without-write','wrong-private-token-denied-without-write','genuine-bound-probe-commits-authority','no-private-material-in-native-enrollment-record','fresh-public-http-without-lifecycle-write','fresh-effect-denial','bootstrap-unavailable','initialized-public-http','unavailable-remains-initialized','restart-preserves-initialization','genuine-private-broker-restart'],qualified:false,hooks:{initialized:Boolean(onInitialized),restart:Boolean(onRestart)},outsideNativeProof:['native-fresh-bootstrap','protected-local-operator-authentication','windows-producer-qualification','packaged-admin-browser']};
 }catch{result={suite:'setup-readiness',ok:false,qualified:false,failures:[stage]};}finally{
  if(native&&!await native.close())clean=false;
  if(child){child.kill('SIGTERM');try{await bounded(done,3000);}catch{clean=false;child.kill('SIGKILL');try{await bounded(done,2000);}catch{child.unref();}}}
