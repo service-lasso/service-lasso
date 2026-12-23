@@ -21,3 +21,10 @@ patched css-what, domutils, es-toolkit, parse5, postcss-selector-parser
 and both semver lines. Validate consumer compatibility in the actual
 documentation build and rendered selector/HTML operations, including
 legacy CommonJS users. Do not accept an audit-only fix or bypass checks.
+
+Unadapted domutils 4 removed predicates used by older css-select consumers.
+A real Cheerio selection failed even though both audits and docs were green.
+Keep the current selectors and use a private tooling-only adapter over the
+pinned official release and public domhandler predicates. Do not rewrite
+or duplicate the upstream traversal algorithms. Test both selector paths,
+Cheerio, HTML serialization, and every resolved upstream version.
