@@ -49,7 +49,7 @@ fn visit(
     ordered.push(id.into());
     Ok(())
 }
-fn native_program(path: &Path) -> Result<()> {
+pub(super) fn native_program(path: &Path) -> Result<()> {
     let name = path
         .file_stem()
         .and_then(|s| s.to_str())
