@@ -48,8 +48,16 @@ projections. Verify with the catalog-pinned client against real loopback
 requests using a synthetic tab credential. Browser login, favorites,
 ingress, declared isolation, logs, variables and action controls still
 require integration. Native MCP advertises only service list/detail, health
-and dependency status, with matching resource reads. Its runtime status
+dependency status and configuration drift, with matching resource reads.
+Drift reports the original configuration application separately from current
+file matches. Only declared configuration files receive opaque IDs. Its runtime status
 descriptor requires capabilities that are not all available yet.
+
+An optional LASSO_MCP_LOG_TOKEN enables only service_lasso_logs_summary.
+It requires a distinct credential. Current captured lines are redacted before
+crossing the worker boundary. Pagination walks backwards with at most 50
+entries. Stopped services and evicted windows report source_unavailable.
+No path, arbitrary file selector or archive access is granted.
 
 A separate optional LASSO_MCP_AUDIT_TOKEN enables only the MCP audit search
 tool. It must be distinct from all other identities. The ordinary MCP reader

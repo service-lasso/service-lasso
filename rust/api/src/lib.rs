@@ -2,7 +2,10 @@
 mod audit;
 mod dashboard;
 mod dependencies;
+mod diagnostics;
+mod history;
 mod mcp;
+pub mod mcp_logs;
 pub mod operator;
 pub mod scheduled;
 pub mod wire;
@@ -15,6 +18,9 @@ pub enum Role {
     Anonymous,
     McpReader,
     AuditReader,
+    LogReader,
+    Lifecycle,
+    Configuration,
     Observer,
     Admin,
 }
@@ -107,9 +113,23 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
-        if matches!(self.role, Role::McpReader | Role::AuditReader) || path == "/api/mcp" {
-            if !matches!(self.role, Role::McpReader | Role::AuditReader)
-                || self.method != "POST"
+        if matches!(
+            self.role,
+            Role::McpReader
+                | Role::AuditReader
+                | Role::LogReader
+                | Role::Lifecycle
+                | Role::Configuration
+        ) || path == "/api/mcp"
+        {
+            if !matches!(
+                self.role,
+                Role::McpReader
+                    | Role::AuditReader
+                    | Role::LogReader
+                    | Role::Lifecycle
+                    | Role::Configuration
+            ) || self.method != "POST"
                 || self.target != "/api/mcp"
             {
                 return Ok(self.reject(403, "permission_denied"));
@@ -272,5 +292,20 @@ impl Query {
             }
         }
         Ok(self.response(status, v))
+    }
+}
+
+pub fn guarded_tool(role: Role, name: &str) -> bool {
+    match name {
+        "service_lasso_start_service"
+        | "service_lasso_stop_service"
+        | "service_lasso_restart_service" => role == Role::Lifecycle,
+        "service_lasso_install_service" | "service_lasso_configure_service" => {
+            role == Role::Configuration
+        }
+        "service_lasso_operation_status"
+        | "service_lasso_list_operations"
+        | "service_lasso_cancel_operation" => matches!(role, Role::Lifecycle | Role::Configuration),
+        _ => false,
     }
 }
