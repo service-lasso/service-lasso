@@ -9,3 +9,13 @@ missing session separately. Persist evidence of endpoint results without
 tokens or workspace details. Fail the full run for missing routes, unknown
 assets or an unpublished proxy. Distinguish source-only tests from installed
 acceptance. No publication, new default or real workspace access.
+
+Run both the original fresh browser journey and an independent populated
+workspace through the same verified UI and proxy. In the populated trial,
+require the authenticated metrics source to be unavailable before any effect
+under SPEC-2318 MET-1. Use only the disposable demo declaration from #2300.
+Require one real authorized start and stop and read back the durable launch,
+stop and running state before login and after restart. Both populated logins
+must observe every required endpoint. Preserve the fresh endpoint gaps and
+the independent release qualification condition. Never infer that a staged
+build has been published or that the pristine API is fully compatible.
