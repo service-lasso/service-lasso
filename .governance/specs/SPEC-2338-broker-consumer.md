@@ -38,3 +38,8 @@ Keep full #2266/#2252 qualification nonzero for production connector/host groups
 not genuinely proved. Require distinct exact-head review, native checks, normal
 develop landing, exact postmerge verification and owned issue/worktree closure.
 No live operator state, host trust changes, release, publication or cutover.
+
+Current staged checkpoint proves cold/warm generation, private environment and
+preflight denials. Production connection, change/rotation reaction and Windows
+consumers remain unqualified; prepared fixture sources stay outside automatic
+Cargo discovery until the prerequisite runtime wiring is integrated.
