@@ -5,7 +5,7 @@ Status: active Development; issue #2280; parents #2202 / #2207; follows #2251.
 ## Agreed behavior
 
 Preserve synchronous terminal responses for reference command runs. Expose
-asynchronous workflow admission under an explicit versioned contract, rather
+asynchronous workflow admission at a separate explicit endpoint under a versioned contract, rather
 than presenting pending work as a successful terminal command run. #2278 owns
 execution and payload custody; #2279 owns calendar/policy scheduling.
 
@@ -22,7 +22,7 @@ execution and payload custody; #2279 owns calendar/policy scheduling.
   and log references require redacted safe projections; never expose raw secret
   env/args/payload or private absolute paths solely to match a reference shape.
   Any deliberate difference must have explicit client and specification evidence.
-- RESP-3: Versioned workflow admission explicitly identifies asynchronous
+- RESP-3: The separate `/api/workflows/v1/runs` admission endpoint explicitly identifies asynchronous
   pending/running/terminal/cancelled/uncertain states. Preserve identity-scoped
   replay, confirmation, current owner authorization and cancellation/recovery.
   Prior persisted workflow records retain their interpretation; no silent ledger
