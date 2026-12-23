@@ -17,7 +17,7 @@ async function launch(command,args,env){const owner=fixture(command,args,env);ow
 async function request(api,path,identity,method='GET',headers={}){
   const response=await fetch(api+path,{method,headers:{...(identity?{'x-service-lasso-admin-token':identity}:{}),...headers},signal:AbortSignal.timeout(10000)});
   const text=await response.text();
-  for(const hidden of [root,admin,observer])assert.ok(!text.includes(hidden),'private metadata');
+  for(const hidden of [root,admin,observer,...Object.values(scoped)])assert.ok(!text.includes(hidden),'private metadata');
   return {status:response.status,body:JSON.parse(text),cache:response.headers.get('cache-control')};
 }
 try{
