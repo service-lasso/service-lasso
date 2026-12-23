@@ -400,6 +400,135 @@ fn automatic_restart_obeys_budget_and_stop() {
     assert!(!rt.running("unstable"));
 }
 #[test]
+fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
+    let stack = Stack::new();
+    put(
+        &stack.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"args":["exit","7"],"env":{"PROVIDER_DECLARED":"yes"}}),
+    );
+    put(
+        &stack.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["@node"]}),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("consumer"));
+    let provider = call(&mut rt, "configure", "@node").unwrap();
+    assert_eq!(provider["healthy"], true);
+    assert_eq!(provider["running"], false);
+    assert!(call(&mut rt, "start", "consumer").unwrap()["running"] == true);
+    assert!(!rt.running("@node"));
+    assert!(rt.running("consumer"));
+    rt.shutdown().unwrap();
+    assert!(!rt.running("consumer"));
+}
+
+#[test]
+fn provider_preflight_failure_does_not_start_earlier_dependency() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"depend_on":["db"]}),
+    );
+    put(
+        &s.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["db","@node"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("db"));
+    assert!(!rt.running("consumer"));
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/db")
+            .exists()
+    );
+}
+
+#[test]
+fn nonexistent_provider_program_is_not_healthy_or_configured() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":s.services.join("absent-executable")}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "@node").is_err());
+    let status = call(&mut rt, "status", "@node").unwrap();
+    assert_eq!(status["healthy"], false);
+    assert_eq!(status["configured"], false);
+}
+
+#[test]
+fn daemonless_provider_readiness_allows_retry_and_rejects_changed_inputs() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":std::env::current_exe().unwrap(),"config":{"files":[{"path":"runtime/abi","content":"approved"}]}}),
+    );
+    put(
+        &s.services,
+        "unstable",
+        json!({"execservice":"@node","args":["--exact","transient_worker"],"depend_on":["@node"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":3,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "@node").unwrap();
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    let run = s.root.join(".service-lasso/native-state/services/run");
+    let cwd = run.join("unstable").join(&rt.inventory.digest);
+    let wait_ready = || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_ready();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.tick().unwrap();
+        let status = call(&mut rt, "status", "unstable").unwrap();
+        if status["running"] == true && status["pid"] != pid {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("@node"));
+    wait_ready();
+    fs::write(
+        run.join("@node")
+            .join(&rt.inventory.digest)
+            .join("runtime/abi"),
+        "changed",
+    )
+    .unwrap();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+        rt.tick().unwrap();
+    }
+    for _ in 0..5 {
+        rt.tick().unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("unstable"));
+    assert!(!rt.running("@node"));
+    assert!(!cwd.join("ready").exists());
+    rt.shutdown().unwrap();
+}
+
+#[test]
 fn unconfirmed_portless_tree_blocks_reopen() {
     let s = Stack::new();
     let mut rt = s.open().unwrap();
@@ -478,6 +607,53 @@ fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
     assert_eq!(fs::read_to_string(data).unwrap(), "retained");
 }
 
+#[test]
+fn sealed_audit_is_required_before_dispatch_and_reopen() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    for i in 0..33 {
+        rt.record_effect("db", "start", &format!("{i:064x}"), false)
+            .unwrap();
+    }
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    let rows = rt.audit_projection().unwrap();
+    assert_eq!(rows.len(), 33);
+    assert!(
+        rows.iter()
+            .all(|r| r["verified"] == true && r.get("key").is_none())
+    );
+    let state = stack.root.join(".service-lasso/native-state");
+    let path = fs::read_dir(state)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "jsonl"))
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let events = lasso_audit::verify_jsonl(std::str::from_utf8(&bytes).unwrap()).unwrap();
+    assert_eq!(events.len(), 32);
+    assert!(
+        events
+            .iter()
+            .all(|e| e["outcome"] == "failure" && e.get("key").is_none())
+    );
+    fs::write(&path, b"{}\n").unwrap();
+    assert!(rt.audit_projection().is_err());
+    let request = lasso_native::runtime::Request {
+        generation: Some(rt.revision()),
+        action: "start".into(),
+        service_id: Some("db".into()),
+        offline: false,
+    };
+    assert!(rt.dispatch(request).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    assert!(stack.open().is_err());
+    fs::write(&path, &bytes).unwrap();
+    drop(stack.open().unwrap());
+    fs::remove_file(path).unwrap();
+    assert!(stack.open().is_err());
+}
 #[test]
 fn operator_state_shares_lease_and_survives_reopen() {
     let s = Stack::new();
