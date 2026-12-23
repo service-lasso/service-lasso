@@ -90,3 +90,17 @@ including monitor retries and recovery after a successful launch. Compare the
 runtime tool and resource with the read-only reference. Report durable lifecycle
 audit and operation storage without asserting chain validation. Do not grant
 or advertise guarded authority to the reader. Reject unknown arguments.
+
+## Dependency effects and catalog installation
+
+Preview the same release set as the lifecycle owner for a stop. Preserve
+dependencies required by other desired services and reject a blocked stop.
+Include dependency launch order for restarts. Persist all confirmed targets.
+Test shared and exclusive dependencies before applying effects.
+
+Only the separate configuration identity may confirm a catalog installation
+over MCP. Resolve the declared release for the current host at the owner.
+Reject running, retrying, absent or invalid selections. Use normal verified
+catalog acquisition, with an isolated prepopulated cache for offline SDK tests.
+No artifact selection, URL, file path, arguments or environment from the caller.
+Preserve original public flags across replay without leaking artifact metadata.
