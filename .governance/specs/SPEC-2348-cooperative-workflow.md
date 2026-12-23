@@ -13,6 +13,9 @@ and HTTP disconnects. Engine handles are identity references, never process owne
 Preserve declaration pinning, owner/workspace binding, confirmation, trusted
 Manual/Schedule origin, payload privacy and per-service custody exclusion.
 Handler/provider/interpreter/commandline and Broker materialization remain unsupported.
+Initial cooperative families allow only serial/skip-if-running concurrency, with
+one in-flight leaf per run and recurrence after a confirmed final result. Explicit
+allow-parallel admission is unsupported; existing v1/v2 policy support is unchanged.
 
 ## PEND-1 · Final outcomes govern dependencies
 
