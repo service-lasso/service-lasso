@@ -128,3 +128,54 @@ fn reference_policy_denial_precedes_missing_path_and_manual_only_origin() {
         assert_eq!(error.to_string(), "manual_only_action");
     }
 }
+#[test]
+fn command_input_expansion_and_unbound_capabilities_remain_denied() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let services = dir.path().join("services");
+    let folder = services.join("fixture");
+    fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("service.json");
+    let pin = format!("{:x}", Sha256::digest(fs::read(fixture()).unwrap()));
+    let baseline = json!({"mode":"command","args":["capture"],"nativeSubcommandsSha256":pin});
+    let custodian = fixture().with_file_name(format!(
+        "lasso-process-custodian{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    for (key, value) in [
+        ("mode", json!("handler")),
+        ("command", json!("node")),
+        ("commandline", json!({"default":"fixture capture"})),
+        ("args", json!(["${CLIENT_VALUE}"])),
+        ("args", json!(["../input"])),
+        ("args", json!(["--eval"])),
+        ("cwd", json!("/")),
+        ("env", json!({"PATH":"foreign"})),
+        ("env", json!({"VALUE":"${BROKER_SECRET}"})),
+        ("permissions", json!(["materialize"])),
+        ("timeoutSeconds", json!(0)),
+        ("timeoutSeconds", json!(301)),
+    ] {
+        let mut action = baseline.clone();
+        action[key] = value;
+        let manifest = json!({"id":"fixture","name":"Fixture","executable":fixture(),"actions":{"capture":action}});
+        fs::write(&file, manifest.to_string()).unwrap();
+        let rt = Runtime::open(&root, &services, &custodian).unwrap();
+        assert!(
+            rt.command_action_binding(
+                "fixture",
+                "capture",
+                CommandInput {
+                    params: &json!({}),
+                    inline: None,
+                    reference_id: None,
+                    confirmed: true,
+                    origin: CommandOrigin::Manual
+                }
+            )
+            .is_err(),
+            "accepted unsupported {key}"
+        );
+    }
+}
