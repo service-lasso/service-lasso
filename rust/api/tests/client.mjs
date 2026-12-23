@@ -39,7 +39,7 @@ try {
   assert.equal(denied.status,401);
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+token}}}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,10);
+  assert.equal(tools.length,11);
   for(const tool of tools){
     const result=await client.callTool({name:tool.name,arguments:/_(get_service|config_drift|recovery_status)$/.test(tool.name)?{serviceId:'demo'}:{}});
     assert.ok(!result.isError,tool.name);
@@ -53,7 +53,7 @@ try {
   for(const {uri} of resources){
     const {contents}=await client.readResource({uri});
     const value=JSON.parse(contents[0].text);
-    if(uri.endsWith("/diagnostics"))assert.equal(value.runtime.serviceCount,1);
+    if(uri.endsWith("/diagnostics")||uri.endsWith("/runtime"))assert.equal(value.runtime.serviceCount,1);
     else assert.equal(value.services.length,1);
   }
   const health=await client.readResource({uri:"servicelasso://services/demo/health"});
@@ -144,7 +144,7 @@ try {
     }
     for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));
   } finally {await auditor.close();}
-  console.log('PASS unchanged MCP SDK, ten reads, separate log summary and audit search, pagination, denied access and redaction');
+  console.log('PASS unchanged MCP SDK, eleven reads, separate log summary and audit search, pagination, denied access and redaction');
 } finally {
   await client.close();
   proc.stdin.end();

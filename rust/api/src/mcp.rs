@@ -8,7 +8,7 @@ static CONTRACT: LazyLock<V> = LazyLock::new(|| {
 static GUARDED: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-guarded.json")).expect("guarded descriptor")
 });
-const TOOLS: [&str; 10] = [
+const TOOLS: [&str; 11] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
@@ -19,14 +19,16 @@ const TOOLS: [&str; 10] = [
     "service_lasso_diagnostics_summary",
     "service_lasso_update_status",
     "service_lasso_recovery_status",
+    "service_lasso_runtime_status",
 ];
-const RESOURCES: [&str; 6] = [
+const RESOURCES: [&str; 7] = [
     "servicelasso://services",
     "servicelasso://health",
     "servicelasso://dependencies",
     "servicelasso://routes",
     "servicelasso://secret-metadata",
     "servicelasso://diagnostics",
+    "servicelasso://runtime",
 ];
 const TEMPLATES: [&str; 7] = [
     "servicelasso://services/{serviceId}",
@@ -82,7 +84,22 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         return Err("invalid_request");
     };
     let mut result = json!({"contractVersion":"service-lasso-mcp.v1","generatedAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"safety":{"redacted":true,"mutating":false}});
-    if name == TOOLS[8] || name == TOOLS[9] {
+    if name == TOOLS[10] {
+        if !obj.is_empty() {
+            return Err("invalid_request");
+        }
+        let mut degraded = false;
+        for row in &q.services {
+            degraded |= row["failedLaunch"].as_bool().ok_or("source_unavailable")?;
+        }
+        result["runtime"] = json!({"version":env!("CARGO_PKG_VERSION"),"serviceCount":q.services.len(),"status":if degraded{"degraded"}else{"ready"}});
+        result["capabilities"] = json!({"services":true,"health":true,"routes":true,"dependencies":true,"redactedLogs":true,"durableAudit":true,"updates":true,"configDrift":true,"recovery":true,"guardedActions":false,"durableOperations":true});
+        result["safety"]["omittedSensitiveFields"] = json!([
+            "runtime paths",
+            "process command lines",
+            "environment and config values"
+        ]);
+    } else if name == TOOLS[8] || name == TOOLS[9] {
         super::history::project(q, args, &mut result, name == TOOLS[9])?;
     } else if name == TOOLS[0] {
         if obj
@@ -214,6 +231,9 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
     }
     if uri == RESOURCES[5] {
         return payload(q, TOOLS[7], &json!({}));
+    }
+    if uri == RESOURCES[6] {
+        return payload(q, TOOLS[10], &json!({}));
     }
     let rest = uri
         .strip_prefix("servicelasso://services/")

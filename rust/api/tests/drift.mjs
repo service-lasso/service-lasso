@@ -17,6 +17,7 @@ import { createInterface } from "node:readline";
 import { Client } from "./evidence.mjs";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
+  buildMcpRuntimeStatusPayload,
   buildMcpConfigDriftPayload,
   buildMcpUpdatesPayload,
   buildMcpRecoveryPayload,
@@ -175,6 +176,27 @@ try {
     new StreamableHTTPClientTransport(url, {
       requestInit: { headers: { authorization: "Bearer " + reader } },
     }),
+  );
+  const runtime = "service_lasso_runtime_status";
+  const expectedStatus = await buildMcpRuntimeStatusPayload({
+    ...context,
+    workspaceRoot: reference,
+  });
+  const status = await client.callTool({ name: runtime, arguments: {} });
+  const resource = await client.readResource({ uri: "servicelasso://runtime" });
+  for (const actual of [
+    status.structuredContent,
+    JSON.parse(resource.contents[0].text),
+  ]) {
+    assert.deepEqual(
+      { ...actual, generatedAt: expectedStatus.generatedAt },
+      expectedStatus,
+    );
+  }
+  assert.equal(
+    (await client.callTool({ name: runtime, arguments: { serviceId: "demo" } }))
+      .isError,
+    true,
   );
   for (const [name, uri, referenceProject] of [
     [

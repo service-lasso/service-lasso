@@ -97,11 +97,14 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
     assert!(rt.private_output("web").is_err());
     let foreign = TcpListener::bind(("127.0.0.1", stack.port)).unwrap();
     assert!(call(&mut rt, "start", "web").is_err());
+    assert!(rt.launch_failed("web"));
+    assert!(!rt.launch_failed("db"));
     assert!(!rt.running("db"));
     assert!(TcpStream::connect(foreign.local_addr().unwrap()).is_ok());
     drop(foreign);
     let old = rt.revision();
     let first = call(&mut rt, "start", "web").unwrap();
+    assert!(!rt.launch_failed("web"));
     assert!(rt.running("db"));
     assert_eq!(first["healthy"], true);
     assert_eq!(

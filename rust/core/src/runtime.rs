@@ -72,6 +72,7 @@ pub struct Runtime {
     physical_root: PathBuf,
     custodian: PathBuf,
     order: Vec<String>,
+    failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
     blocked: bool,
     observer: fn(&str),
@@ -163,6 +164,7 @@ impl Runtime {
             inventory,
             custodian: custodian.to_owned(),
             live: BTreeMap::new(),
+            failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
             blocked: false,
             observer: |_| {},
@@ -483,7 +485,19 @@ impl Runtime {
         self.persist("configuration_materialized", Some(id))?;
         self.status(id)
     }
+    pub fn launch_failed(&self, id: &str) -> bool {
+        self.failed_launches.contains(id)
+    }
     fn launch(&mut self, id: &str) -> Result<()> {
+        let outcome = self.try_launch(id);
+        if outcome.is_err() {
+            self.failed_launches.insert(id.to_owned());
+        } else {
+            self.failed_launches.remove(id);
+        }
+        outcome
+    }
+    fn try_launch(&mut self, id: &str) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }

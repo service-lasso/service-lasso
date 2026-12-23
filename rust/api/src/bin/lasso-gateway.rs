@@ -416,6 +416,11 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
                 let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
+                if params["name"] == "service_lasso_runtime_status"
+                    || resource == "servicelasso://runtime"
+                {
+                    services.last_mut().unwrap()["failedLaunch"] = json!(rt.launch_failed(id));
+                }
                 if params["name"] == "service_lasso_update_status"
                     || resource == format!("servicelasso://services/{id}/updates")
                 {
