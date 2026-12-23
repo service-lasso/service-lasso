@@ -4,6 +4,8 @@ mod browser;
 mod declarations;
 #[path = "../management.rs"]
 mod management;
+#[path = "../observability_source.rs"]
+mod observability_source;
 #[path = "../operations.rs"]
 mod operations;
 #[path = "../routes.rs"]
@@ -151,6 +153,10 @@ struct Call {
     key: Option<String>,
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
+}
+struct OwnerIdentity {
+    binding: String,
+    session: observability_source::Session,
 }
 #[derive(Clone)]
 struct App {
@@ -610,8 +616,9 @@ fn actor(
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
-    binding: String,
+    identity: OwnerIdentity,
 ) -> Result<()> {
+    let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut fenced = false;
@@ -691,7 +698,20 @@ fn actor(
                 .send((503, json!({"error":"worker_unavailable"})));
             continue;
         }
-        let q = query(&mut rt, engine.epoch, &call, &binding)?;
+        let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if call.method == "GET"
+            && let Some(kind) =
+                lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
+        {
+            q.services.clear();
+            q.audit.clear();
+            q.body = if matches!(call.role, Role::Admin | Role::Observer) {
+                observability_source::project(&rt, kind, &session)
+                    .unwrap_or_else(|_| json!({"observability":{"kind":kind,"available":false}}))
+            } else {
+                V::Null
+            };
+        }
         if matches!(q.role, Role::Lifecycle | Role::Configuration) && !engine.extended {
             let _ = call
                 .reply
@@ -874,6 +894,7 @@ async fn main() -> Result<()> {
         )
     );
     let origin = host.clone();
+    let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
         let rt = Runtime::open(&args[0], &args[1], &args[2])?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
@@ -887,7 +908,15 @@ async fn main() -> Result<()> {
             "{}",
             json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
         );
-        actor(rt, path, engine, channel, rx, stop, binding)
+        actor(
+            rt,
+            path,
+            engine,
+            channel,
+            rx,
+            stop,
+            OwnerIdentity { binding, session },
+        )
     });
     let app = Router::new()
         .fallback(handler)

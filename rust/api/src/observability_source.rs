@@ -1,0 +1,294 @@
+//! Supervisor-owned metadata only. Never serialize manifests or state wholesale.
+use anyhow::{Result, ensure};
+use chrono::Utc;
+use lasso_native::runtime::Runtime;
+use regex::Regex;
+use serde_json::{Map, Value as V, json};
+use std::{collections::BTreeSet, sync::LazyLock};
+use url::Url;
+
+static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)password|token|secret|credential|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
+});
+static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new("([a-z0-9])([A-Z])").unwrap());
+static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9]+").unwrap());
+fn text(value: &str) -> Option<&str> {
+    (!value.is_empty()
+        && value.len() <= 4096
+        && !value.chars().any(char::is_control)
+        && !PRIVATE.is_match(value))
+    .then_some(value)
+}
+fn label(value: &str) -> String {
+    SEP.replace_all(&CAMEL.replace_all(value.trim(), "${1}_${2}"), "_")
+        .trim_matches('_')
+        .to_ascii_lowercase()
+}
+fn url(raw: &str) -> Option<String> {
+    text(raw)?;
+    let parsed = Url::parse(raw).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https" | "tcp")
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+        || parsed.host_str().is_none()
+    {
+        return None;
+    }
+    Some(raw.into())
+}
+fn render(raw: &str, ports: &Map<String, V>, id: &str) -> Option<String> {
+    let mut value = raw.replace("${SERVICE_ID}", id);
+    for (name, port) in ports {
+        let selector = format!(
+            "${{{}_PORT}}",
+            SEP.replace_all(name.trim(), "_").to_ascii_uppercase()
+        );
+        value = value.replace(&selector, &port.as_u64()?.to_string());
+    }
+    (!value.contains("${")).then_some(value)
+}
+fn append(endpoints: &mut Vec<V>, seen: &mut BTreeSet<String>, row: V) -> Option<()> {
+    let id = text(row["id"].as_str()?)?;
+    if !seen.insert(id.into()) || endpoints.len() >= 512 {
+        return None;
+    }
+    endpoints.push(row);
+    Some(())
+}
+pub fn network(id: &str, manifest: &V) -> Option<V> {
+    let ports = manifest
+        .get("ports")
+        .map(V::as_object)
+        .unwrap_or(Some(&Map::new()))?
+        .clone();
+    for (name, port) in &ports {
+        text(name)?;
+        if port.as_u64()? > 65535 {
+            return None;
+        }
+    }
+    let mut endpoints = Vec::new();
+    let mut seen = BTreeSet::new();
+    if let Some(items) = manifest.get("endpoints") {
+        for entry in items.as_array()? {
+            let endpoint_id = text(entry["id"].as_str()?)?;
+            let kind = text(entry["kind"].as_str()?)?;
+            if !matches!(kind, "network" | "url") {
+                return None;
+            }
+            let mut row = json!({"id":endpoint_id,"label":text(entry["label"].as_str().unwrap_or(endpoint_id))?,"kind":kind,"source":"manifest.endpoints"});
+            for key in ["bind", "protocol", "transport", "exposure", "target"] {
+                if let Some(value) = entry.get(key) {
+                    row[key] = json!(text(value.as_str()?)?);
+                }
+            }
+            if let Some(raw) = entry.get("url") {
+                row["url"] = json!(url(&render(raw.as_str()?, &ports, id)?)?);
+            }
+            if kind == "network"
+                && let Some(port) = ports.get(endpoint_id).or(entry["port"].get("default"))
+            {
+                if port.as_u64()? > 65535 {
+                    return None;
+                }
+                row["port"] = port.clone();
+            }
+            append(&mut endpoints, &mut seen, row)?;
+        }
+    }
+    for (name, port) in &ports {
+        if !seen.contains(name) {
+            append(
+                &mut endpoints,
+                &mut seen,
+                json!({"id":name,"label":name,"kind":"network","bind":"127.0.0.1","port":port,"protocol":"tcp","transport":"tcp","exposure":"local","source":"manifest.ports"}),
+            )?;
+        }
+    }
+    let mut mapping = Map::new();
+    if let Some(items) = manifest.get("portmapping") {
+        for (name, value) in items.as_object()? {
+            text(name)?;
+            let raw = if let Some(value) = value.as_str() {
+                value.to_owned()
+            } else {
+                value.as_u64()?.to_string()
+            };
+            let rendered = render(&raw, &ports, id)?;
+            text(&rendered)?;
+            mapping.insert(name.clone(), json!(rendered));
+            if raw.trim().starts_with("${") && raw.trim().ends_with('}') {
+                continue;
+            }
+            let endpoint_id = label(name);
+            if !seen.contains(&endpoint_id) && raw.trim().bytes().all(|b| b.is_ascii_digit()) {
+                let port = raw.trim().parse::<u16>().ok()?;
+                append(
+                    &mut endpoints,
+                    &mut seen,
+                    json!({"id":endpoint_id,"label":name,"kind":"network","bind":"127.0.0.1","port":port,"protocol":"tcp","transport":"tcp","exposure":"local","source":"manifest.portmapping"}),
+                )?;
+            }
+        }
+    }
+    if let Some(items) = manifest.get("urls") {
+        for entry in items.as_array()? {
+            let name = text(entry["label"].as_str()?)?;
+            let base = label(name);
+            let mut key = base.clone();
+            let mut index = 1;
+            while seen.contains(&key) {
+                key = if index == 1 {
+                    format!("{base}_url")
+                } else {
+                    format!("{base}_url_{index}")
+                };
+                index += 1;
+            }
+            let raw = url(&render(entry["url"].as_str()?, &ports, id)?)?;
+            let mut row = json!({"id":key,"label":name,"kind":"url","url":raw,"exposure":match entry["kind"].as_str(){Some("lan")=>"lan",Some("public")=>"public",_=>"local"},"source":"manifest.urls"});
+            if raw.starts_with("https:") {
+                row["protocol"] = json!("https");
+            } else if raw.starts_with("http:") {
+                row["protocol"] = json!("http");
+            }
+            append(&mut endpoints, &mut seen, row)?;
+        }
+    }
+    for row in &mut endpoints {
+        if row.get("url").is_none()
+            && let Some(port) = row["port"].as_u64()
+        {
+            let protocol = match row["protocol"].as_str() {
+                Some("http") => "http",
+                Some("https") => "https",
+                _ => "tcp",
+            };
+            let bind = row["bind"].as_str().unwrap_or("127.0.0.1");
+            row["url"] = json!(url(&format!("{protocol}://{bind}:{port}/"))?);
+        }
+    }
+    let urls: Map<String, V> = endpoints
+        .iter()
+        .filter_map(|row| Some((row["id"].as_str()?.into(), row.get("url")?.clone())))
+        .collect();
+    for row in &mut endpoints {
+        if row.get("url").is_none()
+            && let Some(target) = row["target"].as_str()
+            && let Some(url) = urls.get(target)
+        {
+            row["url"] = url.clone();
+        }
+    }
+    if manifest["healthcheck"]["type"] == "http" {
+        endpoints.push(json!({"id":"health","label":"health","kind":"health","source":"healthcheck","url":url(&render(manifest["healthcheck"]["url"].as_str()?,&ports,id)?)?}));
+    }
+    Some(json!({"serviceId":id,"ports":ports,"portmapping":mapping,"endpoints":endpoints}))
+}
+
+pub struct Session {
+    id: String,
+    api: String,
+    started: String,
+}
+impl Session {
+    pub fn new(api: String) -> Result<Self> {
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("session identity unavailable"))?;
+        Ok(Self {
+            id: format!("native-owner-{:032x}", u128::from_be_bytes(bytes)),
+            api,
+            started: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        })
+    }
+    fn view(&self, revision: u64) -> V {
+        let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("CARGO_PKG_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
+        json!({"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
+    }
+}
+pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
+    // A current-owner view requires revalidation of the held native root/lease.
+    rt.operations()?;
+    let value = match kind {
+        "runtime-instance" => Some(session.view(rt.revision())),
+        "network" => rt
+            .inventory
+            .services
+            .iter()
+            .map(|(id, m)| network(id, m))
+            .collect::<Option<Vec<_>>>()
+            .map(|services| json!({"services":services})),
+        // Producers #2318/#2319 are intentionally unavailable until initialized
+        // closed snapshots are supplied. Never seed counters from this read.
+        "lifetime-metrics" | "operator-inbox" => None,
+        _ => None,
+    };
+    ensure!(
+        serde_json::to_vec(&value)?.len() <= 32768,
+        "observability projection exceeds bound"
+    );
+    Ok(json!({"observability":{"kind":kind,"available":value.is_some(),"value":value}}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn endpoint_projection_preserves_declared_order_and_public_port_aliases() {
+        let input = json!({"endpoints":[{"id":"web","kind":"network","protocol":"http","port":{"default":8080}}, {"id":"alias","kind":"url","target":"web"}],"ports":{"db":5432},"portmapping":{"Database":"${DB_PORT}","Extra TCP":"9000"},"urls":[{"label":"web","url":"https://example.test/"}],"healthcheck":{"type":"http","url":"http://127.0.0.1:${DB_PORT}/health"}});
+        let value = network("demo", &input).unwrap();
+        let rows = value["endpoints"].as_array().unwrap();
+        assert_eq!(
+            rows.iter()
+                .map(|row| row["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["web", "alias", "db", "extra_tcp", "web_url", "health"]
+        );
+        assert_eq!(rows[0]["url"], "http://127.0.0.1:8080/");
+        assert_eq!(rows[1]["url"], rows[0]["url"]);
+        assert_eq!(value["portmapping"]["Database"], "5432");
+        assert_eq!(rows[5]["url"], "http://127.0.0.1:5432/health");
+        assert_eq!(
+            network("empty", &json!({})).unwrap(),
+            json!({"serviceId":"empty","ports":{},"portmapping":{},"endpoints":[]})
+        );
+    }
+    #[test]
+    fn unsupported_private_network_sources_are_unavailable_before_ipc() {
+        for raw in [
+            "https://user:fixture-private@example.test/",
+            "https://example.test/?access_token=fixture-private",
+            "${ENV_TOKEN}",
+            "file:///private/root",
+        ] {
+            assert!(network("demo", &json!({"urls":[{"label":"endpoint","url":raw}]})).is_none());
+        }
+        assert!(network("demo", &json!({"ports":{"PASSWORD":1234}})).is_none());
+        assert!(
+            network(
+                "demo",
+                &json!({"endpoints":[{"id":"socket","kind":"socket","path":"/private"}]})
+            )
+            .is_none()
+        );
+    }
+    #[test]
+    fn instance_scope_is_current_owner_and_never_a_global_registry_claim() {
+        let session = Session::new("http://127.0.0.1:12345".into()).unwrap();
+        let value = session.view(7);
+        assert_eq!(value["instance"]["pid"], std::process::id());
+        assert_eq!(value["selection"]["endpoint"], "http://127.0.0.1:12345");
+        assert_eq!(value["registry"]["scope"], "current-supervisor");
+        assert!(value["instance"]["workspaceRoot"].is_null());
+        assert!(value["instance"]["leaseExpiresAt"].is_null());
+        assert!(
+            value["provenance"]["unavailable"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|v| v == "global-instance-registry")
+        );
+    }
+}

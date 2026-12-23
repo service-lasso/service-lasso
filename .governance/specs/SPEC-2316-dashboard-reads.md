@@ -27,7 +27,7 @@ native projections; they do not establish full reference-schema parity.
 
 ## D3 · Independent producer dependencies
 
-Keep #2316 open until native lifetime metrics and Inbox ledger producers have
+Keep #2316 open until native lifetime metrics (#2318) and Inbox ledger (#2319) producers have
 separately reviewed durable schemas, real populated/empty event proofs, restart
 and failure behavior. API projections may land as a bounded baseline with
 explicit unavailable-source responses. Do not add invented fixtures or an HTTP
