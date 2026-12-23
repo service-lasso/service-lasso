@@ -9,7 +9,7 @@ started and no metadata URL is contacted. Unknown environment selectors, unsafe
 URLs or unsupported endpoint kinds refuse the network source before policy IPC.
 Free labels, identifiers, targets and port names reject path/control material;
 bind addresses and protocol/transport/exposure metadata use closed validation.
-Only fixed public port selectors and SERVICE_ID are resolved; general variable
+Only fixed public port selectors, endpoint bind/port and derived safe URL selectors, and SERVICE_ID are resolved; general variable
 and secret resolution remains outside this profile.
 
 The checked-in catalog measured at bb490408 has 17 services and 49 declared endpoints; its
@@ -17,6 +17,8 @@ reference network JSON is 9,566 bytes, below the 32 KiB projection cap. Oversize
 projections return 503 with `source.reason=projection_too_large` and the cap;
 they do not terminate the supervisor. A synthetic 218-endpoint negative case
 proves that classification separately from the real catalog measurement.
+The real checked-in catalog network response is also compared end to end,
+including Caddy, Traefik and OpenObserve public endpoint selectors.
 
 The runtime-instance response explicitly scopes its collection to the current
 verified supervisor. Its session identifier changes after gateway restart. PID,

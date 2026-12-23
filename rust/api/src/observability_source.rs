@@ -47,7 +47,43 @@ fn url(raw: &str) -> Option<String> {
     }
     Some(raw.into())
 }
-fn render(raw: &str, ports: &Map<String, V>, id: &str) -> Option<String> {
+fn bind(value: &str) -> bool {
+    value == "localhost" || value.parse::<std::net::IpAddr>().is_ok()
+}
+fn selectors(manifest: &V, ports: &Map<String, V>) -> Option<BTreeMap<String, String>> {
+    let mut selectors = BTreeMap::new();
+    for (name, port) in ports {
+        selectors.insert(format!("endpoint.{name}.port"), port.as_u64()?.to_string());
+        selectors.insert(format!("endpoint.{name}.bind"), "127.0.0.1".into());
+    }
+    if let Some(items) = manifest.get("endpoints") {
+        for endpoint in items.as_array()? {
+            if endpoint["kind"] != "network" {
+                continue;
+            }
+            let id = text(endpoint["id"].as_str()?)?;
+            let address = text(endpoint["bind"].as_str().unwrap_or("127.0.0.1"))?;
+            if !bind(address) {
+                return None;
+            }
+            selectors.insert(format!("endpoint.{id}.bind"), address.into());
+            if let Some(port) = ports.get(id).or(endpoint["port"].get("default")) {
+                let port = port.as_u64()?;
+                if port > 65535 {
+                    return None;
+                }
+                selectors.insert(format!("endpoint.{id}.port"), port.to_string());
+            }
+        }
+    }
+    Some(selectors)
+}
+fn render(
+    raw: &str,
+    ports: &Map<String, V>,
+    id: &str,
+    endpoints: &BTreeMap<String, String>,
+) -> Option<String> {
     let mut value = raw.replace("${SERVICE_ID}", id);
     for (name, port) in ports {
         let selector = format!(
@@ -55,6 +91,9 @@ fn render(raw: &str, ports: &Map<String, V>, id: &str) -> Option<String> {
             SEP.replace_all(name.trim(), "_").to_ascii_uppercase()
         );
         value = value.replace(&selector, &port.as_u64()?.to_string());
+    }
+    for (selector, public_value) in endpoints {
+        value = value.replace(&format!("${{{selector}}}"), public_value);
     }
     (!value.contains("${")).then_some(value)
 }
@@ -83,6 +122,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
             return None;
         }
     }
+    let public_selectors = selectors(manifest, &ports)?;
     let mut endpoints = Vec::new();
     let mut seen = BTreeSet::new();
     if let Some(items) = manifest.get("endpoints") {
@@ -97,7 +137,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
                 if let Some(value) = entry.get(key) {
                     let value = text(value.as_str()?)?;
                     let allowed = match key {
-                        "bind" => value == "localhost" || value.parse::<std::net::IpAddr>().is_ok(),
+                        "bind" => bind(value),
                         "protocol" => matches!(value, "http" | "https" | "tcp" | "udp"),
                         "transport" => matches!(value, "tcp" | "udp"),
                         "exposure" => matches!(value, "local" | "lan" | "public"),
@@ -110,7 +150,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
                 }
             }
             if let Some(raw) = entry.get("url") {
-                row["url"] = json!(url(&render(raw.as_str()?, &ports, id)?)?);
+                row["url"] = json!(url(&render(raw.as_str()?, &ports, id, &public_selectors)?)?);
             }
             if kind == "network"
                 && let Some(port) = ports.get(endpoint_id).or(entry["port"].get("default"))
@@ -141,7 +181,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
             } else {
                 value.as_u64()?.to_string()
             };
-            let rendered = render(&raw, &ports, id)?;
+            let rendered = render(&raw, &ports, id, &public_selectors)?;
             text(&rendered)?;
             mapping.insert(name.clone(), json!(rendered));
             if raw.trim().starts_with("${") && raw.trim().ends_with('}') {
@@ -172,7 +212,12 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
                 };
                 index += 1;
             }
-            let raw = url(&render(entry["url"].as_str()?, &ports, id)?)?;
+            let raw = url(&render(
+                entry["url"].as_str()?,
+                &ports,
+                id,
+                &public_selectors,
+            )?)?;
             let mut row = json!({"id":key,"label":name,"kind":"url","url":raw,"exposure":match entry["kind"].as_str(){Some("lan")=>"lan",Some("public")=>"public",_=>"local"},"source":"manifest.urls"});
             if raw.starts_with("https:") {
                 row["protocol"] = json!("https");
@@ -207,8 +252,52 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
             row["url"] = url.clone();
         }
     }
-    if manifest["healthcheck"]["type"] == "http" {
-        endpoints.push(json!({"id":"health","label":"health","kind":"health","source":"healthcheck","url":url(&render(manifest["healthcheck"]["url"].as_str()?,&ports,id)?)?}));
+    let mut health_selectors = public_selectors;
+    for row in &endpoints {
+        if let Some(value) = row["url"].as_str() {
+            health_selectors.insert(
+                format!("endpoint.{}.url", row["id"].as_str()?),
+                value.into(),
+            );
+        }
+    }
+    let health = if let Some(check) = manifest.get("healthcheck") {
+        if manifest.get("healthchecks").is_some() {
+            return None;
+        }
+        Some(check)
+    } else if let Some(checks) = manifest.get("healthchecks") {
+        let checks = checks.as_array()?;
+        if checks.is_empty() {
+            return None;
+        }
+        for check in checks {
+            if check.get("required").is_some_and(|v| !v.is_boolean())
+                || !matches!(
+                    check["type"].as_str(),
+                    Some("process" | "http" | "tcp" | "udp" | "file" | "variable")
+                )
+            {
+                return None;
+            }
+        }
+        if manifest["role"] == "provider" {
+            checks
+                .iter()
+                .find(|c| c["required"] != false && c["type"] != "process")
+        } else {
+            checks
+                .iter()
+                .find(|c| c["required"] != false)
+                .or(checks.first())
+        }
+    } else {
+        None
+    };
+    if let Some(check) = health
+        && check["type"] == "http"
+    {
+        endpoints.push(json!({"id":"health","label":"health","kind":"health","source":"healthcheck","url":url(&render(check["url"].as_str()?,&ports,id,&health_selectors)?)?}));
     }
     Some(json!({"serviceId":id,"ports":ports,"portmapping":mapping,"endpoints":endpoints}))
 }
@@ -247,6 +336,12 @@ fn network_collection(items: &BTreeMap<String, V>) -> Result<(Option<V>, &'stati
         }
         rows.push(row);
     }
+    rows.sort_by(|a, b| {
+        lasso_engine_prototype::locale(
+            a["serviceId"].as_str().unwrap(),
+            b["serviceId"].as_str().unwrap(),
+        )
+    });
     Ok((Some(json!({"services":rows})), "available"))
 }
 pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
@@ -275,7 +370,7 @@ mod tests {
     use super::*;
     #[test]
     fn endpoint_projection_preserves_declared_order_and_public_port_aliases() {
-        let input = json!({"endpoints":[{"id":"web","kind":"network","protocol":"http","port":{"default":8080}}, {"id":"alias","kind":"url","target":"web"}],"ports":{"db":5432},"portmapping":{"Database":"${DB_PORT}","Extra TCP":"9000"},"urls":[{"label":"web","url":"https://example.test/"}],"healthcheck":{"type":"http","url":"http://127.0.0.1:${DB_PORT}/health"}});
+        let input = json!({"endpoints":[{"id":"web","kind":"network","protocol":"http","port":{"default":8080}}, {"id":"alias","kind":"url","target":"web","url":"http://${endpoint.web.bind}:${endpoint.web.port}/"}],"ports":{"db":5432},"portmapping":{"Database":"${DB_PORT}","Extra TCP":"9000"},"urls":[{"label":"web","url":"https://example.test/"}],"healthcheck":{"type":"http","url":"http://127.0.0.1:${DB_PORT}/health"}});
         let value = network("demo", &input).unwrap();
         let rows = value["endpoints"].as_array().unwrap();
         assert_eq!(
@@ -310,6 +405,25 @@ mod tests {
                 &json!({"endpoints":[{"id":"socket","kind":"socket","path":"/private"}]})
             )
             .is_none()
+        );
+    }
+    #[test]
+    fn selected_healthcheck_matches_reference_provider_normalization() {
+        let mut manifest = json!({"role":"provider","endpoints":[{"id":"web","kind":"network","protocol":"http","port":{"default":8080}}],"urls":[{"label":"Ready","url":"http://${endpoint.web.bind}:${endpoint.web.port}/health"}],"healthchecks":[{"id":"process","type":"process"},{"id":"http","type":"http","url":"${endpoint.ready.url}"}]});
+        let provider = network("demo", &manifest).unwrap();
+        assert_eq!(
+            provider["endpoints"].as_array().unwrap().last().unwrap()["source"],
+            "healthcheck"
+        );
+        assert_eq!(
+            provider["endpoints"].as_array().unwrap().last().unwrap()["url"],
+            "http://127.0.0.1:8080/health"
+        );
+        manifest["role"] = json!("service");
+        let service = network("demo", &manifest).unwrap();
+        assert_ne!(
+            service["endpoints"].as_array().unwrap().last().unwrap()["source"],
+            "healthcheck"
         );
     }
     #[test]

@@ -4,6 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {fixture} from './http-fixtures.mjs';
 const bin=process.argv[2];assert.ok(bin&&isAbsolute(bin),'ABSOLUTE_BIN_DIR required');
 const root=await mkdtemp(join(tmpdir(),'lasso-dashboard-reads-'));
@@ -82,6 +83,16 @@ try{
   const other=await launch(join(bin,'lasso-gateway'),[workspace,source,...args.slice(2)],identity);
   const result=await read(other.api,'/api/network');assert.equal(result.status,503);assert.equal(result.body.source.reason,'projection_too_large');assert.equal(result.body.source.limitBytes,32768);
   assert.equal((await read(other.api,'/api/health',null)).status,200);
+ });
+ await check('actual-checked-in-catalog-network',async()=>{
+  const source=fileURLToPath(new URL('../../services/',import.meta.url));
+  const workspace=join(root,'catalog-native'),referenceWork=join(root,'catalog-reference');await mkdir(workspace,{mode:0o700});await mkdir(referenceWork,{mode:0o700});
+  const actual=await launch(join(bin,'lasso-gateway'),[workspace,source,...args.slice(2)],identity);
+  const expected=await launch(process.execPath,[join(import.meta.dirname,'http-reference.mjs'),referenceWork,source],{...env,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin});
+  const a=await read(actual.api,'/api/network'),b=await read(expected.api,'/api/network');
+  assert.equal(a.status,200);assert.equal(b.status,200);assert.deepEqual(a.body,b.body);
+  assert.ok(a.body.services.some(row=>row.serviceId==='@caddy'));assert.ok(a.body.services.some(row=>row.serviceId==='@traefik'));assert.ok(a.body.services.some(row=>row.serviceId==='openobserve'));
+  assert.ok(Buffer.byteLength(JSON.stringify(a.body))<=32768);
  });
 }catch{failures.push('fixture-startup-or-execution');}
 finally{
