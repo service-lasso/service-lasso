@@ -337,7 +337,10 @@ async fn handler(
     let body = if bytes.is_empty() {
         V::Null
     } else {
-        if !(method == Method::POST || (method == Method::PATCH && uri.path().ends_with("/meta")))
+        if !(method == Method::POST
+            || (method == Method::PUT
+                && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
+            || (method == Method::PATCH && uri.path().ends_with("/meta")))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -590,7 +593,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if matches!(
+        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+            json!({"editorIntent":true})
+        } else if matches!(
             call.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) && call.body["method"] == "tools/call"
@@ -826,6 +831,25 @@ fn actor(
                         } else {
                             (d.status, d.result)
                         }
+                    } else if let Some(id) = lasso_api::service_config::route(&q.method, &q.target)
+                    {
+                        if !lasso_api::service_config::allowed(&q)
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"serviceConfig":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if !rt.inventory.services.contains_key(&id) {
+                            (404, json!({"error":"unknown_service"}))
+                        } else if q.method == "PUT" {
+                            rt.save_config_document(&id, &call.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"catalog_unavailable"})))
+                        } else {
+                            match rt.config_document(&id) {
+                                Ok(v) => (200, v),
+                                Err(_) => (409, json!({"error":"catalog_unavailable"})),
+                            }
+                        }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {
                         if d.effect.is_some()
                             || d.status != 200
@@ -892,6 +916,15 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|p| p == "--prepare-editor") {
+        ensure!(
+            args.len() == 4,
+            "expected --prepare-editor SOURCE NEW_CATALOG FRESH_WORKSPACE"
+        );
+        lasso_native::runtime::prepare_catalog(&args[1], &args[2], &args[3])?;
+        println!("{}", json!({"prepared":true}));
+        return Ok(());
+    }
     ensure!(
         (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
         "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
@@ -988,9 +1021,19 @@ async fn main() -> Result<()> {
     );
     let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
     let challenge = ingress.as_ref().map(|v| v.challenge.clone());
+    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
+        Ok(v) if v == "1" => true,
+        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
+        Err(std::env::VarError::NotPresent) => false,
+        Err(e) => return Err(e.into()),
+    };
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let mut rt = if writable {
+            Runtime::open_writable(&args[0], &args[1], &args[2])?
+        } else {
+            Runtime::open(&args[0], &args[1], &args[2])?
+        };
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1026,4 +1069,44 @@ async fn main() -> Result<()> {
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+}
+
+#[cfg(test)]
+mod editor_projection_tests {
+    use super::*;
+    #[test]
+    fn raw_editor_body_never_crosses_policy_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("work");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir_all(catalog.join("demo")).unwrap();
+        std::fs::write(
+            catalog.join("demo/service.json"),
+            json!({"id":"demo","name":"Demo"}).to_string(),
+        )
+        .unwrap();
+        // Read projection never launches this file; only its regular identity is needed.
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"fixture").unwrap();
+        let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let (reply, _) = oneshot::channel();
+        let call = Call {
+            role: Role::Admin,
+            method: "PUT".into(),
+            target: "/api/services/demo/config".into(),
+            body: json!({"content":"fixture-private-credential","reason":"private-reason"}),
+            key: None,
+            actor: [0; 32],
+            reply,
+        };
+        let q = query(&mut rt, 1, &call, "binding").unwrap();
+        assert_eq!(q.body, json!({"editorIntent":true}));
+        let serialized = serde_json::to_string(&q).unwrap();
+        assert!(
+            !serialized.contains("fixture-private-credential")
+                && !serialized.contains("private-reason")
+        );
+        rt.shutdown().unwrap();
+    }
 }
