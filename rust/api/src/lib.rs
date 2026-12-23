@@ -7,6 +7,7 @@ mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod operator;
+mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
@@ -161,6 +162,9 @@ impl Query {
         }
         if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
             return Ok(dashboard::read(self));
+        }
+        if let Some(response) = update_http::read(self, path) {
+            return Ok(response);
         }
         if path == "/api/services" {
             return Ok(self.response(200, json!({"services":self.services})));

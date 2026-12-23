@@ -119,6 +119,7 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("mcp", mcp)
+        check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
