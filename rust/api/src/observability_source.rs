@@ -1,21 +1,28 @@
 //! Supervisor-owned metadata only. Never serialize manifests or state wholesale.
-use anyhow::{Result, ensure};
+use anyhow::Result;
 use chrono::Utc;
 use lasso_native::runtime::Runtime;
 use regex::Regex;
 use serde_json::{Map, Value as V, json};
-use std::{collections::BTreeSet, sync::LazyLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+};
 use url::Url;
 
 static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)password|token|secret|credential|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
+    Regex::new(r"(?i)password|id_token|access_token|refresh_token|client_secret|session_cookie|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
 });
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new("([a-z0-9])([A-Z])").unwrap());
 static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9]+").unwrap());
 fn text(value: &str) -> Option<&str> {
     (!value.is_empty()
-        && value.len() <= 4096
-        && !value.chars().any(char::is_control)
+        && value.len() <= 256
+        && !matches!(value, "." | "..")
+        && !value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+        && !(value.as_bytes().get(1) == Some(&b':') && value.as_bytes()[0].is_ascii_alphabetic())
         && !PRIVATE.is_match(value))
     .then_some(value)
 }
@@ -25,7 +32,9 @@ fn label(value: &str) -> String {
         .to_ascii_lowercase()
 }
 fn url(raw: &str) -> Option<String> {
-    text(raw)?;
+    if raw.len() > 4096 || raw.chars().any(char::is_control) || PRIVATE.is_match(raw) {
+        return None;
+    }
     let parsed = Url::parse(raw).ok()?;
     if !matches!(parsed.scheme(), "http" | "https" | "tcp")
         || !parsed.username().is_empty()
@@ -58,6 +67,7 @@ fn append(endpoints: &mut Vec<V>, seen: &mut BTreeSet<String>, row: V) -> Option
     Some(())
 }
 pub fn network(id: &str, manifest: &V) -> Option<V> {
+    text(id)?;
     let ports = manifest
         .get("ports")
         .map(V::as_object)
@@ -81,7 +91,18 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
             let mut row = json!({"id":endpoint_id,"label":text(entry["label"].as_str().unwrap_or(endpoint_id))?,"kind":kind,"source":"manifest.endpoints"});
             for key in ["bind", "protocol", "transport", "exposure", "target"] {
                 if let Some(value) = entry.get(key) {
-                    row[key] = json!(text(value.as_str()?)?);
+                    let value = text(value.as_str()?)?;
+                    let allowed = match key {
+                        "bind" => value == "localhost" || value.parse::<std::net::IpAddr>().is_ok(),
+                        "protocol" => matches!(value, "http" | "https" | "tcp" | "udp"),
+                        "transport" => matches!(value, "tcp" | "udp"),
+                        "exposure" => matches!(value, "local" | "lan" | "public"),
+                        _ => true,
+                    };
+                    if !allowed {
+                        return None;
+                    }
+                    row[key] = json!(value);
                 }
             }
             if let Some(raw) = entry.get("url") {
@@ -208,28 +229,41 @@ impl Session {
         json!({"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
     }
 }
+const LIMIT: usize = 32768;
+fn network_collection(items: &BTreeMap<String, V>) -> Result<(Option<V>, &'static str)> {
+    let mut rows = vec![];
+    let mut bytes = 16;
+    for (id, manifest) in items {
+        let Some(row) = network(id, manifest) else {
+            return Ok((None, "unsupported_network_source"));
+        };
+        bytes += serde_json::to_vec(&row)?.len() + 1;
+        if bytes > LIMIT {
+            return Ok((None, "projection_too_large"));
+        }
+        rows.push(row);
+    }
+    Ok((Some(json!({"services":rows})), "available"))
+}
 pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
     // A current-owner view requires revalidation of the held native root/lease.
     rt.operations()?;
-    let value = match kind {
-        "runtime-instance" => Some(session.view(rt.revision())),
-        "network" => rt
-            .inventory
-            .services
-            .iter()
-            .map(|(id, m)| network(id, m))
-            .collect::<Option<Vec<_>>>()
-            .map(|services| json!({"services":services})),
+    let (value, reason) = match kind {
+        "runtime-instance" => (Some(session.view(rt.revision())), "available"),
+        "network" => network_collection(&rt.inventory.services)?,
         // Producers #2318/#2319 are intentionally unavailable until initialized
         // closed snapshots are supplied. Never seed counters from this read.
-        "lifetime-metrics" | "operator-inbox" => None,
-        _ => None,
+        "lifetime-metrics" | "operator-inbox" => (None, "producer_uninitialized"),
+        _ => (None, "source_unavailable"),
     };
-    ensure!(
-        serde_json::to_vec(&value)?.len() <= 32768,
-        "observability projection exceeds bound"
-    );
-    Ok(json!({"observability":{"kind":kind,"available":value.is_some(),"value":value}}))
+    if serde_json::to_vec(&value)?.len() > LIMIT {
+        return Ok(
+            json!({"observability":{"kind":kind,"available":false,"reason":"projection_too_large"}}),
+        );
+    }
+    Ok(
+        json!({"observability":{"kind":kind,"available":value.is_some(),"reason":reason,"value":value}}),
+    )
 }
 
 #[cfg(test)]
@@ -273,6 +307,44 @@ mod tests {
             )
             .is_none()
         );
+    }
+    #[test]
+    fn closed_fields_reject_private_paths_and_unknown_transport_metadata() {
+        for field in [
+            "id",
+            "label",
+            "bind",
+            "target",
+            "protocol",
+            "transport",
+            "exposure",
+        ] {
+            let mut entry = json!({"id":"endpoint","kind":"network","port":{"default":8080}});
+            entry[field] = json!("/tmp/native-private-path-canary");
+            assert!(
+                network("demo", &json!({"endpoints":[entry]})).is_none(),
+                "{field}"
+            );
+        }
+        for (field, value) in [
+            ("bind", "arbitrary-host"),
+            ("protocol", "ssh"),
+            ("transport", "shell"),
+            ("exposure", "arbitrary"),
+        ] {
+            let mut entry = json!({"id":"endpoint","kind":"network","port":{"default":8080}});
+            entry[field] = json!(value);
+            assert!(network("demo", &json!({"endpoints":[entry]})).is_none());
+        }
+        assert!(network("demo", &json!({"ports":{"/tmp/private-port-canary":8080}})).is_none());
+    }
+    #[test]
+    fn oversized_network_is_a_classified_unavailable_source() {
+        let endpoints:Vec<_>=(0..218).map(|index|json!({"id":format!("endpoint_{index}"),"label":format!("Endpoint {index}"),"kind":"network","protocol":"tcp","port":{"default":10000+index}})).collect();
+        let items = BTreeMap::from([("demo".into(), json!({"endpoints":endpoints}))]);
+        let (value, reason) = network_collection(&items).unwrap();
+        assert!(value.is_none());
+        assert_eq!(reason, "projection_too_large");
     }
     #[test]
     fn instance_scope_is_current_owner_and_never_a_global_registry_claim() {

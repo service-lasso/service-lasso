@@ -18,7 +18,13 @@ pub(super) fn read(q: &Query, path: &str) -> Option<Decision> {
     }
     let source = &q.body["observability"];
     if source["kind"] != kind || source["available"] != true || !source["value"].is_object() {
-        return Some(q.response(503, json!({"error":"observability_source_unavailable","code":"observability_source_unavailable","source":{"kind":kind,"available":false}})));
+        let reason = match source["reason"].as_str() {
+            Some("projection_too_large") => "projection_too_large",
+            Some("unsupported_network_source") => "unsupported_network_source",
+            Some("producer_uninitialized") => "producer_uninitialized",
+            _ => "source_unavailable",
+        };
+        return Some(q.response(503, json!({"error":"observability_source_unavailable","code":"observability_source_unavailable","source":{"kind":kind,"available":false,"reason":reason,"limitBytes":32768}})));
     }
     Some(q.response(200, source["value"].clone()))
 }

@@ -68,6 +68,21 @@ try{
   const other=await launch(join(bin,'lasso-gateway'),[unsafeWork,unsafeCatalog,...args.slice(2)],identity);
   const result=await read(other.api,'/api/network');assert.equal(result.status,503);assert.equal(result.body.source.available,false);
  });
+ await check('private-path-label-is-refused-before-projection',async()=>{
+  const source=join(root,'path-catalog'),workspace=join(root,'path-native');await mkdir(source);await mkdir(workspace,{mode:0o700});await mkdir(join(source,'path'));
+  const canary=join(root,'private-path-canary');
+  await writeFile(join(source,'path/service.json'),JSON.stringify({...base,id:'path',name:'Path',endpoints:[{id:'endpoint',kind:'network',label:canary,port:{default:8080}}]}));
+  const other=await launch(join(bin,'lasso-gateway'),[workspace,source,...args.slice(2)],identity);
+  const result=await read(other.api,'/api/network');assert.equal(result.status,503);assert.equal(result.body.source.reason,'unsupported_network_source');assert.ok(!JSON.stringify(result.body).includes(canary));
+ });
+ await check('oversized-source-is-classified-without-losing-owner',async()=>{
+  const source=join(root,'large-catalog'),workspace=join(root,'large-native');await mkdir(source);await mkdir(workspace,{mode:0o700});await mkdir(join(source,'large'));
+  const endpoints=Array.from({length:218},(_,i)=>({id:'endpoint_'+i,label:'Endpoint '+i,kind:'network',protocol:'tcp',port:{default:10000+i}}));
+  await writeFile(join(source,'large/service.json'),JSON.stringify({...base,id:'large',name:'Large',endpoints}));
+  const other=await launch(join(bin,'lasso-gateway'),[workspace,source,...args.slice(2)],identity);
+  const result=await read(other.api,'/api/network');assert.equal(result.status,503);assert.equal(result.body.source.reason,'projection_too_large');assert.equal(result.body.source.limitBytes,32768);
+  assert.equal((await read(other.api,'/api/health',null)).status,200);
+ });
 }catch{failures.push('fixture-startup-or-execution');}
 finally{
  const closed=await Promise.allSettled(owners.map(owner=>owner.close()));
