@@ -1,6 +1,7 @@
 # Backlog
 
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
+- #2348 · SPEC-2348 EXEC-1 / PEND-1 / CANCEL-1 / STATE-1 / PROOF-1 · Cooperative workflow terminal ownership under SPEC-2202 R5; prerequisite wiring remains sequenced.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2205 · SPEC-2202 R3 · Native service tree custody.

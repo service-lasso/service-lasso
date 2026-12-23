@@ -1871,3 +1871,5 @@ served stack uptime, restart, health history and check-sample contracts.
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
+
+#2348 maps SPEC-2348 EXEC-1 / PEND-1 / CANCEL-1 / STATE-1 / PROOF-1 to bounded cooperative workflow tasks with one Core custody owner, explicit pending/unknown/final cancellation, old-reader refusal and actual effects; canonical wiring follows #2340/#2309/#2251/#2279 landing.
