@@ -57,3 +57,33 @@ This bounded format does not qualify arbitrary service databases, credential
 stores, operator ledgers, all native lifecycle state translation, Windows migration,
 or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
+
+### Startup preference handover (#2287, requires native orchestration #2259)
+
+Run `node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"`
+after the same build. The rehearsal uses the actual Linux private settings
+envelope written by the previous runtime. An initial clean supervisor stop
+establishes a fresh destination without importing a PID. Explicit approval
+is bound to the exact input, generated root and catalog. It is a test
+confirmation, never a substitute for live operator approval. Verify a real
+autostarted process, disable through a native generation-checked write,
+reopen, and resume an interrupted export to a separate reader directory.
+Only this preference is translated. No live handover or general rollback.
+
+### Echo database rehearsal (#2285)
+
+Run `python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"`
+after the builds above. The controller downloads and verifies the pinned
+Linux Echo release using the native installer. It creates its own ports,
+private workspace and operator identity. No external database is needed.
+The same catalog release writes the source, runs under native custody and
+reads back the returned store in an independent directory. Rust holds the
+workspace lease and an exclusive SQLite transaction, accepts only bounded
+Echo event snapshots with DELETE journaling, verifies integrity and original
+row preservation, and refuses divergent destinations. The original and
+backup must remain byte-identical. The previous reader is the service
+binary. This does not prove an entire previous Core version can be restored.
+
+The report inventories catalog data path declarations. Only the
+echo-service events database is covered. Echo JSON files, echo-tui launch,
+OpenObserve, trust material and Broker stores require separate evidence.

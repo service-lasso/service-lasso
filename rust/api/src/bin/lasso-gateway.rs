@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../ingress.rs"]
+mod ingress;
 #[path = "../management.rs"]
 mod management;
 #[path = "../operations.rs"]
@@ -154,6 +156,7 @@ struct Call {
 }
 #[derive(Clone)]
 struct App {
+    ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
     admin: [u8; 32],
@@ -165,6 +168,8 @@ struct App {
     lifecycle: Option<[u8; 32]>,
     configuration: Option<[u8; 32]>,
     sessions: std::sync::Arc<browser::Sessions>,
+    updates_token: Option<[u8; 32]>,
+    runtime_admin: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -199,6 +204,27 @@ async fn handler(
     if bearer.next().is_some() || (standard.is_some() && local.is_some()) {
         return error(401, "ambiguous_identity");
     }
+    let viewer = if ingress::claimed(&headers) {
+        if standard.is_some()
+            || local.is_some()
+            || method != Method::GET
+            || uri.path() != "/api/services"
+            || uri.query().is_some()
+            || !bytes.is_empty()
+        {
+            return error(401, "invalid_ingress");
+        }
+        let Some(actor) = app
+            .ingress
+            .as_ref()
+            .and_then(|i| i.verify(&headers, &app.host))
+        else {
+            return error(401, "invalid_ingress");
+        };
+        Some(actor)
+    } else {
+        None
+    };
     let token = hash(if let Some(raw) = standard {
         raw.as_bytes().strip_prefix(b"Bearer ").unwrap_or_default()
     } else {
@@ -254,7 +280,9 @@ async fn handler(
         app.sessions.revoke(&token);
         return Json(json!({"ok":true})).into_response();
     }
-    let role = if uri.path() == "/api/mcp" {
+    let role = if viewer.is_some() {
+        Role::Observer
+    } else if uri.path() == "/api/mcp" {
         if standard.is_none() {
             return error(401, "authentication_required");
         }
@@ -273,6 +301,16 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::Lifecycle
+        } else if app
+            .updates_token
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::Updates
+        } else if app
+            .runtime_admin
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::RuntimeAdmin
         } else if app
             .configuration
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -339,7 +377,7 @@ async fn handler(
             method: method.to_string(),
             target: uri.to_string(),
             body,
-            actor: token,
+            actor: viewer.unwrap_or(token),
             key,
             reply,
         })
@@ -479,7 +517,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 if params["name"] == "service_lasso_update_status"
                     || resource == format!("servicelasso://services/{id}/updates")
                 {
-                    services.last_mut().unwrap()["update"] = rt.update_status(id);
+                    services.last_mut().unwrap()["update"] = rt
+                        .release_status(id)
+                        .unwrap_or_else(|| rt.update_status(id));
                 }
                 if (params["name"] == "service_lasso_recovery_status"
                     && params["arguments"]["serviceId"] == id)
@@ -538,8 +578,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         target: call.target.clone(),
         body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
-        } else if matches!(call.role, Role::Lifecycle | Role::Configuration)
-            && call.body["method"] == "tools/call"
+        } else if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && call.body["method"] == "tools/call"
         {
             json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
         } else {
@@ -550,12 +592,15 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             && call.body["method"] == "tools/call"
             && call.body["params"]["name"] == "service_lasso_audit_search"
         {
-            rt.audit().iter().map(|row|json!({"at":row["at"],"revision":row["revision"],"ok":row["ok"],"serviceId":row["serviceId"],"action":row["action"]})).collect()
+            rt.audit_projection()?
         } else {
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: if matches!(call.role, Role::Lifecycle | Role::Configuration) {
+        binding: if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) {
             format!(
                 "slrc_{:x}",
                 Sha256::digest(
@@ -618,6 +663,7 @@ fn actor(
 ) -> Result<()> {
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
@@ -629,6 +675,10 @@ fn actor(
         }
         if Instant::now() >= next {
             rt.tick()?;
+            if Instant::now() >= retire_at {
+                operations.retire(&mut rt)?;
+                retire_at = Instant::now() + Duration::from_secs(60);
+            }
             next = Instant::now() + Duration::from_millis(250)
         }
         if !fenced
@@ -696,7 +746,11 @@ fn actor(
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
-        if matches!(q.role, Role::Lifecycle | Role::Configuration) && !engine.extended {
+        if matches!(
+            q.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && !engine.extended
+        {
             let _ = call
                 .reply
                 .send((503, json!({"error":"guarded_unavailable"})));
@@ -720,8 +774,10 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if matches!(q.role, Role::Lifecycle | Role::Configuration)
-                        && call.body["method"] == "tools/call"
+                    let reply = if matches!(
+                        q.role,
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+                    ) && call.body["method"] == "tools/call"
                     {
                         let name = call.body["params"]["name"].as_str().unwrap_or("");
                         if q.method == "POST"
@@ -850,6 +906,12 @@ async fn main() -> Result<()> {
     let lifecycle = std::env::var_os("LASSO_MCP_LIFECYCLE_TOKEN")
         .map(|_| credential("LASSO_MCP_LIFECYCLE_TOKEN"))
         .transpose()?;
+    let updates_token = std::env::var_os("LASSO_MCP_UPDATE_TOKEN")
+        .map(|_| credential("LASSO_MCP_UPDATE_TOKEN"))
+        .transpose()?;
+    let runtime_admin = std::env::var_os("LASSO_MCP_RUNTIME_TOKEN")
+        .map(|_| credential("LASSO_MCP_RUNTIME_TOKEN"))
+        .transpose()?;
     let configuration = std::env::var_os("LASSO_MCP_CONFIG_TOKEN")
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
@@ -861,6 +923,8 @@ async fn main() -> Result<()> {
         logs,
         lifecycle,
         configuration,
+        runtime_admin,
+        updates_token,
     ]
     .into_iter()
     .flatten()
@@ -905,6 +969,8 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
+    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
+    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
     let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
         Ok(v) if v == "1" => true,
         Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
@@ -913,7 +979,7 @@ async fn main() -> Result<()> {
     };
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let rt = if writable {
+        let mut rt = if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
         } else {
             Runtime::open(&args[0], &args[1], &args[2])?
@@ -925,16 +991,19 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        println!(
-            "{}",
-            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
-        );
+        rt.apply_startup()?;
+        let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
+        if let Some(value) = challenge {
+            ready["viewerChallenge"] = json!(value);
+        }
+        println!("{ready}");
         actor(rt, path, engine, channel, rx, stop, binding)
     });
     let app = Router::new()
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            ingress,
             broker,
             sender,
             admin,
@@ -945,6 +1014,8 @@ async fn main() -> Result<()> {
             lifecycle,
             configuration,
             sessions,
+            runtime_admin,
+            updates_token,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}

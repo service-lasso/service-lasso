@@ -1,11 +1,16 @@
 # Backlog
 
+- #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
+
+
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
+- #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
+- #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
 
@@ -2111,6 +2116,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 | ISS-2089 | done | Stable GA bundled operator clients | SPEC-2089 GA-2089-1..4 | [Core #2093](https://github.com/service-lasso/service-lasso/pull/2093); exact immutable native/portable/provider and bundled Core consumer proofs recorded. |
 
+#2329 · SPEC-2329 §§1–3 · Automate private Linux terminal custody and catalog Echo TUI under #2268.
+
 | ISS-1869 | in_progress | Operator v2 managed terminal | SPEC-1869 TR-1..5 | Read-only leases, confirmed input and native PTY proof for TUI #189. |
 
 | ISS-1973 | in_progress | Read-only operator telemetry | SPEC-1973 TEL-1..4 | Closed real exporter/API counters and preserved stack/sample authorities, actual authenticated route and product proof. |
@@ -2122,3 +2129,5 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
+
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.

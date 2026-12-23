@@ -6,9 +6,11 @@ publish = false
 
 [dependencies]
 lasso-state = { path = "../../state" }
+lasso-native = { path = "../../core" }
 anyhow = "1"
 serde_json = "1"
 sha2 = "0.10"
+rusqlite = { version = "0.44.0", features = ["bundled","serialize"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

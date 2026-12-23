@@ -437,3 +437,69 @@ impl Workspace {
         self.catalog_identity(id, &directory)
     }
 }
+
+impl Workspace {
+    /// Stage immutable content before publishing its digest in a workspace commit.
+    /// An abandoned write never becomes part of the authoritative chain.
+    pub fn stage_audit(&self, bytes: &[u8]) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if bytes.is_empty() || bytes.len() > MAX_NATIVE_BYTES {
+            return Err(Error::Oversized);
+        }
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let name = format!("audit-{digest}.jsonl");
+        match io::read(&self.state, &name)? {
+            Some(existing) if existing != bytes => return Err(Error::Corrupt),
+            Some(_) => io::sync_dir(&self.state)?,
+            None => io::write_new(&self.state, &name, bytes)?,
+        }
+        self.verify()?;
+        Ok(digest)
+    }
+    pub fn read_audit(&self, digest: &str) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Corrupt);
+        }
+        let bytes =
+            io::read(&self.state, &format!("audit-{digest}.jsonl"))?.ok_or(Error::Corrupt)?;
+        if bytes.len() > MAX_NATIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != digest {
+            return Err(Error::Corrupt);
+        }
+        Ok(bytes)
+    }
+}
+
+impl Workspace {
+    /// Caller commits the returned digest in the same generation as active-record removal.
+    pub fn stage_receipts(&self, bytes: &[u8]) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if bytes.is_empty() || bytes.len() > MAX_NATIVE_BYTES {
+            return Err(Error::Oversized);
+        }
+        let id = format!("{:x}", Sha256::digest(bytes));
+        let name = format!("receipts-{id}.json");
+        match io::read(&self.state, &name)? {
+            Some(b) if b != bytes => return Err(Error::Corrupt),
+            Some(_) => io::sync_dir(&self.state)?,
+            None => io::write_new(&self.state, &name, bytes)?,
+        }
+        self.verify()?;
+        Ok(id)
+    }
+    pub fn read_receipts(&self, id: &str) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if id.len() != 64 || !id.bytes().all(|c| c.is_ascii_hexdigit()) {
+            return Err(Error::Corrupt);
+        }
+        let bytes = io::read(&self.state, &format!("receipts-{id}.json"))?.ok_or(Error::Corrupt)?;
+        if bytes.len() > MAX_NATIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != id {
+            return Err(Error::Corrupt);
+        }
+        Ok(bytes)
+    }
+}
