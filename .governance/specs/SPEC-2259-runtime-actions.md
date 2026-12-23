@@ -21,3 +21,9 @@ action, parameters, revision, epoch, targets and expiry. Prove descriptor and
 result compatibility, wrong-role and stale denials, replay, interruption,
 real process identity, dependency order, clean shutdown and opt-in startup
 using generated catalogs and real SDK clients. No production input or rollout.
+
+Provider integration after #2265. A daemonless provider is never an
+orchestration process target or startup root. Verify its configured executable
+and declared inputs before accepting dependent group work. A consumer reload
+must succeed without starting a provider daemon, and changed provider inputs
+must prevent reload before any owned child is stopped.

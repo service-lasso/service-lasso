@@ -38,7 +38,7 @@ impl Runtime {
             .iter()
             .filter(|id| {
                 let m = &self.inventory.services[*id];
-                m["enabled"] != false && m["autostart"] == true
+                m["enabled"] != false && m["role"] != "provider" && m["autostart"] == true
             })
             .cloned()
             .collect();
@@ -53,6 +53,9 @@ impl Runtime {
                     let m = &self.inventory.services[&key];
                     validate_policy(m)?;
                     self.config_for_run(&key)?;
+                    if m["role"] == "provider" {
+                        ensure!(self.dependency_ready(&key), "provider unavailable");
+                    }
                     ensure!(
                         m.get("artifact").is_none() || self.saved.installed.contains_key(&key),
                         "installation required"
@@ -97,7 +100,9 @@ impl Runtime {
             .iter()
             .filter(|id| match action {
                 RuntimeAction::StartAll => {
-                    self.inventory.services[*id]["enabled"] != false && !self.running(id)
+                    self.inventory.services[*id]["enabled"] != false
+                        && self.inventory.services[*id]["role"] != "provider"
+                        && !self.running(id)
                 }
                 RuntimeAction::StopAll => self.running(id) || self.saved.desired.contains(*id),
                 RuntimeAction::Reload => self.running(id),
@@ -115,7 +120,7 @@ impl Runtime {
                         self.inventory
                             .order(id)?
                             .iter()
-                            .all(|key| self.running(key)),
+                            .all(|key| self.dependency_ready(key)),
                         "missing reload dependency"
                     );
                 }
