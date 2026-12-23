@@ -1,5 +1,6 @@
 """Isolated Linux certificate-store rehearsal. No system trust operations."""
 import json
+import atexit
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +18,14 @@ if not __debug__ or sys.platform != "linux" or len(sys.argv) != 2:
 os.umask(0o077)
 bins = Path(sys.argv[1]).resolve(strict=True)
 root = Path(tempfile.mkdtemp(prefix="lasso-migration-"))
+stage = "acquisition"
+
+
+def retained():
+    print(json.dumps(dict(ok=False, failed=stage, retained=str(root))), file=sys.stderr)
+
+
+atexit.register(retained)
 (root / "REHEARSAL").write_text("generated-only-v1\n")
 program = Path(subprocess.check_output(
     [bins / "examples/migration_store", root, "@localcert"],
@@ -81,9 +90,11 @@ def refuse(fn):
     raise RuntimeError("invalid material accepted")
 
 
+stage = "legacy-owner"
 legacy.mkdir()
 issue(legacy)
 original = snapshot(legacy)
+stage = "import"
 transfer("localcert-import")
 assert snapshot(backup) == snapshot(native) == original
 leaf = native / "mkcert.key"
@@ -104,6 +115,7 @@ transfer("localcert-return", "invalid material")
 refuse(lambda: snapshot(native))
 leaf.chmod(0o600)
 assert snapshot(native) == original
+stage = "native-owner"
 issue(native)
 updated = snapshot(native)
 assert all(updated[n] == original[n] for n in names if n.startswith("rootCA"))
@@ -114,12 +126,16 @@ transfer("localcert-return", "authority drift")
 authority.write_bytes(original["rootCA.pem"])
 assert snapshot(native) == updated
 assert not returned.exists() and snapshot(legacy) == snapshot(backup) == original
+stage = "rollback"
 transfer("localcert-return")
 assert snapshot(returned) == updated
+stage = "previous-reader"
 issue(returned)
 final = snapshot(returned)
 assert all(final[n] == original[n] for n in names if n.startswith("rootCA"))
 assert snapshot(legacy) == snapshot(backup) == original
+stage = "cleanup"
 shutil.rmtree(root)
+atexit.unregister(retained)
 print(json.dumps(dict(ok=True, schema="localcert", files=5, preservedCA=True,
                       previousOwnerReadback=True, nativeRefusals=4, readerRefusals=5, qualified=False)))
