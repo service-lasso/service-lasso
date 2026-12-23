@@ -460,3 +460,39 @@ fn task_output_rejects_failed_custodian_after_a_success_reply() {
         "failed custodian must release no private bytes"
     );
 }
+
+#[test]
+fn final_stop_snapshot_has_source_totals_after_real_eof() {
+    let _fixture = fixture_scope();
+    let mut owner = OwnedService::start(&custodian(), spec("metrics-lines", None)).unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let state = owner.status().unwrap();
+        if state
+            .output
+            .as_ref()
+            .unwrap()
+            .counts
+            .as_ref()
+            .unwrap()
+            .stdout
+            .lines
+            == 1002
+        {
+            break;
+        }
+        assert!(Instant::now() < until);
+        thread::sleep(Duration::from_millis(10));
+    }
+    let state = owner.stop_snapshot().unwrap();
+    let window = state.output.unwrap();
+    assert!(window.dropped > 0);
+    let counts = window.counts.unwrap();
+    assert_eq!(counts.stdout.lines, 1003);
+    assert_eq!(counts.stderr.lines, 2);
+    assert!(counts.stdout.eof && counts.stdout.complete);
+    assert!(counts.stderr.eof && counts.stderr.complete);
+    assert!(!state.running);
+    assert!(owner.stop_snapshot().is_err());
+    owner.stop().unwrap();
+}

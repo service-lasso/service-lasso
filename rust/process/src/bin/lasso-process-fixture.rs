@@ -120,6 +120,16 @@ fn main() {
                 .unwrap();
             f.write_all(b"x").unwrap();
         }
+        Some("metrics-lines") => {
+            for _ in 0..1001 {
+                println!("record");
+            }
+            std::io::stdout().write_all(b"\n\r\n \nlast").unwrap();
+            std::io::stderr().write_all(b"\n\r\nerror\r\n\r").unwrap();
+            std::io::stdout().flush().unwrap();
+            std::io::stderr().flush().unwrap();
+            sleep();
+        }
         Some("capture") => {
             print!("split ");
             std::io::stdout().flush().unwrap();

@@ -46,10 +46,12 @@ fn capture(
         loop {
             match input.read(&mut buffer) {
                 Ok(0) => {
+                    combined.lock().unwrap().finish(stream, true);
                     let _ = done.send(true);
                     break;
                 }
                 Err(_) => {
+                    combined.lock().unwrap().finish(stream, false);
                     let _ = done.send(false);
                     break;
                 }
@@ -157,6 +159,10 @@ fn run() -> io::Result<()> {
     let tree = Tree::spawn(&spec)?;
     let mut active = ActiveCustody { tree, lease };
     let combined = Arc::new(Mutex::new(Capture::new()));
+    #[cfg(target_os = "linux")]
+    if terminal.is_some() {
+        combined.lock().unwrap().invalidate_counts();
+    }
     let (out, out_done) = capture(
         active.tree.child().stdout.take().map_or_else(
             || Box::new(io::empty()) as Box<dyn Read + Send>,
@@ -242,6 +248,16 @@ fn run() -> io::Result<()> {
             }
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for completion in [&out_done, &err_done] {
+                    if completion
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .ok()
+                        != Some(true)
+                    {
+                        return Err(io::Error::other("capture closure unconfirmed"));
+                    }
+                }
                 let mut status = snapshot_stopped(&mut active.tree, &out, &err);
                 status.running = false;
                 write_frame(

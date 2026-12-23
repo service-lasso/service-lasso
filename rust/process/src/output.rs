@@ -21,9 +21,66 @@ pub struct Event {
     pub stream: Stream,
     pub text: String,
 }
+/// Non-text cumulative source totals, independent of retained window contents.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct StreamCount {
+    pub lines: u64,
+    pub eof: bool,
+    pub complete: bool,
+    #[serde(skip)]
+    pending_len: u8,
+    #[serde(skip)]
+    last_cr: bool,
+}
+impl StreamCount {
+    fn increment(&mut self) {
+        if self.lines == 9_007_199_254_740_991 {
+            self.complete = false;
+        } else {
+            self.lines += 1;
+        }
+    }
+    fn append(&mut self, bytes: &[u8]) {
+        if self.eof {
+            self.complete = false;
+            return;
+        }
+        for &b in bytes {
+            if b == b'\n' {
+                if self.pending_len > 1 || (self.pending_len == 1 && !self.last_cr) {
+                    self.increment();
+                }
+                self.pending_len = 0;
+                self.last_cr = false;
+            } else {
+                self.pending_len = self.pending_len.saturating_add(1).min(2);
+                self.last_cr = b == b'\r';
+            }
+        }
+    }
+    fn finish(&mut self, clean: bool) {
+        if self.eof {
+            self.complete = false;
+            return;
+        }
+        self.eof = clean;
+        self.complete &= clean;
+        if clean && self.pending_len > 0 {
+            self.increment();
+        }
+        self.pending_len = 0;
+    }
+}
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct LineCounts {
+    pub stdout: StreamCount,
+    pub stderr: StreamCount,
+}
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Window {
     pub source: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<LineCounts>,
     pub dropped: u64,
     pub events: VecDeque<Event>,
 }
@@ -96,6 +153,16 @@ impl Capture {
             lines: Default::default(),
             window: Window {
                 source: format!("{}-{stamp}", std::process::id()),
+                counts: Some(LineCounts {
+                    stdout: StreamCount {
+                        complete: true,
+                        ..Default::default()
+                    },
+                    stderr: StreamCount {
+                        complete: true,
+                        ..Default::default()
+                    },
+                }),
                 ..Default::default()
             },
             next: 0,
@@ -106,7 +173,22 @@ impl Capture {
     pub fn snapshot(&self) -> Window {
         self.window.clone()
     }
+    fn counter(&mut self, stream: Stream) -> &mut StreamCount {
+        let counts = self.window.counts.as_mut().expect("native capture counts");
+        match stream {
+            Stream::Stdout => &mut counts.stdout,
+            Stream::Stderr => &mut counts.stderr,
+        }
+    }
+    pub fn finish(&mut self, stream: Stream, clean: bool) {
+        self.counter(stream).finish(clean);
+    }
+    pub fn invalidate_counts(&mut self) {
+        self.counter(Stream::Stdout).complete = false;
+        self.counter(Stream::Stderr).complete = false;
+    }
     pub fn append(&mut self, stream: Stream, bytes: &[u8]) {
+        self.counter(stream).append(bytes);
         let line = &mut self.lines[usize::from(stream == Stream::Stderr)];
         for &b in bytes {
             if b != b'\n' {
@@ -158,6 +240,51 @@ impl Default for Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cumulative_counts_survive_suppression_eviction_and_eof() {
+        let mut c = Capture::new();
+        c.append(Stream::Stdout, b"\n\r");
+        c.append(Stream::Stdout, b"\n \n\r\r\nlast");
+        c.append(Stream::Stderr, b"\r");
+        let before = c.snapshot().counts.unwrap();
+        assert_eq!(before.stdout.lines, 2);
+        assert_eq!(before.stderr.lines, 0);
+        assert!(!before.stdout.eof);
+        c.finish(Stream::Stdout, true);
+        c.finish(Stream::Stderr, true);
+        let after = c.snapshot().counts.unwrap();
+        assert_eq!(after.stdout.lines, 3);
+        assert_eq!(after.stderr.lines, 1);
+        assert!(after.stdout.eof && after.stdout.complete);
+        let mut flood = Capture::new();
+        for _ in 0..1001 {
+            flood.append(Stream::Stdout, b"one\n");
+        }
+        flood.append(Stream::Stdout, &vec![b'x'; MAX_LINE + 1]);
+        flood.append(Stream::Stdout, b"\nprivate suffix\nlast");
+        flood.finish(Stream::Stdout, true);
+        let window = flood.snapshot();
+        assert!(window.dropped > 0);
+        assert_eq!(window.counts.unwrap().stdout.lines, 1004);
+    }
+    #[test]
+    fn count_gap_overflow_and_duplicate_eof_never_claim_complete() {
+        let mut c = Capture::new();
+        c.counter(Stream::Stdout).lines = 9_007_199_254_740_991;
+        c.append(Stream::Stdout, b"x\n");
+        c.finish(Stream::Stdout, true);
+        c.finish(Stream::Stderr, false);
+        let counts = c.snapshot().counts.unwrap();
+        assert!(!counts.stdout.complete);
+        assert!(!counts.stderr.complete && !counts.stderr.eof);
+        assert_eq!(counts.stdout.lines, 9_007_199_254_740_991);
+        let mut c = Capture::new();
+        c.append(Stream::Stdout, b"tail");
+        c.finish(Stream::Stdout, true);
+        c.finish(Stream::Stdout, true);
+        assert_eq!(c.snapshot().counts.as_ref().unwrap().stdout.lines, 1);
+        assert!(!c.snapshot().counts.unwrap().stdout.complete);
+    }
     #[test]
     fn split_mixed_and_rotated() {
         let mut c = Capture::new();

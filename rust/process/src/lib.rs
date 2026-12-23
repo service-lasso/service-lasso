@@ -395,13 +395,29 @@ impl OwnedService {
                 Ok(())
             };
         }
-        let result = self.request(Request::Stop).map(|_| ());
+        self.stop_snapshot().map(|_| ())
+    }
+    /// Final private capture only after confirmed descendant teardown and EOF.
+    pub fn stop_snapshot(&mut self) -> io::Result<Snapshot> {
+        if self.closed {
+            return Err(failure(
+                "custody already closed; final snapshot unavailable",
+            ));
+        }
+        let result = self.request(Request::Stop);
         self.input.take();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if self.child.try_wait()?.is_some() {
+            if let Some(status) = self.child.try_wait()? {
                 self.closed = true;
-                return result;
+                return if status.success() {
+                    result
+                } else {
+                    {
+                        self.poisoned = true;
+                        Err(failure("custodian did not exit successfully"))
+                    }
+                };
             }
             if Instant::now() >= deadline {
                 return Err(failure("custodian teardown deadline; custody retained"));
