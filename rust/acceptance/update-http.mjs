@@ -64,6 +64,25 @@ try{
     await read(api,path,401);
     passed.push(path);
   }
+  // Use valid, confirmed bodies so a malformed request cannot mask authorization.
+  const before=normalized(await read(api,'/api/updates',200,admin));
+  for(const [path,body] of [
+    ['/api/updates/check',{serviceId:'solo'}],
+    ['/api/services/solo/update/download',{}],
+    ['/api/services/solo/update/install',{confirm:true}]
+  ]){
+    for(const [credential,status] of [[null,401],[observer,403]]){
+      const r=await fetch(api+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(5000),
+        headers:{'content-type':'application/json',...(credential?{'x-service-lasso-admin-token':credential}:{})},
+        body:JSON.stringify(body)});
+      assert.equal(r.status,status,path);
+      const text=await r.text();
+      for(const secret of [root,admin,observer,sentinel])assert.ok(!text.includes(secret));
+      assert.equal(JSON.parse(text).error,status===401?'authentication_required':'permission_denied');
+      passed.push('deny '+status+' '+path);
+    }
+  }
+  assert.deepEqual(normalized(await read(api,'/api/updates',200,admin)),before);
   await read(api,'/api/services/absent/updates',404,admin);
   for(const bad of ['%2F','a%5Cb','%00','%GG','%2540db']){
     await read(api,'/api/services/'+bad+'/updates',400,admin);
