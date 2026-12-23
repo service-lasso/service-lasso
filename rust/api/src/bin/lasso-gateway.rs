@@ -168,6 +168,8 @@ struct App {
     lifecycle: Option<[u8; 32]>,
     configuration: Option<[u8; 32]>,
     sessions: std::sync::Arc<browser::Sessions>,
+    updates_token: Option<[u8; 32]>,
+    runtime_admin: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -299,6 +301,16 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::Lifecycle
+        } else if app
+            .updates_token
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::Updates
+        } else if app
+            .runtime_admin
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::RuntimeAdmin
         } else if app
             .configuration
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -503,7 +515,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 if params["name"] == "service_lasso_update_status"
                     || resource == format!("servicelasso://services/{id}/updates")
                 {
-                    services.last_mut().unwrap()["update"] = rt.update_status(id);
+                    services.last_mut().unwrap()["update"] = rt
+                        .release_status(id)
+                        .unwrap_or_else(|| rt.update_status(id));
                 }
                 if (params["name"] == "service_lasso_recovery_status"
                     && params["arguments"]["serviceId"] == id)
@@ -560,8 +574,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if matches!(call.role, Role::Lifecycle | Role::Configuration)
-            && call.body["method"] == "tools/call"
+        body: if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && call.body["method"] == "tools/call"
         {
             json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
         } else {
@@ -577,7 +593,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: if matches!(call.role, Role::Lifecycle | Role::Configuration) {
+        binding: if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) {
             format!(
                 "slrc_{:x}",
                 Sha256::digest(
@@ -723,7 +742,11 @@ fn actor(
             continue;
         }
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
-        if matches!(q.role, Role::Lifecycle | Role::Configuration) && !engine.extended {
+        if matches!(
+            q.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && !engine.extended
+        {
             let _ = call
                 .reply
                 .send((503, json!({"error":"guarded_unavailable"})));
@@ -747,8 +770,10 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if matches!(q.role, Role::Lifecycle | Role::Configuration)
-                        && call.body["method"] == "tools/call"
+                    let reply = if matches!(
+                        q.role,
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+                    ) && call.body["method"] == "tools/call"
                     {
                         let name = call.body["params"]["name"].as_str().unwrap_or("");
                         if q.method == "POST"
@@ -864,6 +889,12 @@ async fn main() -> Result<()> {
     let lifecycle = std::env::var_os("LASSO_MCP_LIFECYCLE_TOKEN")
         .map(|_| credential("LASSO_MCP_LIFECYCLE_TOKEN"))
         .transpose()?;
+    let updates_token = std::env::var_os("LASSO_MCP_UPDATE_TOKEN")
+        .map(|_| credential("LASSO_MCP_UPDATE_TOKEN"))
+        .transpose()?;
+    let runtime_admin = std::env::var_os("LASSO_MCP_RUNTIME_TOKEN")
+        .map(|_| credential("LASSO_MCP_RUNTIME_TOKEN"))
+        .transpose()?;
     let configuration = std::env::var_os("LASSO_MCP_CONFIG_TOKEN")
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
@@ -875,6 +906,8 @@ async fn main() -> Result<()> {
         logs,
         lifecycle,
         configuration,
+        runtime_admin,
+        updates_token,
     ]
     .into_iter()
     .flatten()
@@ -954,6 +987,8 @@ async fn main() -> Result<()> {
             lifecycle,
             configuration,
             sessions,
+            runtime_admin,
+            updates_token,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
