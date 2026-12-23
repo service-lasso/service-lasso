@@ -4,6 +4,7 @@ mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
+pub mod discovery;
 mod history;
 mod mcp;
 pub mod mcp_logs;
@@ -114,6 +115,9 @@ impl Query {
         let path = self.target.split('?').next().unwrap_or("");
         if self.method == "GET" && path == "/api/health" {
             return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("CARGO_PKG_VERSION")}})));
+        }
+        if self.method == "GET" && path == "/api/runtime/capabilities" {
+            return Ok(self.response(200, discovery::capabilities(&self.services)));
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
