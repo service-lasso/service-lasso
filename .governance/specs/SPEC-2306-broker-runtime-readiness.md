@@ -22,8 +22,11 @@ An existing store with missing/invalid credentials, invalid owner/permissions,
 redirection, malformed records or unsupported version must never become fresh.
 Initialized identity/store remains initialized when a private Broker availability
 probe reports locked or unavailable. Disk presence does not establish unlocked
-or reachable readiness. A crate-private equality-only witness binds credential bytes plus held workspace
-and Broker directory identities. Revalidate current protected store schema and
+or reachable readiness. A crate-private metadata-only equality witness binds credential bytes, held
+workspace/Broker directory identities, and the pinned reference logical
+keyId/vaultId/rootActorId verified against the credential masterKey and fixed path.
+This witness never authorizes replacement-store adoption or proves decryption;
+explicit enrollment and a genuine private Broker probe remain required. Revalidate current protected store schema and
 fixed path each time; legitimate atomic store replacement preserves the witness.
 HTTP #2300 owns that projection; no bootstrap mutation
 or credential generation is included here.

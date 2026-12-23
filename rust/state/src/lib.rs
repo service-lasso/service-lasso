@@ -296,8 +296,6 @@ impl Workspace {
         Ok(after.generation)
     }
 
-    /// Read-only inspection of existing Service Lasso formats. Never imports PID
-    /// authority or repairs originals. Every component is traversed without links.
     /// Redacted fixed-path reference Broker runtime identity/store inspection.
     /// Errors must never be interpreted as a fresh workspace.
     pub fn broker_runtime_presence(&self) -> Result<BrokerRuntimePresence> {

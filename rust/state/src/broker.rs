@@ -42,15 +42,16 @@ struct Binding {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) struct BrokerRuntimeBinding(pub(crate) [u8; 32]);
+pub(crate) struct BrokerRuntimeMetadataBinding(pub(crate) [u8; 32]);
 
 pub(crate) fn inspect(workspace: &Workspace) -> Result<BrokerRuntimePresence> {
     Ok(inspect_bound(workspace)?.0)
 }
-// Enrollment may retain only this opaque stable witness; never raw credentials.
+// Metadata equality only: this witness never authorizes replacement-store adoption.
+// Enrollment must independently probe the private Broker and record explicit authority.
 pub(crate) fn inspect_bound(
     workspace: &Workspace,
-) -> Result<(BrokerRuntimePresence, Option<BrokerRuntimeBinding>)> {
+) -> Result<(BrokerRuntimePresence, Option<BrokerRuntimeMetadataBinding>)> {
     workspace.verify()?;
     let service = io::child(&workspace.root, ".service-lasso", false)?;
     let broker = match io::child(&service, "secretsbroker", false) {
@@ -67,7 +68,8 @@ pub(crate) fn inspect_bound(
         }
         Err(e) => return Err(e),
     };
-    let protected_store_present = store_present(&broker)?;
+    let store = read_store(&broker)?;
+    let protected_store_present = store.is_some();
     let Some(mut bytes) = io::read_private(&broker, "runtime-credentials.json")? else {
         return Ok((
             BrokerRuntimePresence {
@@ -83,7 +85,6 @@ pub(crate) fn inspect_bound(
     io::hash_identity(&mut identity, &workspace.root.dir_metadata()?);
     io::hash_identity(&mut identity, &broker.dir_metadata()?);
     identity.update(&bytes);
-    let binding = BrokerRuntimeBinding(identity.finalize().into());
     let parsed = json::parse(&bytes, 256 * 1024, 64);
     bytes.fill(0);
     let envelope = parsed?;
@@ -115,6 +116,10 @@ pub(crate) fn inspect_bound(
     };
     let credentials: Credentials = serde_json::from_value(payload).map_err(|_| Error::Corrupt)?;
     validate(&credentials, &workspace.path)?;
+    if let Some(store) = &store {
+        identity.update(validate_store_identity(store, &credentials)?.as_bytes());
+    }
+    let binding = BrokerRuntimeMetadataBinding(identity.finalize().into());
     // Bind the held Broker directory to the current workspace name after reads.
     workspace.verify()?;
     let named_service = io::child(&workspace.root, ".service-lasso", false)?;
@@ -124,7 +129,7 @@ pub(crate) fn inspect_bound(
     {
         return Err(Error::UnsafePath);
     }
-    if store_present(&broker)? != protected_store_present {
+    if read_store(&broker)? != store {
         return Err(Error::UnsafePath);
     }
     Ok((
@@ -136,9 +141,9 @@ pub(crate) fn inspect_bound(
         Some(binding),
     ))
 }
-fn store_present(dir: &cap_std::fs::Dir) -> Result<bool> {
+fn read_store(dir: &cap_std::fs::Dir) -> Result<Option<Value>> {
     let Some(bytes) = io::read_private(dir, "store.json")? else {
-        return Ok(false);
+        return Ok(None);
     };
     let value = json::parse(&bytes, crate::MAX_BYTES, 4096)?;
     if value.get("version").and_then(Value::as_u64) != Some(1) {
@@ -149,7 +154,33 @@ fn store_present(dir: &cap_std::fs::Dir) -> Result<bool> {
     {
         return Err(Error::Corrupt);
     }
-    Ok(true)
+    Ok(Some(value))
+}
+fn short_id(prefix: &str, value: &str) -> String {
+    format!(
+        "{prefix}{}",
+        &format!("{:x}", Sha256::digest(value.as_bytes()))[..16]
+    )
+}
+// These are the pinned Broker's published logical identifiers, not decryption proof.
+// Enrollment must independently establish availability through the private Broker.
+fn validate_store_identity(store: &Value, credentials: &Credentials) -> Result<String> {
+    let key = short_id("mk-", credentials.master_key.trim());
+    let vault = short_id(
+        "vault-",
+        &format!("@secretsbroker:{key}:{}", credentials.store_path),
+    );
+    let actor = short_id("root-", &format!("@secretsbroker:root-owner:{vault}:{key}"));
+    let root = store.get("rootIdentity").ok_or(Error::Corrupt)?;
+    if store.get("keyId").and_then(Value::as_str) != Some(key.as_str())
+        || store.get("vaultId").and_then(Value::as_str) != Some(vault.as_str())
+        || root.get("keyId").and_then(Value::as_str) != Some(key.as_str())
+        || root.get("vaultId").and_then(Value::as_str) != Some(vault.as_str())
+        || root.get("rootActorId").and_then(Value::as_str) != Some(actor.as_str())
+    {
+        return Err(Error::Corrupt);
+    }
+    Ok(format!("{key}:{vault}:{actor}"))
 }
 fn validate(c: &Credentials, root: &Path) -> Result<()> {
     if c.version != 1 {
@@ -253,6 +284,16 @@ mod tests {
             "transport":{"kind":kind,"socketPath":socket},"transportBinding":{"kind":binding,"subject":subject},
             "storePath":directory.join("store.json"),"auditPath":directory.join("audit.jsonl"),"eventsPath":directory.join("events.jsonl"),"wrapperPath":directory.join("master-key-wrapper.json")})
     }
+    fn store_payload(w: &Workspace) -> Value {
+        let p = payload(w);
+        let key = short_id("mk-", p["masterKey"].as_str().unwrap());
+        let vault = short_id(
+            "vault-",
+            &format!("@secretsbroker:{key}:{}", p["storePath"].as_str().unwrap()),
+        );
+        let actor = short_id("root-", &format!("@secretsbroker:root-owner:{vault}:{key}"));
+        json!({"version":1,"serviceId":"@secretsbroker","secrets":{},"keyId":key,"vaultId":vault,"rootIdentity":{"keyId":key,"vaultId":vault,"rootActorId":actor}})
+    }
     fn directory(w: &Workspace) -> cap_std::fs::Dir {
         let service = io::child(&w.root, ".service-lasso", false).unwrap();
         io::child(&service, "secretsbroker", true).unwrap()
@@ -281,7 +322,7 @@ mod tests {
         io::write_new(
             &dir,
             "store.json",
-            br#"{"version":1,"serviceId":"@secretsbroker","secrets":{}}"#,
+            &serde_json::to_vec(&store_payload(&w)).unwrap(),
         )
         .unwrap();
         let existing = w.broker_runtime_presence().unwrap();
@@ -298,7 +339,7 @@ mod tests {
         io::write_new(
             &dir,
             "store.json",
-            br#"{"version":1,"serviceId":"@secretsbroker","secrets":{}}"#,
+            &serde_json::to_vec(&store_payload(&w)).unwrap(),
         )
         .unwrap();
         let ready = w.broker_runtime_presence().unwrap();
@@ -367,14 +408,34 @@ mod tests {
         io::write_new(
             &dir,
             "store.json",
-            br#"{"version":1,"serviceId":"@secretsbroker","secrets":{}}"#,
+            &serde_json::to_vec(&store_payload(&w)).unwrap(),
         )
         .unwrap();
         let (_, before) = inspect_bound(&w).unwrap();
-        io::write_new(&dir,"replacement.json",br#"{"version":1,"serviceId":"@secretsbroker","secrets":{},"updatedAt":"2026-12-24T00:00:00Z"}"#).unwrap();
+        io::write_new(
+            &dir,
+            "replacement.json",
+            &serde_json::to_vec(&{
+                let mut value = store_payload(&w);
+                value["updatedAt"] = json!("2026-12-24T00:00:00Z");
+                value
+            })
+            .unwrap(),
+        )
+        .unwrap();
         dir.rename("replacement.json", &dir, "store.json").unwrap();
         let (presence, after) = inspect_bound(&w).unwrap();
         assert!(presence.protected_store_present && before == after);
+        let (_foreign, foreign_workspace) = fixture();
+        let unrelated = store_payload(&foreign_workspace);
+        io::write_new(
+            &dir,
+            "foreign.json",
+            &serde_json::to_vec(&unrelated).unwrap(),
+        )
+        .unwrap();
+        dir.rename("foreign.json", &dir, "store.json").unwrap();
+        assert!(matches!(inspect_bound(&w), Err(Error::Corrupt)));
         io::remove(&dir, "store.json").unwrap();
         io::write_new(
             &dir,
@@ -391,11 +452,7 @@ mod tests {
         let (_tmp, w) = fixture();
         write_credentials(&w, payload(&w));
         let file = w.path.join(".service-lasso/secretsbroker/store.json");
-        std::fs::write(
-            &file,
-            br#"{"version":1,"serviceId":"@secretsbroker","secrets":{}}"#,
-        )
-        .unwrap();
+        std::fs::write(&file, serde_json::to_vec(&store_payload(&w)).unwrap()).unwrap();
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
         assert!(matches!(inspect_bound(&w), Err(Error::Owner)));
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();

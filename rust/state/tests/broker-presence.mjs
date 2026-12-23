@@ -30,6 +30,13 @@ try {
   assert.equal((await readSecretsBrokerRuntimeCredentials(root)).workspaceId,workspaceId);
   const result=native();assert.equal(result.status,0,result.stderr);
   assert.deepEqual(JSON.parse(result.stdout),{credentialsPresent:true,protectedStorePresent:false,version:1});
+  if (process.argv[3]) {
+    const peer=spawnSync(path.resolve(process.argv[3]),['key','initialize','--store',credentials.storePath,'--audit',credentials.auditPath],{
+      encoding:'utf8',timeout:10000,maxBuffer:128*1024,cwd:root,env:{...Object.fromEntries(['SystemRoot','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:'',SECRETSBROKER_MODE:'production',SECRETSBROKER_MASTER_KEY:credentials.masterKey,SECRETSBROKER_API_TOKEN:credentials.apiToken,SECRETSBROKER_LAUNCH_IDENTITY_SIGNING_KEY:credentials.launchSigningKey,SECRETSBROKER_STORE_PATH:credentials.storePath,SECRETSBROKER_AUDIT_PATH:credentials.auditPath,SECRETSBROKER_EVENTS_PATH:credentials.eventsPath}});
+    assert.equal(peer.status,0,'isolated reference key initialize failed');
+    const initialized=native();assert.equal(initialized.status,0,initialized.stderr);
+    assert.deepEqual(JSON.parse(initialized.stdout),{credentialsPresent:true,protectedStorePresent:true,version:1});
+  }
   for(const secret of [credentials.apiToken,credentials.launchSigningKey,credentials.masterKey])assert.ok(!result.stdout.includes(secret)&&!result.stderr.includes(secret));
   await writePrivateJson(path.join(root,'.service-lasso'),file,{...credentials,workspaceId:'foreign'});
   assert.notEqual(native().status,0);
