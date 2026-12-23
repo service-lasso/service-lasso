@@ -2,10 +2,10 @@ name: Rust process custody
 on:
   pull_request:
     branches: [develop]
-    paths: [rust/process/**, .github/workflows/rust-process.yml]
+    paths: [rust/process/**, rust/catalog/examples/acceptance_echo_terminal.rs, services/echo-tui/service.json, .github/workflows/rust-process.yml]
   push:
     branches: [develop]
-    paths: [rust/process/**, .github/workflows/rust-process.yml]
+    paths: [rust/process/**, rust/catalog/examples/acceptance_echo_terminal.rs, services/echo-tui/service.json, .github/workflows/rust-process.yml]
 permissions:
   contents: read
 jobs:
@@ -31,3 +31,11 @@ jobs:
         run: cargo test --locked --manifest-path rust/process/Cargo.toml -- --nocapture
       - name: Lint process library and real fixtures
         run: cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
+      - name: Exercise the catalog Echo TUI through a private Linux terminal
+        if: runner.os == 'Linux'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/terminal-target
+        run: |
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins --examples
+          cargo build --locked --manifest-path rust/catalog/Cargo.toml --example acceptance_echo_terminal
+          "$CARGO_TARGET_DIR/debug/examples/echo_terminal"
