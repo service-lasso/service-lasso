@@ -16,6 +16,9 @@ fn safe_document(v: &V) -> bool {
             let k = k.to_ascii_lowercase();
             ![
                 "password",
+                "pass",
+                "key",
+                "auth",
                 "secret",
                 "token",
                 "credential",
@@ -31,16 +34,25 @@ fn safe_document(v: &V) -> bool {
         V::Array(a) => a.iter().all(safe_document),
         V::String(s) => {
             let s = s.to_ascii_lowercase();
-            ![
-                "-----begin",
-                "bearer ",
-                "password=",
-                "token=",
-                "api_key=",
-                "secret=",
-            ]
-            .iter()
-            .any(|name| s.contains(name))
+            !(s.split_once("://")
+                .is_some_and(|(_, tail)| tail.split('/').next().unwrap_or("").contains('@')))
+                && ![
+                    "-----begin",
+                    "bearer ",
+                    "password=",
+                    "token=",
+                    "api_key=",
+                    "secret=",
+                    "pwd=",
+                    "password:",
+                    "token:",
+                    "secret:",
+                    "<password",
+                    "<token",
+                    "<secret",
+                ]
+                .iter()
+                .any(|name| s.contains(name))
         }
         _ => true,
     }
@@ -537,11 +549,14 @@ impl Runtime {
         let transaction = (|| -> Result<(u16, V)> {
             self.editor.as_mut().unwrap().save(next)?;
             (self.observer)("catalog_prepared");
-            self.editor.as_ref().unwrap().workspace.catalog_publish(
-                id,
-                expected,
-                normalized.as_bytes(),
-            )?;
+            let observer = self.observer;
+            self.editor
+                .as_ref()
+                .unwrap()
+                .workspace
+                .catalog_publish_observed(id, expected, normalized.as_bytes(), |_| {
+                    observer("catalog_staged")
+                })?;
             (self.observer)("catalog_published");
             self.inventory = next_inventory;
             self.order = self.inventory.graph.global().map_err(anyhow::Error::msg)?;
@@ -561,11 +576,28 @@ impl Runtime {
                 },
             );
             editor.save(next)?;
+            (self.observer)("catalog_receipted");
             Ok((200, result))
         })();
         if transaction.is_err() {
             self.blocked = true;
         }
         transaction
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sensitive_declarations_are_not_editor_documents() {
+        for value in [
+            json!({"env":{"API_KEY":"fixture-value"}}),
+            json!({"env":{"PASS":"fixture-value"}}),
+            json!({"endpoint":"https://user:fixture-value@example.invalid"}),
+            json!({"config":{"files":[{"content":"password: fixture-value"}]}}),
+        ] {
+            assert!(document(value.to_string().as_bytes()).is_err());
+        }
     }
 }

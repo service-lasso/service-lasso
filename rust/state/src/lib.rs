@@ -19,6 +19,10 @@ use std::{
 
 pub const MAX_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_NATIVE_BYTES: usize = 256 * 1024;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CatalogPhase {
+    Staged,
+}
 const SCHEMA: &str = "service-lasso.native-state.v1";
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -393,6 +397,15 @@ impl Workspace {
         Ok(bytes)
     }
     pub fn catalog_publish(&self, id: &str, expected: &str, bytes: &[u8]) -> Result<()> {
+        self.catalog_publish_observed(id, expected, bytes, |_| {})
+    }
+    pub fn catalog_publish_observed(
+        &self,
+        id: &str,
+        expected: &str,
+        bytes: &[u8],
+        mut observe: impl FnMut(CatalogPhase),
+    ) -> Result<()> {
         use sha2::{Digest, Sha256};
         let directory = self.catalog_directory(id, false)?;
         let prior = io::read(&directory, "service.json")?.ok_or(Error::Corrupt)?;
@@ -404,6 +417,7 @@ impl Workspace {
             Some(_) => (),
             None => io::write_new(&directory, "service.pending.json", bytes)?,
         }
+        observe(CatalogPhase::Staged);
         self.catalog_identity(id, &directory)?;
         directory.rename("service.pending.json", &directory, "service.json")?;
         io::sync_dir(&directory)?;

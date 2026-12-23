@@ -181,8 +181,10 @@ static FAULT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn interrupt(phase: &str) {
     let stage = match phase {
         "catalog_prepared" => 1,
-        "catalog_published" => 2,
-        "catalog_accepted" => 3,
+        "catalog_staged" => 2,
+        "catalog_published" => 3,
+        "catalog_accepted" => 4,
+        "catalog_receipted" => 5,
         _ => 0,
     };
     if stage > 0 && FAULT.load(Ordering::SeqCst) == stage {
@@ -192,7 +194,7 @@ fn interrupt(phase: &str) {
 #[test]
 fn editor_recovers_every_publication_boundary_without_repeating_effects() {
     let _guard = FAULT_LOCK.lock().unwrap();
-    for stage in 1..=3 {
+    for stage in 1..=5 {
         let f = Fixture::new();
         f.prepare();
         let mut rt = f.open().unwrap();
@@ -210,15 +212,16 @@ fn editor_recovers_every_publication_boundary_without_repeating_effects() {
         FAULT.store(0, Ordering::SeqCst);
         drop(rt);
         let mut rt = f.open().unwrap();
+        assert!(!f.catalog.join("demo/service.pending.json").exists());
         let doc = rt.config_document("demo").unwrap();
         assert_eq!(doc["backupCount"], 1);
         let replay = rt.save_config_document("demo", &body, Some(&key)).unwrap();
-        assert_eq!(replay.0, if stage == 1 { 409 } else { 200 });
+        assert_eq!(replay.0, if stage <= 2 { 409 } else { 200 });
         assert_eq!(
             serde_json::from_str::<V>(doc["content"].as_str().unwrap()).unwrap()["name"],
-            if stage == 1 { "Before" } else { "After" }
+            if stage <= 2 { "Before" } else { "After" }
         );
-        if stage == 1 {
+        if stage <= 2 {
             assert_eq!(doc["hash"], before["hash"]);
             let retry = Fixture::body(&rt);
             assert_eq!(
@@ -239,7 +242,7 @@ fn editor_refuses_divergent_publication_without_overwriting_input() {
     let mut rt = f.open().unwrap();
     let body = Fixture::body(&rt);
     rt.observe(interrupt);
-    FAULT.store(2, Ordering::SeqCst);
+    FAULT.store(3, Ordering::SeqCst);
     assert!(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = rt.save_config_document("demo", &body, Some(&"5".repeat(64)));
@@ -291,6 +294,34 @@ fn editor_refuses_redirected_documents_and_ambiguous_native_generations() {
     assert!(f.open().is_err());
     assert_eq!(
         serde_json::from_slice::<V>(&fs::read(target).unwrap()).unwrap()["name"],
+        "Before"
+    );
+}
+
+#[test]
+fn editor_refuses_a_divergent_pending_stage_without_deleting_it() {
+    let _guard = FAULT_LOCK.lock().unwrap();
+    let f = Fixture::new();
+    f.prepare();
+    let mut rt = f.open().unwrap();
+    let body = Fixture::body(&rt);
+    rt.observe(interrupt);
+    FAULT.store(1, Ordering::SeqCst);
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = rt.save_config_document("demo", &body, Some(&"7".repeat(64)));
+        }))
+        .is_err()
+    );
+    FAULT.store(0, Ordering::SeqCst);
+    drop(rt);
+    let stage = f.catalog.join("demo/service.pending.json");
+    fs::write(&stage, b"foreign stage").unwrap();
+    assert!(f.open().is_err());
+    assert_eq!(fs::read(stage).unwrap(), b"foreign stage");
+    assert_eq!(
+        serde_json::from_slice::<V>(&fs::read(f.catalog.join("demo/service.json")).unwrap())
+            .unwrap()["name"],
         "Before"
     );
 }

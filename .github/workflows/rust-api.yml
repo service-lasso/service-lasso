@@ -14,6 +14,7 @@ on:
       - rust/operator-logs/**
       - rust/workflows/**
       - rust/broker/**
+      - rust/acceptance/config*.mjs
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
   push:
@@ -54,6 +55,7 @@ jobs:
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
           node rust/api/tests/contracts.mjs
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
