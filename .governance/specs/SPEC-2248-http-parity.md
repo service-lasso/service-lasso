@@ -22,7 +22,8 @@ Unknown services remain 404. Exercise authenticated reads and denied mutations.
 ## H3 · Honest completeness
 
 The HTTP receipt separately records focused checks and outstanding reference
-journeys: public runtime discovery/security, configuration, service updates,
+journeys: reference authentication/permissions, public runtime discovery/security,
+configuration, service updates,
 diagnostics, trusted ingress, subscription streams and reconnect/resumption.
 Focused success cannot qualify #2248 or the migration while these journeys lack
 positive and negative reference-versus-native observations. Full invocation exits

@@ -15,11 +15,12 @@ const root=await mkdtemp(join(tmpdir(),'lasso-http-'));
 const credential=()=>randomBytes(32).toString('hex');
 const admin=credential(),observer=credential(),children=[];
 const passed=[],failures=[];
-const outsideNativeProof=['public-runtime-discovery-security','configuration','updates','diagnostics','trusted-ingress','subscription-streams','reconnect-resumption'];
+const outsideNativeProof=['reference-authentication-permissions','public-runtime-discovery-security','configuration','updates','diagnostics','trusted-ingress','subscription-streams','reconnect-resumption'];
 let clean=true,nativeOrigin;
 const check=async(name,fn)=>{try{await fn();passed.push(name);}catch{failures.push(name);}};
 async function launch(command,args,env){
   const child=spawn(command,args,{env,stdio:['pipe','pipe','inherit']});
+  child.stdin.on('error',()=>{});
   const done=new Promise(resolve=>{child.once('exit',(code,signal)=>resolve({code,signal}));child.once('error',()=>resolve({code:null,signal:'spawn-error'}));});
   children.push({child,done});
   const lines=createInterface({input:child.stdout});
@@ -67,7 +68,10 @@ finally{
     child.stdin.end();
     let timer;
     const result=await Promise.race([done,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),10000);})]);clearTimeout(timer);
-    if(!result||result.code!==0||result.signal!==null){clean=false;failures.push('unconfirmed-shutdown');}
+    if(!result||result.code!==0||result.signal!==null){
+      clean=false;failures.push('unconfirmed-shutdown');
+      if(!result)child.kill('SIGKILL');
+    }
   }
   if(clean)await rm(root,{recursive:true,force:true});
   else console.error('Unconfirmed fixture custody retained at '+root);
