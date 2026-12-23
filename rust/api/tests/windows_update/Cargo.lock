@@ -904,6 +904,7 @@ dependencies = [
  "lasso-updater",
  "lasso-workflows",
  "regex",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
@@ -929,8 +930,10 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "lasso-state",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
 ]
 
