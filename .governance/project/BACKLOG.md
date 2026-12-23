@@ -2111,6 +2111,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 - #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).
 
+- #2349 — synchronize the isolated provider-observer fixture after genuine unresolved custody; SPEC-2349 OBS-1–3, SPEC-002 AC-4BY.2. Production observer and protected custody assertions unchanged.
+
 - #2080 — restore the native Broker secret-files CI lane on a supported Intel macOS runner (SPEC-007).
 
 - #2083 — stable release admission for pinned CLI and TUI updates (SPEC-002 AC-4CG.2083).
@@ -2135,3 +2137,5 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 
 Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and automated reverse-reader checks under #2285.
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
+
+Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
