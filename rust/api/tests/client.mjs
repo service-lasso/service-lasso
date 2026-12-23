@@ -1,5 +1,5 @@
 // Unchanged SDK against a real no-Node gateway and policy worker.
-import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {Client} from './evidence.mjs';
 import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {spawn} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
@@ -56,6 +56,10 @@ try {
     if(uri.endsWith("/diagnostics"))assert.equal(value.runtime.serviceCount,1);
     else assert.equal(value.services.length,1);
   }
+  const health=await client.readResource({uri:"servicelasso://services/demo/health"});
+  const serviceHealth=JSON.parse(health.contents[0].text);
+  assert.equal(serviceHealth.services[0].serviceId,"demo");
+  assert.equal(serviceHealth.services[0].running,false);
   const deps=await client.readResource({uri:'servicelasso://services/demo/dependencies'});
   const diagnostics=JSON.parse(deps.contents[0].text);
   assert.equal(diagnostics.summary.blockedServices,1);
