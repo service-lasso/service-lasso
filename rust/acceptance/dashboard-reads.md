@@ -31,8 +31,8 @@ reference generation identity, paths and expiring lease metadata are unavailable
 The collection's zero stale/unknown counts describe only that verified current
 owner, never other workspaces or a global instance registry.
 
-Missing/uninitialized metrics and Inbox sources return 503 with an unavailable
-source marker, even though the reference's own empty fixtures return 200. Never
+The bounded #2355 baseline has no metrics/Inbox producer binding and returns
+503 with source.reason=source_unavailable, even though the reference's own empty fixtures return 200. Never
 invent empty counts. #2318/#2319 supply separately reviewed producer snapshots.
 The receipt stays qualified=false and #2316/#2248 stay open for those gaps.
 
@@ -41,3 +41,6 @@ denial, foreign origins, unsupported methods, real owner restart and private URL
 refusal. It retains failed/unconfirmed fixture state and never consumes a live
 operator root. Linux HTTP evidence and Windows native source checks are distinct;
 an independent real packaged Admin proof belongs to #2317.
+
+Only an actual integrated producer predicate may later prove pristine state as
+producer_uninitialized. Missing/corrupt/unbound sources never imply freshness.

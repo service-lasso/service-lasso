@@ -427,9 +427,10 @@ pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
     let (value, reason) = match kind {
         "runtime-instance" => (Some(session.view(rt.revision())), "available"),
         "network" => network_collection(&rt.inventory.services)?,
-        // Producers #2318/#2319 are intentionally unavailable until initialized
-        // closed snapshots are supplied. Never seed counters from this read.
-        "lifetime-metrics" | "operator-inbox" => (None, "producer_uninitialized"),
+        // No producer binding exists in this baseline. It cannot establish pristine
+        // provenance or distinguish a missing source from a damaged source.
+        // Never seed counters or classify uninitialized state from this read.
+        "lifetime-metrics" | "operator-inbox" => (None, "source_unavailable"),
         _ => (None, "source_unavailable"),
     };
     if serde_json::to_vec(&value)?.len() > LIMIT {

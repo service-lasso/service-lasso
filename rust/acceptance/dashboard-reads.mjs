@@ -47,7 +47,7 @@ try{
  await check('missing-metrics-and-inbox-are-explicitly-unavailable',async()=>{
   for(const path of ['/api/metrics','/api/operator/inbox/counts']){
    const expected=await read(reference.api,path);assert.equal(expected.status,200);
-   for(const token of [admin,observer]){const actual=await read(native.api,path,token);assert.equal(actual.status,503);assert.equal(actual.body.source.available,false);assert.ok(!Object.hasOwn(actual.body,'services'));assert.ok(!Object.hasOwn(actual.body,'inbox'));}
+   for(const token of [admin,observer]){const actual=await read(native.api,path,token);assert.equal(actual.status,503);assert.equal(actual.body.source.available,false);assert.equal(actual.body.source.reason,'source_unavailable');assert.ok(!Object.hasOwn(actual.body,'services'));assert.ok(!Object.hasOwn(actual.body,'inbox'));}
   }
  });
  await check('empty-catalog-does-not-invent-producer-success',async()=>{
@@ -55,7 +55,7 @@ try{
   const other=await launch(join(bin,'lasso-gateway'),[workspace,source,...args.slice(2)],identity);
   const state=join(workspace,'.service-lasso/native-state/state.json'),before=await readFile(state,'utf8');
   for(const path of ['/api/metrics','/api/operator/inbox/counts'])for(const token of [admin,observer]){
-   const actual=await read(other.api,path,token);assert.equal(actual.status,503);assert.equal(actual.body.error,'observability_source_unavailable');assert.equal(actual.body.source.available,false);
+   const actual=await read(other.api,path,token);assert.equal(actual.status,503);assert.equal(actual.body.error,'observability_source_unavailable');assert.equal(actual.body.source.available,false);assert.equal(actual.body.source.reason,'source_unavailable');
    assert.ok(!Object.hasOwn(actual.body,'services'));assert.ok(!Object.hasOwn(actual.body,'inbox'));
   }
   assert.equal(await readFile(state,'utf8'),before,'unavailable producer reads must not initialize source');
