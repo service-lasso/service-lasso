@@ -13,6 +13,7 @@
 - #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
+- #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
 
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
