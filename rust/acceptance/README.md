@@ -73,3 +73,13 @@ real TUI refresh across worker loss with the same process and service, and
 runs cold/warm Echo installation and recovery. No account, prepared operator,
 API token or pre-existing service is required. Normal full mode stays red
 until Admin, embedding, upgrade and host coverage (#2289, #2290) pass.
+The contracts and full scopes use measured SDK receipts from mcp.mjs.
+Each receipt separates successful calls, resources, templates and denials.
+Only completed writes count. The runner reports missing names in
+outsideNativeProof. The native-only scope cannot establish SDK parity,
+so it conservatively lists the entire SDK inventory as unverified.
+The bundle independently checks eleven reader tools, audit search, seven
+resources and seven templates. The SDK also verifies separate logs,
+configuration and lifecycle identities and terminal operation inspection.
+The catalog fixture exercises an existing verified cache entry. It does
+not qualify a cold download, a release channel or a production workspace.
