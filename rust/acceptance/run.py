@@ -121,6 +121,8 @@ def main():
         check("mcp", mcp)
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
+        check("core-build", lambda: build("core", "--bins"))
+        check("provider-workspace-build", lambda: build("state", "--bins"))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
@@ -133,7 +135,6 @@ def main():
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
-        check("scheduled-workspace-build", lambda: build("state", "--bins"))
         for issue, name in [(2248, "http"), (2250, "operations"),
                             (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
