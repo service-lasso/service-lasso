@@ -1,12 +1,11 @@
 // Compare complete HTTP bodies from two real isolated listeners.
 import assert from 'node:assert/strict';
-import {once} from 'node:events';
-import {spawn} from 'node:child_process';
+import {fixture} from './http-fixtures.mjs';
 import {randomBytes} from 'node:crypto';
 import {mkdir,mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createInterface} from 'node:readline';
+import {fileURLToPath} from 'node:url';
 
 const bin=process.argv[2];
 assert.ok(bin && isAbsolute(bin));
@@ -19,8 +18,12 @@ for(const key of Object.keys(process.env))
 for(const key of ['HOME','USERPROFILE','XDG_CONFIG_HOME','XDG_STATE_HOME'])process.env[key]=root;
 process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH=join(root,'instances.json');
 process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=join(root,'ports.json');
-const {startApiServer}=await import('../../dist/server/index.js');
-let ref,child,exit;
+const owners=[];
+async function launch(command,args,env){
+  const owner=fixture(command,args,env);
+  owners.push(owner);
+  return owner.ready;
+}
 const passed=[];
 try{
   await mkdir(work,{mode:0o700});
@@ -34,16 +37,10 @@ try{
       args:['sleep'],env:{PRIVATE_VALUE:sentinel}
     }));
   }
-  ref=await startApiServer({workspaceRoot:join(root,'reference'),servicesRoot:catalog,host:'127.0.0.1',port:0,
-    autostart:false,monitor:false,updateScheduler:false});
-  child=spawn(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],
-    {stdio:['pipe','pipe','inherit'],env:{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer}});
-  child.stdin.on('error',()=>{});
-  exit=once(child,'exit');
-  const [line]=await once(createInterface({input:child.stdout}),'line',{signal:AbortSignal.timeout(12000)});
-  const {api,event}=JSON.parse(line);
-  assert.equal(event,'ready');
-  assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
+  const reference=await launch(process.execPath,[fileURLToPath(new URL('./http-reference.mjs',import.meta.url)),
+    join(root,'reference'),catalog],process.env);
+  const api=await launch(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],
+    {PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
   async function read(origin,path,status,credential){
     const r=await fetch(origin+path,{redirect:'error',signal:AbortSignal.timeout(5000),
       headers:credential?{'x-service-lasso-admin-token':credential}:{}});
@@ -62,7 +59,7 @@ try{
     return value;
   }
   for(const path of ['/api/updates','/api/updates?all=true',...['%40db','api','java','solo','%66rontend'].map(id=>'/api/services/'+id+'/updates?view=all')]){
-    const expected=normalized(await read(ref.url,path,200));
+    const expected=normalized(await read(reference,path,200));
     for(const identity of [observer,admin])assert.deepEqual(normalized(await read(api,path,200,identity)),expected);
     await read(api,path,401);
     passed.push(path);
@@ -73,15 +70,9 @@ try{
     passed.push(bad);
   }
 }finally{
-  const closed=await Promise.allSettled([ref?.stop(),(async()=>{
-  if(child){
-    child.stdin.end();
-    const timer=setTimeout(()=>child.kill('SIGKILL'),10000);
-    try{assert.equal((await exit)[0],0);}finally{clearTimeout(timer);}
-  }
-  })()]);
-  if(closed.some(r=>r.status==='rejected')){
-    console.error('Retained unconfirmed diagnostic owners at '+root);
+  const closed=await Promise.allSettled(owners.map(owner=>owner.close()));
+  if(closed.some(result=>result.status!=='fulfilled'||!result.value)){
+    console.error('Retained unconfirmed update owners at '+root);
     throw new Error('update listener shutdown failed');
   }
   await rm(root,{recursive:true,force:true});
