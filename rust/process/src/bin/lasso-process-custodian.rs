@@ -125,8 +125,15 @@ fn run() -> io::Result<()> {
             }
         }
     });
+    #[cfg(target_os = "linux")]
+    let mut terminal_size = None;
     let spec = match rx.recv_timeout(Duration::from_secs(5)) {
         Ok(Ok(Request::Launch(spec))) => spec,
+        #[cfg(target_os = "linux")]
+        Ok(Ok(Request::LaunchTerminal(spec, rows, cols))) => {
+            terminal_size = Some((rows, cols));
+            spec
+        }
         _ => return Err(io::Error::other("missing launch")),
     };
     spec.validate()?;
@@ -138,17 +145,32 @@ fn run() -> io::Result<()> {
     if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
         return Err(io::Error::last_os_error());
     }
+    #[cfg(target_os = "linux")]
+    let (tree, mut terminal) = match terminal_size {
+        Some((rows, cols)) => {
+            let (tree, pty) = custody::pty::Pty::spawn(&spec, rows, cols)?;
+            (tree, Some(pty))
+        }
+        None => (Tree::spawn(&spec)?, None),
+    };
+    #[cfg(not(target_os = "linux"))]
     let tree = Tree::spawn(&spec)?;
     let mut active = ActiveCustody { tree, lease };
     let combined = Arc::new(Mutex::new(Capture::new()));
     let (out, out_done) = capture(
-        active.tree.child().stdout.take().unwrap(),
+        active.tree.child().stdout.take().map_or_else(
+            || Box::new(io::empty()) as Box<dyn Read + Send>,
+            |pipe| Box::new(pipe),
+        ),
         spec.log_capacity,
         combined.clone(),
         Stream::Stdout,
     );
     let (err, err_done) = capture(
-        active.tree.child().stderr.take().unwrap(),
+        active.tree.child().stderr.take().map_or_else(
+            || Box::new(io::empty()) as Box<dyn Read + Send>,
+            |pipe| Box::new(pipe),
+        ),
         spec.log_capacity,
         combined,
         Stream::Stderr,
@@ -172,6 +194,10 @@ fn run() -> io::Result<()> {
                 },
             )?,
             Ok(Ok(Request::FinishTask)) => {
+                #[cfg(target_os = "linux")]
+                if terminal.is_some() {
+                    return Err(io::Error::other("task requires pipe capture"));
+                }
                 let (live, code) = running(&mut active.tree)?;
                 if live {
                     return Err(io::Error::other("task has not exited"));
@@ -197,6 +223,26 @@ fn run() -> io::Result<()> {
                     },
                 )?;
                 return Ok(());
+            }
+            #[cfg(target_os = "linux")]
+            Ok(Ok(action @ (Request::Screen | Request::Input(_) | Request::Resize(_, _)))) => {
+                let pty = terminal
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("terminal not enabled"))?;
+                let mut state = snapshot(&mut active.tree, &out, &err)?;
+                match action {
+                    Request::Screen => (state.stdout, state.stdout_dropped) = pty.read()?,
+                    Request::Input(bytes) if state.running => pty.input(&bytes)?,
+                    Request::Resize(rows, cols) if state.running => pty.resize(rows, cols)?,
+                    _ => return Err(io::Error::other("terminal stopped")),
+                }
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(state),
+                        error: None,
+                    },
+                )?;
             }
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
