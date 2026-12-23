@@ -30,6 +30,18 @@ source metadata is owned by providers2252; API projection integration by rest224
   snapshots and does not authorize dropping accepted live writes or service data.
   Record the boundary in #2287; full migration qualification remains open.
 
+- MET-4: Distinguish paired pristine/unblocked source from unavailable or corrupt
+  source using closed read-only predicates. Check producer readiness before row
+  collection, including an empty inventory. Only genuine pristine source maps to
+  producer_uninitialized; missing/corrupt/interrupted source maps to
+  source_unavailable. No read, confirmation preflight, idle receipt retirement or
+  graceful read-only shutdown initializes the producer.
+- MET-5: The first authorized command/workflow native claim initializes metrics in
+  the same durable lifecycle/producer transaction before effects. This creates a
+  valid empty service ledger without attributing private one-shot command output
+  or launches to supervised-service counters. Preserve both actions and metrics
+  epochs in direct lifecycle writers such as operation receipt retention.
+
 ## Accounting
 
 - COUNT-1: Count observed actual process launches, supervisory stops, zero-code
@@ -74,3 +86,12 @@ source metadata is owned by providers2252; API projection integration by rest224
   Keep pure ledger tests, process-source proof and hosted native proof distinct.
   Distinct review, required checks, normal develop merge and exact postmerge proof
   precede closure. No release, deployment or live workspace authority is implied.
+
+- PROOF-3: On a genuinely enrolled generated Broker root, prove paired pristine
+  state survives idle retirement and guarded SDK preflight unchanged; then prove
+  first guarded lifecycle, first terminal command and first asynchronous workflow
+  initialize/co-commit the producer. Guarded replay cannot duplicate a launch.
+  Hard owner loss must preserve the epoch and mark interrupted service accounting
+  unavailable through independent gateway restart. A dependency and dependent
+  must each undergo an actual crash/restart with durable counters; this metrics
+  slice does not add dependency-outage quiescing semantics.
