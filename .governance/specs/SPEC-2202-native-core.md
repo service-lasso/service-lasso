@@ -94,6 +94,21 @@ MCP clients against real native endpoints, including denials. Preserve
 existing Node object semantics in the separate embedding path pending
 explicit versioned migration. No JS fallback inside native mode.
 
+### R5.2246 · Managed workflow execution and scheduling
+
+`lasso-workflows::automation` owns a single-writer, atomic durable execution
+ledger in a caller-selected isolated directory. Policy remains gateway-owned:
+every action requires an explicit executor authorization before effects, and
+executors expose approved native actions only. Persist an in-flight claim before
+a leaf effect; restart marks uncertain work failed rather than replaying it.
+Bound plans, ledger size and per-tick work. Persist deterministic occurrence IDs,
+interval and supported UTC minute cron schedules; reject unsupported schedules.
+Cancellation is durable between ticks, failures skip dependent success steps but
+retain always steps. Controlled-clock, no-Node automation tests must demonstrate
+real isolated filesystem effects, restart, dedupe, authorization and cancellation.
+An OS lease prevents concurrent engines. No arbitrary command interpreter,
+confirmation bypass, live workspace adoption or release authority is introduced.
+
 ## R6 · Native delivery and self-update (#2208)
 
 Separate service catalog pins from Core signing authority. Require signed
