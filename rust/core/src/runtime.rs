@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub mod metrics;
 mod orchestration;
 mod setup;
 
@@ -26,10 +27,14 @@ use std::{
 };
 
 mod audit_history;
+mod retention;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    // Old readers reject this field instead of forgetting archived idempotency keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired_segments: Vec<String>,
     root: PathBuf,
     digest: String,
     desired: BTreeSet<String>,
@@ -70,6 +75,7 @@ struct Running {
     probe_at: Instant,
 }
 pub struct Runtime {
+    retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
     releases: BTreeMap<String, releases::Release>,
@@ -164,6 +170,7 @@ impl Runtime {
             saved.digest == inventory.digest || saved.desired.is_empty(),
             "catalog changed with active intent"
         );
+        let retention = retention::Retention::load(&workspace, &saved.retired_segments)?;
         saved.history.verified(&workspace)?;
         let base = directory(&sl.join("native-state"), "services")?;
         reconcile(&base, &saved.owners)?;
@@ -171,6 +178,7 @@ impl Runtime {
             part(key)?;
         }
         let mut runtime = Self {
+            retention,
             releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
             workspace,
@@ -803,6 +811,7 @@ impl Runtime {
         );
         let id = request.service_id.clone().context("service id")?;
         ensure!(self.inventory.services.contains_key(&id), "unknown service");
+        ensure!(!self.retired_operation(key), "operation archived");
         if let Some(r) = self.saved.receipts.get(key) {
             ensure!(
                 r.service == id && r.action == action && r.digest == self.inventory.digest,

@@ -1,11 +1,12 @@
 # Backlog
 
-- #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
+- #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
 
 
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
+- #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
