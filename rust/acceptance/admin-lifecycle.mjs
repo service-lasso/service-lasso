@@ -14,7 +14,13 @@ export async function ownedLifecycle({api,admin}, priorEpoch){
     return {status:r.status,body:await r.json()};
   };
   if(priorEpoch===undefined){
-    assert.equal((await call('/api/metrics')).status,503);
+    const pristine=await call('/api/metrics');
+    assert.equal(pristine.status,503);
+    assert.equal(pristine.body.error,'observability_source_unavailable');
+    assert.equal(pristine.body.code,'observability_source_unavailable');
+    assert.equal(pristine.body.source.kind,'lifetime-metrics');
+    assert.equal(pristine.body.source.available,false);
+    assert.equal(pristine.body.source.reason,'producer_uninitialized');
     for(const action of ['start','stop']){
       const result=await call('/api/services/demo/'+action,'POST');
       assert.equal(result.status,200,action);
@@ -24,6 +30,8 @@ export async function ownedLifecycle({api,admin}, priorEpoch){
   assert.equal(metrics.status,200);
   assert.equal(metrics.body.services.length,1);
   const row=metrics.body.services[0];
+  assert.equal(row.serviceId,'demo');
+  assert.equal(row.provenance.source,'native-lifetime-v1');
   const epoch=row.provenance.epoch;
   assert.ok(typeof epoch==='string'&&epoch.length>0&&epoch.length<=128);
   if(priorEpoch!==undefined)assert.ok(epoch===priorEpoch,'metrics epoch changed');

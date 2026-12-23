@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {once} from 'node:events';
+import {ownedLifecycle} from './admin-lifecycle.mjs';
+
+// Controller fault injection only. Browser qualification uses a real gateway.
+test('reject unknown history before launch, wrong owner and replacement epoch',async()=>{
+  let writes=0;
+  const row={serviceId:'demo',provenance:{source:'native-lifetime-v1',epoch:'test-epoch'},
+    process:{launchCount:1,stopCount:1,running:false}};
+  const server=http.createServer((request,response)=>{
+    if(request.method!=='GET')writes++;
+    if(!row.serviceId){
+      response.writeHead(503);
+      response.end(JSON.stringify({error:'observability_source_unavailable',
+        code:'observability_source_unavailable',
+        source:{kind:'lifetime-metrics',available:false,reason:'source_unavailable'}}));
+    }else response.end(JSON.stringify({services:[row]}));
+  });
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  try{
+    const fixture={api:'http://127.0.0.1:'+server.address().port,admin:'fixture'};
+    assert.equal(await ownedLifecycle(fixture,'test-epoch'),'test-epoch');
+    await assert.rejects(ownedLifecycle(fixture,'other-epoch'),/metrics epoch changed/);
+    row.serviceId='other';
+    await assert.rejects(ownedLifecycle(fixture,'test-epoch'),assert.AssertionError);
+    row.serviceId=null;
+    await assert.rejects(ownedLifecycle(fixture),assert.AssertionError);
+    assert.equal(writes,0);
+  }finally{
+    const closed=once(server,'close');
+    server.close();
+    server.closeAllConnections();
+    await closed;
+  }
+});
