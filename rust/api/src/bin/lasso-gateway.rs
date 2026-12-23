@@ -270,7 +270,28 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
-    if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
+    if method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security") {
+        let status = lasso_api::discovery::security(role);
+        let body = if uri.path() == "/api/security" {
+            json!({"security":status})
+        } else {
+            status
+        };
+        let mut response = Json(body).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
+    }
+    if (method == Method::GET && uri.path() == "/api/runtime/auth/first-run")
+        || (method == Method::POST && uri.path() == "/api/runtime/auth/first-run/acknowledge")
+    {
+        return error(503, "first_run_vault_not_ready");
+    }
+    if role == Role::Anonymous
+        && !(method == Method::GET
+            && matches!(uri.path(), "/api/health" | "/api/runtime/capabilities"))
+    {
         return error(401, "authentication_required");
     }
     let body = if bytes.is_empty() {
@@ -378,7 +399,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         // Health challenges depend only on the selected worker and generation.
     } else if call.role == Role::AuditReader {
         services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
-    } else if call.role != Role::Anonymous {
+    } else if call.role != Role::Anonymous
+        || (call.method == "GET"
+            && call.target.split('?').next() == Some("/api/runtime/capabilities"))
+    {
         let rows = rt.dispatch(Request {
             action: "list".into(),
             generation: None,
