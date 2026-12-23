@@ -1,6 +1,6 @@
 // External test controller; accepts trusted binaries, never a source workspace.
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink} from 'node:fs/promises';
+import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
@@ -9,15 +9,34 @@ import {createHash,randomBytes} from 'node:crypto';
 import {createInterface} from 'node:readline';
 import {fileURLToPath} from 'node:url';
 
-assert.equal(process.platform,'linux','Linux rehearsal; other hosts remain unqualified');
+const windows=process.platform==='win32';
+assert.ok(windows||process.platform==='linux','unsupported rehearsal host');
 assert.ok(process.argv[2] && isAbsolute(process.argv[2]),'absolute trusted binary directory required');
 const bin=resolve(process.argv[2]);
+const exe=name=>join(bin,name+(windows?'.exe':''));
+const baseEnv=windows?{PATH:'',SystemRoot:process.env.SystemRoot}:{PATH:''};
 const scenario=process.argv[3]??'supported';
 assert.ok(['supported','refusal-only'].includes(scenario),'unknown rehearsal scenario');
 for(const key of Object.keys(process.env)){
   if(key.startsWith('SERVICE_LASSO_') || key.startsWith('LASSO_'))delete process.env[key];
 }
-const root=await mkdtemp(join(tmpdir(),'lasso-migration-'));
+// Expand Windows 8.3 aliases before creation. Never resolve the generated root itself.
+const root=await mkdtemp(join(await realpath(tmpdir()),'lasso-migration-'));
+if(windows){
+  const shell=join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
+  const protect=spawnSync(shell,['-NoProfile','-NonInteractive','-Command',`
+    $ErrorActionPreference='Stop'
+    $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+    $acl=New-Object System.Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($sid)
+    $acl.SetAccessRuleProtection($true,$false)
+    $acl.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))
+    Set-Acl -LiteralPath $env:GENERATED_ROOT -AclObject $acl
+    $check=Get-Acl -LiteralPath $env:GENERATED_ROOT
+    if(!$check.AreAccessRulesProtected -or $check.Owner -ne $sid.Translate([System.Security.Principal.NTAccount]).Value -or $check.Access.Count -ne 1 -or $check.Access[0].IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){throw 'private root verification failed'}
+  `],{env:{...process.env,GENERATED_ROOT:root},encoding:'utf8',timeout:15000});
+  assert.equal(protect.status,0,protect.stderr);
+}
 const legacy=join(root,'legacy'),native=join(root,'native'),service=join(root,'service');
 const home=join(root,'home');
 await mkdir(home,{mode:0o700});
@@ -36,17 +55,17 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
 const report={schemaVersion:'service-lasso.migration-evidence.v1',host:process.platform,arch:process.arch,scenario,
   supportedSchemas:['.state/meta.json: favorite:boolean, dependencyGraphPosition:null|{x,y} bounded integers',
     'five reference lifecycle envelopes: validated read-only archive, no PID adoption'],
-  remainingCases:['Windows migration execution','service databases and arbitrary service data','secrets and operator ledgers',
+  remainingCases:['service databases and arbitrary service data','secrets and operator ledgers',
     'native API metadata mutation parity','translation of arbitrary native lifecycle writes','live handover and release'],checks:[],binaries:{}};
-const binary=join(bin,'lasso-migration-rehearsal');
-const nativeEnv={PATH:'',SERVICE_LASSO_API_TOKEN:randomBytes(32).toString('hex'),LASSO_OBSERVER_TOKEN:randomBytes(32).toString('hex')};
+const binary=exe('lasso-migration-rehearsal');
+const nativeEnv={...baseEnv,SERVICE_LASSO_API_TOKEN:randomBytes(32).toString('hex'),LASSO_OBSERVER_TOKEN:randomBytes(32).toString('hex')};
 function run(command,expected=0,extra=[]){
-  const p=spawnSync(binary,[root,command,...extra],{env:{PATH:''},encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
+  const p=spawnSync(binary,[root,command,...extra],{env:baseEnv,encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
   assert.equal(p.error,undefined);assert.equal(p.status,expected,p.stderr);
   return expected===0?JSON.parse(p.stdout.trim().split('\n').at(-1)):p.stderr;
 }
 async function killAt(command,generation,phase){
-  const child=spawn(binary,[root,command,String(generation),phase],{env:{PATH:''},stdio:['ignore','pipe','pipe']});
+  const child=spawn(binary,[root,command,String(generation),phase],{env:baseEnv,stdio:['ignore','pipe','pipe']});
   let stderr='';child.stderr.on('data',b=>stderr+=b);
   const lines=createInterface({input:child.stdout});
   const exit=once(child,'exit');
@@ -70,7 +89,7 @@ async function readers(){
   return {processes,generations,instance,startup,allocation};
 }
 async function gateway(reopened=false){
-  const child=spawn(join(bin,'lasso-gateway'),[native,join(root,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
+  const child=spawn(exe('lasso-gateway'),[native,join(root,'catalog'),exe('lasso-process-custodian'),exe('lasso-api')],{
     cwd:native,env:nativeEnv,stdio:['pipe','pipe','pipe']});
   child.stdin.on('error',()=>{});
   let stderr='';child.stderr.on('data',b=>stderr+=b);
@@ -120,10 +139,30 @@ let ok=false;
 try{
   for(const dir of [legacy,native,join(service,'.state'),join(root,'catalog/migration-demo')])await mkdir(dir,{recursive:true,mode:0o700});
   await writeFile(join(root,'REHEARSAL'),'generated-only-v1\n',{mode:0o600,flag:'wx'});
-  for(const name of ['lasso-migration-rehearsal','lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture'])report.binaries[name]=digest(await readFile(join(bin,name)));
-  await writeFile(join(root,'catalog/migration-demo/service.json'),JSON.stringify({id:'migration-demo',name:'Migration demo',description:'Generated isolated fixture',enabled:true,executable:join(bin,'lasso-process-fixture'),args:['capture']}));
+  for(const name of ['lasso-migration-rehearsal','lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture'])report.binaries[name]=digest(await readFile(exe(name)));
+  await writeFile(join(root,'catalog/migration-demo/service.json'),JSON.stringify({id:'migration-demo',name:'Migration demo',description:'Generated isolated fixture',enabled:true,executable:exe('lasso-process-fixture'),args:['capture']}));
   const api=await startApiServer({workspaceRoot:legacy,servicesRoot:join(root,'catalog'),port:0,version:'0.1.0'});
   try{assert.equal((await fetch(api.url+'/api/services')).status,200);}finally{await api.stop();}
+  if(windows){
+    // Elevated runners may give Node-created objects an Administrators owner.
+    // Bind only the fixed generated fixture inventory, before acquiring leases.
+    const owner=spawnSync(join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile','-NonInteractive','-Command',`
+        $ErrorActionPreference='Stop'
+        $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        foreach($name in @('native','legacy','legacy/.service-lasso','legacy/runtime',
+          'legacy/.service-lasso/processes.json','legacy/.service-lasso/runtime-generations.json',
+          'legacy/.service-lasso/runtime-instance.json','legacy/.service-lasso/startup-transaction.json',
+          'legacy/runtime/endpoint-allocation.json')){
+          $item=Get-Item -Force -LiteralPath (Join-Path $env:GENERATED_ROOT $name)
+          if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'unexpected fixture redirection'}
+          $acl=$item.GetAccessControl()
+          $acl.SetOwner($sid)
+          $item.SetAccessControl($acl)
+        }
+      `],{env:{...process.env,GENERATED_ROOT:root},encoding:'utf8',timeout:15000});
+    assert.equal(owner.status,0,owner.stderr);
+  }
   const before=await readers();
   await writeServiceMeta(service,{favorite:false,dependencyGraphPosition:{x:-12,y:640}});
   const prior=await readServiceMetaRevision(service);
@@ -131,7 +170,7 @@ try{
   const original=await readFile(file);
   report.checks.push('actual reference server creates and stops production lifecycle state; five actual readers');
   await withWorkspaceLifecycleLock(legacy,()=>withCrossProcessFileLock(file+'.lock',async()=>{
-    const lockModule=fileURLToPath(new URL('../../../dist/runtime/security/cross-process-file-lock.js',import.meta.url));
+    const lockModule=new URL('../../../dist/runtime/security/cross-process-file-lock.js',import.meta.url).href;
     const denied=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(file+'.lock')},async()=>{}, {timeoutMs:100});`],{encoding:'utf8',timeout:3000});
     assert.equal(denied.status,1);assert.match(denied.stderr,/protected file lock is unavailable/);
     // Refuse invalid production input before any archive is accepted.
@@ -147,7 +186,18 @@ try{
       assert.equal(run('inspect').generation,0);
     }
     await writeFile(instanceFile,instanceBytes);
-    await rm(file);await symlink(join(root,'REHEARSAL'),file);assert.match(run('import',1),/redirected member/);
+    await rm(file);
+    if(windows){
+      await symlink(home,file,'junction');
+      assert.match(run('import',1),/redirected member/);
+      await unlink(file);
+    }else{
+      await symlink(join(root,'REHEARSAL'),file);
+      assert.match(run('import',1),/redirected member/);
+      await rm(file);
+    }
+    await link(join(root,'REHEARSAL'),file);
+    assert.match(run('import',1),/linked member/);
     await rm(file);await writeFile(file,original,{mode:0o600});
     await killAt('import',0,'JournalSynced');
     assert.equal(run('inspect').generation,0);
