@@ -8,10 +8,19 @@ import {join,isAbsolute} from 'node:path';
 import {fixture} from './http-fixtures.mjs';
 const bin=process.argv[2];assert.ok(bin&&isAbsolute(bin),'ABSOLUTE_BIN_DIR required');
 const root=await mkdtemp(join(tmpdir(),'lasso-config-'));
+let removed=false,reported=false,cleanupAttempted=false;
+function retain(){if(!reported){reported=true;console.error('Retained configuration fixture pending successful teardown: '+root);}}
+const onExit=()=>{if(!removed)retain();};
+process.once('exit',onExit);
 const admin=randomBytes(32).toString('hex'),observer=randomBytes(32).toString('hex');
-const owners=[],passed=[],failures=[];let clean=true,native;
+const owners=[],passed=[],failures=[];let clean=true,complete=false,native;
 const digest=text=>createHash('sha256').update(text).digest('hex');
-const check=async(name,fn)=>{try{await fn();passed.push(name);}catch{failures.push(name);}};
+async function failure(name,error){
+ failures.push(name);
+ try{await writeFile(join(root,name+'.failure.private.log'),String(error?.stack??error),{mode:0o600,flag:'wx'});}
+ catch{failures.push('failure-evidence-unavailable');}
+}
+const check=async(name,fn)=>{try{await fn();passed.push(name);}catch(error){await failure(name,error);}};
 async function launch(command,args,env){const owner=fixture(command,args,env);owners.push(owner);return owner.ready;}
 async function call(api,path,token=admin,method='GET',body,key){
  const response=await fetch(api+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{}),...(key?{'idempotency-key':key}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});
@@ -82,10 +91,20 @@ try{
   const result=await call(native,path,admin,'PUT',submitted,'save-once');assert.equal(result.status,200);assert.equal(result.body.hash,digest(JSON.stringify({...manifest,name:'After'},null,2)+'\n'));
   const after=(await call(native,path)).body;assert.equal(after.hash,before.hash);assert.equal(after.backupCount,before.backupCount);assert.equal(JSON.parse(after.content).name,'Raced');
  });
-}catch{failures.push('fixture-startup-or-execution');}
+ complete=failures.length===0;
+}catch(error){await failure('fixture-startup-or-execution',error);}
 finally{
- for(const owner of owners.reverse())if(!await owner.close()){clean=false;failures.push('unconfirmed-shutdown');}
- if(clean)await rm(root,{recursive:true,force:true});else console.error('Unconfirmed fixture custody retained at '+root);
+ // Announce custody before any fallible owned shutdown, including a hung close.
+ retain();
+ for(const owner of owners.reverse()){
+  try{if(!await owner.close()){clean=false;failures.push('unconfirmed-shutdown');}}
+  catch(error){clean=false;await failure('fixture-shutdown-failed',error);}
+ }
+ if(complete&&clean){
+  cleanupAttempted=true;
+  try{await rm(root,{recursive:true,force:true});removed=true;process.removeListener('exit',onExit);console.error('Configuration fixture removed after confirmed shutdown: '+root);}
+  catch(error){await failure('fixture-cleanup-failed',error);}
+ }
 }
-console.log(JSON.stringify({suite:'configuration-editor',ok:failures.length===0,qualified:false,passed,failures,outsideNativeProof:['legacy-unconditional-save-clients','general-launch-and-broker-declaration-editing','live-catalog-adoption']}));
+console.log(JSON.stringify({suite:'configuration-editor',ok:failures.length===0,qualified:false,fixtureDisposition:removed?'removed':cleanupAttempted?'cleanup-unconfirmed':'retained',passed,failures,outsideNativeProof:['legacy-unconditional-save-clients','general-launch-and-broker-declaration-editing','live-catalog-adoption']}));
 process.exitCode=Number(failures.length!==0);
