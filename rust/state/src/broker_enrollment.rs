@@ -265,7 +265,7 @@ fn check_probe_binding(workspace: &Workspace, target: &str, token: &str) -> Resu
     Ok(())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::{Value, json};
@@ -280,18 +280,37 @@ mod tests {
         let root = workspace.path.to_str().unwrap();
         let id = format!("slw_{:x}", Sha256::digest(root.to_lowercase().as_bytes()));
         let id = &id[..28];
-        let socket = std::env::temp_dir().join(format!("service-lasso-secretsbroker-{id}.sock"));
-        let socket = if socket.as_os_str().len() <= 100 {
-            socket
-        } else {
-            format!("/tmp/service-lasso-sb-{id}.sock").into()
+        #[cfg(unix)]
+        let (kind, socket, binding, subject, prefix) = {
+            let socket =
+                std::env::temp_dir().join(format!("service-lasso-secretsbroker-{id}.sock"));
+            let socket = if socket.as_os_str().len() <= 100 {
+                socket
+            } else {
+                format!("/tmp/service-lasso-sb-{id}.sock").into()
+            };
+            (
+                "unix-socket",
+                socket.to_str().unwrap().to_owned(),
+                "unix-uid",
+                unsafe { libc::geteuid() }.to_string(),
+                "unix:",
+            )
         };
+        #[cfg(windows)]
+        let (kind, socket, binding, subject, prefix) = (
+            "windows-named-pipe",
+            format!(r"\\.\pipe\service-lasso-secretsbroker-{id}"),
+            "windows-sid",
+            crate::windows::current_sid().unwrap(),
+            "pipe:",
+        );
         let directory = workspace.path.join(".service-lasso/secretsbroker");
         let token = "synthetic-private-api-token-0123456789";
         let master = "synthetic-private-master-key-0123456789";
         let payload = json!({"version":1,"workspaceId":id,"createdAt":"2026-12-23T00:00:00Z",
             "apiToken":token,"launchSigningKey":"synthetic-private-signing-key-0123456789","masterKey":master,
-            "transport":{"kind":"unix-socket","socketPath":socket},"transportBinding":{"kind":"unix-uid","subject":unsafe{libc::geteuid()}.to_string()},
+            "transport":{"kind":kind,"socketPath":socket},"transportBinding":{"kind":binding,"subject":subject},
             "storePath":directory.join("store.json"),"auditPath":directory.join("audit.jsonl"),"eventsPath":directory.join("events.jsonl"),"wrapperPath":directory.join("master-key-wrapper.json")});
         let key = super::super::short_id("mk-", master);
         let vault = super::super::short_id(
@@ -306,16 +325,17 @@ mod tests {
         let store = json!({"version":1,"serviceId":"@secretsbroker","secrets":{},"keyId":key,"vaultId":vault,"rootIdentity":{"keyId":key,"vaultId":vault,"rootActorId":actor}});
         let service = io::child(&workspace.root, ".service-lasso", false).unwrap();
         let dir = io::child(&service, "secretsbroker", true).unwrap();
+        #[cfg(unix)]
+        let envelope = json!({"version":1,"protection":"owner-only-file","payload":payload});
+        #[cfg(windows)]
+        let envelope = json!({"version":1,"protection":"windows-dpapi-current-user","ciphertext":crate::windows::protect_fixture(&serde_json::to_vec(&payload).unwrap())});
         for (name, value) in [
-            (
-                "runtime-credentials.json",
-                json!({"version":1,"protection":"owner-only-file","payload":payload}),
-            ),
+            ("runtime-credentials.json", envelope),
             ("store.json", store),
         ] {
             io::write_new(&dir, name, &serde_json::to_vec(&value).unwrap()).unwrap();
         }
-        (format!("unix:{}", socket.display()), token.into())
+        (format!("{prefix}{socket}"), token.into())
     }
     #[test]
     fn fresh_authority_cannot_be_implicitly_created_or_transplanted() {

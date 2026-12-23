@@ -35,6 +35,9 @@ must fail closed until actual native provisioning is implemented and proven.
 Do not imply local or remote bootstrap availability while that dependency is
 absent. Unsupported or drifted state returns a fixed safe unavailable error.
 Authentication/session behavior remains governed by its own routes.
+Project the nonempty OS account name from the actual OS API, never USER/USERNAME
+or an invented label. Bound and cache that lookup; failure returns unavailable.
+An OS display name does not imply configured vault local-operator authentication.
 
 ## S4 · Meaningful qualification
 

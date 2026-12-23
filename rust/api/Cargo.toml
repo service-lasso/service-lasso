@@ -25,6 +25,10 @@ subtle = "2"
 axum = {version="0.8",default-features=false,features=["http1","tokio","json"]}
 tokio = {version="1",features=["rt-multi-thread","macros","net","sync","time"]}
 getrandom = "0.4"
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_WindowsProgramming"] }
 [dev-dependencies]
 ring = "0.17"
 tempfile = "3"

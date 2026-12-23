@@ -62,7 +62,7 @@ pub fn public_route(method: &str, path: &str) -> bool {
     )
 }
 
-pub fn status(initialized: bool, mut auth: Value) -> Value {
+pub fn status(initialized: bool, mut auth: Value, os_username: &str) -> Value {
     auth["policy"]["firstRunPending"] = json!(!initialized);
     // This profile has token sessions, not translated local-operator credentials.
     auth["policy"]["localOperatorConfigured"] = json!(false);
@@ -71,7 +71,7 @@ pub fn status(initialized: bool, mut auth: Value) -> Value {
         "state":if initialized {"not_required"} else {"setup_required"},
         "setupMode":!initialized,
         "vault":{"required":true,"ready":initialized},
-        "operator":{"osUsername":"","identitySource":"vault"},
+        "operator":{"osUsername":os_username,"identitySource":"vault"},
         "trustBoundary":{"bindHost":"127.0.0.1","localOnly":true,
             "localhostBootstrapAllowed":false,"remoteBootstrapAllowed":false,
             "setupTokenConfigured":false,
@@ -86,14 +86,14 @@ mod tests {
     #[test]
     fn initialized_does_not_reopen_bootstrap_when_broker_is_unavailable() {
         // Availability is deliberately not an input to initialized presence.
-        let initialized = status(true, json!({"policy":{}}));
+        let initialized = status(true, json!({"policy":{}}), "fixture-os-account");
         assert_eq!(initialized["setup"]["vault"]["ready"], true);
         assert_eq!(initialized["setup"]["setupMode"], false);
         assert_eq!(
             initialized["setup"]["trustBoundary"]["localhostBootstrapAllowed"],
             false
         );
-        let fresh = status(false, json!({"policy":{}}));
+        let fresh = status(false, json!({"policy":{}}), "fixture-os-account");
         assert_eq!(fresh["setup"]["state"], "setup_required");
         assert_eq!(fresh["setup"]["vault"]["ready"], false);
         assert_eq!(
