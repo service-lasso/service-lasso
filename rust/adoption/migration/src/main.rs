@@ -1,0 +1,250 @@
+//! Closed-format development rehearsal, never a live-workspace migrator.
+use anyhow::{Result, bail, ensure};
+use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs::{self, OpenOptions},
+    io::{Read, Write},
+    path::{Path, PathBuf},
+};
+
+fn safe(path: &Path, directory: bool) -> Result<()> {
+    let m = fs::symlink_metadata(path)?;
+    ensure!(
+        !m.file_type().is_symlink() && m.is_dir() == directory && (directory || m.is_file()),
+        "redirected member"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            m.uid() == unsafe { libc::geteuid() } && m.mode() & 0o022 == 0,
+            "untrusted owner/mode"
+        );
+        ensure!(directory || m.nlink() == 1, "linked member");
+    }
+    Ok(())
+}
+fn read(path: &Path) -> Result<Vec<u8>> {
+    safe(path, false)?;
+    let mut f = OpenOptions::new().read(true).open(path)?;
+    ensure!(f.metadata()?.len() <= 262144, "oversized member");
+    let mut out = Vec::new();
+    std::io::Read::by_ref(&mut f)
+        .take(262145)
+        .read_to_end(&mut out)?;
+    ensure!(out.len() <= 262144, "oversized member");
+    Ok(out)
+}
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn meta(bytes: &[u8]) -> Result<Value> {
+    let v = lasso_state::decode_bounded_json(bytes)?;
+    let o = v
+        .as_object()
+        .ok_or_else(|| anyhow::anyhow!("metadata object required"))?;
+    ensure!(
+        o.len() == 2 && o.contains_key("dependencyGraphPosition") && v["favorite"].is_boolean(),
+        "unsupported metadata schema"
+    );
+    let p = &v["dependencyGraphPosition"];
+    if !p.is_null() {
+        ensure!(
+            p.as_object().is_some_and(|o| o.len() == 2),
+            "unsupported position schema"
+        );
+        for k in ["x", "y"] {
+            ensure!(
+                p[k].as_i64()
+                    .is_some_and(|n| (-100000..=100000).contains(&n)),
+                "invalid position"
+            );
+        }
+    }
+    Ok(v)
+}
+fn phase(wanted: Option<&str>, actual: &str) {
+    if wanted == Some(actual) {
+        println!("PAUSED {actual}");
+        std::io::stdout().flush().unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+}
+fn publish(path: &Path, bytes: &[u8], pause: Option<&str>) -> Result<()> {
+    let pending = path.with_extension("migration-pending");
+    // A prior interrupted publish is replayed only if its exact bytes match.
+    if pending.exists() {
+        ensure!(read(&pending)? == bytes, "divergent pending restore");
+    } else {
+        let mut o = OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            o.mode(0o600);
+        }
+        let mut f = o.open(&pending)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+    }
+    phase(pause, "RestoreStaged");
+    fs::rename(&pending, path)?;
+    #[cfg(unix)]
+    {
+        std::fs::File::open(path.parent().unwrap())?.sync_all()?;
+    }
+    Ok(())
+}
+fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    ensure!(
+        args.len() >= 3,
+        "usage: lasso-migration-rehearsal ABSOLUTE_GENERATED_ROOT import|write|restore|inspect [expected-generation] [pause-phase]"
+    );
+    let root = PathBuf::from(&args[1]);
+    ensure!(
+        root.is_absolute()
+            && root
+                .file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("lasso-migration-")),
+        "generated rehearsal root required"
+    );
+    safe(&root, true)?;
+    ensure!(
+        fs::canonicalize(&root)? == root,
+        "redirected rehearsal ancestry"
+    );
+    ensure!(
+        read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
+        "rehearsal marker required"
+    );
+    let legacy = root.join("legacy");
+    let native = root.join("native");
+    for path in [
+        &legacy,
+        &native,
+        &root.join("service"),
+        &root.join("service/.state"),
+    ] {
+        safe(path, true)?;
+    }
+    let path = root.join("service/.state/meta.json");
+    let source = Workspace::open(&legacy)?;
+    let mut target = Workspace::open(&native)?;
+    let generation = target.generation()?;
+    let pause = args.get(4).map(String::as_str);
+    match args[2].as_str() {
+        "import" => {
+            let mut envelopes = serde_json::Map::new();
+            for policy in WORKSPACE_POLICIES {
+                let inspection = source.inspect(&policy);
+                ensure!(
+                    matches!(
+                        inspection.classification,
+                        Classification::Current | Classification::Legacy
+                    ),
+                    "invalid {}: {:?}",
+                    policy.schema_name,
+                    inspection.classification
+                );
+                let bytes = read(&legacy.join(policy.relative_path))?;
+                envelopes.insert(
+                    policy.relative_path.into(),
+                    json!({"sha256":hash(&bytes),"bytes":String::from_utf8(bytes)?}),
+                );
+            }
+            let bytes = read(&path)?;
+            let value = meta(&bytes)?;
+            let archive = json!({"schemaVersion":"service-lasso.migration-rehearsal.v1","root":root,"legacy":legacy,"envelopes":envelopes,"metadataBytes":String::from_utf8(bytes.clone())?,"metadataSha256":hash(&bytes)});
+            if let Some(prior) = target.read("migration-backup")? {
+                ensure!(prior == archive, "source or backup changed");
+            } else {
+                ensure!(generation == 0, "nonempty native destination");
+                target.commit_observed(
+                    0,
+                    vec![
+                        Change::put("migration-backup", archive),
+                        Change::put("service-meta", value),
+                    ],
+                    |p| phase(pause, &format!("{p:?}")),
+                )?;
+            }
+        }
+        "write" => {
+            ensure!(
+                target.read("migration-backup")?.is_some(),
+                "import required"
+            );
+            let expected: u64 = args
+                .get(3)
+                .ok_or_else(|| anyhow::anyhow!("expected generation required"))?
+                .parse()?;
+            target.commit_observed(
+                expected,
+                vec![Change::put(
+                    "service-meta",
+                    json!({"favorite":true,"dependencyGraphPosition":{"x":87,"y":-19}}),
+                )],
+                |p| phase(pause, &format!("{p:?}")),
+            )?;
+        }
+        "restore" => {
+            let snapshot = target.snapshot()?;
+            ensure!(
+                snapshot.documents.len() == 2,
+                "unmapped accepted native writes; retain newest state"
+            );
+            let backup = target
+                .read("migration-backup")?
+                .ok_or_else(|| anyhow::anyhow!("backup required"))?;
+            ensure!(
+                backup["root"] == root.to_str().unwrap()
+                    && backup["legacy"] == legacy.to_str().unwrap(),
+                "backup identity mismatch"
+            );
+            for policy in WORKSPACE_POLICIES {
+                let entry = &backup["envelopes"][policy.relative_path];
+                let bytes = read(&legacy.join(policy.relative_path))?;
+                ensure!(
+                    entry["sha256"] == hash(&bytes) && entry["bytes"] == String::from_utf8(bytes)?,
+                    "legacy envelope conflict"
+                );
+            }
+            let original = backup["metadataBytes"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("invalid backup"))?
+                .as_bytes();
+            ensure!(backup["metadataSha256"] == hash(original), "corrupt backup");
+            meta(original)?;
+            let next = target
+                .read("service-meta")?
+                .ok_or_else(|| anyhow::anyhow!("metadata required"))?;
+            let bytes = serde_json::to_vec_pretty(&next)?;
+            meta(&bytes)?;
+            let current = read(&path)?;
+            ensure!(
+                current == original || current == bytes,
+                "legacy metadata conflict"
+            );
+            phase(pause, "BeforeRestore");
+            publish(&path, &bytes, pause)?;
+            phase(pause, "AfterRestore");
+            ensure!(read(&path)? == bytes, "restore verification failed");
+        }
+        "inspect" => {}
+        _ => bail!("unknown command"),
+    }
+    println!("{}", serde_json::to_string(&target.snapshot()?)?);
+    Ok(())
+}
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("{error:#}");
+        std::process::exit(1);
+    }
+}
