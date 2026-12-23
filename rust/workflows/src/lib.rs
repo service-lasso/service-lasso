@@ -347,3 +347,5 @@ pub fn execute(_plan: &PlannedAction) -> Result<()> {
         "native workflow execution is not implemented",
     ))
 }
+
+pub mod automation;
