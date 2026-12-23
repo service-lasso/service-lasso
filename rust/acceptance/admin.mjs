@@ -21,10 +21,11 @@ try{
   const catalog=join(dir,'package');
   evidence.catalog=JSON.parse(execFileSync('python3',['-B',fileURLToPath(new URL('./admin-catalog.py',import.meta.url)),catalog],
     {encoding:'utf8',timeout:150000}));
-  stage='tooling';
+  stage='playwright-package';
   process.env.PLAYWRIGHT_BROWSERS_PATH=join(dir,'browsers');
   execFileSync('npm',['install','--prefix',dir,'--ignore-scripts','--no-audit','--no-fund','playwright@1.66.1'],{timeout:180000,stdio:'ignore'});
-  execFileSync(process.execPath,[join(tool,'cli.js'),'install','chromium'],{timeout:240000,stdio:'ignore'});
+  stage='chromium-headless-shell';
+  execFileSync(process.execPath,[join(tool,'cli.js'),'install','--only-shell','chromium'],{timeout:240000,stdio:'ignore'});
   const {chromium}=await import(pathToFileURL(join(tool,'index.mjs')));
   stage='proxy';
   const root=staged?source:catalog;
