@@ -760,3 +760,67 @@ fn nonexistent_provider_program_is_not_healthy_or_configured() {
     assert_eq!(status["healthy"], false);
     assert_eq!(status["configured"], false);
 }
+
+#[test]
+fn daemonless_provider_readiness_allows_retry_and_rejects_changed_inputs() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":std::env::current_exe().unwrap(),"config":{"files":[{"path":"runtime/abi","content":"approved"}]}}),
+    );
+    put(
+        &s.services,
+        "unstable",
+        json!({"execservice":"@node","args":["--exact","transient_worker"],"depend_on":["@node"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":3,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "@node").unwrap();
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    let run = s.root.join(".service-lasso/native-state/services/run");
+    let cwd = run.join("unstable").join(&rt.inventory.digest);
+    let wait_ready = || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_ready();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.tick().unwrap();
+        let status = call(&mut rt, "status", "unstable").unwrap();
+        if status["running"] == true && status["pid"] != pid {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("@node"));
+    wait_ready();
+    fs::write(
+        run.join("@node")
+            .join(&rt.inventory.digest)
+            .join("runtime/abi"),
+        "changed",
+    )
+    .unwrap();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+        rt.tick().unwrap();
+    }
+    for _ in 0..5 {
+        rt.tick().unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("unstable"));
+    assert!(!rt.running("@node"));
+    assert!(!cwd.join("ready").exists());
+    rt.shutdown().unwrap();
+}

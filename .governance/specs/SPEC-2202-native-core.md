@@ -156,7 +156,9 @@ Require explicit provider installation and verified configuration before resolvi
 consumer execution; use the verified provider executable and consumer argv, never
 provider version-probe argv or ambient PATH. Reject provider chains and unknown
 providers. Provider readiness reflects installed/configured state without spawning
-a daemon for role=provider. Keep provider environment below consumer overrides.
+a daemon for role=provider. Keep provider environment below consumer overrides. Automatic retry uses the
+same provider readiness contract, including changed/missing provider inputs,
+without requiring a provider daemon.
 Inventory checked-in declarations and preserve fail-closed denials for unsupported
 interactive, Broker secret mutation and isolation requirements until their actual
 native proof is present; an inventory is not behavioral qualification.

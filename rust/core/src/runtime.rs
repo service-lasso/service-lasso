@@ -240,6 +240,22 @@ impl Runtime {
     pub fn running(&self, id: &str) -> bool {
         self.live.contains_key(id)
     }
+    fn dependency_ready(&self, id: &str) -> bool {
+        let Some(manifest) = self.inventory.services.get(id) else {
+            return false;
+        };
+        if manifest["role"] != "provider" {
+            return self.running(id);
+        }
+        (|| -> Result<()> {
+            validate_policy(manifest)?;
+            let cfg = self.config_for_run(id)?;
+            self.verify_run(id, &cfg)?;
+            self.command(id)?;
+            Ok(())
+        })()
+        .is_ok()
+    }
     fn persist(&mut self, phase: &str, id: Option<&str>) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
         self.saved.phase = phase.into();
@@ -857,7 +873,7 @@ impl Runtime {
                 let dependencies = self.inventory.order(&id)?;
                 if dependencies
                     .iter()
-                    .any(|key| key != &id && !self.running(key))
+                    .any(|key| key != &id && !self.dependency_ready(key))
                     || self.launch(&id).is_err()
                 {
                     self.schedule(&id)?;
