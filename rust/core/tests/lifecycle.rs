@@ -695,3 +695,51 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
             .exists()
     );
 }
+
+#[test]
+fn sealed_audit_is_required_before_dispatch_and_reopen() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    for i in 0..33 {
+        rt.record_effect("db", "start", &format!("{i:064x}"), false)
+            .unwrap();
+    }
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    let rows = rt.audit_projection().unwrap();
+    assert_eq!(rows.len(), 33);
+    assert!(
+        rows.iter()
+            .all(|r| r["verified"] == true && r.get("key").is_none())
+    );
+    let state = stack.root.join(".service-lasso/native-state");
+    let path = fs::read_dir(state)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "jsonl"))
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let events = lasso_audit::verify_jsonl(std::str::from_utf8(&bytes).unwrap()).unwrap();
+    assert_eq!(events.len(), 32);
+    assert!(
+        events
+            .iter()
+            .all(|e| e["outcome"] == "failure" && e.get("key").is_none())
+    );
+    fs::write(&path, b"{}\n").unwrap();
+    assert!(rt.audit_projection().is_err());
+    let request = lasso_native::runtime::Request {
+        generation: Some(rt.revision()),
+        action: "start".into(),
+        service_id: Some("db".into()),
+        offline: false,
+    };
+    assert!(rt.dispatch(request).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    assert!(stack.open().is_err());
+    fs::write(&path, &bytes).unwrap();
+    drop(stack.open().unwrap());
+    fs::remove_file(path).unwrap();
+    assert!(stack.open().is_err());
+}

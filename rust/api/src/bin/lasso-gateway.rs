@@ -429,7 +429,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             && call.body["method"] == "tools/call"
             && call.body["params"]["name"] == "service_lasso_audit_search"
         {
-            rt.audit().iter().map(|row|json!({"at":row["at"],"revision":row["revision"],"ok":row["ok"],"serviceId":row["serviceId"],"action":row["action"]})).collect()
+            rt.audit_projection()?
         } else {
             vec![]
         },

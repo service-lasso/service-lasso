@@ -100,7 +100,7 @@ try {
     assert.equal(configured.pagination.total,1);
     assert.equal(configured.events[0].outcome,'success');
     assert.ok(!JSON.stringify(configured).includes(sentinel));
-    assert.equal(first.chainStatus,'unavailable');
+    assert.equal(first.chainStatus,'verified');
     assert.equal((await read({cursor:'1'})).structuredContent.events[0].action,'start');
     assert.equal((await read({action:'start',outcome:'success',query:'DEMO'})).structuredContent.pagination.total,1);
     assert.equal((await read({since:'2100-01-01T00:00:00Z'})).structuredContent.pagination.total,0);

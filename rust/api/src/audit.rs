@@ -75,7 +75,7 @@ pub fn search(q: &Query, args: &V) -> Result<V, &'static str> {
         let ok = row["ok"].as_bool().ok_or(UNAVAILABLE)?;
         let outcome = if ok { "success" } else { "failure" };
         let id = format!("native-effect-{rev}");
-        let event = json!({"id":id,"timestamp":stamp.to_rfc3339_opts(SecondsFormat::Millis,true),"source":"native-runtime","action":action,"actor":"native-owner","subject":service,"serviceId":service,"method":null,"routeTemplate":null,"outcome":outcome,"statusCode":if ok{200}else{409},"summary":format!("{action} {outcome}"),"reason":null,"correlationId":id,"relatedRevisionId":rev.to_string(),"chainStatus":"unavailable"});
+        let event = json!({"id":id,"timestamp":stamp.to_rfc3339_opts(SecondsFormat::Millis,true),"source":"native-runtime","action":action,"actor":"native-owner","subject":service,"serviceId":service,"method":null,"routeTemplate":null,"outcome":outcome,"statusCode":if ok{200}else{409},"summary":format!("{action} {outcome}"),"reason":null,"correlationId":id,"relatedRevisionId":rev.to_string(),"chainStatus":if row["verified"]==true {"verified"}else{"unavailable"}});
         if since.is_some_and(|start| stamp < start)
             || until.is_some_and(|end| stamp > end)
             || ["serviceId", "actor", "action", "outcome", "source"]
@@ -116,6 +116,6 @@ pub fn search(q: &Query, args: &V) -> Result<V, &'static str> {
         .collect();
     let next = cursor + page.len();
     Ok(
-        json!({"contractVersion":"service-lasso-mcp.v1","generatedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"chainStatus":"unavailable","events":page,"pagination":{"limit":limit,"total":total,"nextCursor":(next<total).then(||next.to_string())},"safety":{"redacted":true,"mutating":false,"omittedSensitiveFields":["receipt keys","process arguments","service paths"]}}),
+        json!({"contractVersion":"service-lasso-mcp.v1","generatedAt":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"chainStatus":if !q.audit.is_empty() && q.audit.iter().all(|row|row["verified"]==true) {"verified"}else{"unavailable"},"events":page,"pagination":{"limit":limit,"total":total,"nextCursor":(next<total).then(||next.to_string())},"safety":{"redacted":true,"mutating":false,"omittedSensitiveFields":["receipt keys","process arguments","service paths"]}}),
     )
 }

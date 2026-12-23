@@ -112,10 +112,10 @@ fn inspect_inner(workspace: &Workspace, policy: &Policy) -> crate::Result<Inspec
     } else if version == Some(1)
         || policy.unversioned_legacy && version.is_none() && schema.is_none()
     {
-        if let Some(schema) = schema {
-            if schema != format!("service-lasso.{}.v1", policy.schema_name) {
-                return Err(Error::Corrupt);
-            }
+        if let Some(schema) = schema
+            && schema != format!("service-lasso.{}.v1", policy.schema_name)
+        {
+            return Err(Error::Corrupt);
         }
         if policy.schema_name != "runtime-generation" {
             json::parse(&bytes, MAX_NATIVE_BYTES, 256)?;

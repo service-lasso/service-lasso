@@ -133,10 +133,10 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
-    if let Ok(meta) = dir.symlink_metadata(name) {
-        if !regular(&meta) {
-            return Err(Error::UnsafePath);
-        }
+    if let Ok(meta) = dir.symlink_metadata(name)
+        && !regular(&meta)
+    {
+        return Err(Error::UnsafePath);
     }
     let existing = || {
         let mut options = OpenOptions::new();

@@ -349,3 +349,37 @@ pub fn create_private_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
     io::create_private(path.as_ref())?;
     Workspace::open(path)
 }
+
+impl Workspace {
+    /// Stage immutable content before publishing its digest in a workspace commit.
+    /// An abandoned write never becomes part of the authoritative chain.
+    pub fn stage_audit(&self, bytes: &[u8]) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if bytes.is_empty() || bytes.len() > MAX_NATIVE_BYTES {
+            return Err(Error::Oversized);
+        }
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let name = format!("audit-{digest}.jsonl");
+        match io::read(&self.state, &name)? {
+            Some(existing) if existing != bytes => return Err(Error::Corrupt),
+            Some(_) => io::sync_dir(&self.state)?,
+            None => io::write_new(&self.state, &name, bytes)?,
+        }
+        self.verify()?;
+        Ok(digest)
+    }
+    pub fn read_audit(&self, digest: &str) -> Result<Vec<u8>> {
+        use sha2::{Digest, Sha256};
+        self.verify()?;
+        if digest.len() != 64 || !digest.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Error::Corrupt);
+        }
+        let bytes =
+            io::read(&self.state, &format!("audit-{digest}.jsonl"))?.ok_or(Error::Corrupt)?;
+        if bytes.len() > MAX_NATIVE_BYTES || format!("{:x}", Sha256::digest(&bytes)) != digest {
+            return Err(Error::Corrupt);
+        }
+        Ok(bytes)
+    }
+}
