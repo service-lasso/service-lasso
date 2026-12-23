@@ -31,7 +31,8 @@ Local Linux proof commands (CARGO_INCREMENTAL=0, isolated generated caches):
 - The unchanged explicit `real_echo` test passes cold, warm, offline and corruption
   repair with pinned Linux SHA-256 f113b0fcfcd6d8474906c4ca2e7b57eae9563f0f1353b6c6a9fee6a348b29445.
 - The unchanged Core `released_echo` test passes actual unseeded install, configure,
-  launch, real health, stop and reopen. Both tests use fresh temporary workspaces.
+  launch, real health, restart/stop, online/offline update and retained service data.
+  Both tests use fresh temporary workspaces.
 
 The unchanged baseline cold test also passed locally. Hosted Echo failure logs
 158221507673 and 158221966560 lost the underlying category; their specific cause
