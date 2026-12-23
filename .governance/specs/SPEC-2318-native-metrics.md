@@ -1,0 +1,70 @@
+# SPEC-2318 — Durable native lifetime metrics
+
+Active Development; #2318 under #2316 / #2248 / #2289 and SPEC-2202 R4/R5.
+Own runtime/metrics.rs, tests and narrow lifecycle persistence hooks. Process
+source metadata is owned by providers2252; API projection integration by rest2248.
+
+## Contract and compatibility
+
+- MET-1: Runtime::metrics_snapshot(serviceId) returns a closed reference-shaped
+  projection or a source-unavailable error (API503). Unknown lifetime counters
+  never become zero. Reads do not initialize or persist the producer. Initialize
+  only during first real authorized lifecycle execution in demonstrably pristine
+  native ownership; prior lifecycle state without metrics is unknown. Explicit
+  read-only origin enrollment may precede that lifecycle under the owning contract.
+- MET-2: Own a versioned service-metrics-v1 document and opaque counter epoch.
+  Commit it atomically with lifecycle state. Populate optional Saved.metricsEpoch
+  only upon producer initialization, so previous deny_unknown_fields Core readers
+  refuse initialized newer state. Validate matching epoch, schema, service IDs,
+  safe integer bounds and capacity. Preserve missing/corrupt/incompatible evidence;
+  never rewrite an unknown source into an initialized empty ledger.
+- MET-3: A reset is unsupported in this slice. The epoch starts at validated native
+  initialization; graceful reopen retains it. An older reader requires restoration
+  of an actual pre-migration snapshot. The isolated rollback proof preserves both
+  snapshots and does not authorize dropping accepted live writes or service data.
+  Record the boundary in #2287; full migration qualification remains open.
+
+## Accounting
+
+- COUNT-1: Count observed actual process launches, supervisory stops, zero-code
+  exits, abnormal exits/crashes and explicit/automatic restart transitions once.
+  Include dependency recovery. Replayed durable operations cannot increment counts
+  twice. Reserve durable intent before process effects and co-commit terminal
+  accounting with lifecycle completion. Ambiguous launch/termination/recovery
+  makes required source unavailable instead of guessing a count or termination.
+- TIME-1: Use monotonic observed ownership intervals for current/terminal durations.
+  Persist terminal and cumulative completed durations; wall timestamps are only
+  informational. Hard owner death cannot manufacture a terminal time from wall
+  clock gaps. Mark incomplete sources unavailable. Metrics polling must not mutate
+  lifecycle revision or invalidate operator confirmations.
+- LOG-1: Consume actual source-side non-text counters before bounded output window
+  eviction, including final counters after authoritative teardown/drain. Match
+  nonempty LF/CRLF-separated stdout/stderr lines, counting a final nonempty EOF
+  fragment once. Never reconstruct lost counts from retained tails. Counter
+  overflow/drop/incomplete source fails closed. Persist counts across graceful
+  owner restart; keep archive fields null until an actual archive source exists.
+
+## Projection
+
+- DTO-1: Agree fields with #2316: process running/pid, informational startedAt and
+  finishedAt, current/last/total durations, launch/stop/exit/crash/restart counts,
+  lastTermination; logs.current combinedEntries/stdoutLines/stderrLines.
+  Command/provider/providerServiceId and all log paths are null. Archive count and
+  maxArchives remain null when unsupported. Optional closed provenance identifies
+  native epoch and duration basis. Every integer must be <=9007199254740991.
+  Validate/redact before policy IPC; never expose raw output, commands, paths,
+  inputs or secrets. Unknown required count sources return503.
+
+## Proof and delivery
+
+- PROOF-1: Generated real services emit nonzero output and undergo actual stop,
+  ordinary exit, crash, explicit restart and dependency recovery. Test initialized
+  empty and populated state, supervisor/API restart, lost acknowledgements/replay,
+  crash boundaries, source/capacity/corruption/incompatibility refusal and legacy
+  unknown history. Freeze the previous reader to prove refusal; restore an isolated
+  pre-migration snapshot and prove previous-reader recovery without live adoption.
+- PROOF-2: Exercise authenticated observer/Admin metrics reads with exact counts,
+  safe provenance and redaction through the real gateway on Linux and Windows.
+  Keep pure ledger tests, process-source proof and hosted native proof distinct.
+  Distinct review, required checks, normal develop merge and exact postmerge proof
+  precede closure. No release, deployment or live workspace authority is implied.

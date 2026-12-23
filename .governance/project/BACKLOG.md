@@ -1,5 +1,8 @@
 # Backlog
 
+- #2318 · SPEC-2318 MET-1..3 / COUNT-1 / TIME-1 / LOG-1 / DTO-1 / PROOF-1..2 · Durable native lifetime metrics producer and closed read projection.
+
+
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
