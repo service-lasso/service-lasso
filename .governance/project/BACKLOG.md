@@ -2104,6 +2104,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
 
+Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
+
 - #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).
 
 - #2080 — restore the native Broker secret-files CI lane on a supported Intel macOS runner (SPEC-007).
@@ -2124,4 +2126,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
-Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
