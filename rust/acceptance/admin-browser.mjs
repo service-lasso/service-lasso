@@ -16,9 +16,28 @@ const bounded=async(promise,ms)=>{
     timer=setTimeout(()=>reject(new Error('Admin teardown deadline')),ms);
   })]);}finally{clearTimeout(timer);}
 };
+export async function stopBrowser(owner,grace=8000,force=4000){
+  const child=owner.process();
+  const exited=()=>child.exitCode!=null||child.signalCode!=null;
+  const confirm=async()=>{
+    if(!exited())await once(child,'exit',{signal:AbortSignal.timeout(force)});
+    assert.ok(exited());
+  };
+  try{
+    await bounded(owner.close(),grace);
+    await confirm();
+    return 'closed';
+  }catch{
+    try{
+      if(!exited())await bounded(owner.kill(),force);
+      await confirm();
+      return 'forced';
+    }catch{return 'unconfirmed';}
+  }
+}
 export function browserTrial({chromium,startServiceAdminServer,distDir}) {
   assert.ok(isAbsolute(distDir));
-  let prior=null;
+  let prior=null,retained=false;
   const launches=[];
   async function exercise({api,observer}) {
     assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -26,9 +45,10 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
     const server=await startServiceAdminServer({
       port:0,host:'127.0.0.1',nativeSessions:true,runtimeApiBaseUrl:api,distDir,
     });
-    let browser;
+    let owner;
     try{
-      browser=await chromium.launch();
+      owner=await chromium.launchServer({host:'127.0.0.1',timeout:15000});
+      const browser=await chromium.connect(owner.wsEndpoint(),{timeout:10000});
       const page=await browser.newPage();
       page.setDefaultTimeout(12000);
       const origin='http://127.0.0.1:'+server.address().port;
@@ -87,14 +107,21 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
       }
       launches.push({dashboard:true,observerDenied:true,invalidLoginDenied:true,gaps});
     }finally{
-      try{if(browser)await bounded(browser.close(),8000);}
+      try{
+        if(owner){
+          retained=true;
+          const outcome=await stopBrowser(owner);
+          retained=outcome==='unconfirmed';
+          assert.equal(outcome,'closed','Chromium teardown failed');
+        }
+      }
       finally{
         const closed=once(server,'close',{signal:AbortSignal.timeout(5000)});
         server.close();server.closeAllConnections();await closed;
       }
     }
   }
-  return {exercise,receipt(){
+  return {exercise,retain:()=>retained,receipt(){
     assert.equal(launches.length,2);
     return {launches,restartRevoked:true,logoutRevoked:true,complete:launches.every(row=>!row.gaps.length)};
   }};

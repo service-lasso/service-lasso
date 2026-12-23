@@ -16,7 +16,7 @@ assert.ok(extra.length===0&&(staged?source&&isAbsolute(source):option===undefine
 const dir=await mkdtemp(join(tmpdir(),'lasso-admin-'));
 const tool=join(dir,'node_modules/playwright');
 const evidence={suite:'admin',staged,qualified:false,ok:false};
-let stage='catalog';
+let stage='catalog',trial;
 try{
   const catalog=join(dir,'package');
   evidence.catalog=JSON.parse(execFileSync('python3',['-B',fileURLToPath(new URL('./admin-catalog.py',import.meta.url)),catalog],
@@ -34,7 +34,7 @@ try{
   const {startServiceAdminServer}=await import(pathToFileURL(proxy));
   const distDir=join(root,'dist');
   evidence.html=await digest(join(distDir,'index.html'));
-  const trial=browserTrial({chromium,startServiceAdminServer,distDir});
+  trial=browserTrial({chromium,startServiceAdminServer,distDir});
   stage='enrollment';
   const run=async args=>{
     stage='browser';
@@ -52,7 +52,8 @@ try{
   evidence.ok=staged||evidence.qualified;
 }catch{
   evidence.failed=stage;
-  try{await rm(dir,{recursive:true,force:true});}catch{console.error("Admin cleanup failed at",dir);}
+  if(trial?.retain())console.error("Unconfirmed Chromium shutdown, retained",dir);
+  else try{await rm(dir,{recursive:true,force:true});}catch{console.error("Admin cleanup failed at",dir);}
 }
 console.log(JSON.stringify(evidence));
 if(!evidence.ok)process.exitCode=1;
