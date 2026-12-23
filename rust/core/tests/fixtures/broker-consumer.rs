@@ -204,17 +204,26 @@ fn run() -> Result<Value> {
     let before = rt.private_output("consumer")?.pid;
     let approved = rt.runtime_targets(RuntimeAction::Reload)?;
     let revision = rt.revision();
-    let socket = PathBuf::from(i.target.strip_prefix("unix:").ok_or_else(|| anyhow::anyhow!("private peer"))?);
+    let socket = PathBuf::from(
+        i.target
+            .strip_prefix("unix:")
+            .ok_or_else(|| anyhow::anyhow!("private peer"))?,
+    );
     let held = socket.with_extension("2338-held");
     ensure!(!held.exists(), "owned peer hold absent");
     fs::rename(&socket, &held)?;
-    let denied = rt.apply_runtime(revision, RuntimeAction::Reload, &approved).is_err();
+    let denied = rt
+        .apply_runtime(revision, RuntimeAction::Reload, &approved)
+        .is_err();
     fs::rename(&held, &socket)?;
-    ensure!(denied && rt.revision() == revision
-        && rt.private_output("consumer")?.pid == before
-        && rt.private_output("ordinary")?.pid == ordinary
-        && rt.private_output("unrelated")?.pid == unrelated,
-        "stale Broker reload preserves exact owners and generation");
+    ensure!(
+        denied
+            && rt.revision() == revision
+            && rt.private_output("consumer")?.pid == before
+            && rt.private_output("ordinary")?.pid == ordinary
+            && rt.private_output("unrelated")?.pid == unrelated,
+        "stale Broker reload preserves exact owners and generation"
+    );
     ensure!(
         rt.rotate_broker_once(rt.revision(), "consumer", "undeclared", &"c".repeat(64))
             .is_err(),
