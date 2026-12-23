@@ -43,3 +43,9 @@ Current staged checkpoint proves cold/warm generation, private environment and
 preflight denials. Production connection, change/rotation reaction and Windows
 consumers remain unqualified; prepared fixture sources stay outside automatic
 Cargo discovery until the prerequisite runtime wiring is integrated.
+
+The staged rotation extension records a scope-bound pending receipt before the
+real Broker effect, then restarts only running, desired consumers with an exact
+namespace/ref restart declaration. Applied-phase owner death keeps the receipt
+pending; recovery and an explicit later restart prove the mutation is not replayed.
+External change-event delivery and production operator wiring remain unqualified.

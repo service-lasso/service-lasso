@@ -81,8 +81,11 @@ try{
  await writeFile(join(catalog,'ordinary/service.json'),JSON.stringify({id:'ordinary',name:'Ordinary',executable:fixtureProgram,args:['ordinary']}));
  const setManifest=async(missing=false)=>writeFile(join(catalog,'consumer/service.json'),JSON.stringify(manifest(missing)));
  await setManifest();
+ await mkdir(join(catalog,'unrelated'));
+ await writeFile(join(catalog,'unrelated/service.json'),JSON.stringify({id:'unrelated',name:'Unrelated',executable:fixtureProgram,args:['ordinary'],broker:{imports:[{namespace:'other/consumer',ref:'token',as:'OTHER_TOKEN',required:false,onChange:{mode:'restart'}}],accessPolicy:{serviceId:'unrelated',workspace:c.workspaceId,grants:[{namespace:'other/consumer',refs:['token'],operations:['resolve'],purpose:'separate namespace proof'}]}}}));
+ const consumerInput=(mode,token=c.apiToken)=>({root,catalog,custodian:join(bin,'lasso-process-custodian'),program:broker,sha256:'555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a',target:'unix:'+socket,token,signingKey:c.launchSigningKey,bindingKind:c.transportBinding.kind,bindingSubject:c.transportBinding.subject,mode});
  const runConsumer=(mode,token=c.apiToken)=>{
-   const input={root,catalog,custodian:join(bin,'lasso-process-custodian'),program:broker,sha256:'555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a',target:'unix:'+socket,token,signingKey:c.launchSigningKey,bindingKind:c.transportBinding.kind,bindingSubject:c.transportBinding.subject,mode};
+   const input=consumerInput(mode,token);
    const result=spawnSync(join(bin,'examples/broker-consumer'),[],{input:JSON.stringify(input),env:{PATH:''},encoding:'utf8',timeout:30000,maxBuffer:262144});
    for(const raw of [c.apiToken,c.masterKey,c.launchSigningKey,root,socket])assert.ok(!(result.stdout+result.stderr).includes(raw),'private helper output redacted');
    assert.equal(result.status,0,'native private consumer proof');return JSON.parse(result.stdout);
@@ -105,6 +108,17 @@ try{
  await setManifest(true);assert.deepEqual(runConsumer('missing'),{preflightDenied:true,noDependencyEffects:true});
  await setManifest();consumerProof=runConsumer('run');
  assert.equal(consumerProof.consumer,true);assert.equal(consumerProof.warmStable,true);assert.equal(consumerProof.freshPid,true);assert.equal(consumerProof.optionalAbsent,true);assert.equal(consumerProof.replayNoEffects,true);
+ stage='interrupted-applied-native-rotation';
+ const interruptedOwner=spawn(join(bin,'examples/broker-consumer'),[],{env:{PATH:''},stdio:['pipe','pipe','pipe']});
+ const interruptedDone=new Promise(resolve=>{interruptedOwner.once('close',(code,signal)=>resolve({code,signal}));interruptedOwner.once('error',()=>resolve({error:true}));});
+ let interruptedBytes='';let interruptedError='';interruptedOwner.stderr.on('data',b=>{interruptedError+=b;assert.ok(interruptedError.length<8192);});
+ const reached=new Promise((resolve,reject)=>{interruptedOwner.stdout.on('data',b=>{interruptedBytes+=b;try{assert.ok(interruptedBytes.length<8192);if(interruptedBytes.includes('\n')){assert.deepEqual(JSON.parse(interruptedBytes.trim()),{phase:'broker_rotation_applied'});resolve();}}catch(e){reject(e);}});interruptedOwner.once('close',()=>reject(Error('native interruption hook exited early')));});
+ interruptedOwner.stdin.end(JSON.stringify(consumerInput('crash')));
+ try{await bounded(reached,15000);interruptedOwner.kill('SIGKILL');const ended=await bounded(interruptedDone,5000);assert.equal(ended.signal,'SIGKILL');}
+ finally{if(interruptedOwner.exitCode===null&&interruptedOwner.signalCode===null){interruptedOwner.kill('SIGKILL');await bounded(interruptedDone,5000);}}
+ for(const raw of [c.apiToken,c.masterKey,c.launchSigningKey])assert.ok(!(interruptedBytes+interruptedError).includes(raw));
+ const pending=JSON.parse(await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8'));assert.equal(pending.documents['lifecycle-v1'].receipts['f'.repeat(64)].outcome,null);
+ consumerProof.interruption=runConsumer('recover');
  const nativeState=await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8');
  for(const raw of [c.apiToken,c.masterKey,c.launchSigningKey,socket])assert.ok(!nativeState.includes(raw),'native journal excludes Broker credentials');
  api=await launch();
@@ -133,5 +147,5 @@ try{
  return result;
 }
 if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
- const result=await runBrokerConsumerAcceptance(process.argv[2]);result.focused=process.argv.includes('--focused');result.remainingGroups=['production-protected-credential-connector','automatic-rotation-reaction-and-uncertain-effects','Windows-native-Broker-consumers'];console.log(JSON.stringify(result));process.exitCode=Number(!result.ok||!result.focused);
+ const result=await runBrokerConsumerAcceptance(process.argv[2]);result.focused=process.argv.includes('--focused');result.remainingGroups=['production-protected-credential-connector','external-change-event-and-production-operator-integration','Windows-native-Broker-consumers'];console.log(JSON.stringify(result));process.exitCode=Number(!result.ok||!result.focused);
 }

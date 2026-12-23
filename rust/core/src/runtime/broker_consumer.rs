@@ -388,6 +388,199 @@ impl Runtime {
     }
 }
 
+impl BrokerConnector {
+    fn rotate_declared(&mut self, policy: &Policy, reference: &str) -> Result<()> {
+        let writeback = policy.writeback().context("Broker rotation not declared")?;
+        let generated = writeback
+            .generated_secrets
+            .iter()
+            .find(|g| g.reference == reference)
+            .context("Broker rotation not declared")?;
+        let export = policy
+            .exports()
+            .iter()
+            .find(|e| e.reference == generated.reference)
+            .context("Broker rotation not declared")?;
+        ensure!(
+            writeback.allowed_operations.iter().any(|v| v == "rotate")
+                && writeback.allowed_refs.iter().any(|v| v == reference)
+                && writeback
+                    .allowed_namespaces
+                    .iter()
+                    .any(|v| v == &export.namespace),
+            "Broker rotation not declared"
+        );
+        let issued = self.issuer.issue(policy).map_err(unavailable)?;
+        self.runtime
+            .block_on(self.client.provision(&lasso_broker::ProvisionRequest {
+                request_id: issued.request_id,
+                workspace_id: policy.workspace().into(),
+                identity: lasso_broker::Identity {
+                    service_id: policy.service_id().into(),
+                    expires_at: issued.expires_at,
+                },
+                identity_lease: issued.lease,
+                policy: lasso_broker::WritePolicy {
+                    allowed_namespaces: writeback.allowed_namespaces.clone(),
+                    allowed_operations: writeback.allowed_operations.clone(),
+                },
+                namespace: export.namespace.clone(),
+                reference: reference.into(),
+                operation: "rotate".into(),
+                reason: "native explicitly authorized generated-secret rotation".into(),
+            }))
+            .map_err(unavailable)
+    }
+}
+impl Runtime {
+    /// Explicit native-owner authorization only. No HTTP/policy route calls this.
+    /// An interrupted/uncertain receipt is retained and must never reissue a mutation.
+    pub fn rotate_broker_once(
+        &mut self,
+        expected: u64,
+        producer: &str,
+        reference: &str,
+        key: &str,
+    ) -> Result<V> {
+        use sha2::{Digest, Sha256};
+        ensure!(
+            !self.blocked
+                && expected == self.revision
+                && key.len() == 64
+                && key.bytes().all(|b| b.is_ascii_hexdigit()),
+            "stale Broker rotation"
+        );
+        self.broker_effect_allowed()?;
+        self.validate_current()?;
+        let manifest = self
+            .inventory
+            .services
+            .get(producer)
+            .context("Broker producer unavailable")?;
+        let owner = self
+            .broker
+            .as_ref()
+            .context("Broker consumer unavailable")?
+            .borrow();
+        let policy = owner
+            .policy(manifest)?
+            .context("Broker producer unavailable")?;
+        let writeback = policy.writeback().context("Broker rotation not declared")?;
+        let export = policy
+            .exports()
+            .iter()
+            .find(|e| e.reference == reference)
+            .context("Broker rotation not declared")?;
+        ensure!(
+            writeback
+                .generated_secrets
+                .iter()
+                .any(|g| g.reference == reference)
+                && writeback.allowed_operations.iter().any(|op| op == "rotate")
+                && writeback.allowed_refs.iter().any(|r| r == reference)
+                && writeback
+                    .allowed_namespaces
+                    .iter()
+                    .any(|n| n == &export.namespace),
+            "Broker rotation not declared"
+        );
+        let namespace = export.namespace.clone();
+        let action = format!(
+            "broker-rotate:{:x}",
+            Sha256::digest(serde_json::to_vec(&json!([
+                producer,
+                namespace,
+                reference,
+                policy.workspace()
+            ]))?)
+        );
+        if let Some(old) = self.saved.receipts.get(key) {
+            ensure!(
+                old.service == producer
+                    && old.action == action
+                    && old.digest == self.inventory.digest,
+                "Broker rotation identity changed"
+            );
+            return old
+                .outcome
+                .as_ref()
+                .context("Broker rotation requires reconciliation")
+                .and_then(|v| serde_json::from_str(v).map_err(Into::into));
+        }
+        owner.verify(&self.workspace)?;
+        drop(owner);
+        self.audit_ready()?;
+        ensure!(self.saved.receipts.len() < 128, "operation ledger full");
+        let mut affected = Vec::new();
+        let mut preflight = BTreeSet::new();
+        for (id, manifest) in &self.inventory.services {
+            if !self.running(id)
+                || !self.saved.desired.contains(id)
+                || manifest.get("broker").is_none()
+            {
+                continue;
+            }
+            let owner = self.broker.as_ref().unwrap().borrow();
+            let candidate = owner
+                .policy(manifest)?
+                .context("Broker declaration unavailable")?;
+            if candidate.imports().iter().any(|i| {
+                i.namespace == namespace
+                    && i.reference == reference
+                    && i.on_change.as_ref().is_some_and(|r| r.mode == "restart")
+            }) {
+                affected.push(id.clone());
+                for dependency in self.inventory.order(id)? {
+                    let cfg = self.config_for_run(&dependency)?;
+                    let (_, args) = self.command(&dependency)?;
+                    cfg.args(&args)?;
+                    preflight.insert(dependency);
+                }
+            }
+        }
+        let preflight = preflight.into_iter().collect::<Vec<_>>();
+        self.broker_preflight(&preflight)?;
+        self.saved.receipts.insert(
+            key.into(),
+            Receipt {
+                service: producer.into(),
+                action,
+                digest: self.inventory.digest.clone(),
+                outcome: None,
+            },
+        );
+        self.persist("broker_rotation_reserved", Some(producer))?;
+        let outcome = (|| -> Result<V> {
+            {
+                let mut owner = self.broker.as_ref().unwrap().borrow_mut();
+                owner.verify(&self.workspace)?;
+                owner.rotate_declared(&policy, reference)?;
+            }
+            // Pending receipt remains durable across this externally visible effect.
+            self.persist("broker_rotation_applied", Some(producer))?;
+            self.validate_current()?;
+            self.broker_preflight(&preflight)?;
+            for id in &affected {
+                self.persist("broker_rotation_restarting", Some(id))?;
+                self.terminate(id)?;
+                self.saved.attempts.remove(id);
+                self.start(id)?;
+            }
+            Ok(json!({"rotated":true,"restarted":affected}))
+        })();
+        let value = match outcome {
+            Ok(value) => value,
+            Err(_) => {
+                self.blocked = true;
+                bail!("Broker rotation requires reconciliation");
+            }
+        };
+        self.saved.receipts.get_mut(key).unwrap().outcome = Some(serde_json::to_string(&value)?);
+        self.persist("broker_rotation_committed", Some(producer))?;
+        Ok(value)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
