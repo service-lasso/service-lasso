@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.
