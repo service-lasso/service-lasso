@@ -16,6 +16,11 @@ Handler/provider/interpreter/commandline and Broker materialization remain unsup
 Initial cooperative families allow only serial/skip-if-running concurrency, with
 one in-flight leaf per run and recurrence after a confirmed final result. Explicit
 allow-parallel admission is unsupported; existing v1/v2 policy support is unchanged.
+Initial versioned workflow request params must be empty; request payload and
+payloadRef are explicitly unsupported pending the private workflow-input slice
+in #2278/#2280. Validated declarative step params retain their existing policy;
+caller actor/source IDs never become identity, policy or scheduler authority.
+
 
 ## PEND-1 · Final outcomes govern dependencies
 
