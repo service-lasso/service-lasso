@@ -79,7 +79,7 @@ try{
   await check('provider-header-spoof-grants-no-identity',async()=>{
     const headers={'x-service-lasso-trusted-ingress':'serviceadmin-loopback','x-service-lasso-user':'fixture-user','x-service-lasso-workspace':'fixture-workspace','x-service-lasso-roles':'owner','x-service-lasso-actor':'fixture-actor','x-service-lasso-proxy':'serviceadmin'};
     const result=await request(native,'/api/runtime/security',null,'GET',headers);
-    assert.equal(result.body.auth.actor.authenticated,false);assert.equal((await request(native,'/api/services',null,'GET',headers)).status,401);
+    assert.equal(result.status,401);assert.equal(result.body.error,'invalid_ingress');assert.equal((await request(native,'/api/services',null,'GET',headers)).status,401);
   });
   await check('foreign-origin-public-read-denied',async()=>assert.equal((await request(native,'/api/runtime/security',null,'GET',{origin:'https://foreign.invalid'})).status,403));
 }catch{failures.push('fixture-startup-or-execution');}
