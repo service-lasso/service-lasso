@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod audit_history;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,6 +46,8 @@ struct Saved {
     receipts: BTreeMap<String, Receipt>,
     #[serde(default)]
     audit: std::collections::VecDeque<V>,
+    #[serde(default)]
+    history: audit_history::History,
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,6 +151,7 @@ impl Runtime {
             saved.digest == inventory.digest || saved.desired.is_empty(),
             "catalog changed with active intent"
         );
+        saved.history.verified(&workspace)?;
         let base = directory(&sl.join("native-state"), "services")?;
         reconcile(&base, &saved.owners)?;
         for key in saved.data_paths.values() {
@@ -182,6 +186,7 @@ impl Runtime {
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
         runtime.saved.owners.clear();
+        runtime.audit_projection()?;
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired {
@@ -734,6 +739,7 @@ impl Runtime {
             self.saved.receipts.len() < 128,
             "operation ledger full, archival required"
         );
+        self.audit_ready()?;
         self.saved.receipts.insert(
             key.into(),
             Receipt {
@@ -781,13 +787,18 @@ impl Runtime {
                 && key.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid audit fields"
         );
+        let row = json!({"at":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision});
+        if let Err(error) = self.saved.history.append(&self.workspace, &row) {
+            self.blocked = true;
+            return Err(error);
+        }
         if action == "restart" {
             self.history.restart(id, ok);
         }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();
         }
-        self.saved.audit.push_back(json!({"at":chrono::Utc::now().to_rfc3339(),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision}));
+        self.saved.audit.push_back(row);
         self.persist("operation_recorded", Some(id))
     }
     pub fn audit(&self) -> &std::collections::VecDeque<V> {
@@ -831,6 +842,7 @@ impl Runtime {
             }
             _ => (),
         }
+        self.audit_ready()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
             "stale generation or unavailable owner"

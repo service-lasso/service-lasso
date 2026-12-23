@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/core/**
+      - rust/audit/**
       - rust/process/**
       - rust/catalog/**
       - rust/state/**
