@@ -71,10 +71,15 @@ pub fn public_route(method: &str, path: &str) -> bool {
     )
 }
 
-pub fn status(initialized: bool, mut auth: Value, os_username: &str) -> Value {
+pub fn authentication(initialized: bool, mut auth: Value) -> Value {
     auth["policy"]["firstRunPending"] = json!(!initialized);
     // This profile has token sessions, not translated local-operator credentials.
     auth["policy"]["localOperatorConfigured"] = json!(false);
+    auth
+}
+
+pub fn status(initialized: bool, auth: Value, os_username: &str) -> Value {
+    let auth = authentication(initialized, auth);
     json!({"setup":{
         "contractVersion":"service-lasso.setup-status.v1",
         "state":if initialized {"not_required"} else {"setup_required"},

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes,createHash} from 'node:crypto';
-import {mkdtemp,mkdir,writeFile,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,readFile,rename} from 'node:fs/promises';
 import {join,isAbsolute,resolve} from 'node:path';
 import {tmpdir,userInfo} from 'node:os';
 import http from 'node:http';
@@ -22,7 +22,15 @@ const parent=await mkdtemp(join(tmpdir(),'sl2300-enrollment-')),root=join(parent
 let child,done,native,clean=true,success=false,brokerIdentity={};
 const admin=randomBytes(32).toString('hex'),observer=randomBytes(32).toString('hex');
 const launch=async()=>{native=fixture(gateway,[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity});return native.ready;};
-const read=async(api,path,token,method='GET',body)=>{const r=await fetch(api+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});if(path==='/api/setup/status')assert.equal(r.headers.get('cache-control'),'no-store');const text=await r.text();for(const secret of [root,admin,observer])assert.ok(!text.includes(secret));const bodyValue=JSON.parse(text);if(path==='/api/setup/status'&&r.status===200)assert.equal(bodyValue.setup.operator.osUsername,userInfo().username);return {status:r.status,body:bodyValue};};
+const read=async(api,path,token,method='GET',body)=>{const r=await fetch(api+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});if(path==='/api/setup/status'||path.startsWith('/api/runtime/security')||path.startsWith('/api/security'))assert.equal(r.headers.get('cache-control'),'no-store');const text=await r.text();for(const secret of [root,admin,observer])assert.ok(!text.includes(secret));const bodyValue=JSON.parse(text);if(path==='/api/setup/status'&&r.status===200)assert.equal(bodyValue.setup.operator.osUsername,userInfo().username);return {status:r.status,body:bodyValue};};
+const security=async(api,initialized)=>{
+ for(const token of [null,admin,observer])for(const path of ['/api/runtime/security?unused=1','/api/security?unused=1']){
+  const result=await read(api,path,token);assert.equal(result.status,200);
+  const value=result.body.security??result.body;
+  assert.equal(value.auth.policy.firstRunPending,!initialized);
+  assert.equal(value.auth.policy.localOperatorConfigured,false);
+ }
+};
 const bounded=async(p,ms)=>{let timer;try{return await Promise.race([p,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('bound')),ms))]);}finally{clearTimeout(timer);}};
 const command=(args,env={PATH:''})=>spawnSync(gateway,args,{env,encoding:'utf8',timeout:10000});
 try{
@@ -42,6 +50,7 @@ try{
  let api=await launch();
  stage='fresh-http-readiness';
  const fresh=await read(api,'/api/setup/status');assert.equal(fresh.status,200);assert.equal(fresh.body.setup.state,'setup_required');assert.equal(fresh.body.setup.vault.ready,false);
+ await security(api,false);
  assert.equal((await read(api,'/api/setup/bootstrap',null,'POST',{})).status,503);
  assert.equal((await read(api,'/api/services/demo/start',admin,'POST',{confirm:true})).status,403);
  assert.equal(await native.close(),true);native=null;
@@ -82,19 +91,30 @@ try{
  assert.ok(JSON.parse(state).documents['broker-enrollment'].metadata.startsWith('broker-runtime-metadata-v1:'));
  api=await launch();
  const initialized=await read(api,'/api/setup/status');assert.equal(initialized.body.setup.vault.ready,true);
+ await security(api,true);
  stage='initialized-trusted-hook';
  if(onInitialized)await onInitialized({api,observer,admin});
  assert.equal((await read(api,'/api/setup/bootstrap',null,'POST',{})).status,409);
  stage='broker-unavailability-and-restart';
  child.kill('SIGTERM');await bounded(done,3000);child=null;
  assert.equal((await read(api,'/api/setup/status')).body.setup.vault.ready,true,'unavailable Broker remains initialized');
+ const held=join(parent,'owned-held-store.json'),beforeDrift=await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8');
+ await rename(c.storePath,held);
+ for(const path of ['/api/runtime/security','/api/security']){
+  const unavailable=await read(api,path);assert.equal(unavailable.status,503);assert.equal(unavailable.body.error,'setup_source_unavailable');
+ }
+ await rename(held,c.storePath);
+ assert.equal(await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8'),beforeDrift);
+ await security(api,true);
+
  await startBroker();
  assert.equal(await native.close(),true);native=null;
  api=await launch();assert.equal((await read(api,'/api/setup/status')).body.setup.setupMode,false,'restart preserves initialization');
+ await security(api,true);
  stage='restart-trusted-hook';
  if(onRestart)await onRestart({api,observer,admin});
  assert.equal(await native.close(),true);native=null;
- success=true;result={suite:'setup-readiness',ok:true,proof:'real private Broker enrollment',passed:['new-only-origin','protected-reference-identity','real-key-initialize','missing-private-probe-denied-without-write','wrong-private-token-denied-without-write','genuine-bound-probe-commits-authority','no-private-material-in-native-enrollment-record','fresh-public-http-without-lifecycle-write','fresh-effect-denial','bootstrap-unavailable','initialized-public-http','unavailable-remains-initialized','restart-preserves-initialization','genuine-private-broker-restart'],qualified:false,hooks:{initialized:Boolean(onInitialized),restart:Boolean(onRestart)},outsideNativeProof:['native-fresh-bootstrap','protected-local-operator-authentication','windows-producer-qualification','packaged-admin-browser']};
+ success=true;result={suite:'setup-readiness',ok:true,proof:'real private Broker enrollment',passed:['new-only-origin','protected-reference-identity','real-key-initialize','missing-private-probe-denied-without-write','wrong-private-token-denied-without-write','genuine-bound-probe-commits-authority','no-private-material-in-native-enrollment-record','fresh-public-http-without-lifecycle-write','fresh-effect-denial','bootstrap-unavailable','initialized-public-http','unavailable-remains-initialized','restart-preserves-initialization','genuine-private-broker-restart','matching-public-security-policy','protected-source-drift-denies-public-policy-without-write'],qualified:false,hooks:{initialized:Boolean(onInitialized),restart:Boolean(onRestart)},outsideNativeProof:['native-fresh-bootstrap','protected-local-operator-authentication','windows-producer-qualification','packaged-admin-browser']};
 }catch{result={suite:'setup-readiness',ok:false,qualified:false,failures:[stage]};}finally{
  if(native&&!await native.close())clean=false;
  if(child){child.kill('SIGTERM');try{await bounded(done,3000);}catch{clean=false;child.kill('SIGKILL');try{await bounded(done,2000);}catch{child.unref();}}}

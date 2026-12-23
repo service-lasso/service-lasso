@@ -50,6 +50,10 @@ must not offer bootstrap. Fresh status may report setup_required, but bootstrap
 must fail closed until actual native provisioning is implemented and proven.
 Do not imply local or remote bootstrap availability while that dependency is
 absent. Unsupported or drifted state returns a fixed safe unavailable error.
+Public runtime/security and security-wrapper reads must project the same
+supervisor-validated first-run policy as setup status in the explicit Broker
+profile. A drifted setup source is unavailable, not an initialized token-only
+fallback. Preserve the ordinary token-only profile and route role decisions.
 Authentication/session behavior remains governed by its own routes.
 Project the nonempty OS account name from the actual OS API, never USER/USERNAME
 or an invented label. Bound and cache that lookup; failure returns unavailable.
