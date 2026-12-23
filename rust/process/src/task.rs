@@ -36,12 +36,32 @@ impl std::fmt::Display for TaskFailure {
     }
 }
 impl std::error::Error for TaskFailure {}
+/// Controller observations, independent of actor polling. Wall time can be absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TaskTiming {
+    pub began_at_ms: Option<u64>,
+    pub finished_at_ms: Option<u64>,
+    pub elapsed_ms: u64,
+}
+fn wall_ms() -> Option<u64> {
+    let value = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    u64::try_from(value)
+        .ok()
+        .filter(|v| *v <= 9_007_199_254_740_991)
+}
 /// Confirmed terminal metadata plus private bounded output. No Debug/Serialize.
 pub struct TerminalOutcome {
     completion: Completion,
-    snapshot: Option<Snapshot>,
+    snapshot: Option<Box<Snapshot>>,
+    timing: TaskTiming,
 }
 impl TerminalOutcome {
+    pub fn timing(&self) -> TaskTiming {
+        self.timing
+    }
     pub fn completion(&self) -> Completion {
         self.completion
     }
@@ -109,7 +129,22 @@ impl OwnedTask {
         thread::Builder::new()
             .name("owned-task-controller".into())
             .spawn(move || {
+                let began = Instant::now();
+                let began_at_ms = wall_ms();
                 let outcome = execute(&custodian, spec, deadline, &worker_cancel);
+                let finished_at_ms = wall_ms();
+                let outcome = outcome.and_then(|mut value| {
+                    let elapsed_ms = u64::try_from(began.elapsed().as_millis())
+                        .ok()
+                        .filter(|v| *v <= 9_007_199_254_740_991)
+                        .ok_or(TaskFailure::WorkerUnavailable)?;
+                    value.timing = TaskTiming {
+                        began_at_ms,
+                        finished_at_ms,
+                        elapsed_ms,
+                    };
+                    Ok(value)
+                });
                 let _ = tx.send(outcome);
             })
             .map_err(|_| TaskFailure::WorkerUnavailable)?;
@@ -156,12 +191,14 @@ fn execute(
         return Ok(TerminalOutcome {
             completion: Completion::Cancelled,
             snapshot: None,
+            timing: TaskTiming::default(),
         });
     }
     if Instant::now() >= deadline {
         return Ok(TerminalOutcome {
             completion: Completion::TimedOut,
             snapshot: None,
+            timing: TaskTiming::default(),
         });
     }
     let mut owner = OwnedService::launch(custodian, &spec, deadline)
@@ -179,7 +216,8 @@ fn execute(
                 .stop_snapshot()
                 .map(|snapshot| TerminalOutcome {
                     completion,
-                    snapshot: Some(snapshot),
+                    snapshot: Some(Box::new(snapshot)),
+                    timing: TaskTiming::default(),
                 })
                 .map_err(|_| TaskFailure::CleanupAmbiguous);
         }
@@ -196,7 +234,8 @@ fn execute(
                 .finish_task()
                 .map(|snapshot| TerminalOutcome {
                     completion: Completion::Exited,
-                    snapshot: Some(snapshot),
+                    snapshot: Some(Box::new(snapshot)),
+                    timing: TaskTiming::default(),
                 })
                 .map_err(|_| TaskFailure::CleanupAmbiguous);
         }

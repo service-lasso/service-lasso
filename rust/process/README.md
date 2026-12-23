@@ -139,3 +139,9 @@ a final nonempty fragment once at confirmed EOF. Each total is bounded to the
 JavaScript safe integer range; overflow or read failure clears completeness.
 Consumers must check completeness, terminal EOF and any combined-sum bound.
 Missing counters and PTY counters remain unavailable. Counters contain no text.
+
+`TerminalOutcome::timing()` returns controller wall-clock observations and a
+monotonic elapsed duration recorded after cleanup, before publication. It excludes
+actor polling and thread scheduling delay, and includes launch/run/cleanup. Wall
+fields can be absent for an invalid host clock; ambiguity errors provide no
+terminal timestamps.

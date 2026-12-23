@@ -125,3 +125,22 @@ fn signal_exit_never_fabricates_a_numeric_exit_code() {
     assert_eq!(out.exit_code(), None);
     assert!(out.output_complete());
 }
+
+#[test]
+fn terminal_timing_is_recorded_before_late_actor_poll() {
+    let began = Instant::now();
+    let mut task =
+        OwnedTask::start(&custodian(), spec("sleep"), Duration::from_millis(200)).unwrap();
+    thread::sleep(Duration::from_millis(1100));
+    let out = terminal(&mut task).unwrap();
+    let timing = out.timing();
+    assert_eq!(out.completion(), Completion::TimedOut);
+    assert!(timing.elapsed_ms >= 150);
+    assert!(u128::from(timing.elapsed_ms) + 250 < began.elapsed().as_millis());
+    assert!(timing.began_at_ms.is_some() && timing.finished_at_ms.is_some());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    assert!(u128::from(timing.finished_at_ms.unwrap()) + 250 < now);
+}
