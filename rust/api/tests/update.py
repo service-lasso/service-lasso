@@ -27,6 +27,7 @@ def main():
     bins = Path(sys.argv[1]).resolve()
     key = Ed25519PrivateKey.generate()
     token = secrets.token_hex(32)
+    reader = secrets.token_hex(32)
     host = "linux-" + platform.machine()
     with tempfile.TemporaryDirectory() as tmp:
         base = Path(tmp)
@@ -64,7 +65,18 @@ def main():
         command = [bins / "lasso-gateway", work, svc.parent,
                    bins / "lasso-process-custodian", bins / "lasso-api", config]
         proc = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            env=dict(PATH="", SERVICE_LASSO_API_TOKEN=token, LASSO_OBSERVER_TOKEN=secrets.token_hex(32)))
+            env=dict(PATH="", SERVICE_LASSO_API_TOKEN=token, LASSO_MCP_READ_TOKEN=reader, LASSO_OBSERVER_TOKEN=secrets.token_hex(32)))
+
+        client = None
+        receipts = []
+
+        def probe(stage):
+            client.stdin.write(json.dumps(stage).encode() + b"\n")
+            client.stdin.flush()
+            check(select.select([client.stdout], [], [], 15)[0])
+            reply = json.loads(client.stdout.readline())
+            check(reply == dict(stage=stage, api=True, mcp=True))
+            receipts.append(stage)
 
         def event(name):
             check(select.select([proc.stdout], [], [], 30)[0])
@@ -85,6 +97,10 @@ def main():
             first = event("ready")
             api = first["api"]
             pid = request("/api/services/demo/start", True)["state"]["runtime"]["pid"]
+            client = subprocess.Popen(["node", Path(__file__).with_name("update-client.mjs")],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            client.stdin.write(json.dumps(dict(api=api, admin=token, read=reader, pid=pid)).encode()+b"\n")
+            probe("baseline")
             bad = offer(2, (bins / "examples" / "unstable").read_bytes())
             event("available")
             versions = root / ".service-lasso" / "native-state" / "versions"
@@ -93,11 +109,15 @@ def main():
             restored = event("rolled_back")
             check(restored["epoch"] >= 3 and restored["pid"] != first["pid"])
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
-            digest = offer(3, binary + b"second-signed-build")
+            probe("trial-refused")
+            candidate = (bins / "examples" / "channel-candidate").read_bytes()
+            check(candidate != binary)
+            digest = offer(3, candidate)
             event("available")
             changed = event("activated")
             check(changed["epoch"] > restored["epoch"])
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
+            probe("activated")
             active = versions / digest
             original = versions / "saved"
             active.rename(original)
@@ -114,17 +134,31 @@ def main():
             original.replace(active)
             recovered = event("recovered")
             check(recovered["epoch"] > changed["epoch"])
+            probe("recovered")
             for expected in ["recovered", "rolled_back"]:
                 os.kill(recovered["pid"], signal.SIGKILL)
                 recovered = event(expected)
+                probe("recovered-again" if expected == "recovered" else "rolled-back")
                 check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(Path(f"/proc/{recovered['pid']}/exe").resolve().name == hashlib.sha256(binary).hexdigest())
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(not request("/api/services/demo/stop", True)["state"]["running"])
+            client.stdin.close()
+            check(client.wait(timeout=10) == 0)
+            check(len(receipts) == 6)
+            print(json.dumps(dict(clientStages=receipts, ok=True)))
             print("PASS trial rollback, activation, changed-byte refusal and repeated-exit rollback with same managed service", pid)
         finally:
             proc.stdin.close()
-            check(proc.wait(timeout=10) == 0)
+            if client is not None and client.poll() is None:
+                client.kill()
+                client.wait(timeout=5)
+            try:
+                check(proc.wait(timeout=10) == 0)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+                raise
 
 
 if __name__ == "__main__":
