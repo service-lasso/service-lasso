@@ -144,6 +144,7 @@ def main():
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:

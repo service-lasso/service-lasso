@@ -53,6 +53,7 @@ jobs:
           binary=rust/core/target/debug/lasso-native
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
           node rust/core/tests/reference.mjs "$binary"
+          node rust/core/tests/readiness.mjs "$binary"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.13'
