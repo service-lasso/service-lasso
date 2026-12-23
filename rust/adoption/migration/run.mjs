@@ -117,6 +117,26 @@ try{
   await writeFile(join(root,'catalog/migration-demo/service.json'),JSON.stringify({id:'migration-demo',name:'Migration demo',description:'Generated isolated fixture',enabled:true,executable:exe('lasso-process-fixture'),args:['capture']}));
   const api=await startApiServer({workspaceRoot:legacy,servicesRoot:join(root,'catalog'),port:0,version:'0.1.0'});
   try{assert.equal((await fetch(api.url+'/api/services')).status,200);}finally{await api.stop();}
+  if(windows){
+    // Elevated runners may give Node-created objects an Administrators owner.
+    // Bind only the fixed generated fixture inventory, before acquiring leases.
+    const owner=spawnSync(join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile','-NonInteractive','-Command',`
+        $ErrorActionPreference='Stop'
+        $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User
+        foreach($name in @('native','legacy','legacy/.service-lasso','legacy/runtime',
+          'legacy/.service-lasso/processes.json','legacy/.service-lasso/runtime-generations.json',
+          'legacy/.service-lasso/runtime-instance.json','legacy/.service-lasso/startup-transaction.json',
+          'legacy/runtime/endpoint-allocation.json')){
+          $item=Get-Item -Force -LiteralPath (Join-Path $env:GENERATED_ROOT $name)
+          if($item.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'unexpected fixture redirection'}
+          $acl=$item.GetAccessControl()
+          $acl.SetOwner($sid)
+          $item.SetAccessControl($acl)
+        }
+      `],{env:{...process.env,GENERATED_ROOT:root},encoding:'utf8',timeout:15000});
+    assert.equal(owner.status,0,owner.stderr);
+  }
   const before=await readers();
   await writeServiceMeta(service,{favorite:false,dependencyGraphPosition:{x:-12,y:640}});
   const prior=await readServiceMetaRevision(service);
