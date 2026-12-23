@@ -1,0 +1,38 @@
+// Custody belongs only to the child returned by spawn, never a persisted PID.
+import {spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
+export async function bounded(promise,ms,fallback){
+  let timer;
+  try{return await Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]);}
+  finally{clearTimeout(timer);}
+}
+export function fixture(command,args,env,{startupMs=20000,shutdownMs=10000,killMs=2000}={}){
+  const child=spawn(command,args,{env,stdio:['pipe','pipe','inherit']});
+  child.stdin.on('error',()=>{});
+  const exited=new Promise(resolve=>{
+    child.once('exit',()=>resolve(null));
+    child.once('error',()=>resolve(null));
+  });
+  const done=new Promise(resolve=>child.once('close',(code,signal)=>resolve({code,signal})));
+  child.on('error',()=>{});
+  const lines=createInterface({input:child.stdout});
+  const first=new Promise(resolve=>lines.once('line',resolve));
+  const ready=(async()=>{
+    const result=await bounded(Promise.race([first,exited]),startupMs,null);
+    if(typeof result!=='string')throw new Error('fixture readiness unavailable');
+    const {api}=JSON.parse(result),url=new URL(api);
+    if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error('fixture must bind loopback');
+    return url.origin;
+  })();
+  return {ready,async close(){
+    child.stdin.end();
+    const result=await bounded(done,shutdownMs,null);
+    if(result){lines.close();return result.code===0&&result.signal===null;}
+    // A forced or unconfirmed shutdown can never authorize workspace removal.
+    child.kill('SIGKILL');
+    const killed=await bounded(done,killMs,null);
+    lines.close();
+    if(!killed){child.stdin.destroy();child.stdout.destroy();child.stderr?.destroy();child.unref();}
+    return false;
+  }};
+}

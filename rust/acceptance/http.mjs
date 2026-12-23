@@ -1,12 +1,10 @@
 // SPEC-2248 H1-H3 / #2263. Actual loopback listeners, generated inputs only.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {once} from 'node:events';
 import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
-import {createInterface} from 'node:readline';
+import {fixture} from './http-fixtures.mjs';
 const bin=process.argv[2];
 assert.ok(bin&&isAbsolute(bin),'ABSOLUTE_BIN_DIR required');
 assert.ok(process.argv.slice(3).every(arg=>arg==='--focused'),'unknown option');
@@ -19,13 +17,9 @@ const outsideNativeProof=['reference-authentication-permissions','public-runtime
 let clean=true,nativeOrigin;
 const check=async(name,fn)=>{try{await fn();passed.push(name);}catch{failures.push(name);}};
 async function launch(command,args,env){
-  const child=spawn(command,args,{env,stdio:['pipe','pipe','inherit']});
-  child.stdin.on('error',()=>{});
-  const done=new Promise(resolve=>{child.once('exit',(code,signal)=>resolve({code,signal}));child.once('error',()=>resolve({code:null,signal:'spawn-error'}));});
-  children.push({child,done});
-  const lines=createInterface({input:child.stdout});
-  const [line]=await once(lines,'line',{signal:AbortSignal.timeout(20000)});
-  return JSON.parse(line).api;
+  const owner=fixture(command,args,env);
+  children.push(owner);
+  return owner.ready;
 }
 async function call(api,path,token=admin,method='GET',body,headers={}){
   const response=await fetch(api+path,{method,headers:{...(token?{'x-service-lasso-admin-token':token}:{}),...(body?{'content-type':'application/json'}:{}),...headers},body,signal:AbortSignal.timeout(10000)});
@@ -64,14 +58,8 @@ try{
   for(const id of ['%','%2F','%5c','%00','%ff'])await check('native-invalid-segment '+id,async()=>assert.equal((await call(native,'/api/dashboard/services/'+id)).status,400));
 }catch{failures.push('fixture-startup-or-execution');}
 finally{
-  for(const {child,done} of children.reverse()){
-    child.stdin.end();
-    let timer;
-    const result=await Promise.race([done,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),10000);})]);clearTimeout(timer);
-    if(!result||result.code!==0||result.signal!==null){
-      clean=false;failures.push('unconfirmed-shutdown');
-      if(!result)child.kill('SIGKILL');
-    }
+  for(const owner of children.reverse()){
+    if(!await owner.close()){clean=false;failures.push('unconfirmed-shutdown');}
   }
   if(clean)await rm(root,{recursive:true,force:true});
   else console.error('Unconfirmed fixture custody retained at '+root);
