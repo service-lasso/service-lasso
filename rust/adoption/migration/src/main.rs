@@ -1,6 +1,7 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
 #[cfg(target_os = "linux")]
 mod echo;
+mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
 use serde_json::{Value, json};
@@ -177,6 +178,10 @@ fn run() -> Result<()> {
     let generation = target.generation()?;
     let pause = args.get(4).map(String::as_str);
     match args[2].as_str() {
+        "startup-plan" | "startup-import" | "startup-disable" | "startup-export" => {
+            startup::execute(&root, &mut target, &args)?;
+            return Ok(());
+        }
         "import" => {
             let mut envelopes = serde_json::Map::new();
             for policy in WORKSPACE_POLICIES {

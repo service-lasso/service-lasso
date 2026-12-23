@@ -59,6 +59,8 @@ jobs:
             export TMPDIR="$GITHUB_WORKSPACE/.tmp/migration-temp-alias"
           fi
           node rust/adoption/migration/run.mjs "$(node -p "require('node:path').resolve(process.env.CARGO_TARGET_DIR, 'debug')")"
-      - name: Rehearse Linux Echo database handover
+      - name: Rehearse Linux startup and Echo database handover
         if: runner.os == 'Linux'
-        run: python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
+        run: |
+          node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
+          python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"

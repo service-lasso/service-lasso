@@ -65,6 +65,18 @@ It exercises a junction and a hard link without requiring symlink privileges.
 The two hosted jobs run independently. Only a successful native job supplies
 execution evidence for that host. Cross-compilation checks compilation alone.
 
+### Startup preference handover (#2287, requires native orchestration #2259)
+
+Run `node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"`
+after the same build. The rehearsal uses the actual Linux private settings
+envelope written by the previous runtime. An initial clean supervisor stop
+establishes a fresh destination without importing a PID. Explicit approval
+is bound to the exact input, generated root and catalog. It is a test
+confirmation, never a substitute for live operator approval. Verify a real
+autostarted process, disable through a native generation-checked write,
+reopen, and resume an interrupted export to a separate reader directory.
+Only this preference is translated. No live handover or general rollback.
+
 ### Echo database rehearsal (#2285)
 
 Run `python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"`
