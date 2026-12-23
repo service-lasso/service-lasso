@@ -19,7 +19,16 @@ pub async fn command(args: &[PathBuf]) -> Result<bool> {
         "explicit absolute new workspace required"
     );
     if mode == "--prepare-broker-workspace" {
-        lasso_state::create_broker_workspace(&args[1])?;
+        lasso_state::create_broker_workspace_with(&args[1], |workspace| {
+            let inbox = lasso_native::runtime::inbox::fresh_inbox_document(workspace)
+                .map_err(|_| lasso_state::Error::Corrupt)?;
+            let metrics = lasso_native::runtime::metrics::fresh_metrics_document(workspace)
+                .map_err(|_| lasso_state::Error::Corrupt)?;
+            Ok(vec![
+                lasso_state::Change::put(lasso_native::runtime::inbox::KEY, inbox),
+                lasso_state::Change::put(lasso_native::runtime::metrics::KEY, metrics),
+            ])
+        })?;
         println!("{}", json!({"prepared":true}));
         return Ok(true);
     }

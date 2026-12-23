@@ -12,6 +12,15 @@ enrolled profile may admit only the fixed protected Broker directory, with the
 native lease held throughout. Refuse redirected, foreign, ambiguous or extra
 state without rewriting it.
 
+The new-root creator may run the closed Core Inbox and metrics factories against
+the same generation-zero, empty-document lease before one atomic first commit.
+Both factories must succeed; commit origin plus both producer documents together,
+or no authority/document is published. Bind the exact initial producer snapshots
+and initial generation in the origin proof; a matching key set is insufficient.
+Fresh/enrollment admission verifies that proof before effects. Reads never
+initialize, promote or backfill a producer. Subsequent initialized producer
+evolution uses its own reviewed schema and epoch fences.
+
 ## S2 · Protected initialization and enrollment
 
 Consume #2306's validated redacted credential/store presence and opaque metadata

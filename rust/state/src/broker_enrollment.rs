@@ -4,7 +4,7 @@ use super::{Credentials, inspect_bound, root_enrollment_commitment, validate};
 use crate::{Change, Error, Result, Workspace, io, json};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{collections::BTreeMap, path::Path};
 
 const KEY: &str = "broker-enrollment";
 const SCHEMA: &str = "service-lasso.generated-broker-workspace.v1";
@@ -15,6 +15,8 @@ struct Enrollment {
     schema: String,
     root: String,
     metadata: Option<String>,
+    #[serde(default)]
+    initial: BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +36,7 @@ pub struct BrokerEnrollmentCandidate {
 impl BrokerEnrollmentCandidate {
     pub fn confirm(self, workspace: &mut Workspace) -> Result<()> {
         let record = record(workspace)?;
+        initial_snapshot(workspace, &record)?;
         let (presence, binding) = inspect_bound(workspace)?;
         if record.metadata.is_some()
             || record.root != self.root
@@ -56,21 +59,93 @@ impl BrokerEnrollmentCandidate {
 
 /// Create a new private root only. Existing directories are never enrolled.
 pub fn create_broker_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
+    create_broker_workspace_with(path, |_| Ok(vec![]))
+}
+
+/// New-root-only first-vector initialization. Trusted Core factories inspect the
+/// same generation-zero lease; no partial producer or origin is committed if
+/// either factory fails. Existing directories can never enter this callback.
+pub fn create_broker_workspace_with(
+    path: impl AsRef<Path>,
+    initialize: impl FnOnce(&Workspace) -> Result<Vec<Change>>,
+) -> Result<Workspace> {
     let mut workspace = crate::create_private_workspace(path)?;
     let root = root_enrollment_commitment(&workspace)?;
+    let mut changes = initialize(&workspace)?;
+    let before = workspace.snapshot()?;
+    if before.generation != 0 || !before.documents.is_empty() {
+        return Err(Error::Corrupt);
+    }
+    inventory(&workspace)?;
+    let (presence, _) = inspect_bound(&workspace)?;
+    if presence.credentials_present || presence.protected_store_present {
+        return Err(Error::Corrupt);
+    }
+    let mut initial = BTreeMap::new();
+    for change in &changes {
+        if !matches!(
+            change.key.as_str(),
+            "operator-inbox-v1" | "service-metrics-v1"
+        ) || initial
+            .insert(
+                change.key.clone(),
+                commitment(change.value.as_ref().ok_or(Error::Corrupt)?)?,
+            )
+            .is_some()
+        {
+            return Err(Error::Corrupt);
+        }
+    }
+    if !initial.is_empty() && initial.len() != 2 {
+        return Err(Error::Corrupt);
+    }
     let record = Enrollment {
         schema: SCHEMA.into(),
         root,
         metadata: None,
+        initial,
     };
-    workspace.commit(
-        0,
-        vec![Change::put(
-            KEY,
-            serde_json::to_value(record).map_err(|_| Error::Corrupt)?,
-        )],
-    )?;
+    changes.push(Change::put(
+        KEY,
+        serde_json::to_value(record).map_err(|_| Error::Corrupt)?,
+    ));
+    workspace.commit(0, changes)?;
     Ok(workspace)
+}
+
+fn commitment(value: &serde_json::Value) -> Result<String> {
+    fn canonical(value: &serde_json::Value) -> Result<serde_json::Value> {
+        match value {
+            serde_json::Value::Object(values) => serde_json::to_value(
+                values
+                    .iter()
+                    .map(|(key, value)| Ok((key.clone(), canonical(value)?)))
+                    .collect::<Result<BTreeMap<_, _>>>()?,
+            )
+            .map_err(|_| Error::Corrupt),
+            serde_json::Value::Array(values) => Ok(serde_json::Value::Array(
+                values.iter().map(canonical).collect::<Result<Vec<_>>>()?,
+            )),
+            _ => Ok(value.clone()),
+        }
+    }
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&canonical(value)?).map_err(|_| Error::Corrupt)?)
+    ))
+}
+fn initial_snapshot(workspace: &Workspace, record: &Enrollment) -> Result<crate::Snapshot> {
+    let snapshot = workspace.snapshot()?;
+    let generation = if record.metadata.is_some() { 2 } else { 1 };
+    if snapshot.generation != generation || snapshot.documents.len() != record.initial.len() + 1 {
+        return Err(Error::Corrupt);
+    }
+    for (key, expected) in &record.initial {
+        if commitment(snapshot.documents.get(key).ok_or(Error::Corrupt)?)? != *expected {
+            return Err(Error::Corrupt);
+        }
+    }
+    Ok(snapshot)
 }
 
 /// Open only an already-generated root, using existing custody files. Validate
@@ -118,7 +193,19 @@ pub fn open_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspa
 fn record(workspace: &Workspace) -> Result<Enrollment> {
     let value = workspace.read(KEY)?.ok_or(Error::Unsupported)?;
     let record: Enrollment = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
-    if record.schema != SCHEMA || record.root != root_enrollment_commitment(workspace)? {
+    if record.schema != SCHEMA
+        || record.root != root_enrollment_commitment(workspace)?
+        || (!record.initial.is_empty()
+            && (record.initial.len() != 2
+                || !record.initial.contains_key("operator-inbox-v1")
+                || !record.initial.contains_key("service-metrics-v1")))
+        || record.initial.values().any(|value| {
+            value.len() != 64
+                || !value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+    {
         return Err(Error::Corrupt);
     }
     Ok(record)
@@ -184,6 +271,9 @@ impl Workspace {
     pub fn broker_setup_state(&self) -> Result<BrokerSetupState> {
         let record = record(self)?;
         inventory(self)?;
+        if record.metadata.is_none() {
+            initial_snapshot(self, &record)?;
+        }
         let (presence, binding) = inspect_bound(self)?;
         match (
             presence.credentials_present,
@@ -201,6 +291,16 @@ impl Workspace {
         }
     }
 
+    /// Proves the exact first producer snapshots before any lifecycle write,
+    /// optionally after the single genuine Broker enrollment commit. A matching
+    /// key set or a leftover marker alone cannot establish pristine history.
+    pub fn broker_initial_snapshot_intact(&self) -> Result<()> {
+        let record = record(self)?;
+        inventory(self)?;
+        initial_snapshot(self, &record)?;
+        Ok(())
+    }
+
     /// Validates that the supervisor's private probe inputs belong to this exact
     /// protected identity. Does not contact a Broker or grant enrollment itself.
     pub fn broker_enrollment_candidate(
@@ -212,11 +312,8 @@ impl Workspace {
         inventory(self)?;
         // Enrollment precedes runtime mutations. It cannot bless an existing
         // service owner, incomplete operation or other native adoption record.
-        let snapshot = self.snapshot()?;
-        if record.metadata.is_some()
-            || snapshot.documents.len() != 1
-            || !snapshot.documents.contains_key(KEY)
-        {
+        let snapshot = initial_snapshot(self, &record)?;
+        if record.metadata.is_some() {
             return Err(Error::Corrupt);
         }
         let (presence, binding) = inspect_bound(self)?;
@@ -357,6 +454,70 @@ mod tests {
         let path = foreign.path.clone();
         drop(foreign);
         assert!(open_generated_broker_workspace(path).is_err());
+    }
+    #[test]
+    fn new_only_factories_commit_one_bound_vector_and_preserve_initialized_evolution() {
+        let root = tempfile::tempdir().unwrap();
+        let mut workspace =
+            create_broker_workspace_with(root.path().join("workspace"), |workspace| {
+                assert_eq!(workspace.generation()?, 0);
+                assert!(workspace.snapshot()?.documents.is_empty());
+                Ok(vec![
+                    Change::put("operator-inbox-v1", json!({"fixture":"empty-inbox"})),
+                    Change::put("service-metrics-v1", json!({"fixture":"pristine-metrics"})),
+                ])
+            })
+            .unwrap();
+        assert_eq!(workspace.generation().unwrap(), 1);
+        assert_eq!(workspace.snapshot().unwrap().documents.len(), 3);
+        assert_eq!(
+            workspace.broker_setup_state().unwrap(),
+            BrokerSetupState::Fresh
+        );
+        workspace.broker_initial_snapshot_intact().unwrap();
+        let (target, token) = install(&workspace);
+        workspace
+            .broker_enrollment_candidate(&target, &token)
+            .unwrap()
+            .confirm(&mut workspace)
+            .unwrap();
+        assert_eq!(workspace.generation().unwrap(), 2);
+        workspace.broker_initial_snapshot_intact().unwrap();
+        workspace
+            .commit(
+                2,
+                vec![Change::put(
+                    "service-metrics-v1",
+                    json!({"fixture":"evolved-metrics"}),
+                )],
+            )
+            .unwrap();
+        assert!(workspace.broker_initial_snapshot_intact().is_err());
+        assert_eq!(
+            workspace.broker_setup_state().unwrap(),
+            BrokerSetupState::Initialized
+        );
+    }
+    #[test]
+    fn failed_or_partial_factory_vectors_never_commit_authority() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("failed");
+        assert!(create_broker_workspace_with(&path, |_| Err(Error::Corrupt)).is_err());
+        let workspace = Workspace::open(&path).unwrap();
+        assert_eq!(workspace.generation().unwrap(), 0);
+        assert!(workspace.snapshot().unwrap().documents.is_empty());
+        drop(workspace);
+        let path = root.path().join("partial");
+        assert!(
+            create_broker_workspace_with(&path, |_| Ok(vec![Change::put(
+                "operator-inbox-v1",
+                json!({"fixture":"only-one"})
+            )]))
+            .is_err()
+        );
+        let workspace = Workspace::open(path).unwrap();
+        assert_eq!(workspace.generation().unwrap(), 0);
+        assert!(workspace.snapshot().unwrap().documents.is_empty());
     }
     #[test]
     fn private_probe_binding_and_explicit_confirmation_are_required() {
