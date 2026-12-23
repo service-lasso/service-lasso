@@ -695,3 +695,50 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
             .exists()
     );
 }
+
+#[test]
+fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let key = "f".repeat(64);
+    let other = "b".repeat(64);
+    let now = "2000-01-01T00:00:00Z";
+    let rows = json!({
+        (key.clone()):{"operation":{"status":"cancelled","outcome":"cancelled","expiresAt":now}},
+        (other.clone()):{"operation":{"status":"unknown_after_crash","outcome":"unknown_after_crash","expiresAt":now}}
+    });
+    rt.commit_operations(rt.revision(), rows).unwrap();
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let orphan = ws.stage_receipts(b"uncommitted").unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.retired_operation(&key));
+    assert_eq!(rt.retire_expired_operations().unwrap(), 1);
+    assert_eq!(rt.retire_expired_operations().unwrap(), 0);
+    assert!(rt.retired_operation(&key));
+    assert!(!rt.retired_operation(&other));
+    assert!(rt.operations().unwrap().unwrap().get(&other).is_some());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let start = serde_json::from_value(
+        json!({"action":"start","serviceId":"db","generation":rt.revision()}),
+    )
+    .unwrap();
+    assert!(rt.execute_once(start, &key).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let index = ws.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
+    let digest = index[0].as_str().unwrap();
+    assert_ne!(orphan, digest);
+    let file = s
+        .root
+        .join(".service-lasso/native-state")
+        .join(format!("receipts-{digest}.json"));
+    drop(ws);
+    fs::write(&file, b"{}").unwrap();
+    assert!(s.open().is_err());
+    fs::remove_file(file).unwrap();
+    assert!(s.open().is_err());
+}

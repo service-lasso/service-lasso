@@ -126,7 +126,15 @@ impl Operations {
         if changed {
             ops.save(rt)?;
         }
+        ops.retire(rt)?;
         Ok(ops)
+    }
+    pub fn retire(&mut self, rt: &mut Runtime) -> Result<()> {
+        if rt.retire_expired_operations()? > 0 {
+            self.records.retain(|k, _| !rt.retired_operation(k));
+            self.plans.clear();
+        }
+        Ok(())
     }
     fn save(&self, rt: &mut Runtime) -> Result<()> {
         ensure!(
@@ -250,6 +258,9 @@ impl Operations {
                 &b["idempotencyKey"]
             ))?)
         );
+        if rt.retired_operation(&key) {
+            return Ok(reject(409, "operation_archived"));
+        }
         let fingerprint = format!(
             "{:x}",
             Sha256::digest(serde_json::to_vec(&(

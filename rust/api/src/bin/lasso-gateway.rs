@@ -483,6 +483,7 @@ fn actor(
 ) -> Result<()> {
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
@@ -494,6 +495,10 @@ fn actor(
         }
         if Instant::now() >= next {
             rt.tick()?;
+            if Instant::now() >= retire_at {
+                operations.retire(&mut rt)?;
+                retire_at = Instant::now() + Duration::from_secs(60);
+            }
             next = Instant::now() + Duration::from_millis(250)
         }
         if !fenced
