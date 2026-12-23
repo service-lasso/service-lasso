@@ -75,6 +75,11 @@ pub struct LeaseRequest {
     pub allowed_refs: Vec<String>,
     pub allowed_namespaces: Vec<String>,
     pub operations: Vec<String>,
+    pub transport_binding: Option<TransportBinding>,
+}
+pub struct TransportBinding {
+    pub kind: String,
+    pub subject: String,
 }
 impl LeaseRequest {
     pub fn arguments(&self) -> Result<Vec<String>, Error> {
@@ -117,6 +122,33 @@ impl LeaseRequest {
             for value in values {
                 args.extend([key.into(), value.clone()]);
             }
+        }
+        if let Some(binding) = &self.transport_binding {
+            let valid = match binding.kind.as_str() {
+                "unix-uid" => {
+                    !binding.subject.is_empty()
+                        && binding.subject.len() <= 20
+                        && binding.subject.bytes().all(|b| b.is_ascii_digit())
+                }
+                "windows-sid" => {
+                    binding.subject.starts_with("S-1-")
+                        && binding.subject.len() <= 184
+                        && binding
+                            .subject
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || b == b'-' || b == b'S')
+                }
+                _ => false,
+            };
+            if !valid {
+                return Err(Error::InvalidConfiguration);
+            }
+            args.extend([
+                "--transport-binding-kind".into(),
+                binding.kind.clone(),
+                "--transport-binding-subject".into(),
+                binding.subject.clone(),
+            ]);
         }
         Ok(args)
     }

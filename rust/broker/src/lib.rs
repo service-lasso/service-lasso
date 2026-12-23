@@ -1,10 +1,12 @@
 //! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
 mod lifecycle;
+pub mod policy;
 use http_body_util::{BodyExt, Full};
 use hyper::{Request, body::Bytes, client::conn::http1, header::HeaderValue};
 use hyper_util::rt::TokioIo;
 pub use lifecycle::{
-    Decision, Identity, LeaseRequest, ResolveRequest, Secret, WritePolicy, WritebackRequest,
+    Decision, Identity, LeaseRequest, ResolveRequest, Secret, TransportBinding, WritePolicy,
+    WritebackRequest,
 };
 use serde::{Deserialize, Serialize};
 use std::{net::Ipv4Addr, time::Duration};
