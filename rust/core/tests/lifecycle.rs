@@ -479,6 +479,53 @@ fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
 }
 
 #[test]
+fn sealed_audit_is_required_before_dispatch_and_reopen() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    for i in 0..33 {
+        rt.record_effect("db", "start", &format!("{i:064x}"), false)
+            .unwrap();
+    }
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    let rows = rt.audit_projection().unwrap();
+    assert_eq!(rows.len(), 33);
+    assert!(
+        rows.iter()
+            .all(|r| r["verified"] == true && r.get("key").is_none())
+    );
+    let state = stack.root.join(".service-lasso/native-state");
+    let path = fs::read_dir(state)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "jsonl"))
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let events = lasso_audit::verify_jsonl(std::str::from_utf8(&bytes).unwrap()).unwrap();
+    assert_eq!(events.len(), 32);
+    assert!(
+        events
+            .iter()
+            .all(|e| e["outcome"] == "failure" && e.get("key").is_none())
+    );
+    fs::write(&path, b"{}\n").unwrap();
+    assert!(rt.audit_projection().is_err());
+    let request = lasso_native::runtime::Request {
+        generation: Some(rt.revision()),
+        action: "start".into(),
+        service_id: Some("db".into()),
+        offline: false,
+    };
+    assert!(rt.dispatch(request).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    assert!(stack.open().is_err());
+    fs::write(&path, &bytes).unwrap();
+    drop(stack.open().unwrap());
+    fs::remove_file(path).unwrap();
+    assert!(stack.open().is_err());
+}
+#[test]
 fn operator_state_shares_lease_and_survives_reopen() {
     let s = Stack::new();
     let mut rt = s.open().unwrap();
@@ -771,49 +818,66 @@ fn configure_requires_explicit_artifact_installation_without_fetching() {
 }
 
 #[test]
-fn sealed_audit_is_required_before_dispatch_and_reopen() {
-    let stack = Stack::new();
-    let mut rt = stack.open().unwrap();
-    for i in 0..33 {
-        rt.record_effect("db", "start", &format!("{i:064x}"), false)
-            .unwrap();
+fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
+    let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    use sha2::{Digest, Sha256};
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
+    put(
+        &s.services,
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "script":{"executable":exe,"args":["worker.py"]},
+        "classpath":{"executable":exe,"args":["-cp","classes"]},
+        "directory":{"executable":exe,"args":["task-first"],"outputs":["data/result"]},
+        "cycle":{"executable":exe,"depend_on":["cycle"]},
+            "wrong":{"executable":"other","args":["task-success"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
+          }}}),
+    );
+    let mut rt = s.open().unwrap();
+    for bad in [
+        "unknown",
+        "cycle",
+        "wrong",
+        "path",
+        "../finish",
+        "script",
+        "classpath",
+    ] {
+        assert!(rt.setup_binding(id, bad).is_err(), "{bad}");
+    }
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let hash = rt.setup_binding(id, "finish").unwrap();
+    assert!(rt.apply_setup(rt.revision(), id, "first", &hash).is_err());
+    assert!(!cwd.exists());
+    let revision = rt.revision();
+    rt.apply_setup(revision, id, "finish", &hash).unwrap();
+    assert!(rt.apply_setup(revision, id, "finish", &hash).is_err());
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    fs::create_dir(cwd.join("data/result")).unwrap();
+    fs::write(cwd.join("task-next"), "script").unwrap();
+    assert!(rt.setup_binding(id, "finish").is_err());
+    fs::remove_file(cwd.join("task-next")).unwrap();
+    for bad in ["exit", "missing", "timeout", "directory"] {
+        let binding = rt.setup_binding(id, bad).unwrap();
+        assert!(
+            rt.apply_setup(rt.revision(), id, bad, &binding).is_err(),
+            "{bad}"
+        );
     }
     drop(rt);
-    let mut rt = stack.open().unwrap();
-    let rows = rt.audit_projection().unwrap();
-    assert_eq!(rows.len(), 33);
-    assert!(
-        rows.iter()
-            .all(|r| r["verified"] == true && r.get("key").is_none())
-    );
-    let state = stack.root.join(".service-lasso/native-state");
-    let path = fs::read_dir(state)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .find(|p| p.extension().is_some_and(|s| s == "jsonl"))
-        .unwrap();
-    let bytes = fs::read(&path).unwrap();
-    let events = lasso_audit::verify_jsonl(std::str::from_utf8(&bytes).unwrap()).unwrap();
-    assert_eq!(events.len(), 32);
-    assert!(
-        events
-            .iter()
-            .all(|e| e["outcome"] == "failure" && e.get("key").is_none())
-    );
-    fs::write(&path, b"{}\n").unwrap();
-    assert!(rt.audit_projection().is_err());
-    let request = lasso_native::runtime::Request {
-        generation: Some(rt.revision()),
-        action: "start".into(),
-        service_id: Some("db".into()),
-        offline: false,
-    };
-    assert!(rt.dispatch(request).is_err());
-    assert!(!rt.running("db"));
-    drop(rt);
-    assert!(stack.open().is_err());
-    fs::write(&path, &bytes).unwrap();
-    drop(stack.open().unwrap());
-    fs::remove_file(path).unwrap();
-    assert!(stack.open().is_err());
+    let mut rt = s.open().unwrap();
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
