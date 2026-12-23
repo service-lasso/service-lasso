@@ -52,8 +52,13 @@ native command owner before process effects. Include it in task identity; a
 missing/recreated workflow ledger cannot reuse old run IDs or project a former
 terminal result. Native command document v2 records the optional cooperative
 epoch; ordinary direct-command v1 documents remain unchanged until that explicit
-binding. Missing/mismatched anchored sources and interrupted cross-ledger binding
-refuse new effects; no implicit recreation, success projection or adoption.
+binding. The native owner also keeps at most 128 closed cooperative task claims
+(epoch/run/task/attempt plus owner/action identity), persisted before each leaf
+effect. Ledger recovery must retain coverage of every native claim; a same-epoch
+partial rollback cannot forget effect identities and reuse task IDs. Capacity
+refuses before effects; no raw payload or process output enters this coverage.
+Missing/mismatched anchored sources, forgotten claims and interrupted cross-ledger
+binding refuse new effects; no implicit recreation, success projection or adoption.
 Rollback restores an actual complete pre-migration snapshot as tracked in #2287;
 never strip epoch/version fields from newer state.
 
