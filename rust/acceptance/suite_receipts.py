@@ -18,10 +18,26 @@ REQUIRED = {
                       "gateway-restart-persists-family-and-occurrence",
                       "real-utc-recurrence-after-restart", "durable-cancellation-denials",
                       "dispatch-definition-revocation", "private-ledger-and-owned-teardown"},
+    "calendar-api": {
+        'authentication-confirmation-capability-denials',
+        'real-operator-effect-replay',
+        'policy-api-restart-preserves-service-identity',
+        'real-quarter-hour-offset-calendar-slot',
+        'declared-schedule-effect-deduplication',
+        'gateway-restart-persists-family-and-occurrence',
+        'real-iana-calendar-recurrence-after-restart',
+        'durable-cancellation-denials',
+        'real-definite-failure-disable-family-reopen',
+        'definite-opted-retry-deadline-survives-reopen-and-overlap-skips',
+        'dispatch-definition-revocation',
+        'credential-rotation-denies-old-calendar-and-admits-new-owner',
+        'private-ledger-and-owned-teardown',
+    },
     "providers": {"not-ready", "unknown-provider", "consumer-argv", "environment-override",
                   "no-provider-daemon", "owned-stop", "no-path"},
 }
 GAPS = {"operations": "remaining", "http": "outsideNativeProof", "scheduled-api": "unsupported",
+        "calendar-api": "unsupported",
         "providers": "requiredRemainingIssues", "clients": "remaining"}
 
 
