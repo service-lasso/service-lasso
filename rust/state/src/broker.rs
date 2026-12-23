@@ -42,7 +42,20 @@ struct Binding {
 }
 
 #[derive(PartialEq, Eq)]
-pub(crate) struct BrokerRuntimeMetadataBinding(pub(crate) [u8; 32]);
+pub(crate) struct BrokerRuntimeMetadataBinding([u8; 32]);
+impl BrokerRuntimeMetadataBinding {
+    // Consumed by the separately owned enrollment module (#2300).
+    // Safe metadata commitment only; never a bearer credential or adoption authority.
+    #[allow(dead_code)]
+    pub(crate) fn enrollment_commitment(&self) -> String {
+        let mut value = String::from("broker-runtime-metadata-v1:");
+        for byte in self.0 {
+            use std::fmt::Write;
+            write!(&mut value, "{byte:02x}").unwrap();
+        }
+        value
+    }
+}
 
 pub(crate) fn inspect(workspace: &Workspace) -> Result<BrokerRuntimePresence> {
     Ok(inspect_bound(workspace)?.0)
@@ -426,6 +439,9 @@ mod tests {
         dir.rename("replacement.json", &dir, "store.json").unwrap();
         let (presence, after) = inspect_bound(&w).unwrap();
         assert!(presence.protected_store_present && before == after);
+        let commitment = before.as_ref().unwrap().enrollment_commitment();
+        assert_eq!(commitment, after.as_ref().unwrap().enrollment_commitment());
+        assert_eq!(commitment.len(), 91);
         let (_foreign, foreign_workspace) = fixture();
         let unrelated = store_payload(&foreign_workspace);
         io::write_new(
