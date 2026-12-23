@@ -17,7 +17,8 @@ otherwise it rejects explicit non-command modes. Do not invent handler IDs.
   receipt to admission; revalidate policy and declaration before dispatch.
   Existing Broker decisions and Core workspace custody remain authoritative.
 - EXEC-2: First native slice accepts an explicitly pinned installed service
-  executable with bounded literal native subcommands, using the setup runner's
+  executable with action-scoped `nativeSubcommandsSha256` and bounded literal
+  native subcommands, using the setup runner's
   existing program/input custody rules. Manifest args/env/cwd/timeout are bounded
   validated data; no client command, inherited PATH execution or interpreter.
   Retain explicit unsupported evidence for commandline/platform/provider and
