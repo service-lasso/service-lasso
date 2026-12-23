@@ -9,3 +9,9 @@ and verify all Hono copies. Keep audit levels, observation, lock integrity
 and production checks intact. Exercise locked install, package boundaries,
 cache behavior, MCP contracts, build and both existing audit scripts.
 Keep the prior evidence immutable. No approval for publication or rollout.
+
+The clean registry 4.3.0 probe failed both existing max-stale protection
+and bounded whitespace processing. Retain the private workspace and rebase
+its two documented defenses on the actual upstream 4.3.0 sources. Record
+original file hashes and license. Add wildcard Vary coverage on fresh and
+serialized policies. Preserve all prior assertions and workspace resolution.
