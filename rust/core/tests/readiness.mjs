@@ -1,0 +1,56 @@
+// Real loopback refusal, typed reference and isolated native supervisor.
+import assert from 'node:assert/strict';
+import {execFileSync,spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {createServer} from 'node:net';
+import {tmpdir} from 'node:os';
+import {dirname,join,resolve} from 'node:path';
+import {createInterface} from 'node:readline';
+import {waitForServiceReadiness} from '../../../dist/runtime/health/waitForReadiness.js';
+
+const binary=resolve(process.argv[2]),bin=dirname(binary);
+const tool=name=>join(bin,name+(process.platform==='win32'?'.exe':''));
+for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
+  const root=await mkdtemp(join(tmpdir(),'native-readiness-'));
+  const workspace=join(root,'private'),catalog=join(root,'services'),serviceRoot=join(catalog,'demo');
+  await mkdir(serviceRoot,{recursive:true});
+  execFileSync(tool('state-fixture'),[workspace,'create']);
+  const peer=createServer();
+  peer.listen(0,'127.0.0.1');
+  await once(peer,'listening');
+  const {port}=peer.address();
+  await new Promise(done=>peer.close(done));
+  const manifest={id:'demo',name:'Test',executable:tool('lasso-process-fixture'),args:['sleep'],
+    ports:{service:port},healthchecks:[{id:'loopback',type:'tcp',host:'127.0.0.1',port,
+      interval:70,start_period:40,retries,required,timeout:100}]};
+  const manifestPath=join(serviceRoot,'service.json');
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  const reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath});
+  assert.equal(reference.attempts,attempts);
+  assert.equal(reference.ready,!required);
+  const child=spawn(binary,['supervise',workspace,catalog,tool('lasso-process-custodian')],
+    {env:{PATH:''},stdio:['pipe','pipe','inherit']});
+  const exit=once(child,'exit'),lines=createInterface({input:child.stdout});
+  const timer=setTimeout(()=>child.kill('SIGKILL'),15000);
+  try {
+    const receive=async()=>JSON.parse((await once(lines,'line',{signal:AbortSignal.timeout(8000)}))[0]);
+    const {generation}=await receive();
+    const started=performance.now();
+    const reply=receive();
+    child.stdin.write(JSON.stringify({action:'start',generation,serviceId:'demo'})+'\n');
+    const result=await reply;
+    assert.equal(result.ok,reference.ready);
+    if(result.ok)assert.equal(result.result.healthy,true);
+    else assert.match(result.error,/required health check failed/);
+    assert.ok(performance.now()-started>=40+(attempts-1)*70);
+  } finally {
+    child.stdin.end();
+    const [code]=await exit;
+    clearTimeout(timer);
+    lines.close();
+    assert.equal(code,0);
+    await rm(root,{recursive:true,force:true});
+  }
+}
+console.log('PASS ordered TCP readiness, optional failure and bounded retry parity');
