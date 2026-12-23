@@ -1,7 +1,7 @@
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdir,
@@ -12,7 +12,7 @@ import {
   readFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, resolve, toNamespacedPath } from "node:path";
 import { createInterface } from "node:readline";
 import { Client } from "./evidence.mjs";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -69,11 +69,14 @@ async function session(run, identity = operator) {
   const exited = once(child, "exit");
   const clients = [];
   try {
-    const [line] = await once(
-      createInterface({ input: child.stdout }),
-      "line",
-      { signal: AbortSignal.timeout(10000) },
-    );
+    const [line] = await Promise.race([
+      once(createInterface({ input: child.stdout }), "line", {
+        signal: AbortSignal.timeout(10000),
+      }),
+      exited.then(() => {
+        throw new Error("gateway exited before readiness");
+      }),
+    ]);
     const url = new URL("/api/mcp", JSON.parse(line).api);
     assert.equal(url.hostname, "127.0.0.1");
     async function connect(token, expected) {
@@ -124,7 +127,11 @@ async function session(run, identity = operator) {
       "stop_service",
       "restart_service",
     ]);
-    const maint = await connect(config, [...inspect, "configure_service"]);
+    const maint = await connect(config, [
+      ...inspect,
+      "configure_service",
+      "install_service",
+    ]);
     const read = await connect(reader);
     await run({ op, maint, read, url });
   } finally {
@@ -138,12 +145,12 @@ async function session(run, identity = operator) {
     }
   }
 }
-async function plan(call, action, ttl = 30) {
+async function plan(call, action, ttl = 30, serviceId = "demo") {
   const data = await call(action, { serviceId, confirmationTtlSeconds: ttl });
   assert.equal(data.status, "preflight");
   assert.equal(data.confirmation.status, "pending");
   assert.equal(data.safety.mutating, false);
-  assert.deepEqual(data.preflight.targets, ["demo"]);
+  assert.deepEqual(data.preflight.targets, [serviceId]);
   const args = {
     execute: true,
     serviceId,
@@ -154,9 +161,75 @@ async function plan(call, action, ttl = 30) {
   privateInputs.push(args.confirmationPhrase, args.idempotencyKey);
   return args;
 }
-let start, first, id;
+// Seed the normal offline receipt layout with a generated, non-running payload.
+// A verified cache hit is required. The fake release must never be fetched.
+async function catalogFixture() {
+  const hash = (data) => createHash("sha256").update(data).digest("hex");
+  const data = "local SDK installation fixture";
+  const sha256 = hash(data);
+  const source = { type: "github-release", repo: "fixture/catalog", tag: "v1" };
+  const platform = {
+    assetName: "test.zip",
+    archiveType: "zip",
+    command: "fixture",
+    sha256,
+  };
+  const selection = {
+    service_id: "pinned",
+    version: "1",
+    host: { platform: process.platform, arch: process.arch },
+    platform_key: "default",
+    repo: source.repo,
+    tag: source.tag,
+    asset_name: platform.assetName,
+    archive_type: "zip",
+    asset_url: null,
+    sha256,
+    checksum_asset: null,
+    command: "fixture",
+    args: [],
+  };
+  const active = toNamespacedPath(
+    join(
+      work,
+      ".service-lasso",
+      "native-state",
+      "services",
+      "artifacts",
+      hash(JSON.stringify(selection)),
+    ),
+  );
+  const payload = join(active, "payload");
+  await mkdir(payload, { recursive: true, mode: 0o700 });
+  await writeFile(join(payload, "fixture"), data);
+  await writeFile(
+    join(active, "receipt.json"),
+    JSON.stringify({
+      selection,
+      sha256,
+      size: data.length,
+      root: payload,
+      command: join(payload, "fixture"),
+      args: [],
+      reused: false,
+      files: { fixture: sha256 },
+    }),
+  );
+  await mkdir(join(catalog, "pinned"), { recursive: true });
+  await writeFile(
+    join(catalog, "pinned", "service.json"),
+    JSON.stringify({
+      id: "pinned",
+      name: "Pinned",
+      version: "1",
+      artifact: { kind: "archive", source, platforms: { default: platform } },
+    }),
+  );
+}
+let start, first, id, install, installed;
 try {
   await mkdir(work, { mode: 0o700 });
+  await catalogFixture();
   await mkdir(join(catalog, serviceId), { recursive: true });
   await writeFile(
     join(catalog, serviceId, "service.json"),
@@ -168,6 +241,29 @@ try {
     }),
   );
   await session(async ({ op, maint, read, url }) => {
+    await maint("install_service", { serviceId }, true);
+    await assert.rejects(op("install_service", { serviceId: "pinned" }), {
+      code: -32602,
+    });
+    await maint(
+      "install_service",
+      { serviceId: "pinned", url: "https://example.invalid" },
+      true,
+    );
+    install = await plan(maint, "install_service", 30, "pinned");
+    assert.equal(
+      (await read("get_service", { serviceId: "pinned" })).service.lifecycle
+        .installed,
+      false,
+    );
+    installed = await maint("install_service", install);
+    assert.equal(installed.status, "succeeded");
+    assert.equal(installed.result.resultingState[0].installed, true);
+    assert.equal(
+      (await read("get_service", { serviceId: "pinned" })).service.lifecycle
+        .installed,
+      true,
+    );
     await read("start_service", { serviceId, execute: true }, true);
     await assert.rejects(maint("start_service", { serviceId }));
     await assert.rejects(op("configure_service", { serviceId }));
@@ -246,7 +342,10 @@ try {
     await op("list_operations", { cursor: "01" }, true);
     await op("list_operations", { limit: 101 }, true);
   });
-  await session(async ({ op, read }) => {
+  await session(async ({ op, read, maint }) => {
+    const retry = await maint("install_service", install);
+    assert.equal(retry.status, "replayed");
+    assert.deepEqual(retry.result, installed.result);
     const replay = await op("start_service", start);
     assert.equal(replay.status, "replayed");
     assert.deepEqual(replay.result, first.result);

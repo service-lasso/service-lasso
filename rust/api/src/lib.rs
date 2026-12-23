@@ -292,7 +292,9 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         "service_lasso_start_service"
         | "service_lasso_stop_service"
         | "service_lasso_restart_service" => role == Role::Lifecycle,
-        "service_lasso_configure_service" => role == Role::Configuration,
+        "service_lasso_install_service" | "service_lasso_configure_service" => {
+            role == Role::Configuration
+        }
         "service_lasso_operation_status"
         | "service_lasso_list_operations"
         | "service_lasso_cancel_operation" => matches!(role, Role::Lifecycle | Role::Configuration),

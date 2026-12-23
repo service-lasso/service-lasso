@@ -149,6 +149,7 @@ impl Operations {
             (Role::Lifecycle, "service_lasso_start_service") => "service_start",
             (Role::Lifecycle, "service_lasso_stop_service") => "service_stop",
             (Role::Lifecycle, "service_lasso_restart_service") => "service_restart",
+            (Role::Configuration, "service_lasso_install_service") => "service_install",
             (Role::Configuration, "service_lasso_configure_service") => "service_configure",
             _ => return Ok(reject_tool("unsupported_tool")),
         };

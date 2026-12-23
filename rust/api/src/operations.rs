@@ -1,6 +1,13 @@
 use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
-use lasso_api::operator::{availability, available, verb};
+use lasso_api::operator::{availability, available};
+fn verb(action: &str) -> Option<&str> {
+    if action == "service_install" {
+        Some("install")
+    } else {
+        lasso_api::operator::verb(action)
+    }
+}
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -193,6 +200,10 @@ impl Operations {
         if b["definitionRevision"] != q.digest || b["expectedRevision"] != q.digest {
             return Ok(reject(409, "revision_conflict"));
         }
+        if action == "install" && (q.role != lasso_api::Role::Configuration || !rt.can_install(id))
+        {
+            return Ok(reject(409, "dependency_blocked"));
+        }
         if action == "configure" && !lasso_api::operator::can_configure(q, id) {
             return Ok(reject(409, "dependency_blocked"));
         }
@@ -332,7 +343,7 @@ impl Operations {
                 action,
                 service_id: Some(id.to_owned()),
                 generation: Some(rt.revision()),
-                offline: true,
+                offline: q.role != lasso_api::Role::Configuration,
             },
             &key,
         );
