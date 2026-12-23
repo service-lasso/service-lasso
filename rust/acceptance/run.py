@@ -118,6 +118,7 @@ def main():
             check("npm", lambda: command("npm", "ci"))
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
+        check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
         check("mcp", mcp)
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
