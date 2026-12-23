@@ -1,3 +1,5 @@
+#[path = "../declarations.rs"]
+mod declarations;
 #[path = "../management.rs"]
 mod management;
 #[path = "../operations.rs"]
@@ -399,6 +401,16 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
+                if (matches!(
+                    params["name"].as_str(),
+                    Some("service_lasso_secret_metadata" | "service_lasso_diagnostics_summary")
+                ) || matches!(
+                    params["uri"].as_str(),
+                    Some("servicelasso://secret-metadata" | "servicelasso://diagnostics")
+                )) && let Some(report) = declarations::project(id, m)
+                {
+                    services.last_mut().unwrap()["declarations"] = report;
+                }
                 if params["name"] == "service_lasso_list_routes"
                     || params["uri"]
                         .as_str()

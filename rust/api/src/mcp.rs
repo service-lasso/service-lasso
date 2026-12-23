@@ -5,19 +5,23 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
-const TOOLS: [&str; 6] = [
+const TOOLS: [&str; 8] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
     "service_lasso_dependency_status",
     "service_lasso_config_drift",
     "service_lasso_list_routes",
+    "service_lasso_secret_metadata",
+    "service_lasso_diagnostics_summary",
 ];
-const RESOURCES: [&str; 4] = [
+const RESOURCES: [&str; 6] = [
     "servicelasso://services",
     "servicelasso://health",
     "servicelasso://dependencies",
     "servicelasso://routes",
+    "servicelasso://secret-metadata",
+    "servicelasso://diagnostics",
 ];
 const TEMPLATES: [&str; 5] = [
     "servicelasso://services/{serviceId}",
@@ -124,7 +128,9 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         } else {
             None
         };
-        if name == TOOLS[5] {
+        if name == TOOLS[6] || name == TOOLS[7] {
+            super::diagnostics::project(q, one, &mut result, name == TOOLS[7])?;
+        } else if name == TOOLS[5] {
             let mut rows = vec![];
             for service in q
                 .services
@@ -193,6 +199,12 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
     }
     if uri == RESOURCES[3] {
         return payload(q, TOOLS[5], &json!({}));
+    }
+    if uri == RESOURCES[4] {
+        return payload(q, TOOLS[6], &json!({}));
+    }
+    if uri == RESOURCES[5] {
+        return payload(q, TOOLS[7], &json!({}));
     }
     let rest = uri
         .strip_prefix("servicelasso://services/")

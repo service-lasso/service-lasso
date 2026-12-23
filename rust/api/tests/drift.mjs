@@ -19,12 +19,17 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import {
   buildMcpConfigDriftPayload,
   buildMcpRoutesPayload,
+  buildMcpSecretMetadataPayload,
+  buildMcpDiagnosticsSummaryPayload,
 } from "../../../dist/runtime/operator/mcp.js";
 import {
   getLifecycleState,
   setLifecycleState,
 } from "../../../dist/runtime/lifecycle/store.js";
-import { createServiceRegistry } from "../../../dist/runtime/manager/DependencyGraph.js";
+import {
+  createServiceRegistry,
+  DependencyGraph,
+} from "../../../dist/runtime/manager/DependencyGraph.js";
 
 const bin = resolve(process.argv[2]);
 const root = await mkdtemp(join(tmpdir(), "native-drift-"));
@@ -43,6 +48,25 @@ const files = [
 const network = {
   id: "network",
   name: "Network",
+  broker: {
+    imports: [
+      { ref: "fixture.credential", required: false },
+      { ref: "other.test" },
+    ],
+    accessPolicy: {
+      grants: [{ namespace: "fixture", operations: ["resolve"] }],
+    },
+    writeback: {
+      allowedOperations: ["rotate"],
+      allowedRefs: ["fixture.credential"],
+    },
+  },
+  env: {
+    TEST: "${fixture.credential}",
+    UNKNOWN: "${missing.test}",
+    LOCAL: "${MY_TOKEN}",
+    PLAIN: secret,
+  },
   ports: { web: 40121, tcp: 40122 },
   endpoints: [
     {
@@ -97,7 +121,14 @@ const discovered = [
   { manifest, serviceRoot: reference },
   { manifest: network, serviceRoot: join(reference, "network") },
 ];
-const context = { discovered, registry: createServiceRegistry(discovered) };
+const registry = createServiceRegistry(discovered);
+const context = {
+  version: "0.1.0",
+  discovered,
+  registry,
+  graph: new DependencyGraph(registry),
+  sharedGlobalEnv: {},
+};
 const name = "service_lasso_config_drift",
   uri = "servicelasso://services/demo/drift";
 const client = new Client({ name: "drift", version: "1.0.0" });
@@ -143,6 +174,39 @@ try {
       requestInit: { headers: { authorization: "Bearer " + reader } },
     }),
   );
+  for (const [name, uri, referenceProject] of [
+    [
+      "service_lasso_secret_metadata",
+      "servicelasso://secret-metadata",
+      buildMcpSecretMetadataPayload,
+    ],
+    [
+      "service_lasso_diagnostics_summary",
+      "servicelasso://diagnostics",
+      buildMcpDiagnosticsSummaryPayload,
+    ],
+  ]) {
+    for (const serviceId of [undefined, "network", "demo"]) {
+      const expected = await referenceProject(context, serviceId);
+      const reply = await client.callTool({
+        name,
+        arguments: serviceId ? { serviceId } : {},
+      });
+      assert.ok(!reply.isError);
+      const compare = (actual) => {
+        assert.ok(!JSON.stringify(actual).includes(secret));
+        assert.deepEqual(
+          { ...actual, generatedAt: expected.generatedAt },
+          expected,
+        );
+      };
+      compare(reply.structuredContent);
+      if (!serviceId)
+        compare(
+          JSON.parse((await client.readResource({ uri })).contents[0].text),
+        );
+    }
+  }
   const routeTool = "service_lasso_list_routes";
   for (const serviceId of [undefined, "network", "demo"]) {
     const routes = JSON.parse(
@@ -277,5 +341,5 @@ try {
   }
 }
 console.log(
-  "PASS native MCP routes, drift tool and resource match reference before and after config, edit and deletion, refuse redirects and wrong roles",
+  "PASS native MCP diagnostics, declaration metadata, routes, drift tool and resource match reference before and after config, edit and deletion, refuse redirects and wrong roles",
 );
