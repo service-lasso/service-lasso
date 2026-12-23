@@ -1,5 +1,8 @@
 """Linux development proof with explicit installed TUI and owned, disposable services."""
 import argparse
+from contextlib import contextmanager
+import shutil
+import sys
 import json
 import os
 from pathlib import Path
@@ -17,6 +20,40 @@ from urllib.request import Request, urlopen
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+@contextmanager
+def evidence_root():
+    root = tempfile.mkdtemp(prefix="lasso-operator-proof-")
+    try:
+        yield root
+    except BaseException:
+        print("Retained failed operator workspace", root, file=sys.stderr)
+        raise
+    else:
+        shutil.rmtree(root)
+
+
+def check_cli(command, response):
+    require(isinstance(response, dict) and "error" not in response and response.get("ok") is not False,
+            "CLI error envelope")
+    if command == ["instance", "status"]:
+        require(response["service"] == "service-lasso" and response["status"] == "ok"
+                and response["api"]["status"] == "up", "instance unavailable")
+    elif command == ["operator", "discovery"]:
+        require(re.fullmatch("[a-f0-9]{64}", response["metadataRevision"])
+                and "detail" in response["supportedJourneys"], "discovery missing")
+    elif command == ["operator", "availability", "demo"]:
+        require(response["serviceId"] == "demo" and response["availability"]["available"] is False
+                and response["mutationBindings"] == [], "observer gained write capability")
+    else:
+        if command == ["operator", "detail", "demo"]:
+            row = response["summary"]
+        else:
+            require(len(response["rows"]) == 1, "unexpected service count")
+            row = response["rows"][0]
+        require(row["serviceId"] == "demo" and row["displayName"] == "Native Demo"
+                and row["running"] == "yes", "demo not running")
 
 
 def main():
@@ -40,9 +77,16 @@ def main():
                                                SERVICE_LASSO_API_TOKEN=admin))
         if command[0] == "new-session":
             require(task.returncode == 0, "terminal launch failed")
+        if command[0] == "kill-server":
+            # A terminal which exited itself already has no session.
+            probe = sp.run(["tmux", "-L", socket, "has-session", "-t", "proof"],
+                           capture_output=True, timeout=6)
+            require(probe.returncode == 1 and (not task.returncode or
+                    "no server running" in task.stderr or "No such file" in task.stderr),
+                    "terminal teardown unconfirmed")
         return safe(task.stdout)
 
-    with tempfile.TemporaryDirectory() as tmp:
+    with evidence_root() as tmp:
         workspace = Path(tmp) / "workspace"
         workspace.mkdir(mode=0o700)
         service = Path(tmp) / "services" / "demo"
@@ -115,7 +159,7 @@ def main():
                     safe(result.stderr)
                     require(result.returncode == 0, f"CLI {command} failed")
                     response = json.loads(safe(result.stdout))
-                    require(response and response.get("ok", True), f"CLI {command} result")
+                    check_cli(command, response)
                     print("CLI PASS", command)
             tm("new-session", "-d", "-x", "160", "-y", "45", "-c", tmp, "-s", "proof",
                "export PATH=; exec " + shlex.quote(str(tui)) + " --api " + shlex.quote(api) +
