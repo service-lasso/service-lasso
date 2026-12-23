@@ -1,6 +1,6 @@
 // External test controller; accepts trusted binaries, never a source workspace.
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
+import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
@@ -20,7 +20,8 @@ assert.ok(['supported','refusal-only'].includes(scenario),'unknown rehearsal sce
 for(const key of Object.keys(process.env)){
   if(key.startsWith('SERVICE_LASSO_') || key.startsWith('LASSO_'))delete process.env[key];
 }
-const root=await mkdtemp(join(tmpdir(),'lasso-migration-'));
+// Expand Windows 8.3 aliases before creation. Never resolve the generated root itself.
+const root=await mkdtemp(join(await realpath(tmpdir()),'lasso-migration-'));
 if(windows){
   const shell=join(process.env.SystemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe');
   const protect=spawnSync(shell,['-NoProfile','-NonInteractive','-Command',`
