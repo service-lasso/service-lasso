@@ -73,3 +73,12 @@ roles/actions, malformed parameters, stale state, expiration and observer
 denials must be exercised through the SDK. Persist no raw credentials,
 phrases or request keys. Expose only the caller's operation status, pagination
 and truthful cancellation result. Add separate scopes for subsequent profiles.
+
+## Automation evidence
+
+Run the SDK journeys together against independent generated workspaces. Collect
+only successful tool names, resource URIs for public test fixtures, and rejected
+tool names. Never count discovery, a denial or a failed effect as a successful
+operation. Emit the evidence only after every assertion and teardown passes.
+Require exact agreement with the public reference inventory for full acceptance.
+Keep the standalone no-Node bundle check independent from the SDK proof.
