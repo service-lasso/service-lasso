@@ -38,3 +38,13 @@ credentials, query strings or fragments, or pass raw URL input to the policy
 worker. Test declared endpoints, legacy ports and aliases, unavailable and
 invalid destinations, collisions and local/remote visibility against the
 reference projector. This does not authorize any proxy configuration write.
+
+## Declaration-only diagnostics
+
+Compare reference secret-reference metadata and diagnostic counts on synthetic
+manifests. Resolve no secret and request no live provider data. Preserve the
+reference distinction between declarations, missing references, unsupported
+selectors, grant assignment, rotation policy and unknown live auth state.
+Project only validated identifier metadata and fixed explanations. Refuse
+unsafe free-form declarations rather than returning manifest values. Confirm
+scoped tool and aggregate resource responses through the unchanged client.
