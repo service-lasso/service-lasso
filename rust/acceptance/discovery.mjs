@@ -9,6 +9,7 @@ const bin=process.argv[2];
 assert.ok(bin&&isAbsolute(bin),'ABSOLUTE_BIN_DIR required');
 const root=await mkdtemp(join(tmpdir(),'lasso-discovery-'));
 const token=()=>randomBytes(32).toString('hex'),admin=token(),observer=token();
+const scoped=Object.fromEntries(['READ','AUDIT','LOG','LIFECYCLE','CONFIG','RUNTIME','UPDATE'].map(name=>['LASSO_MCP_'+name+'_TOKEN',token()]));
 const owners=[],passed=[],failures=[];
 let clean=true,native;
 const check=async(name,fn)=>{try{await fn();passed.push(name);}catch{failures.push(name);}};
@@ -27,7 +28,7 @@ try{
     await writeFile(join(catalog,id,'service.json'),JSON.stringify({id,name:id,description:'Disposable public discovery fixture',role:id.startsWith('@')?'provider':'service',enabled:id==='demo',executable:join(bin,'lasso-process-fixture'),args:['sleep']}));
   }
   const env={...Object.fromEntries(['SystemRoot','WINDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:'',HOME:join(root,'home'),USERPROFILE:join(root,'home'),SERVICE_LASSO_WORKSPACE_ROOT:join(root,'reference')};
-  native=await launch(join(bin,'lasso-gateway'),[join(root,'native'),catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{...env,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
+  native=await launch(join(bin,'lasso-gateway'),[join(root,'native'),catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{...env,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,...scoped});
   const reference=await launch(process.execPath,[join(import.meta.dirname,'http-reference.mjs'),join(root,'reference'),catalog],{...env,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin});
   await check('capability-contract-and-public-catalog',async()=>{
     const [a,b]=await Promise.all([request(native,'/api/runtime/capabilities?unused=1'),request(reference,'/api/runtime/capabilities',admin)]);
@@ -47,6 +48,22 @@ try{
     assert.equal(a.body.auth.policy.trustProxyHeaders,false);
     assert.deepEqual(a.body.auth.policy.identityProviders,[]);
     if(identity===observer)assert.deepEqual(a.body.auth.actor.permissions,['workspace:read']);
+  });
+  for(const [name,identity] of Object.entries(scoped))await check('MCP-only identity '+name,async()=>{
+    for(const path of ['/api/runtime/security','/api/security']){
+      for(const headers of [{},{authorization:'Bearer '+identity}]){
+        const result=await request(native,path,Object.keys(headers).length?null:identity,'GET',headers);
+        assert.equal(result.status,200);const status=result.body.security??result.body;
+        assert.equal(status.auth.actor.authenticated,false);assert.deepEqual(status.auth.actor.permissions,[]);
+      }
+    }
+    assert.equal((await request(native,'/api/services',identity)).status,401);
+    assert.equal((await request(native,'/api/services/demo/start',null,'POST',{authorization:'Bearer '+identity})).status,401);
+  });
+  await check('ambiguous-identity-before-public-projection',async()=>{
+    for(const path of ['/api/runtime/security','/api/security','/api/runtime/capabilities']){
+      assert.equal((await request(native,path,admin,'GET',{authorization:'Bearer '+observer})).status,401);
+    }
   });
   await check('reference-admin-auth-wrapper',async()=>{
     const a=await request(native,'/api/runtime/security',admin),b=await request(reference,'/api/runtime/security',admin);
