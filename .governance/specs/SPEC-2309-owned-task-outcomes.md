@@ -51,3 +51,12 @@ Count logical source records independently of nonempty lines: each LF terminates
 one record, including blank LF/CRLF records, plus a nonempty final fragment at EOF.
 Keep checked per-stream record totals so combinedEntries never infers from tails
 or sums the differently defined nonempty-line counts.
+
+## Controller timing
+
+Record worker-begin and confirmed-finish wall epoch milliseconds plus monotonic
+elapsed milliseconds in the controller, before publishing the terminal outcome.
+Exclude actor polling delay and worker scheduling delay; include native launch,
+execution and cleanup. Wall fields remain unavailable if the host clock is outside
+its valid range. Ambiguity errors never manufacture terminal timestamps. Keep
+prior immutable consumer heads available; this is a separate additive follow-on.
