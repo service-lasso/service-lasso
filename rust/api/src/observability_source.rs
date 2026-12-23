@@ -11,7 +11,7 @@ use std::{
 use url::Url;
 
 static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)password|id_token|access_token|refresh_token|client_secret|session_cookie|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
+    Regex::new(r"(?i)password|token|secret|credential|private[_-]?key|authorization|bearer\s|gh[pousr]_[A-Za-z0-9_]{30,}").unwrap()
 });
 static CAMEL: LazyLock<Regex> = LazyLock::new(|| Regex::new("([a-z0-9])([A-Z])").unwrap());
 static SEP: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^A-Za-z0-9]+").unwrap());
@@ -67,7 +67,11 @@ fn append(endpoints: &mut Vec<V>, seen: &mut BTreeSet<String>, row: V) -> Option
     Some(())
 }
 pub fn network(id: &str, manifest: &V) -> Option<V> {
-    text(id)?;
+    // This exact catalog identity is public; the exception never applies to
+    // labels, port names, URL inputs or other free-form fields.
+    if id != "@secretsbroker" {
+        text(id)?;
+    }
     let ports = manifest
         .get("ports")
         .map(V::as_object)
@@ -337,6 +341,12 @@ mod tests {
             assert!(network("demo", &json!({"endpoints":[entry]})).is_none());
         }
         assert!(network("demo", &json!({"ports":{"/tmp/private-port-canary":8080}})).is_none());
+        for marker in ["token=canary", "secret:canary", "credential:canary"] {
+            assert!(network("demo",&json!({"endpoints":[{"id":"endpoint","label":marker,"kind":"network","port":{"default":8080}}]})).is_none());
+            assert!(network("demo", &json!({"portmapping":{(marker):8080}})).is_none());
+        }
+        assert!(network("@secretsbroker", &json!({})).is_some());
+        assert!(network("@secretsbroker",&json!({"endpoints":[{"id":"endpoint","label":"credential:canary","kind":"network","port":{"default":8080}}]})).is_none());
     }
     #[test]
     fn oversized_network_is_a_classified_unavailable_source() {
