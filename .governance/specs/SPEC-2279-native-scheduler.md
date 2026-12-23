@@ -100,7 +100,12 @@ fixture helper without changing default readiness/custody semantics; restart
 faults use only the current owned gateway's live worker event, never persisted
 PIDs. Keep preparation/startup/forced-close refusal evidence and all original
 positive assertions. Integrate the calendar suite into default native
-acceptance and Linux/Windows gateway CI with the existing state-bin build.
+acceptance and Linux/Windows gateway CI with the existing state-bin build. The
+process-local receipt validator must recognize all thirteen required calendar
+cases and require an explicit unsupported disposition. Actual partial receipts
+remain unqualified with counted blockers; missing cases/dispositions or malformed
+receipts fail closed, never become invalid merely because the suite was omitted
+from the registry. Bind a regression to the actual generated calendar receipt.
 
 ## PROOF-1 · Automated native evidence
 
