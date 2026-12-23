@@ -2,6 +2,7 @@
 
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
+- #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
@@ -2124,4 +2125,4 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
-- #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
+Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
