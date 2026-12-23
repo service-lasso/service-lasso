@@ -2147,3 +2147,5 @@ Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and intera
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
+
+#2355 · SPEC-2316 D1-D4 · Bounded instance/network and explicit unavailable producer baseline; parent #2316 retains producer/global registry/general resolution gaps.
