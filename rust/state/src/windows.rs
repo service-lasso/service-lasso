@@ -307,6 +307,9 @@ pub(crate) fn unprotect(encoded: &str) -> Result<Vec<u8>> {
             return Err(Error::Corrupt);
         }
         let _allocation = Local(output.pbData.cast());
+        if output.cbData == 0 || output.pbData.is_null() {
+            return Err(Error::Corrupt);
+        }
         let bytes = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
         let result = if bytes.is_empty() || bytes.len() > crate::MAX_BYTES {
             Err(Error::Oversized)
@@ -386,5 +389,17 @@ pub(crate) fn protect_fixture(bytes: &[u8]) -> String {
             0
         );
         String::from_utf16(&encoded[..len as usize].split(|c| *c == 0).next().unwrap()).unwrap()
+    }
+}
+
+#[cfg(test)]
+mod broker_envelope_tests {
+    #[test]
+    fn empty_dpapi_plaintext_is_refused() {
+        let ciphertext = super::protect_fixture(&[]);
+        assert!(matches!(
+            super::unprotect(&ciphertext),
+            Err(crate::Error::Corrupt)
+        ));
     }
 }
