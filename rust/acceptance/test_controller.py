@@ -23,6 +23,13 @@ class Coverage(unittest.TestCase):
 
 
 class Disposition(unittest.TestCase):
+    def test_exact_requires_a_named_passing_case(self):
+        for output in ["running 0 tests", "test other ... ok", "test required ... ignored"]:
+            with patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)):
+                with self.assertRaises(RuntimeError):
+                    run.exact_case("core", "lifecycle", "required")
+
+
     def test_unconfirmed_shutdown_preserves_workspace(self):
         for timeout in (True, False):
             with self.subTest(timeout=timeout), tempfile.TemporaryDirectory() as root:

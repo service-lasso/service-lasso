@@ -23,6 +23,17 @@ def command(*args, **kwargs):
     subprocess.run(args, cwd=ROOT, check=True, timeout=900, stdout=sys.stderr, **kwargs)
 
 
+def exact_case(crate, suite, name):
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
+         "--test", suite, name, "--", "--exact", "--format", "pretty", "--color", "never"],
+        cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)), check=True,
+        timeout=900, text=True, stdout=subprocess.PIPE)
+    if result.stdout.splitlines().count(f"test {name} ... ok") != 1:
+        raise RuntimeError("required test receipt missing")
+    return {"suite": suite, "test": name}
+
+
 def build(crate, *targets):
     command("cargo", "build", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
@@ -125,14 +136,10 @@ def main():
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
-        check("receipt-retention", lambda: command(
-            "cargo", "test", "--locked", "--manifest-path", "rust/core/Cargo.toml",
-            "--test", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history",
-            "--", "--exact", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
-        check("retired-replay", lambda: command(
-            "cargo", "test", "--locked", "--manifest-path", "rust/api/Cargo.toml",
-            "--test", "gateway", "native_gateway_ownership_authorization_and_replay",
-            "--", "--exact", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("receipt-retention", lambda: exact_case(
+            "core", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history"))
+        check("retired-replay", lambda: exact_case(
+            "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
