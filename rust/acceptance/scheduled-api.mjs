@@ -1,6 +1,6 @@
 // Black-box proof with packaged Rust binaries and generated disposable inputs.
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {mkdir,mkdtemp,writeFile,rm,readFile} from 'node:fs/promises';
@@ -16,7 +16,12 @@ const key=()=>randomBytes(32).toString('hex');
 let admin=key();const observer=key(),sentinel=key();
 const root=await mkdtemp(join(tmpdir(),'lasso-2251-'));
 const workspace=join(root,'workspace'),catalog=join(root,'services'),manifestPath=join(catalog,'demo','service.json');
-await mkdir(workspace,{mode:0o700});await mkdir(join(catalog,'demo'),{recursive:true});
+const nativeEnv={...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),PATH:''};
+// Windows mode bits do not establish the private ACL required by state custody.
+// Use the existing native, exclusive creation primitive on every host.
+const prepared=spawnSync(tool('state-fixture'),[workspace,'create'],{env:nativeEnv,encoding:'utf8'});
+assert.equal(prepared.status,0,'native private workspace creation failed');
+await mkdir(join(catalog,'demo'),{recursive:true});
 const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
 const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
 const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),args:['health',`127.0.0.1:${port}`],ports:{health:port},
@@ -28,16 +33,22 @@ const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),a
       schedules:{minute:{cron:'* * * * *',timezone:'UTC',parameters:{}},invalid:{cron:'15 2 * * *'},disabled:{cron:'* * * * *',enabled:false}}}}};
 await writeFile(manifestPath,JSON.stringify(manifest));
 let gateway,api,events=[],closed=true;const passed=[];
+function diagnostic(){
+  const text=gateway?.diagnostic??'';
+  return ['state owner or write permissions are untrusted','explicit absolute paths required',
+    'legacy state requires migration','another workflow owner holds the ledger',
+    'private synthetic credential required','unexpected worker identity'].find(code=>text.includes(code))??'unclassified_native_failure';
+}
 async function launch(){
   events=[];gateway=spawn(tool('lasso-gateway'),[workspace,catalog,tool('lasso-process-custodian'),tool('lasso-api')],
-    {env:{...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer},stdio:['pipe','pipe','pipe']});
-  gateway.done=once(gateway,'exit');gateway.stderr.on('data',()=>{});closed=false;
+    {env:{...nativeEnv,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer},stdio:['pipe','pipe','pipe']});
+  gateway.done=once(gateway,'exit');gateway.diagnostic='';gateway.stderr.on('data',b=>{gateway.diagnostic=(gateway.diagnostic+b.toString()).slice(0,8192);});closed=false;
   const lines=createInterface({input:gateway.stdout});lines.on('line',line=>{try{events.push(JSON.parse(line));}catch{}});
-  await until(()=>events.find(e=>e.event==='ready'),10000);api=events.find(e=>e.event==='ready').api;
+  await until(()=>{if(gateway.exitCode!==null)throw Error('gateway startup failed: '+diagnostic());return events.find(e=>e.event==='ready');},15000);api=events.find(e=>e.event==='ready').api;
 }
 async function close(){
   if(closed)return;gateway.stdin.end();const [code]=await Promise.race([gateway.done,delay(12000,undefined,{ref:false}).then(()=>{throw Error('gateway shutdown timeout');})]);
-  assert.equal(code,0);closed=true;
+  assert.equal(code,0,'gateway shutdown failed: '+diagnostic());closed=true;
 }
 async function until(fn,ms=10000){const end=Date.now()+ms;while(Date.now()<end){const v=await fn();if(v)return v;await delay(50);}throw Error('condition timeout');}
 async function request(path,{body,token=admin,status=200,idempotency}={}){

@@ -130,7 +130,8 @@ recovery across gateway restarts. Every dispatch checks the current declaration,
 private authenticated owner binding and existing native lifecycle policy.
 
 `node rust/acceptance/scheduled-api.mjs /absolute/path/to/binaries` provisions
-isolated generated fixtures and synthetic identities, runs binaries with an empty
+isolated generated fixtures and synthetic identities, uses the existing
+`state-fixture` binary for private workspace creation on both hosts, runs binaries with an empty
 PATH, and emits a JSON result. It observes real UTC recurrence, real service
 health/PIDs, policy-worker replacement without service replacement, full gateway
 reopen, cancellation, replay, definition revocation and denials. Allow roughly

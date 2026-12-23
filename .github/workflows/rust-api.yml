@@ -37,6 +37,7 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt --manifest-path rust/api/Cargo.toml --check
+      - run: cargo build --locked --manifest-path rust/state/Cargo.toml --bins
       - run: cargo build --locked --manifest-path rust/process/Cargo.toml --bins
       - run: cargo clippy --manifest-path rust/api/Cargo.toml --locked --all-targets -- -D warnings
       - name: Build disposable signed-update recovery worker

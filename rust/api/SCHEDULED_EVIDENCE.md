@@ -7,6 +7,7 @@ and retains the failed observation that drove the custody-path correction.
 Run from a clean checkout with one absolute Cargo target directory:
 
 ```
+cargo build --locked --manifest-path rust/state/Cargo.toml --bins
 cargo build --locked --manifest-path rust/process/Cargo.toml --bins
 cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
 node rust/acceptance/scheduled-api.mjs /absolute/target/debug
@@ -44,3 +45,11 @@ unknown permission requirements, general cron/timezones, automatic discovered
 schedule adoption, synchronous reference run result parity, live migration,
 release qualification or default switch is claimed. Broader parity remains
 tracked by parent #2202 and #2207.
+
+The first hosted Windows proof failed during initial startup after all native Rust
+tests passed. Its Node-created directory did not establish Windows owner-only
+ACLs; mode bits only suffice on Unix. The controller now uses the existing native
+`state-fixture ROOT create` exclusive private-workspace primitive on both hosts.
+The workspace ownership gate remains unchanged. Startup/shutdown diagnostics now
+report only bounded known error classes and never raw stderr or synthetic secrets.
+Hosted rerun binds this correction to its exact candidate.
