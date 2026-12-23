@@ -1,6 +1,6 @@
 # SPEC-2270 · Dedicated native configuration editor
 
-Active · Development · #2270 under #2248 · SPEC-2202 R5
+Active · Development · bounded #2352 under #2270 / #2248 · SPEC-2202 R5
 
 ## C1 · Explicit catalog authority
 
