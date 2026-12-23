@@ -11,6 +11,17 @@ from unittest.mock import patch
 import run
 
 
+class Coverage(unittest.TestCase):
+    def test_only_successful_calls_count(self):
+        ref = {"tools": {"a": "hash", "b": "hash"}, "resources": ["r"], "templates": ["t"]}
+        receipt = {"ok": True, "evidence": {"tools": ["a"], "denied": ["b"], "resources": ["r"]}}
+        self.assertEqual(run.missing(ref, {"mcp": receipt}),
+                         {"tools": ["b"], "resources": [], "templates": ["t"]})
+        receipt["ok"] = False
+        self.assertEqual(run.missing(ref, {"mcp": receipt}), run.missing(ref, {}))
+        self.assertEqual(run.missing(ref, {})["tools"], ["a", "b"])
+
+
 class Disposition(unittest.TestCase):
     def test_unconfirmed_shutdown_preserves_workspace(self):
         for timeout in (True, False):
