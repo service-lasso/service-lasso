@@ -16,7 +16,10 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { buildMcpConfigDriftPayload } from "../../../dist/runtime/operator/mcp.js";
+import {
+  buildMcpConfigDriftPayload,
+  buildMcpRoutesPayload,
+} from "../../../dist/runtime/operator/mcp.js";
 import {
   getLifecycleState,
   setLifecycleState,
@@ -37,6 +40,51 @@ const files = [
   { path: "runtime/z.ini", content: secret },
   { path: "runtime/a.ini", content: "test" },
 ];
+const network = {
+  id: "network",
+  name: "Network",
+  ports: { web: 40121, tcp: 40122 },
+  endpoints: [
+    {
+      id: "web",
+      kind: "network",
+      protocol: "https",
+      exposure: "lan",
+      port: { default: 443 },
+    },
+    { id: "negotiated", kind: "network", port: { strategy: "automatic" } },
+    { id: "unavailable", kind: "network" },
+    {
+      id: "localApi",
+      kind: "network",
+      protocol: "http",
+      port: { default: 8023 },
+    },
+    {
+      id: "nonHttp",
+      kind: "network",
+      exposure: "public",
+      port: { default: 8102 },
+    },
+    { id: "pipe", kind: "ipc" },
+  ],
+  portmapping: { webAlias: "${WEB_PORT}", customPort: "8811" },
+  urls: [
+    {
+      label: "web",
+      url:
+        "https://user:" +
+        secret +
+        "@example.invalid:43150/admin/api?q=" +
+        secret +
+        "#" +
+        secret,
+    },
+    { label: "web", url: "https://example.invalid/?access_token=" + secret },
+    { label: "not a URL", url: "invalid" },
+  ],
+  executable: join(bin, "lasso-process-fixture"),
+};
 const manifest = {
   id: "demo",
   name: "Demo",
@@ -45,7 +93,10 @@ const manifest = {
   install: { files: [{ path: "install.ini", content: secret }] },
   config: { files },
 };
-const discovered = [{ manifest, serviceRoot: reference }];
+const discovered = [
+  { manifest, serviceRoot: reference },
+  { manifest: network, serviceRoot: join(reference, "network") },
+];
 const context = { discovered, registry: createServiceRegistry(discovered) };
 const name = "service_lasso_config_drift",
   uri = "servicelasso://services/demo/drift";
@@ -56,6 +107,11 @@ try {
   await mkdir(join(reference, "runtime"), { recursive: true });
   await mkdir(join(catalog, "demo"), { recursive: true });
   await writeFile(join(catalog, "demo/service.json"), JSON.stringify(manifest));
+  await mkdir(join(catalog, "network"));
+  await writeFile(
+    join(catalog, "network/service.json"),
+    JSON.stringify(network),
+  );
   proc = spawn(
     join(bin, "lasso-gateway"),
     [
@@ -87,6 +143,39 @@ try {
       requestInit: { headers: { authorization: "Bearer " + reader } },
     }),
   );
+  const routeTool = "service_lasso_list_routes";
+  for (const serviceId of [undefined, "network", "demo"]) {
+    const routes = JSON.parse(
+      JSON.stringify(await buildMcpRoutesPayload(context, serviceId)),
+    );
+    const sameRoutes = (response) => {
+      assert.ok(!JSON.stringify(response).includes(secret));
+      assert.deepEqual(
+        { ...response, generatedAt: routes.generatedAt },
+        routes,
+      );
+    };
+    const response = await client.callTool({
+      name: routeTool,
+      arguments: serviceId ? { serviceId } : {},
+    });
+    assert.ok(!response.isError);
+    sameRoutes(response.structuredContent);
+    const uri = serviceId
+      ? "servicelasso://services/" + serviceId + "/routes"
+      : "servicelasso://routes";
+    const read = await client.readResource({ uri });
+    sameRoutes(JSON.parse(read.contents[0].text));
+  }
+  for (const args of [
+    { serviceId: "missing" },
+    { url: "https://example.invalid" },
+  ]) {
+    assert.equal(
+      (await client.callTool({ name: routeTool, arguments: args })).isError,
+      true,
+    );
+  }
   const call = (args) => client.callTool({ name, arguments: args });
   function normalize(payload) {
     for (const value of [
@@ -188,5 +277,5 @@ try {
   }
 }
 console.log(
-  "PASS native MCP drift tool and resource match reference before and after config, edit and deletion, refuse redirects and wrong roles",
+  "PASS native MCP routes, drift tool and resource match reference before and after config, edit and deletion, refuse redirects and wrong roles",
 );

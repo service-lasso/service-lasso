@@ -2,6 +2,8 @@
 mod management;
 #[path = "../operations.rs"]
 mod operations;
+#[path = "../routes.rs"]
+mod routes;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
@@ -397,6 +399,17 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
+                if params["name"] == "service_lasso_list_routes"
+                    || params["uri"]
+                        .as_str()
+                        .is_some_and(|u| u.ends_with("/routes"))
+                {
+                    let row = services.last_mut().unwrap();
+                    if let Some(values) = routes::project(id, row["name"].as_str().unwrap_or(id), m)
+                    {
+                        row["routes"] = values;
+                    }
+                }
                 let requested = match call.body["method"].as_str() {
                     Some("tools/call") if params["name"] == "service_lasso_config_drift" => {
                         params["arguments"]["serviceId"] == id

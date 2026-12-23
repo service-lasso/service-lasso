@@ -5,23 +5,26 @@ use std::sync::LazyLock;
 static CONTRACT: LazyLock<V> = LazyLock::new(|| {
     serde_json::from_str(include_str!("mcp-contracts.json")).expect("checked-in MCP descriptor")
 });
-const TOOLS: [&str; 5] = [
+const TOOLS: [&str; 6] = [
     "service_lasso_list_services",
     "service_lasso_get_service",
     "service_lasso_get_health",
     "service_lasso_dependency_status",
     "service_lasso_config_drift",
+    "service_lasso_list_routes",
 ];
-const RESOURCES: [&str; 3] = [
+const RESOURCES: [&str; 4] = [
     "servicelasso://services",
     "servicelasso://health",
     "servicelasso://dependencies",
+    "servicelasso://routes",
 ];
-const TEMPLATES: [&str; 4] = [
+const TEMPLATES: [&str; 5] = [
     "servicelasso://services/{serviceId}",
     "servicelasso://services/{serviceId}/health",
     "servicelasso://services/{serviceId}/dependencies",
     "servicelasso://services/{serviceId}/drift",
+    "servicelasso://services/{serviceId}/routes",
 ];
 
 fn supported(group: &str, key: &str, names: &[&str]) -> V {
@@ -121,7 +124,25 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         } else {
             None
         };
-        if name == TOOLS[4] {
+        if name == TOOLS[5] {
+            let mut rows = vec![];
+            for service in q
+                .services
+                .iter()
+                .filter(|s| one.is_none_or(|v| v["id"] == s["id"]))
+            {
+                let routes = service.get("routes").ok_or("read_unavailable")?;
+                rows.push(
+                    json!({"serviceId":service["id"],"ports":service["ports"],"routes":routes}),
+                );
+            }
+            result["services"] = V::Array(rows);
+            result["safety"]["omittedSensitiveFields"] = json!([
+                "route URL credentials, query strings, and fragments",
+                "manifest and service paths",
+                "raw generated proxy configuration"
+            ]);
+        } else if name == TOOLS[4] {
             let service = one.ok_or("invalid_request")?;
             let drift = service.get("drift").ok_or("read_unavailable")?;
             result["serviceId"] = service["id"].clone();
@@ -170,6 +191,9 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
     if uri == RESOURCES[2] {
         return payload(q, TOOLS[3], &json!({}));
     }
+    if uri == RESOURCES[3] {
+        return payload(q, TOOLS[5], &json!({}));
+    }
     let rest = uri
         .strip_prefix("servicelasso://services/")
         .ok_or("unsupported_resource")?;
@@ -179,6 +203,8 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
         (id, TOOLS[3])
     } else if let Some(id) = rest.strip_suffix("/drift") {
         (id, TOOLS[4])
+    } else if let Some(id) = rest.strip_suffix("/routes") {
+        (id, TOOLS[5])
     } else {
         (rest, TOOLS[1])
     };

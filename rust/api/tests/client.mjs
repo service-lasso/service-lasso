@@ -39,7 +39,7 @@ try {
   assert.equal(denied.status,401);
   await client.connect(new StreamableHTTPClientTransport(url,{requestInit:{headers:{authorization:'Bearer '+token}}}));
   const {tools}=await client.listTools();
-  assert.equal(tools.length,5);
+  assert.equal(tools.length,6);
   for(const tool of tools){
     const result=await client.callTool({name:tool.name,arguments:/_(get_service|config_drift)$/.test(tool.name)?{serviceId:'demo'}:{}});
     assert.ok(!result.isError,tool.name);
@@ -139,7 +139,7 @@ try {
     }
     for(const hidden of [sentinel,root,bin,admin,observer,token,audit])assert.ok(!JSON.stringify(first).includes(hidden));
   } finally {await auditor.close();}
-  console.log('PASS unchanged MCP SDK, five reads, separate log summary and audit search, pagination, denied access and redaction');
+  console.log('PASS unchanged MCP SDK, six reads, separate log summary and audit search, pagination, denied access and redaction');
 } finally {
   await client.close();
   proc.stdin.end();
