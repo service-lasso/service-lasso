@@ -17,7 +17,9 @@ export async function generate(root,bin,peer,build){
   const workspace=path.join(root,'workspace'),services=path.join(root,'services');
   const privateRoot=path.join(workspace,'.service-lasso'),brokerRoot=path.join(privateRoot,'secretsbroker');
   const home=path.join(root,'home');await mkdir(home,{mode:0o700});
-  for(const key of Object.keys(process.env))if(key.startsWith('SERVICE_LASSO_')||key.startsWith('LASSO_'))delete process.env[key];
+  const infrastructureEnv=Object.fromEntries(['PATH','SystemRoot','TEMP','TMP','TMPDIR','LANG','LC_ALL','TZ'].filter(key=>process.env[key]).map(key=>[key,process.env[key]]));
+  for(const key of Object.keys(process.env))delete process.env[key];
+  Object.assign(process.env,infrastructureEnv);
   for(const key of ['HOME','USERPROFILE','APPDATA','LOCALAPPDATA','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_CACHE_HOME','XDG_STATE_HOME'])process.env[key]=home;
   process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH=path.join(root,'instances.json');
   process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=path.join(root,'ports.json');
