@@ -35,7 +35,7 @@ All generated reference owners stop before native inspection. The controller
 redirects host registries, HOME and XDG into its private root before importing
 reference modules. It tightens only generated file/directory permissions after
 writers stop. Rust takes an actual native OS lease, checks fixed inventory,
-private file ownership, no-follow/hardlink safety, known schema presence and exact
+private file ownership, no-follow/hardlink safety, known schema presence, complete mandatory member inventory and exact
 original hashes, and returns counts only. Negative trials cover changed,
 foreign-readable and redirected inputs, real legacy lock contention, native lease
 contention and abrupt-owner reopen. The ordinary gateway must refuse this
@@ -48,8 +48,10 @@ protected legacy adoption, authorization/revocation translation, receipt/replay
 translation, protected restore/interruption recovery and Windows execution are
 unproved. #2300 admits newly created supervised roots; it does not itself authorize
 these existing reference records. No raw protected document is placed in native
-journal state or evidence. Reports contain only public binary hashes, counts and
-closed check names.
+journal state or evidence. Reports contain only public binary/selected reference-module hashes, Node version,
+counts and closed check names. Every required member omission is independently
+refused; the map must equal the complete supported file inventory, including
+effects, confirmations, action/recovery history and receipts.
 
 Successful focused roots and owned sockets are removed; failed/full-unqualified
 roots are retained privately and their local path is printed for the owner.

@@ -19,7 +19,7 @@ const build=path.resolve(process.env.LASSO_REFERENCE_BUILD_ROOT??'dist');
 const root=await mkdtemp(path.join(os.tmpdir(),'lasso-protected-'));
 const companion=path.join(bin,'lasso-protected-handover-rehearsal');
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const report={schemaVersion:'service-lasso.protected-handover-evidence.v1',host:process.platform,arch:process.arch,focused,qualification:false,checks:[],binaries:{},remainingGroups:['native protected reference workspace adoption/enrollment','native local auth and revocation translation','native active/completed receipt and replay translation','protected restoration and interrupted restore recovery','Windows protected handover execution']};
+const report={schemaVersion:'service-lasso.protected-handover-evidence.v1',host:process.platform,arch:process.arch,focused,qualification:false,checks:[],binaries:{},referenceModules:{},remainingGroups:['native protected reference workspace adoption/enrollment','native local auth and revocation translation','native active/completed receipt and replay translation','protected restoration and interrupted restore recovery','Windows protected handover execution']};
 let generated,success=false;
 async function bounded(promise,milliseconds,message){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),milliseconds);})]);}finally{clearTimeout(timer);}}
 function native(command='preflight',status=0){
@@ -42,6 +42,9 @@ async function files(relative){
 try{
   for(const name of ['lasso-protected-handover-rehearsal','lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture'])report.binaries[name]=digest(await readFile(path.join(bin,name)));
   report.binaries.referenceBroker=digest(await readFile(peer));
+  report.referenceNode={version:process.version,sha256:digest(await readFile(process.execPath))};
+  for(const module of ['runtime/security/private-json.js','runtime/broker/runtime.js','runtime/broker/ipc-transport.js','runtime/auth/local-auth-store.js','runtime/operator/mcp-operations.js','runtime/operator/mcp-guarded-actions.js','runtime/recovery/history.js','server/index.js'])report.referenceModules[module]=digest(await readFile(path.join(build,module)));
+
   // This digest is the binary extracted from the separately verified exact release archive.
   assert.equal(report.binaries.referenceBroker,'555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a');
   await writeFile(path.join(root,'REHEARSAL'),'protected-generated-only-v1\n',{mode:0o600,flag:'wx'});
@@ -56,11 +59,17 @@ try{
   }
   await writeFile(path.join(root,'INVENTORY.json'),JSON.stringify({version:1,members}),{mode:0o600,flag:'wx'});
   report.preflight=native();report.checks.push('closed protected schemas and original byte hashes, read-only native preflight');
+  const inventory=path.join(root,'INVENTORY.json'),inventoryBytes=await readFile(inventory);
+  try{
+    for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
+  }finally{await writeFile(inventory,inventoryBytes);}
+  native();report.checks.push('every required protected member omission refuses, including effects and both receipt/history families');
+
   const holder=spawn(companion,[root,'hold'],{env:{PATH:''},stdio:['ignore','pipe','ignore']});
   const heldExit=once(holder,'exit'),lines=createInterface({input:holder.stdout});
   try{
     assert.equal((await once(lines,'line',{signal:AbortSignal.timeout(10000)}))[0],'HELD');
-    const denied=native('preflight',1);assert.match(denied.stderr,/workspace lease is already held/);
+    const denied=native('preflight',1);assert.match(denied.stderr,/native lease held/);
   }finally{holder.kill('SIGKILL');try{const [,signal]=await bounded(heldExit,6000,'native lease holder teardown unconfirmed');assert.equal(signal,'SIGKILL');}finally{lines.close();}}
   native();report.checks.push('native OS lease contention and reopen after abrupt owner death');
   const lockModule=pathToFileURL(path.join(build,'runtime/security/cross-process-file-lock.js')).href;
@@ -84,6 +93,8 @@ try{
   for(const member of selected)assert.equal(digest(await readFile(path.join(root,member))),members[member]);
   assert.equal(await readFile(path.join(generated.serviceRoot,'data/effects'),'utf8'),'x');
   report.checks.push('all selected protected originals and once-only effect remain unchanged');
+  for(const [module,expected] of Object.entries(report.referenceModules))assert.equal(digest(await readFile(path.join(build,module))),expected,'reference module changed during proof');
+  for(const name of ['lasso-protected-handover-rehearsal','lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture'])assert.equal(digest(await readFile(path.join(bin,name))),report.binaries[name],'native binary changed during proof');
   const receipt=JSON.stringify(report);
   for(const value of generated.secrets)assert.ok(!receipt.includes(value),'raw generated secret in evidence');
   process.stdout.write(receipt+'\n');

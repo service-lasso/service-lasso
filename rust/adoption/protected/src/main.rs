@@ -51,9 +51,11 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
         "invalid inventory path"
     );
     let mut path = root.to_path_buf();
+    let mut ancestors = vec![(root.to_owned(), fs::symlink_metadata(root)?)];
     for part in &parts[..parts.len() - 1] {
         path.push(part);
         safe(&path, true)?;
+        ancestors.push((path.clone(), fs::symlink_metadata(&path)?));
     }
     path.push(parts.last().unwrap());
     safe(&path, false)?;
@@ -81,6 +83,14 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        for (ancestor, before) in &ancestors {
+            safe(ancestor, true)?;
+            let after = fs::symlink_metadata(ancestor)?;
+            ensure!(
+                before.dev() == after.dev() && before.ino() == after.ino(),
+                "protected ancestry replaced"
+            );
+        }
         let named = fs::symlink_metadata(&path)?;
         let after = file.metadata()?;
         ensure!(
@@ -181,6 +191,54 @@ fn run() -> Result<()> {
     ensure!(
         (8..=128).contains(&entries.len()),
         "protected inventory count"
+    );
+    let mandatory = [
+        "workspace/.service-lasso/secretsbroker/runtime-credentials.json",
+        "workspace/.service-lasso/secretsbroker/store.json",
+        "workspace/.service-lasso/secretsbroker/audit.jsonl",
+        "workspace/.service-lasso/secretsbroker/audit-events.jsonl",
+        "workspace/.service-lasso/local-operator-auth.json",
+        "workspace/.service-lasso/mcp/operations.json",
+        "workspace/.service-lasso/mcp/guarded-actions.json",
+        "services/protected-demo/.state/recovery.json",
+        "services/protected-demo/.state/action-runs.json",
+        "services/protected-demo/data/effects",
+    ];
+    let mut expected: std::collections::BTreeSet<String> =
+        mandatory.iter().map(|s| (*s).to_owned()).collect();
+    for prefix in [
+        "workspace/.service-lasso/mcp/idempotency/",
+        "workspace/.service-lasso/audit/runtime/",
+        "services/protected-demo/.state/audit/",
+    ] {
+        safe(&root.join(prefix), true)?;
+        let mut count = 0;
+        for entry in fs::read_dir(root.join(prefix))? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("invalid protected inventory name"))?;
+            if name.ends_with(".lock") {
+                continue;
+            }
+            let member = format!("{prefix}{name}");
+            ensure!(
+                allowed(&member) && entry.file_type()?.is_file(),
+                "unexpected protected inventory member"
+            );
+            expected.insert(member);
+            count += 1;
+        }
+        ensure!(count > 0, "required protected category absent");
+    }
+    ensure!(
+        entries
+            .keys()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            == expected,
+        "incomplete protected member inventory"
     );
     let mut active = 0;
     let mut completed = 0;
@@ -310,7 +368,15 @@ fn run() -> Result<()> {
 }
 fn main() {
     if let Err(error) = run() {
-        eprintln!("protected preflight refused: {error}; originals retained");
+        let reason = if error
+            .downcast_ref::<lasso_state::Error>()
+            .is_some_and(|e| matches!(e, lasso_state::Error::Busy))
+        {
+            "native lease held"
+        } else {
+            "unsupported or unsafe protected input"
+        };
+        eprintln!("protected preflight refused: {reason}; originals retained");
         std::process::exit(1);
     }
 }
