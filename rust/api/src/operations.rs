@@ -1,6 +1,17 @@
 use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use lasso_api::operator::{availability, available};
+use lasso_native::runtime::RuntimeAction;
+fn runtime_action(action: &str, id: &str) -> Option<RuntimeAction> {
+    match (action, id) {
+        ("runtime_start_all", "runtime") => Some(RuntimeAction::StartAll),
+        ("runtime_stop_all", "runtime") => Some(RuntimeAction::StopAll),
+        ("runtime_reload", "runtime") => Some(RuntimeAction::Reload),
+        ("runtime_set_autostart", "startup-on") => Some(RuntimeAction::SetAutostart(true)),
+        ("runtime_set_autostart", "startup-off") => Some(RuntimeAction::SetAutostart(false)),
+        _ => None,
+    }
+}
 use lasso_native::runtime::ReleaseAction;
 fn release_action(action: &str) -> Option<ReleaseAction> {
     match action {
@@ -15,6 +26,12 @@ fn verb(action: &str) -> Option<&str> {
         return Some(action);
     }
     if release_action(action).is_some() {
+        return Some(action);
+    }
+    if matches!(
+        action,
+        "runtime_start_all" | "runtime_stop_all" | "runtime_reload" | "runtime_set_autostart"
+    ) {
         return Some(action);
     }
     if action == "service_install" {
@@ -117,10 +134,11 @@ impl Record {
             && v["targets"] == json!([service])
             && self.confirmed_targets.len() <= 256
             && (if v["status"] == "succeeded"
-                && v["actionId"]
-                    .as_str()
-                    .is_some_and(|a| release_action(a).is_some() || a == "setup_step_run")
-            {
+                && v["actionId"].as_str().is_some_and(|a| {
+                    runtime_action(a, service).is_some()
+                        || release_action(a).is_some()
+                        || a == "setup_step_run"
+                }) {
                 self.flags
                     .iter()
                     .map(|f| &f.id)
@@ -129,6 +147,12 @@ impl Record {
                 self.flags.is_empty()
             })
             && match v["actionId"].as_str() {
+                Some(a) if a.starts_with("runtime_") => {
+                    runtime_action(a, service).is_some_and(|act| {
+                        !matches!(act, RuntimeAction::SetAutostart(_))
+                            || self.confirmed_targets.is_empty()
+                    })
+                }
                 Some("service_stop") => {
                     self.confirmed_targets.first().is_some_and(|s| s == service)
                 }
@@ -260,6 +284,23 @@ impl Operations {
                 return Ok(reject(409, "preflight_failed"));
             }
             vec![id.to_owned()]
+        } else if action.starts_with("runtime_") {
+            let allowed = match action {
+                "runtime_start_all" | "runtime_stop_all" => q.role == lasso_api::Role::RuntimeAdmin,
+                "runtime_reload" => q.role == lasso_api::Role::Lifecycle,
+                "runtime_set_autostart" => q.role == lasso_api::Role::Configuration,
+                _ => false,
+            };
+            if !allowed {
+                return Ok(reject(403, "permission_denied"));
+            }
+            let Some(act) = runtime_action(action, id) else {
+                return Ok(reject(400, "invalid_request"));
+            };
+            let Ok(targets) = rt.runtime_targets(act) else {
+                return Ok(reject(409, "dependency_blocked"));
+            };
+            targets
         } else if action == "stop" {
             let Ok(targets) = rt.stop_targets(id) else {
                 return Ok(reject(409, "dependency_blocked"));
@@ -399,6 +440,8 @@ impl Operations {
         let targets = &self.records[&key].confirmed_targets;
         let batch = if let Some((name, binding)) = setup {
             Some(rt.apply_setup(rt.revision(), id, &name, &binding))
+        } else if let Some(act) = runtime_action(&action, id) {
+            Some(rt.apply_runtime(rt.revision(), act, targets))
         } else {
             release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
         };

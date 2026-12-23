@@ -26,6 +26,7 @@ const work = join(root, "work"),
 const admin = key(),
   reader = key(),
   updatesToken = key(),
+  runtimeToken = key(),
   operator = key(),
   config = key(),
   observer = key();
@@ -37,6 +38,7 @@ const env = {
   LASSO_MCP_LIFECYCLE_TOKEN: operator,
   LASSO_MCP_CONFIG_TOKEN: config,
   LASSO_MCP_UPDATE_TOKEN: updatesToken,
+  LASSO_MCP_RUNTIME_TOKEN: runtimeToken,
 };
 const prefix = "service_lasso_",
   serviceId = "demo";
@@ -49,6 +51,7 @@ const descriptors = getServiceLassoMcpCapabilities({
 }).tools;
 const privateInputs = [
   updatesToken,
+  runtimeToken,
   admin,
   reader,
   operator,
@@ -135,12 +138,19 @@ async function session(run, identity = operator) {
       "start_service",
       "stop_service",
       "restart_service",
+      "reload_runtime",
     ]);
     const maint = await connect(config, [
       ...inspect,
       "configure_service",
       "install_service",
+      "set_autostart",
       "run_setup_step",
+    ]);
+    const runtime = await connect(runtimeToken, [
+      ...inspect,
+      "start_all",
+      "stop_all",
     ]);
     const read = await connect(reader);
     const updates = await connect(updatesToken, [
@@ -149,7 +159,7 @@ async function session(run, identity = operator) {
       "download_update",
       "install_update",
     ]);
-    await run({ op, maint, read, url, updates });
+    await run({ op, maint, read, url, runtime, updates });
   } finally {
     await Promise.allSettled(clients.map((c) => c.close()));
     child.stdin.end();
@@ -261,6 +271,7 @@ try {
     JSON.stringify({
       id: serviceId,
       name: "Demo",
+      autostart: true,
       executable: join(bin, "lasso-process-fixture"),
       args: ["sleep"],
     }),
@@ -437,6 +448,73 @@ try {
       null,
     );
     await updates("install_update", pinned, true);
+  });
+  async function runtimePlan(call, name, extra = {}, targets = ["demo"]) {
+    const preview = await call(name, extra);
+    assert.equal(preview.status, "preflight");
+    assert.deepEqual(preview.preflight.targets, targets);
+    const args = {
+      ...extra,
+      execute: true,
+      confirmationId: preview.confirmation.id,
+      confirmationPhrase: preview.confirmation.confirmationPhrase,
+      idempotencyKey: key(),
+    };
+    privateInputs.push(args.confirmationPhrase, args.idempotencyKey);
+    return args;
+  }
+  let batch, original;
+  await session(async ({ runtime, op, maint, read }) => {
+    await assert.rejects(op("start_all"), { code: -32602 });
+    await assert.rejects(runtime("set_autostart", { autostart: true }), {
+      code: -32602,
+    });
+    await runtime("start_all", { serviceId }, true);
+    await maint("set_autostart", { autostart: "true" }, true);
+    const stale = await runtimePlan(runtime, "start_all");
+    const enable = await runtimePlan(
+      maint,
+      "set_autostart",
+      { autostart: true },
+      [],
+    );
+    await maint("set_autostart", { ...enable, autostart: false }, true);
+    assert.equal((await maint("set_autostart", enable)).status, "succeeded");
+    await runtime("start_all", stale, true);
+    batch = await runtimePlan(runtime, "start_all");
+    original = await runtime("start_all", batch);
+    assert.equal(original.status, "succeeded");
+    assert.equal(original.result.resultingState[0].running, true);
+    const reload = await runtimePlan(op, "reload_runtime");
+    assert.equal((await op("reload_runtime", reload)).status, "succeeded");
+    const stop = await runtimePlan(runtime, "stop_all");
+    const stopped = await runtime("stop_all", stop);
+    assert.equal(stopped.status, "succeeded");
+    assert.equal(stopped.result.resultingState[0].running, false);
+    const replay = await runtime("start_all", batch);
+    assert.equal(replay.status, "replayed");
+    assert.deepEqual(replay.result, original.result);
+    assert.equal(
+      (await read("get_service", { serviceId })).service.lifecycle.running,
+      false,
+    );
+  });
+  await session(async ({ runtime, maint, read }) => {
+    assert.equal(
+      (await read("get_service", { serviceId })).service.lifecycle.running,
+      true,
+    );
+    assert.deepEqual(
+      (await runtime("start_all", batch)).result,
+      original.result,
+    );
+    const disable = await runtimePlan(
+      maint,
+      "set_autostart",
+      { autostart: false },
+      [],
+    );
+    assert.equal((await maint("set_autostart", disable)).status, "succeeded");
   });
   await session(async ({ read }) => {
     assert.equal(

@@ -166,6 +166,7 @@ struct App {
     configuration: Option<[u8; 32]>,
     sessions: std::sync::Arc<browser::Sessions>,
     updates_token: Option<[u8; 32]>,
+    runtime_admin: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -279,6 +280,11 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::Updates
+        } else if app
+            .runtime_admin
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::RuntimeAdmin
         } else if app
             .configuration
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -544,7 +550,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         target: call.target.clone(),
         body: if matches!(
             call.role,
-            Role::Lifecycle | Role::Configuration | Role::Updates
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) && call.body["method"] == "tools/call"
         {
             json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
@@ -563,7 +569,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         digest: rt.inventory.digest.clone(),
         binding: if matches!(
             call.role,
-            Role::Lifecycle | Role::Configuration | Role::Updates
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) {
             format!(
                 "slrc_{:x}",
@@ -707,7 +713,7 @@ fn actor(
         let q = query(&mut rt, engine.epoch, &call, &binding)?;
         if matches!(
             q.role,
-            Role::Lifecycle | Role::Configuration | Role::Updates
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) && !engine.extended
         {
             let _ = call
@@ -735,7 +741,7 @@ fn actor(
                 if !call.reply.is_closed() {
                     let reply = if matches!(
                         q.role,
-                        Role::Lifecycle | Role::Configuration | Role::Updates
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
                     ) && call.body["method"] == "tools/call"
                     {
                         let name = call.body["params"]["name"].as_str().unwrap_or("");
@@ -840,6 +846,9 @@ async fn main() -> Result<()> {
     let updates_token = std::env::var_os("LASSO_MCP_UPDATE_TOKEN")
         .map(|_| credential("LASSO_MCP_UPDATE_TOKEN"))
         .transpose()?;
+    let runtime_admin = std::env::var_os("LASSO_MCP_RUNTIME_TOKEN")
+        .map(|_| credential("LASSO_MCP_RUNTIME_TOKEN"))
+        .transpose()?;
     let configuration = std::env::var_os("LASSO_MCP_CONFIG_TOKEN")
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
@@ -851,6 +860,7 @@ async fn main() -> Result<()> {
         logs,
         lifecycle,
         configuration,
+        runtime_admin,
         updates_token,
     ]
     .into_iter()
@@ -898,7 +908,7 @@ async fn main() -> Result<()> {
     );
     let origin = host.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let mut rt = Runtime::open(&args[0], &args[1], &args[2])?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -906,6 +916,7 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
+        rt.apply_startup()?;
         println!(
             "{}",
             json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
@@ -926,6 +937,7 @@ async fn main() -> Result<()> {
             lifecycle,
             configuration,
             sessions,
+            runtime_admin,
             updates_token,
             host,
         });

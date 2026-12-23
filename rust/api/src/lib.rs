@@ -20,6 +20,7 @@ pub enum Role {
     LogReader,
     Lifecycle,
     Configuration,
+    RuntimeAdmin,
     Updates,
     Observer,
     Admin,
@@ -120,6 +121,7 @@ impl Query {
                 | Role::LogReader
                 | Role::Lifecycle
                 | Role::Configuration
+                | Role::RuntimeAdmin
                 | Role::Updates
         ) || path == "/api/mcp"
         {
@@ -130,6 +132,7 @@ impl Query {
                     | Role::LogReader
                     | Role::Lifecycle
                     | Role::Configuration
+                    | Role::RuntimeAdmin
                     | Role::Updates
             ) || self.method != "POST"
                 || self.target != "/api/mcp"
@@ -295,6 +298,9 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         "service_lasso_check_updates"
         | "service_lasso_download_update"
         | "service_lasso_install_update" => role == Role::Updates,
+        "service_lasso_start_all" | "service_lasso_stop_all" => role == Role::RuntimeAdmin,
+        "service_lasso_reload_runtime" => role == Role::Lifecycle,
+        "service_lasso_set_autostart" => role == Role::Configuration,
         "service_lasso_start_service"
         | "service_lasso_stop_service"
         | "service_lasso_restart_service" => role == Role::Lifecycle,
@@ -303,9 +309,10 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         | "service_lasso_configure_service" => role == Role::Configuration,
         "service_lasso_operation_status"
         | "service_lasso_list_operations"
-        | "service_lasso_cancel_operation" => {
-            matches!(role, Role::Lifecycle | Role::Configuration | Role::Updates)
-        }
+        | "service_lasso_cancel_operation" => matches!(
+            role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ),
         _ => false,
     }
 }

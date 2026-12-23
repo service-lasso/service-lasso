@@ -149,6 +149,10 @@ impl Operations {
             (Role::Updates, "service_lasso_check_updates") => "update_check",
             (Role::Updates, "service_lasso_download_update") => "update_download",
             (Role::Updates, "service_lasso_install_update") => "update_install",
+            (Role::RuntimeAdmin, "service_lasso_start_all") => "runtime_start_all",
+            (Role::RuntimeAdmin, "service_lasso_stop_all") => "runtime_stop_all",
+            (Role::Lifecycle, "service_lasso_reload_runtime") => "runtime_reload",
+            (Role::Configuration, "service_lasso_set_autostart") => "runtime_set_autostart",
             (Role::Lifecycle, "service_lasso_start_service") => "service_start",
             (Role::Lifecycle, "service_lasso_stop_service") => "service_stop",
             (Role::Lifecycle, "service_lasso_restart_service") => "service_restart",
@@ -175,14 +179,33 @@ impl Operations {
         if checking && (o.contains_key("confirmationId") || o.contains_key("confirmationPhrase")) {
             return Ok(reject_tool("invalid_request"));
         }
-        let Some(id) = args["serviceId"]
-            .as_str()
-            .filter(|id| rt.inventory.services.contains_key(*id))
-        else {
-            return Ok(reject_tool("unknown_service"));
+        let runtime = action.starts_with("runtime_");
+        let startup = action == "runtime_set_autostart";
+        let id = if runtime {
+            if o.contains_key("serviceId") {
+                return Ok(reject_tool("invalid_request"));
+            }
+            if startup {
+                match args["autostart"].as_bool() {
+                    Some(true) => "startup-on",
+                    Some(false) => "startup-off",
+                    None => return Ok(reject_tool("invalid_request")),
+                }
+            } else {
+                "runtime"
+            }
+        } else {
+            let Some(id) = args["serviceId"]
+                .as_str()
+                .filter(|id| rt.inventory.services.contains_key(*id))
+            else {
+                return Ok(reject_tool("unknown_service"));
+            };
+            id
         };
         if o.keys().any(|k| {
             !(step.is_some() && k == "stepId")
+                && !(startup && k == "autostart")
                 && !matches!(
                     k.as_str(),
                     "execute"
@@ -209,7 +232,9 @@ impl Operations {
         let mut data = json!({"contractVersion":"service-lasso-mcp-guarded-action.v1","generatedAt":stamp(0),"action":action,"correlationId":q.request_id,
             "status":"preflight","ok":true,"idempotency":{"keyId":null,"replayed":false},"summary":"Review and confirm the requested action.","result":null,
             "safety":{"mutating":false,"redacted":true,"omittedSensitiveFields":["secret values and credentials","configuration bodies and environment values","filesystem paths and raw command output","tokens, cookies, private keys, and protocol bodies"]}});
-        let profile = if q.role == Role::Lifecycle {
+        let profile = if q.role == Role::RuntimeAdmin {
+            "administrator"
+        } else if q.role == Role::Lifecycle {
             "operator"
         } else {
             "maintainer"
@@ -339,8 +364,8 @@ impl Operations {
             data["confirmation"] =
                 json!({"required":true,"id":confirmation,"status":"consumed","expiresAt":null});
             data["idempotency"] = json!({"keyId":receipt,"replayed":replayed});
-            if ok && (step.is_some() || release_action(action).is_some()) {
-                if record.flags.is_empty() && !replayed {
+            if ok && (step.is_some() || runtime || release_action(action).is_some()) {
+                if !startup && record.flags.is_empty() && !replayed {
                     data["status"] = json!("skipped");
                     data["safety"]["mutating"] = json!(false);
                 }
