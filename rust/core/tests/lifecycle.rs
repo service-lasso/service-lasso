@@ -717,7 +717,6 @@ fn configuration_rejects_unsupported_policy_before_files() {
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
     use lasso_catalog::{Candidate, Host, Receipt, resolve};
@@ -803,6 +802,7 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
     put(&stack.services, id, m);
     assert!(rt.apply_release(rt.revision(), id, Check, true).is_err());
 }
+#[cfg(unix)]
 #[test]
 fn configuration_status_rejects_redirected_declarations_and_ancestors() {
     use std::os::unix::fs::symlink;
