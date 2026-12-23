@@ -22,6 +22,17 @@ safe result metadata. Launch/protocol/cleanup ambiguity stays unavailable/uncert
 never match strings, synthesize exit codes or release private output as public text.
 Use existing RESP-2 closed safe command/log projections; declare unsupported clients.
 
+Native limits are four active command owners globally, one active command per
+service, sixteen held HTTP terminal responses and 128 durable records globally.
+Capacity is checked before materialization or process effects; exhaustion refuses
+admission. Reference history retains the last 100 rows per service instead; native
+automatic eviction/reset is unsupported. Legacy command statuses stay succeeded,
+failed or timeout; confirmed cancellation is failed plus nativeCompletion=cancelled.
+Private params/payload values, command text, signal and physical log locations are
+not projected; nullable safe log references and explicit provenance identify these
+limits. Pending/uncertain status is exposed only by the explicit native run-status
+contract; legacy command POST never returns successful pending admission.
+
 ## REC-1 · Durable identity, denial and cancellation
 
 Persist admission/claim identity before process effects; retain task ownership
