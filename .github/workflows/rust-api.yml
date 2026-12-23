@@ -6,6 +6,7 @@ on:
       - rust/api/**
       - rust/adoption/**
       - rust/core/**
+      - rust/audit/**
       - rust/catalog/**
       - rust/engine/**
       - rust/process/**

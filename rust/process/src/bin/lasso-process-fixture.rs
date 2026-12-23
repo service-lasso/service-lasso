@@ -3,11 +3,11 @@ use lasso_process::{LaunchSpec, OwnedService};
 use std::{
     collections::BTreeMap,
     io::{Read, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     path::PathBuf,
     process::{Command, Stdio},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 fn sleep() {
     loop {
@@ -47,6 +47,32 @@ fn main() {
                 }
                 let _ = stream.write_all(b"owned-health\n");
             }
+        }
+        Some("task-output") => {
+            std::io::stdout().write_all(b"private-task-output").unwrap();
+            std::io::stdout().flush().unwrap();
+            std::io::stderr()
+                .write_all(b"private-task-diagnostic")
+                .unwrap();
+            std::io::stderr().flush().unwrap();
+        }
+        Some("task-output-overflow") => {
+            std::io::stdout().write_all(&[b'x'; 8192]).unwrap();
+            std::io::stdout().flush().unwrap();
+        }
+        Some("task-output-tree") => {
+            Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(&args[2])
+                .spawn()
+                .unwrap();
+            let deadline = Instant::now() + Duration::from_secs(2);
+            while TcpStream::connect(&args[2]).is_err() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(5));
+            }
+            println!("parent-output");
+            std::io::stdout().flush().unwrap();
         }
         Some("task-success") => (),
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),

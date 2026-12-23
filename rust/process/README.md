@@ -106,3 +106,13 @@ combined window retains at most 256 events and 64 KiB of estimated encoded
 events. Sequence follows observation by the custodian. No cross-pipe write
 ordering is inferred. Rotation increments a drop counter. Output still
 requires the supervisor's operator redaction before display or search.
+
+`OwnedService::run_task_output` provides private finite-task bytes for a trusted
+native owner. It returns only after zero exit, owned-tree teardown, EOF of both
+capture readers and custodian exit. Any read failure, truncation, timeout or
+uncertain teardown returns no bytes. The output container implements neither
+Debug nor Serialize. Keep its stdout/stderr away from public logs and durable
+receipts. The explicit private FinishTask operation requires the matching bundled
+custodian; it has no fallback to an incomplete status snapshot. Existing
+run_task and stop behavior remains supported. Reader drain has a bounded two
+second grace after tree teardown, inside the ordinary bounded custody request.
