@@ -1,6 +1,6 @@
 //! Trusted generated-owner proof driver. Input is a private inherited pipe only.
 use anyhow::{Result, ensure};
-use lasso_native::runtime::{Runtime, broker_consumer::BrokerConnector};
+use lasso_native::runtime::{Runtime, RuntimeAction, broker_consumer::BrokerConnector};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -202,6 +202,19 @@ fn run() -> Result<Value> {
     let unrelated = rt.private_output("unrelated")?.pid;
     let ordinary = rt.private_output("ordinary")?.pid;
     let before = rt.private_output("consumer")?.pid;
+    let approved = rt.runtime_targets(RuntimeAction::Reload)?;
+    let revision = rt.revision();
+    let socket = PathBuf::from(i.target.strip_prefix("unix:").ok_or_else(|| anyhow::anyhow!("private peer"))?);
+    let held = socket.with_extension("2338-held");
+    ensure!(!held.exists(), "owned peer hold absent");
+    fs::rename(&socket, &held)?;
+    let denied = rt.apply_runtime(revision, RuntimeAction::Reload, &approved).is_err();
+    fs::rename(&held, &socket)?;
+    ensure!(denied && rt.revision() == revision
+        && rt.private_output("consumer")?.pid == before
+        && rt.private_output("ordinary")?.pid == ordinary
+        && rt.private_output("unrelated")?.pid == unrelated,
+        "stale Broker reload preserves exact owners and generation");
     ensure!(
         rt.rotate_broker_once(rt.revision(), "consumer", "undeclared", &"c".repeat(64))
             .is_err(),
@@ -232,7 +245,7 @@ fn run() -> Result<Value> {
     );
     rt.shutdown()?;
     Ok(
-        json!({"rotationRestart":true,"rotationReplayNoEffects":true,"ordinaryPreserved":true,"otherNamespacePreserved":true,"consumer":true,"warmStable":true,"freshPid":true,"replayNoEffects":true,"optionalAbsent":true,"nativeStatePrivate":true,"digest":two["digest"]}),
+        json!({"staleReloadPreserved":true,"rotationRestart":true,"rotationReplayNoEffects":true,"ordinaryPreserved":true,"otherNamespacePreserved":true,"consumer":true,"warmStable":true,"freshPid":true,"replayNoEffects":true,"optionalAbsent":true,"nativeStatePrivate":true,"digest":two["digest"]}),
     )
 }
 fn main() {

@@ -17,7 +17,9 @@ The controller always creates a new disposable root and real protected identity,
 production Broker store and confirmed enrollment. Real children verify cold and
 warm materialization, optional absence, operation replay and private native-state
 contents. Wrong token, unconfirmed authority, missing required inputs and default
-connector construction refuse effects. Fixture stdout contains closed outcomes,
+connector construction refuse effects. The orchestration assembly rechecks the
+complete dependency plan before reload teardown; temporary loss of its generated
+private socket after approval preserves every consumer PID and generation. Fixture stdout contains closed outcomes,
 not values or keys. Explicit Core-mediated rotation restarts exact-namespace
 consumers and preserves ordinary and unrelated owners. A real owner kill after
 the durable applied phase leaves a pending receipt; recovery rejects replay and
