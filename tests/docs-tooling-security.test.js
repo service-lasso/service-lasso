@@ -95,3 +95,13 @@ test("cache header tokenization preserves Vary/hop semantics and bounds long whi
   `;
   execFileSync(process.execPath, ["-e", probe], { timeout: 5000, stdio: "pipe" });
 });
+
+test("wildcard Vary never reuses a cached response, including after serialization", () => {
+  for (const vary of ["*", " * ", "accept, *", "*, accept-language"]) {
+    const cache = new Policy(req, { status: 200, headers: { "cache-control": "public, max-age=600", vary } });
+    for (const policy of [cache, Policy.fromObject(cache.toObject())]) {
+      assert.equal(policy.satisfiesWithoutRevalidation(req), false, vary);
+      assert.equal(policy.evaluateRequest(req).response, undefined, vary);
+    }
+  }
+});

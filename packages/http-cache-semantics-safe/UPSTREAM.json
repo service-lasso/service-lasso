@@ -1,8 +1,8 @@
 {
   "package": "http-cache-semantics",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "originalFileSha256": {
-    "index.js": "01b7d66c854b2fe53ac05c98feb6e0d64722ab8898a778e2d2426a8b468d178f",
+    "index.js": "ede1cc404a492fa348eb9d97a3007a0d72aa717bd22cd86a56bd0824c19729ca",
     "LICENSE": "ab868ad5a2ef5068560d9cd3b2180ec63c140bb4c5cae1ba779d300a0ac74fa3"
   }
 }
