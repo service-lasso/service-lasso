@@ -50,3 +50,11 @@ Keep #2248 full qualification red for uncovered profiles. Reference PUT has no
 CAS precondition, so unchanged legacy unconditional Admin saves are not qualified
 by this explicit strict-CAS profile. General editable launch/Broker declarations
 and live workspace adoption remain outside this bounded implementation.
+
+### Fixture custody
+
+Retain the generated configuration fixture on any startup, assertion or
+shutdown failure. Report retained ownership before fallible teardown; a forced,
+nonzero or unconfirmed close fails the run. Remove only a fully successful
+fixture after every owned process has confirmed natural shutdown. Prove startup
+failure retention without requiring a running Core or live credentials.

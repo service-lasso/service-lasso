@@ -40,3 +40,8 @@ and Broker authority declarations stay immutable. Unsupported/sensitive inputs
 are refused instead of redacted into a lossy editable document. The receipt
 reports `qualified:false`: unchanged legacy unconditional save clients, general
 launch/Broker editing and live adoption remain unqualified under #2248.
+
+Failed startup, assertions or shutdown retain the generated fixture, with its
+path reported before teardown. Only a fully successful run with confirmed
+natural process closure removes its root; no failure is converted to success
+by cleanup.
