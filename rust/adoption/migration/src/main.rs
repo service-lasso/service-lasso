@@ -1,5 +1,7 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
 mod echo;
+#[cfg(target_os = "linux")]
+mod localcert;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
 use serde_json::{Value, json};
@@ -124,6 +126,11 @@ fn run() -> Result<()> {
         read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
         "rehearsal marker required"
     );
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "localcert-import" | "localcert-return") {
+        ensure!(args.len() == 3, "invalid store arguments");
+        return localcert::transfer(&root, args[2] == "localcert-return");
+    }
     if matches!(args[2].as_str(), "echo-import" | "echo-return") {
         return echo::transfer(&root, args[2] == "echo-return");
     }

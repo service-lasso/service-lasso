@@ -65,16 +65,15 @@ def native():
             print(f"Unconfirmed native teardown. Retained evidence at {bundle}", file=sys.stderr)
 
 
-def signed_trial():
-    script = "rust/api/tests/update.py"
+def crypto_trial(script):
     if importlib.util.find_spec("cryptography"):
-        command(sys.executable, script, BIN)
+        command(sys.executable, "-B", script, BIN)
         return
     with tempfile.TemporaryDirectory(prefix="lasso-trial-") as directory:
         command(sys.executable, "-m", "venv", directory)
         python = Path(directory) / "bin/python"
         command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
-        command(python, script, BIN)
+        command(python, "-B", script, BIN)
 
 
 def mcp():
@@ -131,7 +130,8 @@ def main():
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
-        check("update", signed_trial)
+        check("update", lambda: crypto_trial("rust/api/tests/update.py"))
+        check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         # Require executable receipts for every parity lane. A missing suite

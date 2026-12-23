@@ -48,3 +48,10 @@ jobs:
           cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway
           node rust/adoption/migration/run.mjs "$CARGO_TARGET_DIR/debug"
           python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
+      - name: Rehearse private local certificate transfer and renewal
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --manifest-path rust/catalog/Cargo.toml --example migration_store
+          python3 -m venv "$RUNNER_TEMP/localcert-reader"
+          "$RUNNER_TEMP/localcert-reader/bin/python" -m pip install --only-binary=:all: cryptography==46.0.5
+          "$RUNNER_TEMP/localcert-reader/bin/python" -B rust/adoption/migration/localcert.py "$CARGO_TARGET_DIR/debug"
