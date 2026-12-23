@@ -616,6 +616,7 @@ fn actor(
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
+    let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
@@ -633,6 +634,10 @@ fn actor(
                     q.epoch = engine.epoch;
                     engine.decide(&q)
                 })?;
+            }
+            if Instant::now() >= retire_at {
+                operations.retire(&mut rt)?;
+                retire_at = Instant::now() + Duration::from_secs(60);
             }
             next = Instant::now() + Duration::from_millis(250)
         }
