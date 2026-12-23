@@ -48,6 +48,17 @@ fn main() {
                 let _ = stream.write_all(b"owned-health\n");
             }
         }
+        Some("task-success") => (),
+        Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
+        Some("task-next") => {
+            assert_eq!(std::fs::read("data/first").unwrap(), b"ok");
+            let mut f = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/effects")
+                .unwrap();
+            f.write_all(b"x").unwrap();
+        }
         Some("capture") => {
             print!("split ");
             std::io::stdout().flush().unwrap();

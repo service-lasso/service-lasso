@@ -140,7 +140,42 @@ pub struct OwnedService {
     poisoned: bool,
 }
 impl OwnedService {
-    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+    /// Run a bounded one-shot task. A process may finish before the first
+    /// status request. A zero exit still requires confirmed tree teardown.
+    pub fn run_task(custodian: &Path, spec: LaunchSpec, timeout: Duration) -> io::Result<()> {
+        if timeout.is_zero()
+            || timeout > Duration::from_secs(300)
+            || spec.health.is_some()
+            || !spec.ports.is_empty()
+        {
+            return Err(failure("invalid task bounds"));
+        }
+        let deadline = Instant::now() + timeout;
+        let mut owner = Self::launch(custodian, &spec, deadline)?;
+        loop {
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("task deadline"));
+            }
+            let state = owner.request_before(Request::Status, deadline)?;
+            if !state.running {
+                owner.stop()?;
+                return if state.exit_code == Some(0) {
+                    Ok(())
+                } else {
+                    Err(failure("task failed"))
+                };
+            }
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("task deadline"));
+            }
+            thread::sleep(
+                Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+    fn launch(custodian: &Path, spec: &LaunchSpec, deadline: Instant) -> io::Result<Self> {
         spec.validate()?;
         if !custodian.is_absolute() {
             return Err(failure("absolute trusted custodian required"));
@@ -151,7 +186,8 @@ impl OwnedService {
             .iter()
             .map(TcpListener::bind)
             .collect::<io::Result<_>>()?;
-        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        let deadline =
+            deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
         let mut child = Command::new(custodian)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -183,6 +219,12 @@ impl OwnedService {
         };
         drop(reservations);
         owner.request_before(Request::Launch(Box::new(spec.clone())), deadline)?;
+        Ok(owner)
+    }
+    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        spec.validate()?;
+        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        let mut owner = Self::launch(custodian, &spec, deadline)?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {

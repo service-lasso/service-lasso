@@ -19,7 +19,7 @@ async function bounded(promise,ms,message){let timer;try{return await Promise.ra
 try {
   execFileSync(broker,['key','initialize','--store',env.SECRETSBROKER_STORE_PATH,'--audit',env.SECRETSBROKER_AUDIT_PATH],{env,cwd:root,timeout:10000});
   const windows=process.platform==='win32';
-  const socket=windows?`\\.\pipe\lasso-broker-${randomUUID()}`:path.join(root,'broker.sock');
+  const socket=windows?String.raw`\\.\pipe\lasso-broker-${randomUUID()}`:path.join(root,'broker.sock');
   const kind=windows?'windows-sid':'unix-uid';
   const subject=windows?execFileSync(path.join(process.env.SystemRoot,'System32','whoami.exe'),['/user','/fo','csv','/nh'],{encoding:'utf8',timeout:5000}).match(/S-1-[0-9-]+/)[0]:String(process.getuid());
   const target=(windows?'pipe:':'unix:')+socket;
