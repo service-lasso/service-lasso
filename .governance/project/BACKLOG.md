@@ -1,5 +1,7 @@
 # Backlog
 
+- In progress: #2340 · SPEC-2340 OWN-1..REC-1 / PROOF-1; native command ownership and terminal HTTP; #2309/#2251 dependencies, workflow pending execution remains separate.
+
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
