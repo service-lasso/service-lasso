@@ -337,7 +337,7 @@ async fn handler(
     let body = if bytes.is_empty() {
         V::Null
     } else {
-        if method != Method::POST
+        if !(method == Method::POST || (method == Method::PATCH && uri.path().ends_with("/meta")))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -484,6 +484,22 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
+            let dependencies = if call.target.split('?').next().is_some_and(|path| {
+                path == "/api/dependencies" || path.starts_with("/api/dependencies/")
+            }) {
+                json!(
+                    rt.inventory
+                        .graph
+                        .dependencies(id)
+                        .map_err(anyhow::Error::msg)?
+                )
+            } else {
+                m["depend_on"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into()
+            };
             let occupied = if call.role == Role::McpReader
                 && status["running"] != true
                 && ((call.body["method"] == "tools/call"
@@ -503,7 +519,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             } else {
                 None
             };
-            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
                 let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
@@ -791,6 +807,21 @@ fn actor(
                                 200,
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
+                        }
+                    } else if let Some(target) = lasso_api::service_meta::route(&q) {
+                        if d.effect.is_some()
+                            || d.status != 200
+                            || d.result != json!({"serviceMeta":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if let Some(id) = target {
+                            rt.patch_metadata(q.revision, &id, &q.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"metadata_unavailable"})))
+                        } else {
+                            match rt.service_metadata() {
+                                Ok(data) => (200, data),
+                                Err(_) => (503, json!({"error":"metadata_unavailable"})),
+                            }
                         }
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
