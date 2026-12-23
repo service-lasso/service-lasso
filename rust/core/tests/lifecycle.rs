@@ -864,3 +864,32 @@ fn platform_commandline_overrides_argv_without_a_shell() {
         s.released();
     }
 }
+
+#[test]
+fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
+    let s = Stack::new();
+    let held = listener();
+    let port = held.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "selected", manifest.clone());
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "selected").is_err());
+    drop(held);
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    let _released = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    for (key, value) in [
+        ("bind", json!("0.0.0.0")),
+        ("exposure", json!("public")),
+        ("port", json!({"strategy":"automatic"})),
+    ] {
+        let mut bad = manifest.clone();
+        bad["endpoints"][0][key] = value;
+        assert!(lasso_native::endpoints::allocate(&bad).is_err());
+    }
+}

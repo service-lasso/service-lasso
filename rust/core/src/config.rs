@@ -12,8 +12,9 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-static TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}").unwrap());
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*|endpoint\.[A-Za-z0-9_-]+\.[a-z]+)\}").unwrap()
+});
 fn expand(text: &str, vars: &BTreeMap<String, String>) -> Result<String> {
     let mut result = String::new();
     let mut pos = 0;
@@ -92,6 +93,7 @@ impl Health {
 }
 pub struct Config {
     pub env: BTreeMap<String, String>,
+    selectors: BTreeMap<String, String>,
     pub ports: Vec<SocketAddr>,
     pub checks: Vec<Health>,
     files: BTreeMap<PathBuf, String>,
@@ -129,7 +131,9 @@ impl Config {
             ensure!(Path::new(&root).is_absolute(), "invalid Windows SystemRoot");
             env.insert("SystemRoot".into(), root);
         }
-        let mut ports = Vec::new();
+        let allocation = crate::endpoints::allocate(v)?;
+        let mut ports = allocation.ports;
+        env.extend(allocation.variables);
         if let Some(p) = v.get("ports") {
             for (key, value) in p.as_object().context("invalid ports")? {
                 ensure!(
@@ -158,6 +162,7 @@ impl Config {
                     ensure!(
                         !k.is_empty()
                             && !k.contains(['=', '\0'])
+                            && !k.to_ascii_lowercase().starts_with("endpoint.")
                             && !env.keys().any(|name| if cfg!(windows) {
                                 name.eq_ignore_ascii_case(&k)
                             } else {
@@ -264,7 +269,10 @@ impl Config {
                 }
             }
         }
+        let selectors = env.clone();
+        env.retain(|k, _| !k.starts_with("endpoint."));
         Ok(Self {
+            selectors,
             env,
             ports,
             checks,
@@ -277,7 +285,7 @@ impl Config {
         for cap in TOKEN.captures_iter(line) {
             let name = &cap[1];
             let value = self
-                .env
+                .selectors
                 .get(name)
                 .context("unresolved commandline variable")?;
             ensure!(
@@ -285,7 +293,7 @@ impl Config {
                 "ambiguous commandline variable"
             );
         }
-        let expanded = expand(line, &self.env)?;
+        let expanded = expand(line, &self.selectors)?;
         let args = crate::commandline::parse(&expanded)?;
         // Reject unquoted substitutions that would change argument boundaries.
         ensure!(
@@ -295,7 +303,7 @@ impl Config {
         Ok(args)
     }
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
-        raw.iter().map(|arg| expand(arg, &self.env)).collect()
+        raw.iter().map(|arg| expand(arg, &self.selectors)).collect()
     }
     /// Only declared config files are inspected. Install inputs are separate.
     pub(crate) fn drift(&self, workspace: &Path, root: &Path, id: &str) -> Result<Value> {

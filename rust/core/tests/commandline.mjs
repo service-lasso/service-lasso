@@ -28,3 +28,11 @@ const expected=cases.map(([m,platform])=>{
 const actual=JSON.parse(execFileSync(process.argv[2],[],{input:JSON.stringify(cases),encoding:'utf8',timeout:15000}));
 deepStrictEqual(actual,expected);
 console.log(JSON.stringify({ok:true,declarations,total:cases.length}));
+const {buildEndpointVariables}=await import('../../../dist/runtime/operator/endpoints.js');
+const selected=services.filter(s=>s.manifest.endpoints?.length);
+ok(selected.length>=3);
+const projections=selected.map(s=>Object.fromEntries(buildEndpointVariables(s).map(({key,value})=>[key,value])));
+const native=JSON.parse(execFileSync(process.argv[3],[],{encoding:'utf8',timeout:15000,
+  input:JSON.stringify(selected.map(s=>({endpoints:s.manifest.endpoints})))}));
+deepStrictEqual(native,projections);
+console.log(JSON.stringify({ok:true,endpointServices:selected.length,selectors:projections.reduce((sum,o)=>sum+Object.keys(o).length,0)}));
