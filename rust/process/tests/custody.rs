@@ -389,3 +389,16 @@ fn valid_health_reply_after_startup_deadline_is_rejected() {
 
 #[path = "custody/output.rs"]
 mod output;
+
+#[test]
+fn bounded_task_accepts_fast_exit_and_confirms_timeout_cleanup() {
+    let _guard = fixture_scope();
+    let run = |mode, ms| {
+        OwnedService::run_task(&custodian(), spec(mode, None), Duration::from_millis(ms))
+    };
+    run("task-success", 5000).unwrap();
+    assert!(run("exit", 5000).is_err());
+    assert!(run("sleep", 200).is_err());
+    assert!(run("sleep", 0).is_err());
+    run("task-success", 5000).unwrap();
+}
