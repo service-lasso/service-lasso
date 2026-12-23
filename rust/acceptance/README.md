@@ -58,6 +58,22 @@ and records resource and template identifiers. Dispatch decisions include
 denials and repeated conditions. They cannot be counted as unique endpoints
 or proof of client behavior. Review changes in reference.json after running
 `node rust/acceptance/inventory.cjs --record` on a freshly built reference.
+Update the executable checks and matching coverage in run.py together.
+The runner currently exercises five tools, three resources and three
+templates. The remaining entries are listed in outsideNativeProof.
+
+### Linux catalog and unchanged operators (#2253)
+
+After the native build, run
+`node rust/acceptance/clients.mjs "$PWD/rust/api/target/debug" --linux-operators`.
+Requires Linux with tmux and public catalog network access. CI provisions
+tmux. The controller installs pinned CLI and TUI releases in a new private
+cache, checks offline reuse and hashes, and selects the Rust companion from
+the verified TUI archive. It uses six unchanged CLI commands, observes a
+real TUI refresh across worker loss with the same process and service, and
+runs cold/warm Echo installation and recovery. No account, prepared operator,
+API token or pre-existing service is required. Normal full mode stays red
+until Admin, embedding, upgrade and host coverage (#2289, #2290) pass.
 The contracts and full scopes use measured SDK receipts from mcp.mjs.
 Each receipt separates successful calls, resources, templates and denials.
 Only completed writes count. The runner reports missing names in
