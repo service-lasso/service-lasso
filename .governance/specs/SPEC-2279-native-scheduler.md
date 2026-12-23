@@ -1,0 +1,76 @@
+# SPEC-2279 · Declared native calendar scheduling
+
+Active · Development · #2279 · parents #2202 / #2207 · SPEC-2202 R5
+
+## CAL-1 · Calendar and identity
+
+Extend the opt-in native workflow engine to five-field cron (minute, hour,
+day of month, month, day of week), including supported ranges, lists, steps,
+names and calendar extensions, with an embedded IANA timezone database.
+Reject malformed fields, unknown zones, seconds/year fields and macros explicitly.
+The reviewed parser is `croner`; the timezone implementation is `chrono-tz`.
+Day-of-month/day-of-week follow the parser's default Vixie OR semantics.
+Bound expression length, calendar search and retained occurrences. Scheduling
+uses caller-supplied UTC milliseconds; it never consults host local time.
+
+Each admitted slot is a valid absolute UTC occurrence. For a nonexistent local
+wall time, skip it. For a repeated wall time, use its earlier UTC occurrence
+once. Reopening must not reissue the later duplicate. A backwards clock never
+replays accepted slots; forward jumps remain bounded to one native effect and
+bounded occurrence creation per tick. Retain deterministic family/UTC-slot keys.
+Existing Once/Interval and legacy serial catch-up submissions remain compatible.
+The old rejection of valid nonuniform minute cron is superseded; replace that
+specific assertion with positive calendar evidence, retaining malformed denials.
+
+## POL-1 · Explicit declaration policy
+
+Add an explicit policy-aware submission interface. It remains separate from
+legacy submission so historical ledger identity/fingerprints are not silently
+changed. Gateway admission selects policy only from the validated manifest
+schedule and never from arbitrary client execution inputs.
+
+`skip-if-running` records a due overlapping occurrence as skipped, without its
+effects, when the same service/action already has an active run. `allow-parallel`
+permits multiple active workflows with cooperative fair task progress; actual
+native leaf effects remain serialized under the single workspace owner. It does
+not claim simultaneous executor calls or detached process authority.
+
+`record` retains the definite failure and advances the schedule. `disable-schedule`
+retains failure and durably disables that family, including queued successors.
+Cancellation remains distinct, durable and effective across every queued family
+occurrence. No implicit adoption or activation of discovered schedules occurs.
+
+## POL-2 · Definite, opted-in retries
+
+`retry` permits at most three total attempts per task, spaced by at least one
+minute of injected UTC time. Both the reviewed action's explicit `retrySafe: true`
+and the native executor's definite/retry-safe failure attestation are required.
+The trait defaults to denial. Authorization failure and uncertain effects are
+never retried. Successful sibling effects are not replayed; dependent success
+steps and always-cleanup retain their original semantics. Persist attempt count,
+retry deadline and in-flight claim before each effect. Restart after an uncertain
+claim remains failed for operator reconciliation even if retry was selected.
+These are explicit native choices because the TypeScript registry forwards the
+failure policy but does not implement its runtime semantics.
+
+## INT-1 · Authenticated gateway integration
+
+Sequence integration after #2251 lands. Preserve its authenticated owner binding,
+current manifest revalidation, explicit confirmation, idempotent declaration
+admission, cancellation, fixed native capabilities and private projections.
+Expose only engine behavior with proved contracts. Dagu/handler/command execution
+and broader response parity remain separately tracked; do not claim they work
+because a cron declaration parses.
+
+## PROOF-1 · Automated native evidence
+
+Native no-Node tests must produce real isolated filesystem effects across
+calendar occurrences, irregular steps, leap dates, lists/ranges/names, timezone
+conversion, DST gap/overlap, forward/backward clock changes, policy overlap,
+record/disable/retry exhaustion, definite-failure opt-in denial, cancellation,
+capacity and crash/reopen. Keep protected existing crash/storage/authorization
+proofs. Extend the generated-fixture gateway proof to declared calendar admission
+and policy denials/recovery with actual supervised effects; distinguish controlled
+clock library proof from real wall-clock gateway proof. Run Linux/Windows CI and
+the native acceptance controller. No live state, default switch, release or
+publication is authorized.
