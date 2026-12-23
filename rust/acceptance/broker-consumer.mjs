@@ -114,6 +114,9 @@ try{
  assert.equal((await read(api,'/api/setup/bootstrap',null,'POST',{})).status,409);
  stage='broker-unavailability-and-restart';
  child.kill('SIGTERM');await bounded(done,3000);child=null;
+ const unavailableBefore=await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8');
+ assert.deepEqual(runConsumer('admit'),{denied:true},'stored presence cannot authorize an unavailable private peer');
+ assert.equal(await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8'),unavailableBefore);
  assert.equal((await read(api,'/api/setup/status')).body.setup.vault.ready,true,'unavailable Broker remains initialized');
  await startBroker();
  assert.equal(await native.close(),true);native=null;
@@ -122,7 +125,7 @@ try{
  if(onRestart)await onRestart({api,observer,admin});
  assert.equal(await native.close(),true);native=null;
  success=true;result={suite:'broker-core-consumers',ok:true,consumer:consumerProof,proof:'real private Broker enrollment and native consumers',passed:['new-only-origin','protected-reference-identity','real-key-initialize','missing-private-probe-denied-without-write','wrong-private-token-denied-without-write','genuine-bound-probe-commits-authority','no-private-material-in-native-enrollment-record','fresh-public-http-without-lifecycle-write','fresh-effect-denial','bootstrap-unavailable','initialized-public-http','unavailable-remains-initialized','restart-preserves-initialization','genuine-private-broker-restart'],qualified:false,hooks:{initialized:Boolean(onInitialized),restart:Boolean(onRestart)},outsideNativeProof:['native-fresh-bootstrap','protected-local-operator-authentication','windows-producer-qualification','packaged-admin-browser']};
-}catch{result={suite:'setup-readiness',ok:false,qualified:false,failures:[stage]};}finally{
+}catch{result={suite:'broker-core-consumers',ok:false,qualified:false,failures:[stage]};}finally{
  if(native&&!await native.close())clean=false;
  if(child){child.kill('SIGTERM');try{await bounded(done,3000);}catch{clean=false;child.kill('SIGKILL');try{await bounded(done,2000);}catch{child.unref();}}}
  if(clean&&success)await rm(parent,{recursive:true,force:true});else{console.error('retained owned setup fixture '+parent);if(!result)result={ok:false,qualified:false};result.ok=false;}
