@@ -24,6 +24,7 @@ its issue's behavioral contract and exit nonzero on missing evidence.
 | browser, workflow-scheduling, migration | #2245–2247 login and revocation, controlled time and restart, legacy readback and rollback refusal |
 | http.mjs | #2248 compare actual dispatch, aliases, auth profiles, reconnects and errors |
 | mcp.mjs | #2249 all guarded and read-only tools, resources and templates |
+| resume.mjs | #2274 Linux log cursor recovery, disconnects, logout and run replacement |
 | operations.mjs | #2250 durable audit, archive, cancellation and restart |
 | scheduled-api.mjs | #2251 supervised runs, scheduling and recovery |
 | providers.mjs | #2252 service declarations and Broker interoperability |
@@ -83,3 +84,18 @@ resources and seven templates. The SDK also verifies separate logs,
 configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
+
+### Explicit Linux embedding profile (#2289)
+
+The contracts and full scopes automatically run all six JS exports using
+the built Rust binaries. To repeat after the build, run
+`node rust/acceptance/embedded.mjs "$PWD/rust/api/target/debug"`.
+Only the embedding client and test controller require Node. Native starts
+take canonical absolute servicesRoot and private workspaceRoot directories,
+plus native with a trusted bin directory and distinct fresh 32-byte admin
+and observer credentials encoded as lowercase hex. Never populate those
+options from HTTP inputs or service manifests. The native handle exposes
+url, port, ownerPid and stop. The native app wraps that handle as apiServer.
+Other launch options fail before startup. Ordinary package calls are unchanged.
+This does not establish Node Server compatibility, cross-host qualification
+or the separately packaged Admin browser journey.
