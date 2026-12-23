@@ -122,6 +122,8 @@ def main():
         check("mcp", mcp)
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
+        check("core-build", lambda: build("core", "--bins"))
+        check("provider-workspace-build", lambda: build("state", "--bins"))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",

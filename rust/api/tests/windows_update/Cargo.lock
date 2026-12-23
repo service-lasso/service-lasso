@@ -848,12 +848,23 @@ dependencies = [
  "lasso-updater",
  "lasso-workflows",
  "regex",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
  "subtle",
  "tokio",
  "url",
+]
+
+[[package]]
+name = "lasso-audit"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]
@@ -900,6 +911,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "lasso-audit",
  "lasso-catalog",
  "lasso-engine-prototype",
  "lasso-process",
