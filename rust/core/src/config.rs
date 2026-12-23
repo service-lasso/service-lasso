@@ -95,6 +95,7 @@ pub struct Config {
     pub ports: Vec<SocketAddr>,
     pub checks: Vec<Health>,
     files: BTreeMap<PathBuf, String>,
+    declarations: Vec<String>,
 }
 impl Config {
     #[cfg(test)]
@@ -227,6 +228,7 @@ impl Config {
             }
         }
         let mut files = BTreeMap::new();
+        let mut declarations = Vec::new();
         let mut seen = BTreeSet::new();
         let mut total = 0;
         for group in ["install", "config"] {
@@ -254,6 +256,9 @@ impl Config {
                             total <= 4 * 1024 * 1024 && seen.len() <= 256,
                             "configuration too large"
                         );
+                        if group == "config" {
+                            declarations.push(path.to_owned());
+                        }
                         files.insert(PathBuf::from(path), value);
                     }
                 }
@@ -263,11 +268,62 @@ impl Config {
             env,
             ports,
             checks,
+            declarations,
             files,
         })
     }
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
         raw.iter().map(|arg| expand(arg, &self.env)).collect()
+    }
+    /// Only declared config files are inspected. Install inputs are separate.
+    pub(crate) fn drift(&self, workspace: &Path, root: &Path, id: &str) -> Result<Value> {
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        let mut summary = json!({"total":self.declarations.len(),"unchanged":0,"missing":0,"changed":0,"unmanaged":0,"drifted":0});
+        let mut artifacts = Vec::new();
+        for name in &self.declarations {
+            let expected = &self.files[Path::new(name)];
+            let path = root.join(name);
+            let mut current = workspace.to_owned();
+            plain(workspace, true)?;
+            let mut status = "missing";
+            for part in path.strip_prefix(workspace)?.components() {
+                current.push(part);
+                match fs::symlink_metadata(&current) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    other => {
+                        other?;
+                    }
+                }
+                plain(&current, current != path)?;
+                if current == path {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        ensure!(
+                            fs::symlink_metadata(&current)?.nlink() == 1,
+                            "linked configuration"
+                        );
+                    }
+                    let mut bytes = Vec::new();
+                    fs::File::open(&current)?
+                        .take(expected.len() as u64 + 1)
+                        .read_to_end(&mut bytes)?;
+                    status = if bytes == expected.as_bytes() {
+                        "unchanged"
+                    } else {
+                        "changed"
+                    };
+                }
+            }
+            let digest = format!("{:x}", Sha256::digest(format!("{id}\0{name}")));
+            artifacts
+                .push(json!({"artifactId":format!("config-{}",&digest[..16]),"status":status}));
+            summary[status] = json!(summary[status].as_u64().unwrap() + 1);
+        }
+        summary["drifted"] =
+            json!(artifacts.len() - summary["unchanged"].as_u64().unwrap() as usize);
+        Ok(json!({"summary":summary,"artifacts":artifacts}))
     }
     pub fn verify(&self, root: &Path) -> Result<()> {
         plain(root, true)?;
