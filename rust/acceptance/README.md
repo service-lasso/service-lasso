@@ -57,9 +57,16 @@ and records resource and template identifiers. Dispatch decisions include
 denials and repeated conditions. They cannot be counted as unique endpoints
 or proof of client behavior. Review changes in reference.json after running
 `node rust/acceptance/inventory.cjs --record` on a freshly built reference.
-Update the executable checks and matching coverage in run.py together.
-The runner currently exercises five tools, three resources and three
-templates. The remaining entries are listed in outsideNativeProof.
+The contracts and full scopes use measured SDK receipts from mcp.mjs.
+Each receipt separates successful calls, resources, templates and denials.
+Only completed writes count. The runner reports missing names in
+outsideNativeProof. The native-only scope cannot establish SDK parity,
+so it conservatively lists the entire SDK inventory as unverified.
+The bundle independently checks eleven reader tools, audit search, seven
+resources and seven templates. The SDK also verifies separate logs,
+configuration and lifecycle identities and terminal operation inspection.
+The catalog fixture exercises an existing verified cache entry. It does
+not qualify a cold download, a release channel or a production workspace.
 
 ## HTTP baseline (#2263; parent #2248)
 
