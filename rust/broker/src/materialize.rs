@@ -77,10 +77,7 @@ impl Client {
                             w.generated_secrets
                                 .iter()
                                 .any(|g| g.reference == import.reference)
-                        }) =>
-                {
-                    ()
-                }
+                        }) => {}
                 _ => return Err(Error::Denied),
             }
         }
@@ -99,10 +96,7 @@ impl Client {
                 }) {
                     Some(Decision::Resolved { .. }) => continue,
                     Some(Decision::Unavailable { outcome, .. })
-                        if matches!(outcome.as_str(), "missing" | "missing_ref") =>
-                    {
-                        ()
-                    }
+                        if matches!(outcome.as_str(), "missing" | "missing_ref") => {}
                     _ if !capture.required && !export.required => continue,
                     _ => return Err(Error::Denied),
                 }
