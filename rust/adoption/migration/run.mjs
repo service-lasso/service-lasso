@@ -69,7 +69,7 @@ async function readers(){
   assert.ok(instance.instanceId && startup.transactionId && allocation.allocationId);
   return {processes,generations,instance,startup,allocation};
 }
-async function gateway(){
+async function gateway(reopened=false){
   const child=spawn(join(bin,'lasso-gateway'),[native,join(root,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{
     cwd:native,env:nativeEnv,stdio:['pipe','pipe','pipe']});
   child.stdin.on('error',()=>{});
@@ -82,6 +82,31 @@ async function gateway(){
     const response=await fetch(api+'/api/services',{headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN},signal:AbortSignal.timeout(10000)});
     assert.equal(response.status,200);assert.deepEqual((await response.json()).services.map(v=>v.id),['migration-demo']);
     assert.match(run('inspect',1),/workspace lease is already held/);
+    const id='migration-demo', after={favorite:false,dependencyGraphPosition:{x:19,y:-31}};
+    const before={favorite:true,dependencyGraphPosition:{x:87,y:-19}};
+    const {createServicesMetaResponse,createServiceMetaResponse}=await import('../../../dist/server/routes/service-meta.js');
+    async function metaCall(method,token,status,body,key){
+      const url=api+'/api/services/'+(method==='GET'?'meta':id+'/meta');
+      const response=await fetch(url,{method,headers:{'content-type':'application/json',
+        ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})},
+        body:body&&JSON.stringify(body),signal:AbortSignal.timeout(8000)});
+      const text=await response.text();
+      assert.equal(response.status,status,method+' metadata result '+response.status);
+      for(const secret of [root,nativeEnv.SERVICE_LASSO_API_TOKEN,'untrusted-actor','private-reason']) assert.ok(!text.includes(secret));
+      return JSON.parse(text);
+    }
+    const observer=nativeEnv.LASSO_OBSERVER_TOKEN,admin=nativeEnv.SERVICE_LASSO_API_TOKEN;
+    const patch={...after,actor:'untrusted-actor',reason:'private-reason'};
+    await metaCall('GET',null,401);
+    assert.deepEqual(await metaCall('GET',observer,200),createServicesMetaResponse([{id,...(reopened?after:before)}]));
+    await metaCall('PATCH',observer,403,patch);
+    await metaCall('PATCH',admin,400,{favorite:'yes'});
+    await metaCall('PATCH',admin,400,{dependencyGraphPosition:{x:1}});
+    await metaCall('PATCH',admin,409,{favorite:true,expectedRevision:0});
+    assert.deepEqual(await metaCall('PATCH',admin,200,patch,'metadata-replay'),createServiceMetaResponse(id,{id,...after}));
+    await metaCall('PATCH',admin,409,{favorite:true},'metadata-replay');
+    assert.deepEqual(await metaCall('GET',observer,200),{services:[{id,...after}]});
+    if(reopened)return;
     for(const verb of ['start','stop']){
       const response=await fetch(api+'/api/services/migration-demo/'+verb,{method:'POST',headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN,'content-type':'application/json'},body:'{"confirm":true}',signal:AbortSignal.timeout(10000)});
       assert.equal(response.status,200,await response.text());
@@ -151,7 +176,18 @@ try{
     assert.deepEqual(await readers(),before,'reference lifecycle envelope originals changed');
     if(scenario==='refusal-only'){
     await gateway();
+    await gateway(true);
     const accepted=run('inspect');
+    const records=accepted.documents['service-metadata-v1'];
+    assert.equal(records.changes.length,1);
+    assert.equal(records.changes[0].actor,'native-owner');
+    assert.ok(!JSON.stringify(records).includes('untrusted-actor')&&!JSON.stringify(records).includes('private-reason'));
+    const previous=join(root,'previous-reader');
+    await mkdir(join(previous,'.state'),{recursive:true,mode:0o700});
+    run('export-meta');
+    const readback=await readServiceMetaRevision(previous);
+    assert.deepEqual(readback.meta,{favorite:false,dependencyGraphPosition:{x:19,y:-31}});
+    report.checks.push('native metadata authorization, patch, stale revision, key conflict, replay across restart and exported previous-reader copy');
     assert.ok(Object.keys(accepted.documents).length>2,'gateway must accept real lifecycle writes');
     assert.match(run('restore',1),/unmapped accepted native writes/);
     assert.deepEqual(run('inspect'),accepted,'failed rollback lost accepted writes');

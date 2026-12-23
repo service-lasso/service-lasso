@@ -193,6 +193,32 @@ fn run() -> Result<()> {
                 |p| phase(pause, &format!("{p:?}")),
             )?;
         }
+        "export-meta" => {
+            let previous = root.join("previous-reader");
+            safe(&previous, true)?;
+            safe(&previous.join(".state"), true)?;
+            let lifecycle = target
+                .read("lifecycle-v1")?
+                .ok_or_else(|| anyhow::anyhow!("no lifecycle"))?;
+            ensure!(
+                lifecycle["phase"] == "stopped"
+                    && lifecycle["desired"] == json!([])
+                    && lifecycle["owners"] == json!({}),
+                "active owner"
+            );
+            let ledger = target
+                .read("service-metadata-v1")?
+                .ok_or_else(|| anyhow::anyhow!("missing metadata"))?;
+            let value = &ledger["services"]["migration-demo"];
+            let bytes = serde_json::to_vec(value)?;
+            meta(&bytes)?;
+            let output = previous.join(".state/meta.json");
+            ensure!(
+                matches!(fs::symlink_metadata(&output),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                "existing output"
+            );
+            publish(&output, &bytes, None)?;
+        }
         "restore" => {
             let snapshot = target.snapshot()?;
             ensure!(

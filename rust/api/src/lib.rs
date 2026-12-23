@@ -7,6 +7,7 @@ mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod operator;
+pub mod service_meta;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
@@ -141,6 +142,12 @@ impl Query {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));
+        }
+        if service_meta::route(self).is_some() {
+            return Ok(self.response(200, json!({"serviceMeta":true})));
+        }
+        if self.method == "PATCH" && path.ends_with("/meta") {
+            return Ok(self.reject(403, "permission_denied"));
         }
         if let Some((id, action)) = operator::route(self) {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));

@@ -57,3 +57,18 @@ This bounded format does not qualify arbitrary service databases, credential
 stores, operator ledgers, all native lifecycle state translation, Windows migration,
 or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
+
+### Metadata API trial (#2297)
+
+The refusal-only subprocess now verifies GET /api/services/meta and
+PATCH /api/services/migration-demo/meta over real loopback HTTP. The
+native supervisor binds the imported single-service fixture to its
+generated catalog. It records only authenticated attribution, changed
+field names and a scoped replay digest. The harness reopens the gateway,
+replays the original request and reads the newest edit with the previous
+TypeScript reader from an isolated exported copy. The separate general
+rollback check must still reject unmapped native lifecycle writes.
+This only proves the declared metadata format. Numeric coordinates
+outside the bounded integer migration schema cannot be exported. The
+runtime API accepts finite coordinates. Ledger capacity is 128 keyed
+mutations before explicit reconciliation. No live state is read.

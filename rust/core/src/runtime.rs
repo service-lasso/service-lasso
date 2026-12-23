@@ -19,6 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod metadata;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
