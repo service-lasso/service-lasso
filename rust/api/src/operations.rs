@@ -82,8 +82,15 @@ impl Record {
                 .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
             && v["targets"] == json!([service])
             && self.confirmed_targets.len() <= 256
-            && self.confirmed_targets.last().is_some_and(|s| s == service)
-            && (v["actionId"] == "service_start" || self.confirmed_targets.len() == 1)
+            && match v["actionId"].as_str() {
+                Some("service_stop") => {
+                    self.confirmed_targets.first().is_some_and(|s| s == service)
+                }
+                Some("service_start" | "service_restart") => {
+                    self.confirmed_targets.last().is_some_and(|s| s == service)
+                }
+                _ => self.confirmed_targets == [service],
+            }
             && self
                 .confirmed_targets
                 .iter()
@@ -192,7 +199,12 @@ impl Operations {
         if self.plans.len() >= 64 {
             return Ok(reject(429, "preview_limit"));
         }
-        let targets = if action == "start" {
+        let targets = if action == "stop" {
+            let Ok(targets) = rt.stop_targets(id) else {
+                return Ok(reject(409, "dependency_blocked"));
+            };
+            targets
+        } else if matches!(action, "start" | "restart") {
             let Ok(order) = rt.inventory.order(id) else {
                 return Ok(reject(409, "dependency_blocked"));
             };

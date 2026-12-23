@@ -599,7 +599,9 @@ impl Runtime {
         self.retry.remove(id);
         Ok(())
     }
-    fn stop(&mut self, id: &str) -> Result<()> {
+    /// The same ordered release set drives confirmation and effect.
+    pub fn stop_targets(&self, id: &str) -> Result<Vec<String>> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
         let mut required = BTreeSet::new();
         for desired in &self.saved.desired {
             if desired != id {
@@ -607,12 +609,28 @@ impl Runtime {
             }
         }
         ensure!(!required.contains(id), "required by running service");
+        let mut targets = vec![id.to_string()];
+        targets.extend(
+            self.order
+                .iter()
+                .rev()
+                .filter(|key| {
+                    key.as_str() != id
+                        && !required.contains(*key)
+                        && (self.live.contains_key(*key)
+                            || self.retry.contains_key(*key)
+                            || self.saved.owners.contains_key(*key))
+                })
+                .cloned(),
+        );
+        Ok(targets)
+    }
+    fn stop(&mut self, id: &str) -> Result<()> {
+        let targets = self.stop_targets(id)?;
         self.saved.desired.remove(id);
         self.persist("stopping", Some(id))?;
-        for key in self.order.clone().into_iter().rev() {
-            if !required.contains(&key) {
-                self.terminate(&key)?;
-            }
+        for key in targets {
+            self.terminate(&key)?;
         }
         self.persist("generation_committed", None)
     }

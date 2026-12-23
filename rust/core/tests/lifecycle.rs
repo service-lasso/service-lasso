@@ -119,6 +119,8 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
         )
         .is_err()
     );
+    assert!(rt.stop_targets("db").is_err());
+    assert_eq!(rt.stop_targets("web").unwrap(), ["web", "db"]);
     assert!(call(&mut rt, "stop", "db").is_err());
     assert!(
         call(&mut rt, "logs", "web").unwrap()["stdout"]
@@ -132,6 +134,12 @@ fn dependency_rollback_fencing_restart_and_cleanup() {
     );
     call(&mut rt, "stop", "web").unwrap();
     assert!(!rt.running("db"));
+    call(&mut rt, "start", "db").unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    assert_eq!(rt.stop_targets("web").unwrap(), ["web"]);
+    call(&mut rt, "stop", "web").unwrap();
+    assert!(rt.running("db"));
+    call(&mut rt, "stop", "db").unwrap();
     stack.released();
     drop(rt);
     assert!(!stack.open().unwrap().running("web"));
