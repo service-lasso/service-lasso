@@ -11,6 +11,10 @@ async function loadSecretLeakHarness() {
 }
 
 export async function startRuntimeApp(options = {}) {
+  if (Object.hasOwn(options, "native")) {
+    const apiServer = await startApiServer(options);
+    return {mode: "native", apiServer};
+  }
   const runtimeModule = await loadRuntimeApp();
   return runtimeModule.startRuntimeApp(options);
 }
@@ -18,6 +22,10 @@ export async function startRuntimeApp(options = {}) {
 export const createRuntime = startRuntimeApp;
 
 export async function startApiServer(options = {}) {
+  if (Object.hasOwn(options, "native")) {
+    const {startNative} = await import("./native.js");
+    return startNative(options);
+  }
   const serverModule = await loadApiServer();
   return serverModule.startApiServer(options);
 }
