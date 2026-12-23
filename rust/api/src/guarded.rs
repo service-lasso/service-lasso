@@ -1,0 +1,292 @@
+//! The supervisor alone issues confirmations and consumes protected inputs.
+use super::*;
+use lasso_api::Role;
+
+fn public_id(raw: &str) -> String {
+    format!(
+        "{}-{}-{}-{}-{}",
+        &raw[..8],
+        &raw[8..12],
+        &raw[12..16],
+        &raw[16..20],
+        &raw[20..]
+    )
+}
+fn digest(items: &V) -> String {
+    format!("{:x}", Sha256::digest(items.to_string()))
+}
+fn reject_tool(code: &str) -> V {
+    json!({"isError":true,"content":[{"type":"text","text":json!({"contractVersion":"service-lasso-mcp.v1","error":{"code":code,"message":"Operation unavailable"},"safety":{"mutating":false,"redacted":true}}).to_string()}]})
+}
+fn success(data: V) -> V {
+    json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})
+}
+fn key_allowed(s: &str) -> bool {
+    use std::sync::LazyLock;
+    static PRIVATE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)gh[pousr]_|xox[a-z]-|(?:AKIA|ASIA)[A-Z0-9]{16}|[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|^(?:sk-|password:|passwd:|secret:|token:|cookie:|credential:|private[_-]?key:)").unwrap()
+    });
+    (8..=200).contains(&s.len())
+        && s.as_bytes()[0].is_ascii_alphanumeric()
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._:-".contains(&c))
+        && !PRIVATE.is_match(s)
+}
+fn public_operation(r: &Record) -> V {
+    let v = &r.operation;
+    let id = v["operationId"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("mcp-operation-")
+        .unwrap();
+    let status = if v["status"] == "succeeded" {
+        "succeeded"
+    } else {
+        "failed"
+    };
+    json!({"operationId":format!("mcp-operation-{}",public_id(id)),"action":v["actionId"],"status":status,
+        "phase":v["phase"],"progress":100,"summary":if v["status"]=="unknown_after_crash"{"Outcome unknown after supervisor exit."}else if status=="succeeded"{"Operation completed."}else{"Operation failed."},
+        "createdAt":v["createdAt"],"startedAt":v["createdAt"],"updatedAt":v["updatedAt"],"completedAt":v["updatedAt"],"expiresAt":v["expiresAt"],
+        "targetIds":r.confirmed_targets,"correlationId":format!("mcp-operation-correlation-{}",public_id(v["correlationId"].as_str().unwrap())),
+        "cancellationSupported":false,"outcome":status,"ownership":"own"})
+}
+impl Operations {
+    fn inspect_guarded(&self, q: &Query, tool: &str, args: &V) -> V {
+        let now = stamp(0);
+        let mut rows: Vec<_> = self
+            .records
+            .values()
+            .filter(|r| {
+                r.binding == q.binding
+                    && r.operation["expiresAt"]
+                        .as_str()
+                        .is_some_and(|s| s > now.as_str())
+            })
+            .map(public_operation)
+            .collect();
+        let mut data = json!({"contractVersion":"service-lasso-mcp-operation.v1","generatedAt":now,
+            "safety":{"mutating":false,"redacted":true,"omittedSensitiveFields":["raw commands and subprocess output","logs and unbounded errors","credentials, tokens, cookies, and secret values","configuration bodies and environment values","absolute workspace, service, artifact, and log paths","confirmation phrases and idempotency keys"]}});
+        let Some(obj) = args.as_object() else {
+            return reject_tool("invalid_request");
+        };
+        if tool == "service_lasso_list_operations" {
+            if obj
+                .keys()
+                .any(|k| !matches!(k.as_str(), "cursor" | "limit" | "includeAllActors"))
+                || obj.get("includeAllActors").is_some_and(|v| v != false)
+            {
+                return reject_tool("invalid_request");
+            }
+            let limit = match obj.get("limit") {
+                None => 50,
+                Some(n) => match n.as_u64().filter(|n| (1..=100).contains(n)) {
+                    Some(n) => n as usize,
+                    None => return reject_tool("invalid_request"),
+                },
+            };
+            let cursor = match obj.get("cursor") {
+                None => 0,
+                Some(v) => match v.as_str().and_then(|s| {
+                    s.parse::<usize>()
+                        .ok()
+                        .filter(|n| n.to_string() == s && *n <= rows.len())
+                }) {
+                    Some(n) => n,
+                    None => return reject_tool("invalid_cursor"),
+                },
+            };
+            rows.sort_by(|a, b| {
+                b["createdAt"]
+                    .as_str()
+                    .cmp(&a["createdAt"].as_str())
+                    .then(a["operationId"].as_str().cmp(&b["operationId"].as_str()))
+            });
+            let end = (cursor + limit).min(rows.len());
+            data["pagination"] = json!({"limit":limit,"total":rows.len(),"nextCursor":(end<rows.len()).then(||end.to_string())});
+            data["operations"] = json!(&rows[cursor..end]);
+        } else {
+            if obj.len() != 1 {
+                return reject_tool("invalid_request");
+            }
+            let Some(row) = rows
+                .into_iter()
+                .find(|v| v["operationId"] == args["operationId"])
+            else {
+                return reject_tool("operation_not_found");
+            };
+            data["operation"] = row;
+            if tool == "service_lasso_cancel_operation" {
+                data["cancellation"] = json!({"result":"too_late","terminal":true});
+            }
+        }
+        success(data)
+    }
+    pub fn guarded(&mut self, rt: &mut Runtime, q: &Query, original: &V) -> Result<Reply> {
+        let tool = original["params"]["name"].as_str().unwrap_or_default();
+        let args = original["params"]
+            .get("arguments")
+            .cloned()
+            .unwrap_or(json!({}));
+        let result = if !lasso_api::guarded_tool(q.role, tool) {
+            reject_tool("unsupported_tool")
+        } else if matches!(
+            tool,
+            "service_lasso_operation_status"
+                | "service_lasso_list_operations"
+                | "service_lasso_cancel_operation"
+        ) {
+            self.inspect_guarded(q, tool, &args)
+        } else {
+            self.protected_action(rt, q, tool, &args)?
+        };
+        Ok((
+            200,
+            json!({"jsonrpc":"2.0","id":original["id"],"result":result}),
+        ))
+    }
+    fn protected_action(&mut self, rt: &mut Runtime, q: &Query, tool: &str, args: &V) -> Result<V> {
+        let action = match (q.role, tool) {
+            (Role::Lifecycle, "service_lasso_start_service") => "service_start",
+            (Role::Lifecycle, "service_lasso_stop_service") => "service_stop",
+            (Role::Lifecycle, "service_lasso_restart_service") => "service_restart",
+            (Role::Configuration, "service_lasso_install_service") => "service_install",
+            (Role::Configuration, "service_lasso_configure_service") => "service_configure",
+            _ => return Ok(reject_tool("unsupported_tool")),
+        };
+        let Some(o) = args.as_object() else {
+            return Ok(reject_tool("invalid_request"));
+        };
+        let Some(id) = args["serviceId"]
+            .as_str()
+            .filter(|id| rt.inventory.services.contains_key(*id))
+        else {
+            return Ok(reject_tool("unknown_service"));
+        };
+        if o.keys().any(|k| {
+            !matches!(
+                k.as_str(),
+                "execute"
+                    | "confirmationId"
+                    | "confirmationPhrase"
+                    | "confirmationTtlSeconds"
+                    | "idempotencyKey"
+                    | "serviceId"
+            )
+        }) || o.get("execute").is_some_and(|v| !v.is_boolean())
+            || o.get("idempotencyKey")
+                .is_some_and(|v| !v.as_str().is_some_and(key_allowed))
+        {
+            return Ok(reject_tool("invalid_request"));
+        }
+        let ttl = match o.get("confirmationTtlSeconds") {
+            None => 300,
+            Some(n) => match n.as_u64().filter(|n| (1..=900).contains(n)) {
+                Some(n) => n,
+                None => return Ok(reject_tool("invalid_request")),
+            },
+        };
+        let mut local = q.clone();
+        let mut data = json!({"contractVersion":"service-lasso-mcp-guarded-action.v1","generatedAt":stamp(0),"action":action,"correlationId":q.request_id,
+            "status":"preflight","ok":true,"idempotency":{"keyId":null,"replayed":false},"summary":"Review and confirm the requested action.","result":null,
+            "safety":{"mutating":false,"redacted":true,"omittedSensitiveFields":["secret values and credentials","configuration bodies and environment values","filesystem paths and raw command output","tokens, cookies, private keys, and protocol bodies"]}});
+        let profile = if q.role == Role::Lifecycle {
+            "operator"
+        } else {
+            "maintainer"
+        };
+        let plan_id;
+        let targets;
+        if args["execute"] != true {
+            if o.contains_key("confirmationId") || o.contains_key("confirmationPhrase") {
+                return Ok(reject_tool("invalid_request"));
+            }
+            local.body = json!({"actionId":action,"expectedRevision":q.digest,"definitionRevision":q.digest});
+            let (status, body) = self.handle(rt, &local, id, "preview")?;
+            if status != 200 {
+                return Ok(reject_tool(
+                    body["code"].as_str().unwrap_or("preflight_failed"),
+                ));
+            }
+            let v = &body["data"];
+            plan_id = v["planId"].as_str().unwrap().to_owned();
+            let plan = self.plans.get_mut(&plan_id).unwrap();
+            let expires = stamp(ttl as i64);
+            let confirmation = format!("mcp-confirmation-{}", public_id(&plan_id));
+            plan.deadline = Instant::now() + Duration::from_secs(ttl);
+            plan.preview["expiresAt"] = json!(expires);
+            plan.preview["confirmation"]["id"] = json!(confirmation);
+            targets = v["targets"].clone();
+            if targets.as_array().unwrap().len() > 100 {
+                self.plans.remove(&plan_id);
+                return Ok(reject_tool("target_limit"));
+            }
+            data["confirmation"] = json!({"required":true,"id":confirmation,"status":"pending","expiresAt":expires,"confirmationPhrase":v["confirmation"]["phraseKey"]});
+        } else {
+            let (Some(confirmation), Some(phrase), Some(key)) = (
+                args["confirmationId"].as_str(),
+                args["confirmationPhrase"].as_str(),
+                args["idempotencyKey"].as_str(),
+            ) else {
+                return Ok(reject_tool("confirmation_required"));
+            };
+            plan_id = confirmation
+                .strip_prefix("mcp-confirmation-")
+                .unwrap_or_default()
+                .replace('-', "");
+            if !hex(&plan_id, 32)
+                || confirmation != format!("mcp-confirmation-{}", public_id(&plan_id))
+            {
+                return Ok(reject_tool("confirmation_required"));
+            }
+            let scoped = digest(&json!(key));
+            let receipt = digest(&json!(["operator", q.binding, scoped]));
+            let replay = self.records.get(&receipt);
+            if replay.is_some_and(|r| r.operation["actionId"] != action)
+                || self
+                    .plans
+                    .get(&plan_id)
+                    .is_some_and(|p| p.preview["actionId"] != action)
+            {
+                return Ok(reject_tool("confirmation_mismatch"));
+            }
+            let replayed = replay.is_some();
+            local.body = json!({"idempotencyKey":scoped,"confirmationId":confirmation,"confirmationResponse":phrase,"expectedRevision":q.digest,"planId":plan_id});
+            let (status, body) = self.handle(rt, &local, id, "execute")?;
+            if status != 200 {
+                return Ok(reject_tool(
+                    body["code"].as_str().unwrap_or("execution_failed"),
+                ));
+            }
+            let record = &self.records[&receipt];
+            let ok = record.operation["status"] == "succeeded";
+            targets = json!(record.confirmed_targets);
+            data["ok"] = json!(ok);
+            data["status"] = json!(if replayed {
+                "replayed"
+            } else if ok {
+                "succeeded"
+            } else {
+                "failed"
+            });
+            data["safety"]["mutating"] = json!(!replayed);
+            data["correlationId"] = record.operation["correlationId"].clone();
+            data["summary"] = json!(if ok {
+                "Confirmed operation completed."
+            } else {
+                "Confirmed operation did not complete successfully."
+            });
+            data["confirmation"] =
+                json!({"required":true,"id":confirmation,"status":"consumed","expiresAt":null});
+            data["idempotency"] = json!({"keyId":receipt,"replayed":replayed});
+            if ok {
+                let Some(state) = rt.recorded_flags(&receipt, id, verb(action).unwrap()) else {
+                    return Ok(reject_tool("result_unavailable"));
+                };
+                data["result"] =
+                    json!({"targets":targets,"effects":[action],"resultingState":[state]});
+            }
+        }
+        data["preflight"] = json!({"planId":format!("mcp-plan-{plan_id}"),"targets":targets,"effects":[action],"executable":true,"skippedReason":null,"requiredProfile":profile});
+        Ok(success(data))
+    }
+}

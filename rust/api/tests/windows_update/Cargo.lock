@@ -847,11 +847,13 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "regex",
  "serde",
  "serde_json",
  "sha2",
  "subtle",
  "tokio",
+ "url",
 ]
 
 [[package]]
