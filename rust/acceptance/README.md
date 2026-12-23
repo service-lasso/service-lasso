@@ -83,3 +83,14 @@ resources and seven templates. The SDK also verifies separate logs,
 configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
+
+### Full suite receipts (#2324)
+
+The final HTTP, operation, schedule, provider and client checks verify the
+driver's JSON independently of its exit code. Each driver emits one JSON
+object on stdout. Send diagnostics to stderr. The controller rejects malformed
+or duplicate keys, an unexpected suite name, incomplete required cases, focused
+runs, unsupported work, and HTTP comparisons tied to another reference digest.
+It reports safe counts and the exit code, including when the child exits
+unsuccessfully. It omits raw case labels, identities, locations and artifacts.
+A green focused driver alone cannot qualify a full migration.
