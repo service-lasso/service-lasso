@@ -8,6 +8,7 @@ mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod operator;
+pub mod service_config;
 pub mod service_meta;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -149,6 +150,13 @@ impl Query {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));
+        }
+        if service_config::route(&self.method, &self.target).is_some() {
+            return Ok(if service_config::allowed(self) {
+                self.response(200, json!({"serviceConfig":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
         }
         if service_meta::route(self).is_some() {
             return Ok(self.response(200, json!({"serviceMeta":true})));
