@@ -47,6 +47,13 @@ existing custody; cross-ledger interruption stays unknown rather than claiming
 transactional success. Existing cancellation tombstones, family overlap policies
 and capacity bounds remain enforced. Retry requires explicit task opt-in and a
 proved definite failure; unknown results and cancellation are never retryable.
+A closed cooperative epoch is anchored in both the v3 workflow ledger and the
+native command owner before process effects. Include it in task identity; a
+missing/recreated workflow ledger cannot reuse old run IDs or project a former
+terminal result. Native command document v2 records the optional cooperative
+epoch; ordinary direct-command v1 documents remain unchanged until that explicit
+binding. Missing/mismatched anchored sources and interrupted cross-ledger binding
+refuse new effects; no implicit recreation, success projection or adoption.
 Rollback restores an actual complete pre-migration snapshot as tracked in #2287;
 never strip epoch/version fields from newer state.
 
