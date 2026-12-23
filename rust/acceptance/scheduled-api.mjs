@@ -19,7 +19,7 @@ const workspace=join(root,'workspace'),catalog=join(root,'services'),manifestPat
 const nativeEnv={...(process.env.SystemRoot?{SystemRoot:process.env.SystemRoot}:{}),PATH:''};
 // Windows mode bits do not establish the private ACL required by state custody.
 // Use the existing native, exclusive creation primitive on every host.
-const prepared=spawnSync(tool('state-fixture'),[workspace,'create'],{env:nativeEnv,encoding:'utf8'});
+const prepared=spawnSync(tool('state-fixture'),[workspace,'create'],{env:nativeEnv,encoding:'utf8',timeout:10000});
 assert.equal(prepared.status,0,'native private workspace creation failed');
 await mkdir(join(catalog,'demo'),{recursive:true});
 const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
