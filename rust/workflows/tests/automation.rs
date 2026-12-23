@@ -475,10 +475,88 @@ fn recurrence_capacity_does_not_block_accepted_work() {
         engine.tick(0, &mut native).unwrap().as_deref(),
         Some("accepted-run")
     );
-    assert_eq!(engine.runs()[0].error.as_deref(), Some("schedule_capacity"));
+    assert_eq!(
+        engine.runs()[0].schedule_error.as_deref(),
+        Some("schedule_capacity")
+    );
     assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "effect\n");
     engine.cancel(&root).unwrap();
     engine.cancel("run-3").unwrap();
     assert_eq!(engine.runs()[2].status, Status::Cancelled);
     let _ = other;
+}
+
+#[test]
+fn recurrence_byte_capacity_preserves_accepted_effects_and_cancellation() {
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    let mut large = service();
+    large["reviewedMetadata"] = json!("x".repeat(220_000));
+    let root = engine
+        .submit(
+            "large-recurring",
+            &large,
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 10 },
+        )
+        .unwrap();
+    let accepted = engine
+        .submit(
+            "accepted",
+            &service(),
+            "second",
+            &json!({}),
+            0,
+            Schedule::Once,
+        )
+        .unwrap();
+    let mut rejected = false;
+    for i in 0..100 {
+        match engine.submit(
+            &format!("filler-{i}"),
+            &large,
+            "write",
+            &json!({}),
+            1000,
+            Schedule::Once,
+        ) {
+            Ok(_) => (),
+            Err(e) => {
+                assert_eq!(e.code, "workflow_limit");
+                rejected = true;
+                break;
+            }
+        }
+    }
+    assert!(rejected);
+    assert!(engine.runs().len() < 1024);
+    let mut native = NativeFiles {
+        root: w.0.clone(),
+        denied: None,
+        crash: false,
+    };
+    assert_eq!(
+        engine.tick(0, &mut native).unwrap().as_deref(),
+        Some(root.as_str())
+    );
+    assert_eq!(
+        engine.runs()[0].schedule_error.as_deref(),
+        Some("schedule_byte_capacity")
+    );
+    drop(engine);
+    let mut engine = Engine::open(&dir).unwrap();
+    assert_eq!(
+        engine.tick(0, &mut native).unwrap().as_deref(),
+        Some(accepted.as_str())
+    );
+    engine.cancel(&root).unwrap();
+    engine.cancel("run-3").unwrap();
+    drop(engine);
+    let engine = Engine::open(&dir).unwrap();
+    assert_eq!(engine.runs()[2].status, Status::Cancelled);
+    assert!(fs::metadata(dir.join("ledger.json")).unwrap().len() <= 16 * 1024 * 1024);
+    assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "effect\n");
 }

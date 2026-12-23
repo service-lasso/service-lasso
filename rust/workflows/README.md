@@ -51,8 +51,9 @@ Unix directory metadata is synced. Windows native tests cover process restart;
 Windows power-loss durability is not claimed. An incomplete `.next` file cannot
 supersede the last committed ledger. Corrupt/version-mismatched ledgers fail
 closed; ledger plans are revalidated on open. Maximum 1,024 retained occurrences
-and 16 MiB ledger; capacity exhaustion prevents new submissions/recurrences, records
-`schedule_capacity` on affected terminal runs and preserves execution/cancellation
+and 16 MiB ledger; admission reserves per-task/per-run headroom for bounded
+ASCII error identifiers, terminal state and family tombstones; capacity exhaustion prevents new submissions/recurrences, records
+`schedule_capacity` / `schedule_byte_capacity` in `schedule_error` on affected terminal runs and preserves execution/cancellation
 of previously accepted runs. Reclaiming capacity requires caller-managed
 retention/migration rather than silently deleting idempotency history.
 

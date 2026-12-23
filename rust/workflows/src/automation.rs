@@ -120,6 +120,34 @@ fn physical(path: &Path) -> Result<()> {
     }
     Ok(())
 }
+fn bounded_code(code: &str) -> String {
+    code.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'))
+        .take(64)
+        .collect()
+}
+// Reserve more than the maximum growth of every task's status/error, each run's
+// policy/scheduler error and a durable family cancellation tombstone. Codes are
+// stored as bounded ASCII identifiers; executor messages never enter the ledger.
+fn admitted_bytes(ledger: &Ledger, additions: &[Run]) -> Result<u64> {
+    let base = serde_json::to_vec(ledger)
+        .map_err(|_| error("workflow_storage", "ledger encoding"))?
+        .len() as u64;
+    let extra = additions
+        .iter()
+        .map(|r| serde_json::to_vec(r).map(|b| b.len() as u64 + 1))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|_| error("workflow_storage", "run encoding"))?
+        .into_iter()
+        .sum::<u64>();
+    let reserve = ledger
+        .runs
+        .iter()
+        .chain(additions)
+        .map(|r| r.tasks.len() as u64 * 128 + 512)
+        .sum::<u64>();
+    Ok(base + extra + reserve)
+}
 fn private_file(path: &Path) -> Result<bool> {
     physical(path)?;
     match fs::symlink_metadata(path) {
@@ -389,6 +417,10 @@ impl Engine {
             origin: id.clone(),
             fingerprint,
         });
+        if admitted_bytes(&self.ledger, &[])? > MAX_BYTES {
+            self.ledger.runs.pop();
+            return Err(error("workflow_limit", "ledger byte capacity reached"));
+        }
         self.save()?;
         Ok(id)
     }
@@ -444,7 +476,7 @@ impl Engine {
         }
         if let Err(e) = authorize(&plan, &run.service, executor) {
             self.ledger.runs[index].status = Status::Failed;
-            self.ledger.runs[index].error = Some(e.code);
+            self.ledger.runs[index].error = Some(bounded_code(&e.code));
             self.save()?;
             return Ok(Some(self.ledger.runs[index].id.clone()));
         }
@@ -482,7 +514,7 @@ impl Engine {
                 Ok(()) => task.status = Status::Succeeded,
                 Err(e) => {
                     task.status = Status::Failed;
-                    task.error = Some(e.code);
+                    task.error = Some(bounded_code(&e.code));
                 }
             }
         }
@@ -531,6 +563,10 @@ impl Engine {
                         task.error = None;
                     }
                     next.push(scheduled);
+                    if admitted_bytes(&self.ledger, &next)? > MAX_BYTES {
+                        next.pop();
+                        blocked.push((index, "schedule_byte_capacity"));
+                    }
                 }
             }
         }
