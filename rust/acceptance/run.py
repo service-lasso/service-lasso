@@ -31,15 +31,16 @@ def build(crate, *targets):
 def native():
     build("process", "--bins")
     build("api", "--bins", "--examples")
-    with tempfile.TemporaryDirectory(prefix="lasso-proof-") as directory:
-        bundle = Path(directory)
+    bundle = Path(tempfile.mkdtemp(prefix="lasso-proof-"))
+    work = bundle / "temp"
+    confirmed = True
+    try:
         files = {}
         for name in ["lasso-gateway", "lasso-api", "lasso-process-custodian",
                      "lasso-process-fixture", "examples/acceptance"]:
             path = Path(shutil.copy2(BIN / (name + EXE), bundle))
             with path.open("rb") as stream:
                 files[path.name] = hashlib.file_digest(stream, "sha256").hexdigest()
-        work = bundle / "temp"
         work.mkdir()
         env = {key: os.environ[key] for key in ["SystemRoot"] if key in os.environ}
         env.update(PATH="", TEMP=str(work), TMPDIR=str(work), TMP=str(work))
@@ -47,14 +48,21 @@ def native():
             args = [bundle / ("acceptance" + EXE), bundle]
             if fault:
                 args.append("--inject-failure")
+            confirmed = False
             result = subprocess.run(args, cwd=bundle, env=env, capture_output=True, timeout=120)
             report = json.loads(result.stdout)
             expected = {"suite": "native", "ok": not fault,
                         "failed": "injected-after-start" if fault else None,
                         "passed": STAGES[:4] + ["cleanup"] if fault else STAGES}
-            if result.returncode != int(fault) or report != expected or any(work.iterdir()):
+            confirmed = "cleanup" in report.get("passed", []) and not any(work.iterdir())
+            if result.returncode != int(fault) or report != expected or not confirmed:
                 raise RuntimeError("native proof, injection or cleanup failed")
         return {"binaries": files, "cases": STAGES, "failureInjection": True}
+    finally:
+        if confirmed:
+            shutil.rmtree(bundle)
+        else:
+            print(f"Unconfirmed native teardown. Retained evidence at {bundle}", file=sys.stderr)
 
 
 def signed_trial():

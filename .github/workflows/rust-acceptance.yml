@@ -30,6 +30,8 @@ jobs:
         with:
           node-version: 22
       - if: runner.os == 'Linux'
-        run: python3 rust/acceptance/run.py --scope contracts
+        run: |
+          python3 rust/acceptance/test_controller.py
+          python3 rust/acceptance/run.py --scope contracts
       - if: runner.os == 'Windows'
         run: python rust/acceptance/run.py --scope native
