@@ -1,6 +1,6 @@
 # SPEC-2316 · Truthful native dashboard observability
 
-Active · Development · #2316 under #2248/#2289 · SPEC-2202 R5
+Active · Development · bounded child #2355 under #2316 / #2248/#2289 · SPEC-2202 R5
 
 ## D1 · Closed authenticated reads
 
@@ -53,3 +53,12 @@ actual packaged Admin via #2317's independent Chromium controller; a stub browse
 or pure projection unit test does not establish installed client behavior.
 Full #2248/#2289 qualification remains red for producer and profile gaps. No
 live workload, host account modification, release or default cutover.
+
+### Bounded baseline delivery (#2355)
+
+Land the verified current-owner instance and declared network reads separately
+from producer integration. Unbound metrics/Inbox sources return the fixed
+source_unavailable reason; producer_uninitialized is reserved for a genuine
+producer predicate proving pristine provenance. Missing or empty inventories
+never substitute for that proof. Keep parent #2316 open for both producer
+bindings, global registry and general variable resolution.
