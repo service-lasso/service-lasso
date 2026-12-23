@@ -27,6 +27,7 @@
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
 - #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
 - #2188 · SPEC-2185 R3 · Disposable supervisor and continuity tests.
+- #2193 · SPEC-2193 DIAG-1..5 · Closed staging failure boundaries and exact archive assertions; shared prerequisite for #2302/#2331.
 
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 

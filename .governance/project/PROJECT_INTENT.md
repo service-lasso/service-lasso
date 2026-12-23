@@ -16,6 +16,8 @@ Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an i
 
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
 
+Development #2193 / SPEC-2193 DIAG-1..5 makes intermittent staging failures observable through closed safe boundary/assertion records while preserving all required evidence and release authority.
+
 Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current official TUI develop on every invocation, with explicit local source override and ordinary interactive/environment authentication; packaged launches remain separate.
 
 Development #2167 / SPEC-002 AC-4CG.1977 selects the Rust operator for npm run tui and retains npm run tui:go for legacy operator workflows.
