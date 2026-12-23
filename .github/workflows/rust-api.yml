@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/api/**
+      - rust/acceptance/http*.mjs
       - rust/adoption/**
       - rust/core/**
       - rust/catalog/**
@@ -52,6 +53,7 @@ jobs:
           npm ci
           npm run build
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
