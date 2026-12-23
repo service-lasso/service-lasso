@@ -1,5 +1,10 @@
 # Project Intent
 
+Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
+enrollment and public setup readiness from protected identity/store evidence.
+Preserve default refusal, locked-store recovery, private credential custody and
+the outstanding native provisioning and packaged-client qualification gates.
+
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.

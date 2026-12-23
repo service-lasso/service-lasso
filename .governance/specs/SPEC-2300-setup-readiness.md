@@ -1,0 +1,49 @@
+# SPEC-2300 · Protected first-run readiness
+
+Active · Development · #2300 under #2269/#2289 · SPEC-2202 R1/R5/R7
+
+## S1 · Explicit generated workspace custody
+
+Only an explicit command creating a new private workspace may record generated
+origin. Bind its durable native record to the held physical root, exact admitted
+path and actual OS owner. Existing roots cannot acquire this origin implicitly.
+Keep ordinary native admission's refusal of reference state unchanged. A separate
+enrolled profile may admit only the fixed protected Broker directory, with the
+native lease held throughout. Refuse redirected, foreign, ambiguous or extra
+state without rewriting it.
+
+## S2 · Protected initialization and enrollment
+
+Consume #2306's validated redacted credential/store presence and opaque metadata
+commitment. Both absent with successful inspection means fresh. A partial,
+malformed, untrusted or unreadable identity/store is an error, never fresh.
+Before explicit enrollment, require a genuine private Broker availability probe
+bound to the same protected API credential and transport. Persist explicit
+authority and the metadata commitment after revalidation; a metadata match or
+HTTP 200 alone never grants adoption. Revalidate on every reopen/read. Ordinary
+atomic replacement preserving the validated logical identity is allowed;
+different identity requires explicit refusal, never automatic re-enrollment.
+
+## S3 · Public HTTP projection
+
+GET /api/setup/status is public only after ordinary host/origin/header ambiguity
+checks. Preserve the reference setup wrapper and contract version, omit host
+paths, credentials, private transport and enrollment commitments, and prevent
+caching. Initialized but unavailable/locked state must remain initialized and
+must not offer bootstrap. Fresh status may report setup_required, but bootstrap
+must fail closed until actual native provisioning is implemented and proven.
+Do not imply local or remote bootstrap availability while that dependency is
+absent. Unsupported or drifted state returns a fixed safe unavailable error.
+Authentication/session behavior remains governed by its own routes.
+
+## S4 · Meaningful qualification
+
+Automatically generate private disposable roots and credentials, use the pinned
+real Broker producer and protected reference identity format, then exercise fresh,
+initialized, locked/unavailable, restart, malformed/partial, redirected, foreign,
+wrong probe binding and identity-drift cases. Prove failed enrollment never gains
+authority. Exercise packaged Admin through real Chromium once prerequisites
+support its complete setup/sign-in/inventory/revocation/restart journey. Retain
+failures and unconfirmed shutdown evidence. No host operator data or live
+credentials. #2300, #2269 and full qualification stay open/failing for unproven
+bootstrap, provider authentication and packaged-client journeys.
