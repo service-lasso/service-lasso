@@ -1,5 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod setup;
+
+mod releases;
 use crate::{
     config::Config,
     history::{self, History, Reason},
@@ -9,6 +11,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use releases::ReleaseAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 use std::{
@@ -67,6 +70,7 @@ struct Running {
 pub struct Runtime {
     pub inventory: Inventory,
     workspace: Workspace,
+    releases: BTreeMap<String, releases::Release>,
     saved: Saved,
     history: History,
     revision: u64,
@@ -158,6 +162,7 @@ impl Runtime {
             part(key)?;
         }
         let mut runtime = Self {
+            releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
             workspace,
             saved,
@@ -185,6 +190,7 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
         runtime.persist("preflight_reconciliation", None)?;
@@ -271,11 +277,18 @@ impl Runtime {
         ensure!(!self.blocked, "reopen required");
         self.saved.phase = phase.into();
         self.saved.pending = id.map(str::to_owned);
+
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
         if !self.history.is_empty() {
             changes.push(Change::put(
                 history::KEY,
                 serde_json::to_value(&self.history)?,
+            ));
+        }
+        if !self.releases.is_empty() || self.workspace.read(releases::RELEASES)?.is_some() {
+            changes.push(Change::put(
+                releases::RELEASES,
+                serde_json::to_value(&self.releases)?,
             ));
         }
         let next = self.workspace.commit(self.revision, changes);
@@ -296,8 +309,7 @@ impl Runtime {
         Ok(())
     }
     fn acquire(&self, id: &str, offline: bool) -> Result<lasso_catalog::Receipt> {
-        let m = self.inventory.services.get(id).context("unknown service")?;
-        let selection = catalog(resolve(m, &Host::current()))?;
+        let selection = self.active_selection(id)?;
         let cache = directory(&self.base, "artifacts")?;
         catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
     }
@@ -377,6 +389,7 @@ impl Runtime {
             .installed
             .insert(id.into(), receipt.sha256.clone());
         self.saved.digest = next.digest.clone();
+        self.releases.remove(id);
         self.inventory = next;
         self.history.update(id, true);
         self.persist("updated", Some(id))?;
