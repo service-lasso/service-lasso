@@ -471,7 +471,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 && (path == "/api/updates"
                     || (path.starts_with("/api/services/") && path.ends_with("/updates")))
             {
-                services.last_mut().unwrap()["update"] = rt.update_status(id);
+                services.last_mut().unwrap()["update"] = rt
+                    .release_status(id)
+                    .unwrap_or_else(|| rt.update_status(id));
             }
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
@@ -553,7 +555,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             && call.body["method"] == "tools/call"
             && call.body["params"]["name"] == "service_lasso_audit_search"
         {
-            rt.audit().iter().map(|row|json!({"at":row["at"],"revision":row["revision"],"ok":row["ok"],"serviceId":row["serviceId"],"action":row["action"]})).collect()
+            rt.audit_projection()?
         } else {
             vec![]
         },
