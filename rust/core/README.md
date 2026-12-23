@@ -50,7 +50,8 @@ environment below consumer overrides. Provider status is readiness without a dae
 Global exports and the other remaining provider declaration groups stay separately
 tracked under #2252. Run `node rust/acceptance/providers.mjs ABSOLUTE_BIN_DIR --focused`
 for real Node/Python/Java consumers and inventory drift checking; this controller
-requires those interpreters plus javac. Without --focused the command fails closed
+requires those interpreters plus javac and the state-fixture binary to create an
+owned private workspace on both operating systems. Without --focused the command fails closed
 and reports the remaining aggregate requirements. HTTP readiness uses one deadline across connect, write and all
 partial reads. A service cannot extend its budget by trickling status bytes.
 

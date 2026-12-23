@@ -36,6 +36,7 @@ jobs:
         run: |
           cargo fmt --manifest-path rust/core/Cargo.toml --check
           cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/state/Cargo.toml --bins
           cargo clippy --locked --manifest-path rust/core/Cargo.toml --all-targets -- -D warnings
           cargo test --locked --manifest-path rust/core/Cargo.toml
       - name: Exercise released Echo through native lifecycle

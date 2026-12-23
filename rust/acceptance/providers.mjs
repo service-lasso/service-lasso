@@ -45,7 +45,8 @@ async function bounded(promise, milliseconds, message) {
 }
 try {
   const workspace = path.join(root, 'workspace'), services = path.join(root, 'services');
-  await mkdir(workspace, {mode:0o700}); await mkdir(services);
+  execFileSync(path.join(bin,'state-fixture'+suffix),[workspace,'create'],{timeout:10000});
+  await mkdir(services);
   const node = await realpath(process.execPath), python = await executable(process.platform === 'win32' ? 'python' : 'python3');
   const java = await executable('java'), javac = await executable('javac');
   await writeFile(path.join(root, 'ProviderProof.java'), 'public class ProviderProof { public static void main(String[] args) throws Exception { System.out.println("PROVIDER="+System.getenv("MARKER")); Thread.sleep(60000); } }');
