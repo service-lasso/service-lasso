@@ -15,3 +15,9 @@ and bounded whitespace processing. Retain the private workspace and rebase
 its two documented defenses on the actual upstream 4.3.0 sources. Record
 original file hashes and license. Add wildcard Vary coverage on fresh and
 serialized policies. Preserve all prior assertions and workspace resolution.
+
+The production refresh left six distinct tooling audit roots. Require
+patched css-what, domutils, es-toolkit, parse5, postcss-selector-parser
+and both semver lines. Validate consumer compatibility in the actual
+documentation build and rendered selector/HTML operations, including
+legacy CommonJS users. Do not accept an audit-only fix or bypass checks.
