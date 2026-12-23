@@ -15,6 +15,17 @@ initialization and restart. Missing/wrong probe credentials cannot commit native
 authority. Both listeners and producers are owned and bounded; any unconfirmed
 or failed run retains its generated root. No host operator state is consumed.
 
+The protected-source drift check stops the owned Broker before temporarily
+moving its store to `owned-held-store.json` under that run's private fixture
+directory. If failure interrupts restoration, that file and the native root
+remain under the printed `retained owned setup fixture` directory; the expected
+Broker store path may be absent. The run fails and grants no fresh authority.
+The controller attempts bounded shutdown of its owned gateway and Broker and
+retains the directory on any failure or unconfirmed shutdown. Keep this failed
+fixture as evidence until its owner confirms all spawned processes have exited
+and completes review; only then may the owner remove that exact disposable root.
+Do not move its files into an operator workspace or retry enrollment as recovery.
+
 This is focused evidence, always `qualified:false`. Native fresh bootstrap,
 protected local-operator auth, Windows producer qualification and the independent
 packaged Admin journey remain separately reported gaps. Supplying a function
