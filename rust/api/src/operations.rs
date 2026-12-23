@@ -1,11 +1,20 @@
 use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
-use lasso_api::operator::{availability, available, verb};
+use lasso_api::operator::{availability, available};
+fn verb(action: &str) -> Option<&str> {
+    if action == "service_install" {
+        Some("install")
+    } else {
+        lasso_api::operator::verb(action)
+    }
+}
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
 };
+#[path = "guarded.rs"]
+mod guarded;
 #[path = "logs.rs"]
 mod logs;
 type Reply = (u16, V);
@@ -80,8 +89,15 @@ impl Record {
                 .all(|b| b.is_ascii_alphanumeric() || b"@._-".contains(&b))
             && v["targets"] == json!([service])
             && self.confirmed_targets.len() <= 256
-            && self.confirmed_targets.last().is_some_and(|s| s == service)
-            && (v["actionId"] == "service_start" || self.confirmed_targets.len() == 1)
+            && match v["actionId"].as_str() {
+                Some("service_stop") => {
+                    self.confirmed_targets.first().is_some_and(|s| s == service)
+                }
+                Some("service_start" | "service_restart") => {
+                    self.confirmed_targets.last().is_some_and(|s| s == service)
+                }
+                _ => self.confirmed_targets == [service],
+            }
             && self
                 .confirmed_targets
                 .iter()
@@ -184,13 +200,22 @@ impl Operations {
         if b["definitionRevision"] != q.digest || b["expectedRevision"] != q.digest {
             return Ok(reject(409, "revision_conflict"));
         }
+        if action == "install" && (q.role != lasso_api::Role::Configuration || !rt.can_install(id))
+        {
+            return Ok(reject(409, "dependency_blocked"));
+        }
         if action == "configure" && !lasso_api::operator::can_configure(q, id) {
             return Ok(reject(409, "dependency_blocked"));
         }
         if self.plans.len() >= 64 {
             return Ok(reject(429, "preview_limit"));
         }
-        let targets = if action == "start" {
+        let targets = if action == "stop" {
+            let Ok(targets) = rt.stop_targets(id) else {
+                return Ok(reject(409, "dependency_blocked"));
+            };
+            targets
+        } else if matches!(action, "start" | "restart") {
             let Ok(order) = rt.inventory.order(id) else {
                 return Ok(reject(409, "dependency_blocked"));
             };
@@ -318,7 +343,7 @@ impl Operations {
                 action,
                 service_id: Some(id.to_owned()),
                 generation: Some(rt.revision()),
-                offline: true,
+                offline: q.role != lasso_api::Role::Configuration,
             },
             &key,
         );
