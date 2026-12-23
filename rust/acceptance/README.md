@@ -24,6 +24,7 @@ its issue's behavioral contract and exit nonzero on missing evidence.
 | browser, workflow-scheduling, migration | #2245–2247 login and revocation, controlled time and restart, legacy readback and rollback refusal |
 | http.mjs | #2248 compare actual dispatch, aliases, auth profiles, reconnects and errors |
 | mcp.mjs | #2249 all guarded and read-only tools, resources and templates |
+| resume.mjs | #2274 Linux log cursor recovery, disconnects, logout and run replacement |
 | operations.mjs | #2250 durable audit, archive, cancellation and restart |
 | scheduled-api.mjs | #2251 supervised runs, scheduling and recovery |
 | providers.mjs | #2252 service declarations and Broker interoperability |
