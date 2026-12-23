@@ -719,58 +719,6 @@ fn configuration_rejects_unsupported_policy_before_files() {
 
 #[cfg(unix)]
 #[test]
-fn configuration_status_rejects_redirected_declarations_and_ancestors() {
-    use std::os::unix::fs::symlink;
-    let s = Stack::new();
-    let mut rt = s.open().unwrap();
-    call(&mut rt, "configure", "web").unwrap();
-    let service = s.root.join(".service-lasso/native-state/services/run/web");
-    let run = service.join(&rt.inventory.digest);
-    let outside = s._dir.path().join("outside");
-    fs::write(&outside, s.port.to_string()).unwrap();
-    fs::remove_file(run.join("runtime/demo")).unwrap();
-    symlink(&outside, run.join("runtime/demo")).unwrap();
-    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
-    assert!(call(&mut rt, "configure", "web").is_err());
-    fs::remove_file(run.join("runtime/demo")).unwrap();
-    fs::write(run.join("runtime/demo"), s.port.to_string()).unwrap();
-    let original = service.with_file_name("kept");
-    fs::rename(&service, &original).unwrap();
-    symlink(&original, &service).unwrap();
-    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
-    assert!(call(&mut rt, "configure", "web").is_err());
-    assert_eq!(fs::read_to_string(&outside).unwrap(), s.port.to_string());
-}
-
-#[test]
-fn configure_requires_explicit_artifact_installation_without_fetching() {
-    let s = Stack::new();
-    let path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/echo-service/service.json");
-    let m: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
-    put(&s.services, "echo-service", m);
-    let mut rt = s.open().unwrap();
-    let revision = rt.revision();
-    assert!(
-        call(&mut rt, "configure", "echo-service")
-            .unwrap_err()
-            .to_string()
-            .contains("explicit installation")
-    );
-    assert_eq!(revision, rt.revision());
-    assert!(
-        !s.root
-            .join(".service-lasso/native-state/services/artifacts")
-            .exists()
-    );
-    assert!(
-        !s.root
-            .join(".service-lasso/native-state/services/run/echo-service")
-            .exists()
-    );
-}
-
-#[test]
 fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
     use lasso_catalog::{Candidate, Host, Receipt, resolve};
     use lasso_native::runtime::ReleaseAction::*;
@@ -854,4 +802,120 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
     m["artifact"]["source"]["repo"] = json!("other/repo");
     put(&stack.services, id, m);
     assert!(rt.apply_release(rt.revision(), id, Check, true).is_err());
+}
+#[test]
+fn configuration_status_rejects_redirected_declarations_and_ancestors() {
+    use std::os::unix::fs::symlink;
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "web").unwrap();
+    let service = s.root.join(".service-lasso/native-state/services/run/web");
+    let run = service.join(&rt.inventory.digest);
+    let outside = s._dir.path().join("outside");
+    fs::write(&outside, s.port.to_string()).unwrap();
+    fs::remove_file(run.join("runtime/demo")).unwrap();
+    symlink(&outside, run.join("runtime/demo")).unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    fs::remove_file(run.join("runtime/demo")).unwrap();
+    fs::write(run.join("runtime/demo"), s.port.to_string()).unwrap();
+    let original = service.with_file_name("kept");
+    fs::rename(&service, &original).unwrap();
+    symlink(&original, &service).unwrap();
+    assert_eq!(call(&mut rt, "status", "web").unwrap()["configured"], false);
+    assert!(call(&mut rt, "configure", "web").is_err());
+    assert_eq!(fs::read_to_string(&outside).unwrap(), s.port.to_string());
+}
+
+#[test]
+fn configure_requires_explicit_artifact_installation_without_fetching() {
+    let s = Stack::new();
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services/echo-service/service.json");
+    let m: Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    put(&s.services, "echo-service", m);
+    let mut rt = s.open().unwrap();
+    let revision = rt.revision();
+    assert!(
+        call(&mut rt, "configure", "echo-service")
+            .unwrap_err()
+            .to_string()
+            .contains("explicit installation")
+    );
+    assert_eq!(revision, rt.revision());
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/artifacts")
+            .exists()
+    );
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/echo-service")
+            .exists()
+    );
+}
+
+#[test]
+fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
+    let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    use sha2::{Digest, Sha256};
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
+    put(
+        &s.services,
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "script":{"executable":exe,"args":["worker.py"]},
+        "classpath":{"executable":exe,"args":["-cp","classes"]},
+        "directory":{"executable":exe,"args":["task-first"],"outputs":["data/result"]},
+        "cycle":{"executable":exe,"depend_on":["cycle"]},
+            "wrong":{"executable":"other","args":["task-success"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "path":{"executable":exe,"args":["task-success"],"outputs":["data/../escape"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1}
+          }}}),
+    );
+    let mut rt = s.open().unwrap();
+    for bad in [
+        "unknown",
+        "cycle",
+        "wrong",
+        "path",
+        "../finish",
+        "script",
+        "classpath",
+    ] {
+        assert!(rt.setup_binding(id, bad).is_err(), "{bad}");
+    }
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let hash = rt.setup_binding(id, "finish").unwrap();
+    assert!(rt.apply_setup(rt.revision(), id, "first", &hash).is_err());
+    assert!(!cwd.exists());
+    let revision = rt.revision();
+    rt.apply_setup(revision, id, "finish", &hash).unwrap();
+    assert!(rt.apply_setup(revision, id, "finish", &hash).is_err());
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    fs::create_dir(cwd.join("data/result")).unwrap();
+    fs::write(cwd.join("task-next"), "script").unwrap();
+    assert!(rt.setup_binding(id, "finish").is_err());
+    fs::remove_file(cwd.join("task-next")).unwrap();
+    for bad in ["exit", "missing", "timeout", "directory"] {
+        let binding = rt.setup_binding(id, bad).unwrap();
+        assert!(
+            rt.apply_setup(rt.revision(), id, bad, &binding).is_err(),
+            "{bad}"
+        );
+    }
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
 }
