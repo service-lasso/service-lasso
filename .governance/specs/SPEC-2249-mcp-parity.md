@@ -48,3 +48,14 @@ selectors, grant assignment, rotation policy and unknown live auth state.
 Project only validated identifier metadata and fixed explanations. Refuse
 unsafe free-form declarations rather than returning manifest values. Confirm
 scoped tool and aggregate resource responses through the unchanged client.
+
+## Service history and update reads
+
+Use supervisor-owned persisted outcomes for service update and restart history,
+including failed operations, monitor retries and exhaustion. Preserve the
+existing strict lifecycle record and commit bounded additional history with
+the transition in the same workspace generation. Never infer an available
+release, successful restart, durable chain or live capability from a declaration.
+Compare defaults with the reference, verify successful and failed events,
+newest-first paging, invalid cursors, safe omissions and reopening. Distinguish
+service updates from signed supervisor worker trials.
