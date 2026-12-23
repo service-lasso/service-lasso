@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/scheduled-api.mjs
       - rust/api/**
       - rust/adoption/**
       - rust/core/**
@@ -42,10 +43,12 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo build --locked --manifest-path rust/api/tests/windows_update/Cargo.toml
       - run: cargo test --locked --manifest-path rust/api/Cargo.toml
-      - if: runner.os == 'Linux'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Prove native action scheduling, restart and denials
+        shell: bash
+        run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
       - name: Run reference metadata, MCP SDK and signed trial proofs
         if: runner.os == 'Linux'
         run: |

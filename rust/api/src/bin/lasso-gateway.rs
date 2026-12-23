@@ -483,6 +483,8 @@ fn actor(
 ) -> Result<()> {
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
+    let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut fenced = false;
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
@@ -494,6 +496,13 @@ fn actor(
         }
         if Instant::now() >= next {
             rt.tick()?;
+            if !fenced && engine.child.try_wait()?.is_none() {
+                scheduled.tick(&mut rt, &schedule_binding, |q| {
+                    let mut q = q.clone();
+                    q.epoch = engine.epoch;
+                    engine.decide(&q)
+                })?;
+            }
             next = Instant::now() + Duration::from_millis(250)
         }
         if !fenced
@@ -574,7 +583,16 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if let Some(read) = lasso_api::management_read(&q.target) {
+                    let reply = if lasso_api::scheduled::route(&q) {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"scheduledRoute":true})
+                        {
+                            scheduled.handle(&rt, &q, call.key.as_deref())
+                        } else {
+                            (d.status, d.result)
+                        }
+                    } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
                             || q.method != "GET"
                             || d.status != 200

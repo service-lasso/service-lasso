@@ -4,6 +4,7 @@ mod dashboard;
 mod dependencies;
 mod mcp;
 pub mod operator;
+pub mod scheduled;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
@@ -115,6 +116,13 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if scheduled::route(self) {
+            return Ok(if self.role == Role::Admin {
+                self.response(200, json!({"scheduledRoute":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
         }
         if let Some(read) = management_read(&self.target) {
             if self.role != Role::Admin || self.method != "GET" {
