@@ -701,10 +701,12 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     let s = Stack::new();
     let exe = tool("fixture");
     let id = "provision";
+    use sha2::{Digest, Sha256};
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
     put(
         &s.services,
         id,
-        json!({"executable":exe,"args":["sleep"],"setup":{"steps":{
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
             "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
             "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
             "script":{"executable":exe,"args":["worker.py"]},

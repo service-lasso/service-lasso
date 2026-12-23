@@ -49,6 +49,36 @@ fn visit(
     ordered.push(id.into());
     Ok(())
 }
+fn native_program(path: &Path) -> Result<()> {
+    let name = path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .context("invalid program")?
+        .to_ascii_lowercase();
+    ensure!(
+        ![
+            "java",
+            "node",
+            "python",
+            "ruby",
+            "perl",
+            "deno",
+            "bun",
+            "php",
+            "powershell",
+            "pwsh",
+            "cmd",
+            "sh",
+            "bash",
+            "cscript",
+            "wscript"
+        ]
+        .iter()
+        .any(|prefix| name.starts_with(prefix)),
+        "interpreter setup requires input binding"
+    );
+    Ok(())
+}
 fn literal_arguments(spec: &LaunchSpec) -> Result<()> {
     ensure!(spec.args.len() <= 32, "too many setup arguments");
     for arg in &spec.args {
@@ -118,7 +148,9 @@ impl Runtime {
             .remove("setup")
             .context("missing setup policy")?;
         ensure!(
-            setup.as_object().is_some_and(|o| o.len() == 1),
+            setup
+                .as_object()
+                .is_some_and(|o| o.len() == 2 && o.contains_key("nativeSubcommandsSha256")),
             "unsupported setup policy"
         );
         validate_policy(&m)?;
@@ -128,6 +160,11 @@ impl Runtime {
         let cfg = self.config_for_run(id)?;
         let cwd = self.run_path(id);
         let (program, _) = self.command(id)?;
+        ensure!(
+            m["executable"].is_string() && m.get("execservice").is_none(),
+            "explicit setup program required"
+        );
+        native_program(&program)?;
         let mut file = fs::File::open(&program)?;
         ensure!(
             file.metadata()?.len() <= 512 * 1024 * 1024,
@@ -135,6 +172,10 @@ impl Runtime {
         );
         let mut hash = Sha256::new();
         std::io::copy(&mut file, &mut hash)?;
+        ensure!(
+            setup["nativeSubcommandsSha256"] == format!("{:x}", hash.clone().finalize()),
+            "native program not approved"
+        );
         hash.update(serde_json::to_vec(&(
             &self.inventory.digest,
             id,
@@ -232,5 +273,12 @@ impl Runtime {
             );
         }
         self.persist("setup_completed", Some(id))
+    }
+}
+
+#[test]
+fn interpreter_entry_points_require_separate_input_binding() {
+    for path in ["java", "java.exe", "Node.EXE", "nodejs", "python3"] {
+        assert!(native_program(Path::new(path)).is_err());
     }
 }
