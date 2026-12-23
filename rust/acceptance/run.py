@@ -127,6 +127,7 @@ def main():
             "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
