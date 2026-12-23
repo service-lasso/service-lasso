@@ -113,6 +113,7 @@ def main():
         check("sdk", lambda: command("node", "rust/api/tests/client.mjs", BIN))
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
+        check("core-build", lambda: build("core", "--bins"))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
