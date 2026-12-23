@@ -10,8 +10,14 @@ source metadata is owned by providers2252; API projection integration by rest224
   projection or a source-unavailable error (API503). Unknown lifetime counters
   never become zero. Reads do not initialize or persist the producer. Initialize
   only during first real authorized lifecycle execution in demonstrably pristine
-  native ownership; prior lifecycle state without metrics is unknown. Explicit
-  read-only origin enrollment may precede that lifecycle under the owning contract.
+  native ownership; prior lifecycle state without metrics is unknown. A trusted
+  NEW-root initializer calls runtime::metrics::fresh_metrics_document(&Workspace)
+  at generation0 with an empty snapshot, combining service-metrics-v1 pristine
+  marker, Broker origin and Inbox factory results atomically. The marker is exactly
+  {version:1,state:"pristine"}, containing no epoch/counters. Initial commitments
+  prove the closed pre-effect vector; unknown documents or prior unfenced Saved
+  cannot establish pristine ownership merely through key presence. Read-only
+  origin enrollment never promotes the marker to initialized metrics.
 - MET-2: Own a versioned service-metrics-v1 document and opaque counter epoch.
   Commit it atomically with lifecycle state. Populate optional Saved.metricsEpoch
   only upon producer initialization, so previous deny_unknown_fields Core readers
