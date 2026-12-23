@@ -19,3 +19,12 @@ modified files and resource equivalents, preserving opaque artifact identities.
 Test denial of malformed selectors and omit paths, values and hashes. Expand
 remaining reads and guarded journeys against the complete capability inventory
 before claiming full parity. No live workspace, external account or cutover.
+
+## Scoped log summary
+
+Require an independently enrolled logs identity for service-lasso:logs:read.
+Expose only bounded redacted current-run summaries with reference backwards
+pagination. Reject unsupported fields, stale cursors, missing custody, evicted
+history and unrelated identities. Never send raw captured output to the worker.
+Use the unchanged SDK with synthetic output and compare the reference JSONL
+projection. Report unavailable history without inventing entries.
