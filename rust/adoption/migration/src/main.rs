@@ -1,4 +1,5 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
+mod echo;
 #[cfg(target_os = "linux")]
 mod echo_snapshot;
 use anyhow::{Result, bail, ensure};
@@ -125,6 +126,9 @@ fn run() -> Result<()> {
         read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
         "rehearsal marker required"
     );
+    if matches!(args[2].as_str(), "echo-import" | "echo-return") {
+        return echo::transfer(&root, args[2] == "echo-return");
+    }
     #[cfg(target_os = "linux")]
     if matches!(
         args[2].as_str(),
