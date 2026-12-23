@@ -57,3 +57,21 @@ This bounded format does not qualify arbitrary service databases, credential
 stores, operator ledgers, all native lifecycle state translation, Windows migration,
 or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
+
+### Echo database rehearsal (#2285)
+
+Run `python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"`
+after the builds above. The controller downloads and verifies the pinned
+Linux Echo release using the native installer. It creates its own ports,
+private workspace and operator identity. No external database is needed.
+The same catalog release writes the source, runs under native custody and
+reads back the returned store in an independent directory. Rust holds the
+workspace lease and an exclusive SQLite transaction, accepts only bounded
+Echo event snapshots with DELETE journaling, verifies integrity and original
+row preservation, and refuses divergent destinations. The original and
+backup must remain byte-identical. The previous reader is the service
+binary. This does not prove an entire previous Core version can be restored.
+
+The report inventories catalog data path declarations. Only the
+echo-service events database is covered. Echo JSON files, echo-tui launch,
+OpenObserve, trust material and Broker stores require separate evidence.
