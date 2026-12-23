@@ -61,6 +61,10 @@ def assess(value, code, directory):
         require(trial["schemaVersion"] == VERSION and trial["host"] == sys.platform)
         require(trial["arch"] == arch and trial["binaries"] == expected)
         require(trial.get("ok", True) is True and trial.get("focused", False) is False)
+        require(trial.get("qualified", True) is True)
+        for key in ("failures", "outsideNativeProof", "unsupported", "remaining"):
+            require(trial.get(key, []) == [])
+        require(trial.get("requiredRemainingIssues", {}) == {})
         require(trial["supportedSchemas"] == value["supportedSchemas"])
         require(labels(trial["supportedSchemas"]).issuperset(SCHEMAS))
         checks = labels(trial["checks"])

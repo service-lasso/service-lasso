@@ -55,6 +55,15 @@ class Trials(unittest.TestCase):
         with self.assertRaises(KeyError):
             evidence.assess(self.good, 0, self.directory)
 
+    def test_negative_dispositions_on_either_trial(self):
+        for key, negative in (("qualified", False), ("failures", ["failed"]),
+                              ("unsupported", [evidence.LIVE]), ("requiredRemainingIssues", {"issue": 1})):
+            for nested in (True, False):
+                row = copy.deepcopy(self.good)
+                (row["unmappedTrial"] if nested else row)[key] = negative
+                with self.subTest(key=key, nested=nested), self.assertRaises(ValueError):
+                    evidence.assess(row, 0, self.directory)
+
     def test_matching_but_stale_binaries_cannot_qualify(self):
         self.files[0].write_bytes(b"replacement")
         with self.assertRaises(ValueError):
