@@ -1,5 +1,8 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
 mod echo;
+#[cfg(target_os = "linux")]
+mod echo_snapshot;
+
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -127,6 +130,14 @@ fn run() -> Result<()> {
     );
     if matches!(args[2].as_str(), "echo-import" | "echo-return") {
         return echo::transfer(&root, args[2] == "echo-return");
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(
+        args[2].as_str(),
+        "archive-echo-legacy" | "archive-echo-native"
+    ) {
+        ensure!(args.len() == 3, "unexpected snapshot arguments");
+        return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
     }
     let legacy = root.join("legacy");
     let native = root.join("native");
