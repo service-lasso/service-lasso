@@ -41,6 +41,8 @@ source metadata is owned by providers2252; API projection integration by rest224
   valid empty service ledger without attributing private one-shot command output
   or launches to supervised-service counters. Preserve both actions and metrics
   epochs in direct lifecycle writers such as operation receipt retention.
+  Producer admission/capacity failure must precede command owner/claim mutation;
+  retrying a denied first claim cannot return an uncommitted Running record.
 
 ## Accounting
 
