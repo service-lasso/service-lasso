@@ -114,3 +114,16 @@ operation ledger. Configuration refuses to overwrite changed declarations.
 Review external edits before retrying. Audit search uses action `configure`
 and omits file contents. Existing operation readers must understand
 `service_configure` before opening a ledger that includes this action.
+
+### Signed channel client continuity (#2290)
+
+The Linux signed trial needs the API examples and binaries, the custody
+binaries, and the locked MCP SDK. It runs automatically in the API workflow
+and full acceptance controller. The controller provisions its Python signing
+library when missing. Run `python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"`
+to repeat after building. A second executable compiles the production worker
+entry point separately. One SDK client and one browser-session credential
+must read the same service at baseline, failed trial rollback, activation,
+both recoveries and final rollback. Each stage requires a paired receipt.
+This is a local channel rehearsal, without a public signing key, live
+catalog promotion or claim about pre-existing deployments.

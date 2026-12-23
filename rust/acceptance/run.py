@@ -23,6 +23,17 @@ def command(*args, **kwargs):
     subprocess.run(args, cwd=ROOT, check=True, timeout=900, stdout=sys.stderr, **kwargs)
 
 
+def exact_case(crate, suite, name):
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
+         "--test", suite, name, "--", "--exact", "--format", "pretty", "--color", "never"],
+        cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)), check=True,
+        timeout=900, text=True, stdout=subprocess.PIPE)
+    if result.stdout.splitlines().count(f"test {name} ... ok") != 1:
+        raise RuntimeError("required test receipt missing")
+    return {"suite": suite, "test": name}
+
+
 def build(crate, *targets):
     command("cargo", "build", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
@@ -119,7 +130,10 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+
+        check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
+        check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
     if args.scope == "all":
         check("core-build", lambda: build("core", "--bins"))
@@ -128,8 +142,13 @@ def main():
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("receipt-retention", lambda: exact_case(
+            "core", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history"))
+        check("retired-replay", lambda: exact_case(
+            "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
