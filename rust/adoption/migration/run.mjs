@@ -86,7 +86,7 @@ async function gateway(reopened=false){
     const before={favorite:true,dependencyGraphPosition:{x:87,y:-19}};
     const {createServicesMetaResponse,createServiceMetaResponse}=await import('../../../dist/server/routes/service-meta.js');
     async function metaCall(method,token,status,body,key){
-      const url=api+'/api/services/'+(method==='GET'?'meta':id+'/meta');
+      const url=api+'/api/services/'+(method==='GET'?'meta':id.replace('-', '%2D')+'/meta')+'?view=detail';
       const response=await fetch(url,{method,headers:{'content-type':'application/json',
         ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})},
         body:body&&JSON.stringify(body),signal:AbortSignal.timeout(8000)});
