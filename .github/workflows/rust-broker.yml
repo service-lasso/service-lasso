@@ -48,3 +48,18 @@ jobs:
           binary=rust/broker/target/debug/examples/selection
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
           node rust/broker/tests/reference.mjs "$binary"
+      - name: Acquire exact reference peer and prove native lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('native-broker-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $receipt = python rust/broker/tests/acquire-reference.py $root | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Broker acquisition failed' }
+          cargo build --locked --manifest-path rust/broker/Cargo.toml --example lifecycle
+          if ($LASTEXITCODE -ne 0) { throw 'Native lifecycle example build failed' }
+          $native = Join-Path $env:GITHUB_WORKSPACE 'rust/broker/target/debug/examples/lifecycle'
+          if ($env:RUNNER_OS -eq 'Windows') { $native += '.exe' }
+          node rust/broker/tests/reference-lifecycle.mjs $receipt.binary $native
+          if ($LASTEXITCODE -ne 0) { throw 'Native reference lifecycle failed' }
+          Remove-Item -LiteralPath $root -Recurse -Force
