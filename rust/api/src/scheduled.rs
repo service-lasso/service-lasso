@@ -7,7 +7,7 @@ use lasso_native::{
 };
 use lasso_workflows::{
     PlanError, PlannedAction,
-    automation::{ActionExecutor, Engine, Run, Schedule},
+    automation::{ActionExecutor, ConcurrencyPolicy, Engine, FailurePolicy, Policy, Run, Schedule},
 };
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
@@ -63,7 +63,8 @@ fn check_tree(plan: &PlannedAction, service: &V) -> lasso_workflows::Result<()> 
     if action["manualOnly"] == true && service["source"] != "manual" {
         return Err(denied("manual_only_action"));
     }
-    if action.get("manualOnly").is_some_and(|v| !v.is_boolean())
+    if action.get("retrySafe").is_some_and(|v| !v.is_boolean())
+        || action.get("manualOnly").is_some_and(|v| !v.is_boolean())
         || action
             .get("requiresConfirmation")
             .is_some_and(|v| !v.is_boolean())
@@ -109,9 +110,9 @@ fn declared_schedule(
     service: &V,
     action: &str,
     body: &V,
-) -> lasso_workflows::Result<(Schedule, u64)> {
+) -> lasso_workflows::Result<(Schedule, u64, Option<Policy>)> {
     if service["source"] == "manual" {
-        return Ok((Schedule::Once, 0));
+        return Ok((Schedule::Once, 0, None));
     }
     let id = body["scheduleId"]
         .as_str()
@@ -134,13 +135,33 @@ fn declared_schedule(
     if declaration["enabled"] == false {
         return Err(denied("disabled_schedule"));
     }
-    if declaration.get("enabled").is_some_and(|v| !v.is_boolean())
-        || declaration
+    if declaration.get("enabled").is_some_and(|v| !v.is_boolean()) {
+        return Err(denied("unsupported_schedule"));
+    }
+    let policy = Some(Policy {
+        concurrency_policy: match declaration
             .get("concurrencyPolicy")
-            .is_some_and(|v| v != "skip-if-running")
-        || declaration
+            .and_then(V::as_str)
+            .unwrap_or("skip-if-running")
+        {
+            "skip-if-running" => ConcurrencyPolicy::SkipIfRunning,
+            "allow-parallel" => ConcurrencyPolicy::AllowParallel,
+            _ => return Err(denied("unsupported_schedule")),
+        },
+        failure_policy: match declaration
             .get("failurePolicy")
-            .is_some_and(|v| v != "record")
+            .and_then(V::as_str)
+            .unwrap_or("record")
+        {
+            "record" => FailurePolicy::Record,
+            "retry" => FailurePolicy::Retry,
+            "disable-schedule" => FailurePolicy::DisableSchedule,
+            _ => return Err(denied("unsupported_schedule")),
+        },
+    });
+    if ["concurrencyPolicy", "failurePolicy"]
+        .iter()
+        .any(|key| declaration.get(*key).is_some_and(|v| !v.is_string()))
     {
         return Err(denied("unsupported_schedule"));
     }
@@ -155,30 +176,32 @@ fn declared_schedule(
         return Err(denied("unsupported_schedule"));
     }
     let timezone = declaration["timezone"].as_str().unwrap_or("UTC");
-    let fields: Vec<_> = cron.split_whitespace().collect();
-    if timezone != "UTC" || fields.len() != 5 || fields[1..] != ["*", "*", "*", "*"] {
-        return Err(denied("unsupported_schedule"));
-    }
-    let minutes = if fields[0] == "*" {
-        1
-    } else {
-        fields[0]
-            .strip_prefix("*/")
-            .and_then(|s| s.parse::<u64>().ok())
-            .unwrap_or(0)
+    let schedule = Schedule::Cron {
+        expression: cron.into(),
+        timezone: timezone.into(),
     };
-    if minutes == 0 || minutes > 60 || 60 % minutes != 0 {
-        return Err(denied("unsupported_schedule"));
+    let floor = now() / 60_000 * 60_000;
+    let mut due = schedule
+        .next_after(floor.saturating_sub(1))?
+        .ok_or_else(|| denied("unsupported_schedule"))?;
+    // Keep the initial catch-up slot for the previously admitted UTC subset.
+    let fields: Vec<_> = cron.split_whitespace().collect();
+    if timezone == "UTC" && fields.len() == 5 && fields[1..] == ["*", "*", "*", "*"] {
+        let minutes = if fields[0] == "*" {
+            Some(1)
+        } else {
+            fields[0]
+                .strip_prefix("*/")
+                .and_then(|v| v.parse::<u64>().ok())
+        };
+        if let Some(minutes) = minutes.filter(|v| *v > 0 && *v <= 60 && 60 % *v == 0) {
+            let interval = minutes * 60_000;
+            due = now() / interval * interval;
+        }
     }
-    let interval = minutes * 60_000;
-    Ok((
-        Schedule::Cron {
-            expression: cron.into(),
-            timezone: timezone.into(),
-        },
-        now() / interval * interval,
-    ))
+    Ok((schedule, due, policy))
 }
+
 pub struct Scheduled {
     engine: Engine,
 }
@@ -281,7 +304,7 @@ impl Scheduled {
         let result = (|| {
             let plan = lasso_workflows::plan_action(&service, action, params)?;
             check_tree(&plan, &service)?;
-            let (schedule, mut due) = declared_schedule(&service, action, &q.body)?;
+            let (schedule, mut due, mut policy) = declared_schedule(&service, action, &q.body)?;
             // A declared schedule has one admitted family, regardless of client
             // retries with fresh HTTP idempotency keys.
             let schedule_key = format!(
@@ -298,10 +321,25 @@ impl Scheduled {
             };
             if let Some(old) = self.engine.runs().iter().find(|r| r.key == key) {
                 due = old.due_at_ms;
+                // Historical v1 families keep their exact old fingerprint and
+                // serial catch-up semantics when the declaration is unchanged.
+                if old.policy.is_none()
+                    && policy
+                        == Some(Policy {
+                            concurrency_policy: ConcurrencyPolicy::SkipIfRunning,
+                            failure_policy: FailurePolicy::Record,
+                        })
+                {
+                    policy = None;
+                }
             }
-            let run = self
-                .engine
-                .submit(key, &service, action, params, due, schedule)?;
+            let run = if let Some(policy) = policy {
+                self.engine
+                    .submit_with_policy(key, &service, action, params, due, schedule, policy)?
+            } else {
+                self.engine
+                    .submit(key, &service, action, params, due, schedule)?
+            };
             Ok::<_, PlanError>(run)
         })();
         match result {
@@ -352,6 +390,16 @@ impl<F: FnMut(&Query) -> Result<Decision>> ActionExecutor for Native<'_, F> {
         }
         let plan = lasso_workflows::plan_action(service, action, params)?;
         check_tree(&plan, service)
+    }
+    fn retry_safe_failure(
+        &mut self,
+        _service: &V,
+        _action: &str,
+        _params: &V,
+        failure: &PlanError,
+    ) -> bool {
+        // Only this pre-dispatch state refusal proves there was no effect.
+        failure.code == "action_state_rejected"
     }
     fn execute(
         &mut self,
@@ -421,7 +469,7 @@ mod tests {
             "start":{"mode":"built-in","nativeAction":"start"},
             "command":{"mode":"command","command":"never-run"},
             "workflow":{"mode":"workflow","steps":[{"id":"leaf","actionId":"start"}],
-              "schedules":{"minute":{"cron":"* * * * *"},"invalid":{"cron":"15 2 * * *"}}}
+              "schedules":{"minute":{"cron":"* * * * *"},"invalid":{"cron":"*/0 * * * *"}}}
         }},"source":"manual"})
     }
     #[test]
@@ -447,7 +495,7 @@ mod tests {
         let mut s = service();
         s["source"] = json!("scheduler");
         let body = json!({"workflowId":"demo.workflow.minute","scheduleId":"minute"});
-        let (schedule, due) = declared_schedule(&s, "workflow", &body).unwrap();
+        let (schedule, due, _) = declared_schedule(&s, "workflow", &body).unwrap();
         assert!(matches!(schedule, Schedule::Cron { .. }));
         assert_eq!(due % 60_000, 0);
         let invalid = json!({"workflowId":"demo.workflow.invalid","scheduleId":"invalid"});
@@ -464,7 +512,7 @@ mod tests {
         );
         s["manifest"]["actions"]["workflow"]["schedules"]["minute"]["timezone"] = json!("UTC");
         s["manifest"]["actions"]["workflow"]["schedules"]["minute"]["concurrencyPolicy"] =
-            json!("allow-parallel");
+            json!("unknown-policy");
         assert_eq!(
             declared_schedule(&s, "workflow", &body).unwrap_err().code,
             "unsupported_schedule"

@@ -157,10 +157,13 @@ def main():
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
+        check("calendar-fixture-custody", lambda: command(
+            "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
         for issue, name in [(2248, "http"), (2250, "operations"),
-                            (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
+                            (2251, "scheduled-api"), (2279, "calendar-api"),
+                            (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
             if not path.is_file():
                 results[name] = {"ok": False, "missingSuite": issue}

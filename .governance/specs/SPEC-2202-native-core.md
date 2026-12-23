@@ -129,6 +129,10 @@ references, arbitrary process inputs and unrecognized policies fail closed.
 Scheduled admission uses the reference action-run body `source: scheduler`,
 `workflowId` and `scheduleId`; only an enabled manifest schedule with supported
 UTC minute cron, skip-if-running concurrency and record failure policy is admitted.
+SPEC-2279 extends this #2251 baseline with declared five-field/IANA calendar
+admission and explicitly bounded concurrency/failure policies. It preserves
+legacy v1 default-policy families and fences policy-aware writes as version 2;
+its gateway retry attestation is limited to definite pre-dispatch state refusal.
 The workflow identity must match the registry, and parameters must match the
 declaration. No automatic adoption of discovered schedules occurs. The admitted
 family retains its slot, definition and authenticated owner binding across gateway
