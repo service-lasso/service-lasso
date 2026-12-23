@@ -28,8 +28,10 @@ use std::{
 };
 
 mod audit_history;
+mod editor;
 mod metadata;
 mod retention;
+pub use editor::prepare_catalog;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -98,6 +100,8 @@ pub struct Runtime {
     fresh_startup: bool,
     blocked: bool,
     observer: fn(&str),
+    // Retain catalog custody until all live service handles have been dropped.
+    editor: Option<editor::Editor>,
 }
 fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     part(name)?;
@@ -120,10 +124,27 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
+        Self::open_profile(root, services, custodian, false)
+    }
+    pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
+        Self::open_profile(root, services, custodian, true)
+    }
+    fn open_profile(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+    ) -> Result<Self> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
         );
+        let mut editor = if writable {
+            Some(editor::Editor::open(root, services)?)
+        } else {
+            editor::Editor::immutable(services)?;
+            None
+        };
         plain(custodian, false)?;
         let inventory = Inventory::load(services)?;
         inventory.verify_lock()?;
@@ -151,7 +172,7 @@ impl Runtime {
                 )
             }
         }
-        let workspace = Workspace::open(root)?;
+        let mut workspace = Workspace::open(root)?;
         let revision = workspace.generation()?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
@@ -167,6 +188,10 @@ impl Runtime {
             saved.root == inventory.root,
             "workspace bound to different catalog"
         );
+        if let Some(editor) = editor.as_mut() {
+            editor.recover(&mut workspace, &mut saved, &inventory)?;
+        }
+        let revision = workspace.generation()?;
         ensure!(
             saved.digest == inventory.digest || saved.desired.is_empty(),
             "catalog changed with active intent"
@@ -187,6 +212,7 @@ impl Runtime {
             }
         }
         let mut runtime = Self {
+            editor,
             retention,
             releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
