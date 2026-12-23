@@ -276,7 +276,10 @@ pub fn respond(q: &Query) -> (u16, V) {
         super::Role::LogReader => Some(super::mcp_logs::TOOL),
         _ => None,
     };
-    if matches!(q.role, super::Role::Lifecycle | super::Role::Configuration) {
+    if matches!(
+        q.role,
+        super::Role::Lifecycle | super::Role::Configuration | super::Role::Updates
+    ) {
         match b["method"].as_str().unwrap() {
             "tools/call" => {
                 let name = p["name"].as_str().unwrap_or("");
