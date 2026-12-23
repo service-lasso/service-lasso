@@ -1,4 +1,6 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
+#[cfg(target_os = "linux")]
+mod echo_snapshot;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
 use serde_json::{Value, json};
@@ -123,6 +125,14 @@ fn run() -> Result<()> {
         read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
         "rehearsal marker required"
     );
+    #[cfg(target_os = "linux")]
+    if matches!(
+        args[2].as_str(),
+        "archive-echo-legacy" | "archive-echo-native"
+    ) {
+        ensure!(args.len() == 3, "unexpected snapshot arguments");
+        return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
+    }
     let legacy = root.join("legacy");
     let native = root.join("native");
     for path in [
