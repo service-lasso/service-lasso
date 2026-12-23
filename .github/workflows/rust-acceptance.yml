@@ -4,6 +4,9 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/**
+      - services/@cli/service.json
+      - services/@tui/service.json
+      - services/echo-service/service.json
       - src/**
       - packages/core/index.d.ts
       - package*.json
@@ -35,3 +38,8 @@ jobs:
           python3 rust/acceptance/run.py --scope contracts
       - if: runner.os == 'Windows'
         run: python rust/acceptance/run.py --scope native
+      - name: Verify cold catalog installation and unchanged CLI and Rust TUI recovery
+        if: runner.os == 'Linux'
+        run: |
+          command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
+          node rust/acceptance/clients.mjs "$GITHUB_WORKSPACE/rust/api/target/debug" --linux-operators

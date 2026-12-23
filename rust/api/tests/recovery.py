@@ -35,8 +35,11 @@ def main():
         return data
 
     def tm(*command):
-        task = sp.run(["tmux", "-L", socket, *command], capture_output=True,
-                      text=True, timeout=6, env=dict(os.environ, SERVICE_LASSO_API_TOKEN=admin))
+        task = sp.run(["tmux", "-f", "/dev/null", "-L", socket, *command], capture_output=True,
+                      text=True, timeout=6, env=dict(PATH=os.defpath, HOME=tmp, TERM="xterm-256color",
+                                               SERVICE_LASSO_API_TOKEN=admin))
+        if command[0] == "new-session":
+            require(task.returncode == 0, "terminal launch failed")
         return safe(task.stdout)
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -115,7 +118,7 @@ def main():
                     require(response and response.get("ok", True), f"CLI {command} result")
                     print("CLI PASS", command)
             tm("new-session", "-d", "-x", "160", "-y", "45", "-c", tmp, "-s", "proof",
-               "exec " + shlex.quote(str(tui)) + " --api " + shlex.quote(api) +
+               "export PATH=; exec " + shlex.quote(str(tui)) + " --api " + shlex.quote(api) +
                " --token-env SERVICE_LASSO_API_TOKEN")
             before, pane = current(), pane_pid()
             children = [int(v) for f in Path(f"/proc/{proc.pid}/task").glob("*/children")
@@ -136,9 +139,16 @@ def main():
             print(json.dumps(dict(ready=ready, recovered=recovered, service=pid,
                                   tui=pane, before=before, after=after)))
         finally:
-            tm("kill-server")
-            proc.stdin.close()
-            require(proc.wait(timeout=12) == 0, "supervisor failed to close")
+            try:
+                tm("kill-server")
+            finally:
+                proc.stdin.close()
+                try:
+                    require(proc.wait(timeout=12) == 0, "supervisor failed to close")
+                except sp.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=10)
+                    raise
 
 
 if __name__ == "__main__":
