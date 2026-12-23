@@ -28,7 +28,12 @@ specific assertion with positive calendar evidence, retaining malformed denials.
 
 Add an explicit policy-aware submission interface. It remains separate from
 legacy submission so historical ledger identity/fingerprints are not silently
-changed. Gateway admission selects policy only from the validated manifest
+changed. Policy-aware admission upgrades the private ledger to schema version 2
+only when that admission succeeds. The new reader supports v1/v2; v1 may not
+contain policy/retry state. An older v1-only reader must refuse v2 before effects.
+No downgrade, stripping of deadlines or automatic rewrite into v1 is authorized.
+Rollback reconciliation and prior-version compatibility are tracked by #2287.
+Gateway admission selects policy only from the validated manifest
 schedule and never from arbitrary client execution inputs.
 
 `skip-if-running` records a due overlapping occurrence as skipped, without its

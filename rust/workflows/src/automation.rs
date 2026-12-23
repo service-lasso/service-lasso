@@ -241,6 +241,14 @@ fn validate(ledger: &Ledger) -> Result<()> {
                 "duplicate or invalid ledger identity",
             ));
         }
+        if ledger.version == 1
+            && (run.policy.is_some() || run.tasks.iter().any(|t| t.retry_at_ms.is_some()))
+        {
+            return Err(error(
+                "workflow_storage",
+                "policy state requires ledger version 2",
+            ));
+        }
         run.schedule.validate_due(run.due_at_ms)?;
         for task in &run.tasks {
             if task.attempts > 3
@@ -347,7 +355,7 @@ impl Engine {
             }
             let l: Ledger = serde_json::from_slice(&io(fs::read(&path))?)
                 .map_err(|_| error("workflow_storage", "invalid ledger"))?;
-            if l.version != 1 || l.runs.len() > LIMIT {
+            if !matches!(l.version, 1 | 2) || l.runs.len() > LIMIT {
                 return Err(error("workflow_storage", "invalid ledger version or count"));
             }
             l
@@ -526,6 +534,9 @@ impl Engine {
         if admitted_bytes(&self.ledger, &[])? > MAX_BYTES {
             self.ledger.runs.pop();
             return Err(error("workflow_limit", "ledger byte capacity reached"));
+        }
+        if policy.is_some() {
+            self.ledger.version = 2;
         }
         self.save()?;
         Ok(id)

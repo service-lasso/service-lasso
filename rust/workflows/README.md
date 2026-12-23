@@ -114,7 +114,16 @@ seven-minute interval. Existing Interval semantics remain unchanged.
 
 `submit_with_policy(..., Policy)` explicitly binds concurrency/failure policy to
 the request fingerprint. Historical `submit` fingerprints and absent policy
-remain compatible; no stored family is silently upgraded. `skip-if-running`
+remain compatible; no stored family is silently upgraded. The first successful
+policy-aware admission writes ledger schema v2. New readers support v1/v2 and
+reject policy state mislabeled v1. Old v1 readers refuse v2, preserving deadlines
+and preventing premature retries. There is no automatic downgrade or permission
+to strip policy fields for rollback; lifecycle/version rollback reconciliation
+is tracked by #2287. `tests/ledger_versions.rs` compiles the complete immutable
+v1 automation reader from develop 7dfc7197 under its original schema/guard and
+proves two-way v1 identity/effects and fail-closed v2 refusal. The fixture uses
+the unchanged shared planner plus identical error/text helpers; it is a bounded
+historical reader fixture, never a second runtime implementation. `skip-if-running`
 records overlapping due slots for the same service/action as skipped.
 `allow-parallel` progresses active workflows fairly between ticks while keeping
 every native leaf call serialized under the one owner. It does not execute
