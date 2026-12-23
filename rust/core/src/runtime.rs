@@ -159,14 +159,14 @@ impl Runtime {
                 ..Default::default()
             },
         };
-        if let Some(editor) = editor.as_mut() {
-            editor.recover(&mut workspace, &mut saved, &inventory)?;
-        }
-        let revision = workspace.generation()?;
         ensure!(
             saved.root == inventory.root,
             "workspace bound to different catalog"
         );
+        if let Some(editor) = editor.as_mut() {
+            editor.recover(&mut workspace, &mut saved, &inventory)?;
+        }
+        let revision = workspace.generation()?;
         ensure!(
             saved.digest == inventory.digest || saved.desired.is_empty(),
             "catalog changed with active intent"

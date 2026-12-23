@@ -68,6 +68,9 @@ impl Backup {
     fn public(&self) -> V {
         json!({"id":self.id,"createdAt":self.at,"actor":"native-owner","reason":null,"path":"service.json","previousHash":self.before,"currentHash":self.after,"validationStatus":"valid","content":self.content})
     }
+    fn result(&self) -> V {
+        json!({"serviceId":self.service,"fileName":"server.json","path":"service.json","hash":self.after,"savedAt":self.at,"backup":self.public(),"validationStatus":"valid"})
+    }
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -134,7 +137,12 @@ impl Editor {
             part(&b.service)?;
             document(b.content.as_bytes())?;
             ensure!(
-                hash(b.content.as_bytes()) == b.before && hex(&b.after),
+                hash(b.content.as_bytes()) == b.before
+                    && hex(&b.after)
+                    && b.id.len() <= 128
+                    && b.id.starts_with("native-")
+                    && b.id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+                    && chrono::DateTime::parse_from_rfc3339(&b.at).is_ok(),
                 "invalid backup"
             );
         }
@@ -142,8 +150,9 @@ impl Editor {
             ensure!(
                 hex(key)
                     && hex(&r.fingerprint)
-                    && matches!(r.status, 200 | 409)
-                    && safe_document(&r.result),
+                    && ((r.status == 200 && state.backups.iter().any(|b| r.result == b.result()))
+                        || (r.status == 409
+                            && r.result == json!({"error":"publication_interrupted"}))),
                 "invalid editor receipt"
             );
         }
@@ -186,6 +195,13 @@ impl Editor {
                 && document(p.content.as_bytes())?["id"] == p.service
                 && safe_document(&p.result),
             "invalid publication"
+        );
+        ensure!(
+            self.state.backups.iter().any(|b| b.service == p.service
+                && b.before == p.before
+                && b.after == p.after
+                && p.result == b.result()),
+            "unbound pending backup"
         );
         let actual = hash(&self.workspace.catalog_read(&p.service)?);
         let generation = workspace.generation()?;
@@ -255,6 +271,26 @@ pub fn prepare_catalog(source: &Path, destination: &Path, owner: &Path) -> Resul
             entry?.file_name() == ".service-lasso",
             "fresh native workspace required"
         );
+    }
+    let service = owner.join(".service-lasso");
+    if service.try_exists()? {
+        plain(&service, true)?;
+        for entry in fs::read_dir(&service)? {
+            ensure!(
+                entry?.file_name() == "native-state",
+                "fresh native workspace required"
+            );
+        }
+        let state = service.join("native-state");
+        if state.try_exists()? {
+            plain(&state, true)?;
+            for entry in fs::read_dir(state)? {
+                ensure!(
+                    entry?.file_name() == "lease",
+                    "fresh native workspace required"
+                );
+            }
+        }
     }
     let workspace = Workspace::open(owner)?;
     ensure!(
@@ -457,6 +493,9 @@ impl Runtime {
             Err(_) => return bad(400, "unsupported_document"),
         };
         let normalized = format!("{}\n", serde_json::to_string_pretty(&value)?);
+        if normalized.len() > LIMIT {
+            return bad(400, "unsupported_document_size");
+        }
         let after = hash(normalized.as_bytes());
         let stamp = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
         let backup = Backup {
@@ -471,7 +510,7 @@ impl Runtime {
             content: String::from_utf8(previous)?,
             at: stamp.clone(),
         };
-        let result = json!({"serviceId":id,"fileName":"server.json","path":"service.json","hash":after,"savedAt":stamp,"backup":backup.public(),"validationStatus":"valid"});
+        let result = backup.result();
         let mut next = editor.state.clone();
         ensure!(
             next.backups.len() < 128 && next.receipts.len() < 128,

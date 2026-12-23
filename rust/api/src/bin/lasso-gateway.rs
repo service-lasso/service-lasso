@@ -748,6 +748,8 @@ fn actor(
                             || d.result != json!({"serviceConfig":true})
                         {
                             (403, json!({"error":"permission_denied"}))
+                        } else if !rt.inventory.services.contains_key(&id) {
+                            (404, json!({"error":"unknown_service"}))
                         } else if q.method == "PUT" {
                             rt.save_config_document(&id, &call.body, call.key.as_deref())
                                 .unwrap_or_else(|_| (409, json!({"error":"catalog_unavailable"})))
@@ -946,4 +948,44 @@ async fn main() -> Result<()> {
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+}
+
+#[cfg(test)]
+mod editor_projection_tests {
+    use super::*;
+    #[test]
+    fn raw_editor_body_never_crosses_policy_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("work");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir_all(catalog.join("demo")).unwrap();
+        std::fs::write(
+            catalog.join("demo/service.json"),
+            json!({"id":"demo","name":"Demo"}).to_string(),
+        )
+        .unwrap();
+        // Read projection never launches this file; only its regular identity is needed.
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"fixture").unwrap();
+        let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let (reply, _) = oneshot::channel();
+        let call = Call {
+            role: Role::Admin,
+            method: "PUT".into(),
+            target: "/api/services/demo/config".into(),
+            body: json!({"content":"fixture-private-credential","reason":"private-reason"}),
+            key: None,
+            actor: [0; 32],
+            reply,
+        };
+        let q = query(&mut rt, 1, &call, "binding").unwrap();
+        assert_eq!(q.body, json!({"editorIntent":true}));
+        let serialized = serde_json::to_string(&q).unwrap();
+        assert!(
+            !serialized.contains("fixture-private-credential")
+                && !serialized.contains("private-reason")
+        );
+        rt.shutdown().unwrap();
+    }
 }
