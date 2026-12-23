@@ -6,11 +6,9 @@ impl Runtime {
     pub fn broker_setup_state(&self) -> Result<BrokerSetupState> {
         self.workspace.broker_setup_state().map_err(Into::into)
     }
-    pub(super) fn broker_fresh(&self) -> bool {
-        matches!(
-            self.workspace.broker_setup_state(),
-            Ok(BrokerSetupState::Fresh)
-        )
+    pub(super) fn broker_pristine(&self) -> bool {
+        self.workspace.broker_initial_snapshot_intact().is_ok()
+            && matches!(self.workspace.read(KEY), Ok(None))
     }
     pub(super) fn broker_effect_allowed(&self) -> Result<()> {
         if self.workspace.read("broker-enrollment")?.is_some() {
