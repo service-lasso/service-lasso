@@ -9,6 +9,7 @@
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
+- #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.

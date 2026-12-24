@@ -8,7 +8,7 @@ use std::{
     io::{self, BufReader, Read},
     sync::{mpsc, Arc, Mutex},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 struct Ring {
     combined: Arc<Mutex<Capture>>,
@@ -32,7 +32,7 @@ fn capture(
     capacity: usize,
     combined: Arc<Mutex<Capture>>,
     stream: Stream,
-) -> Arc<Mutex<Ring>> {
+) -> (Arc<Mutex<Ring>>, mpsc::Receiver<bool>) {
     let ring = Arc::new(Mutex::new(Ring {
         combined: combined.clone(),
         bytes: VecDeque::new(),
@@ -40,11 +40,19 @@ fn capture(
         dropped: 0,
     }));
     let output = ring.clone();
+    let (done, completed) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut buffer = [0; 4096];
         loop {
             match input.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => {
+                    let _ = done.send(true);
+                    break;
+                }
+                Err(_) => {
+                    let _ = done.send(false);
+                    break;
+                }
                 Ok(n) => {
                     output.lock().unwrap().append(&buffer[..n]);
                     combined.lock().unwrap().append(stream, &buffer[..n]);
@@ -52,7 +60,7 @@ fn capture(
             }
         }
     });
-    ring
+    (ring, completed)
 }
 fn snapshot(
     tree: &mut Tree,
@@ -149,7 +157,7 @@ fn run() -> io::Result<()> {
     let tree = Tree::spawn(&spec)?;
     let mut active = ActiveCustody { tree, lease };
     let combined = Arc::new(Mutex::new(Capture::new()));
-    let out = capture(
+    let (out, out_done) = capture(
         active.tree.child().stdout.take().map_or_else(
             || Box::new(io::empty()) as Box<dyn Read + Send>,
             |pipe| Box::new(pipe),
@@ -158,7 +166,7 @@ fn run() -> io::Result<()> {
         combined.clone(),
         Stream::Stdout,
     );
-    let err = capture(
+    let (err, err_done) = capture(
         active.tree.child().stderr.take().map_or_else(
             || Box::new(io::empty()) as Box<dyn Read + Send>,
             |pipe| Box::new(pipe),
@@ -185,6 +193,37 @@ fn run() -> io::Result<()> {
                     error: None,
                 },
             )?,
+            Ok(Ok(Request::FinishTask)) => {
+                #[cfg(target_os = "linux")]
+                if terminal.is_some() {
+                    return Err(io::Error::other("task requires pipe capture"));
+                }
+                let (live, code) = running(&mut active.tree)?;
+                if live {
+                    return Err(io::Error::other("task has not exited"));
+                }
+                active.shutdown()?;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for completion in [&out_done, &err_done] {
+                    if completion
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .ok()
+                        != Some(true)
+                    {
+                        return Err(io::Error::other("task capture closure unconfirmed"));
+                    }
+                }
+                let mut status = snapshot_stopped(&mut active.tree, &out, &err);
+                status.exit_code = code;
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(status),
+                        error: None,
+                    },
+                )?;
+                return Ok(());
+            }
             #[cfg(target_os = "linux")]
             Ok(Ok(action @ (Request::Screen | Request::Input(_) | Request::Resize(_, _)))) => {
                 let pty = terminal
