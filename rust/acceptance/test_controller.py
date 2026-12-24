@@ -46,6 +46,23 @@ class Receipts(unittest.TestCase):
         self.assertEqual(report["exitCode"], 1)
         self.assertNotIn("private-marker", json.dumps(report))
 
+    def test_calendar_reports_partial_evidence_and_requires_all_cases(self):
+        self.suite = "calendar-api"
+        row = dict(suite=self.suite, ok=True, qualified=False,
+                   passed=sorted(run.suite_receipts.REQUIRED[self.suite]),
+                   unsupported=["command", "handler", "payloadRef", "dagu",
+                                "seconds-year-macro-cron", "unknown-permissions"])
+        report = self.check(row)
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["passedCases"], 13)
+        self.assertEqual(report["blockers"], {"unsupported": 6, "unqualified": True})
+        self.assertNotIn("error", report)
+        for case in row["passed"]:
+            missing = dict(row, passed=[name for name in row["passed"] if name != case])
+            self.assertEqual(self.check(missing)["blockers"]["missingCases"], 1)
+        del row["unsupported"]
+        self.assertEqual(self.check(row)["error"], "invalidReceipt")
+
     def test_http_inventory_binding(self):
         self.suite = "http"
         row = dict(suite="http", ok=True, qualified=True, failures=[], outsideNativeProof=[],
