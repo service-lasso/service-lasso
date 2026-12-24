@@ -127,3 +127,64 @@ must read the same service at baseline, failed trial rollback, activation,
 both recoveries and final rollback. Each stage requires a paired receipt.
 This is a local channel rehearsal, without a public signing key, live
 catalog promotion or claim about pre-existing deployments.
+
+### Declared lifecycle actions and schedules (#2251)
+
+Opt-in native action runs use the reference POST/GET
+`/api/services/{serviceId}/actions/{actionId}/runs` and GET
+`/api/services/{serviceId}/actions` collections. POST requires Admin,
+`{"confirm":true}` and an Idempotency-Key. Admission returns a durable pending
+run; poll the collection for completion. A `mode: "built-in"` leaf declares
+`nativeAction: "start"`, `"stop"` or `"restart"` on its own service. Workflow
+steps can compose these capabilities. Required service state is enforced before
+each effect. Commands, handlers, payload references, arbitrary executable inputs
+and unrecognized permission requirements are rejected.
+
+To admit a recurring family, use the same POST with `source: "scheduler"`,
+`workflowId: "service.action.schedule"` and the declared `scheduleId`.
+`params` must match that enabled schedule's parameters. Supported schedules are
+five-field cron with the embedded IANA timezone database; seconds/year fields
+and macros remain rejected. Missing timezone means UTC. Declaration policies
+are skip-if-running or allow-parallel, and record, retry or disable-schedule.
+These bounded native choices are specified in SPEC-2279. Gateway retries require
+an explicit retrySafe action and the definite pre-dispatch state refusal; they
+never retry authorization, dispatched failure or uncertain effects. There are
+three total attempts with at least one minute between attempts. Existing UTC
+families preserve their v1 identity, catch-up and ledger bytes on default-policy
+replay. New policy-aware families use the v2 reader fence; restoring a v1-only
+engine reader requires a consistent pre-admission workspace snapshot, not stripping
+policy or rewriting the ledger. Registry discovery does not activate schedules. Retries with
+new idempotency keys still identify the same declared family. Cancel its queued
+occurrences with confirmed Admin POST `/api/workflows/runs/{runId}/cancel`.
+The private ledger is under `.service-lasso/native-state/workflows`, within the
+workspace owner's custody. It retains identity, cancellation and uncertain-effect
+recovery across gateway restarts. Every dispatch checks the current declaration,
+private authenticated owner binding and existing native lifecycle policy.
+
+`node rust/acceptance/scheduled-api.mjs /absolute/path/to/binaries` provisions
+isolated generated fixtures and synthetic identities, uses the existing
+`state-fixture` binary for private workspace creation on both hosts, runs binaries with an empty
+PATH, and emits a JSON result. It observes real UTC recurrence, real service
+health/PIDs, policy-worker replacement without service replacement, full gateway
+reopen, cancellation, replay, definition revocation and denials. Allow roughly
+two minutes. Full gateway shutdown uses the existing service teardown policy;
+only policy-worker replacement preserves the live service PID. This focused
+native capability proof does not establish arbitrary command or complete
+reference action-run response compatibility, Windows acceptance from a Linux run,
+live migration, publication or a default runtime switch.
+
+`node rust/acceptance/calendar-api.mjs /absolute/path/to/binaries` exercises
+real timezone/list recurrence and lifecycle effects, policy-worker replacement,
+reopen, disable/retry behavior, cancellation, declaration revocation and actual
+credential rotation with old-family dispatch refusal and new-owner manual effects.
+`calendar-legacy.mjs /absolute/baseline/bin /absolute/current/bin` creates a v1
+family with the actual #2251 baseline and proves current replay without upgrade.
+The baseline gateway is a legacy writer, not a v1-only decoder; separate native
+engine tests prove old-reader refusal. Gateway legacy replay CI is Linux-only;
+current calendar effects and the engine's version-fence tests run on both hosts.
+Controlled-clock DST/overlap/exhaustion tests remain distinct from these real
+wall-clock gateway observations. Helper startup/forced-close tests are fixture
+custody evidence, not a native crash qualification. Preparation failures report
+and retain generated roots; successful controller output follows confirmed
+shutdown and removal. These suites do not enable commands, handlers, payload
+references, Dagu execution, live adoption or a public qualification claim.

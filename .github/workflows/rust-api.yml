@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/scheduled-api.mjs
+      - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
       - rust/adoption/**
@@ -16,6 +18,8 @@ on:
       - rust/operator-logs/**
       - rust/workflows/**
       - rust/broker/**
+      - rust/acceptance/dashboard-reads.mjs
+      - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
@@ -39,26 +43,49 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo fmt --manifest-path rust/api/Cargo.toml --check
+      - run: cargo build --locked --manifest-path rust/state/Cargo.toml --bins
       - run: cargo build --locked --manifest-path rust/process/Cargo.toml --bins
       - run: cargo clippy --manifest-path rust/api/Cargo.toml --locked --all-targets -- -D warnings
       - name: Build disposable signed-update recovery worker
         if: runner.os == 'Windows'
         run: cargo build --locked --manifest-path rust/api/tests/windows_update/Cargo.toml
       - run: cargo test --locked --manifest-path rust/api/Cargo.toml
-      - if: runner.os == 'Linux'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Prove native action scheduling, restart and denials
+        shell: bash
+        run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
+      - name: Prove declared calendar, policy and recovery
+        shell: bash
+        run: node rust/acceptance/calendar-api.mjs "$CARGO_TARGET_DIR/debug"
+      - name: Preserve actual legacy UTC family identity
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          calendar_baseline_source=$(mktemp -d "$RUNNER_TEMP/calendar-baseline-source-XXXXXX")
+          calendar_baseline_target=$(mktemp -d "$RUNNER_TEMP/calendar-baseline-target-XXXXXX")
+          git fetch --no-tags --depth=200 origin develop
+          git worktree add --detach "$calendar_baseline_source" 72d28e389ba549bb3e771a1367b3f5352c620a4a
+          CARGO_TARGET_DIR="$calendar_baseline_target" cargo build --locked --manifest-path "$calendar_baseline_source/rust/state/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$calendar_baseline_target" cargo build --locked --manifest-path "$calendar_baseline_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$calendar_baseline_target" cargo build --locked --manifest-path "$calendar_baseline_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/calendar-legacy.mjs "$calendar_baseline_target/debug" "$CARGO_TARGET_DIR/debug"
+          git worktree remove "$calendar_baseline_source"
+          rm -rf "$calendar_baseline_target"
       - name: Run reference metadata, MCP SDK and signed trial proofs
         if: runner.os == 'Linux'
         run: |
           npm ci
           npm run build
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
-          node --test rust/acceptance/http-fixtures.test.mjs
+          node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"

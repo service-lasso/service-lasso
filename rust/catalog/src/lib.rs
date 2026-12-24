@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod transport;
 mod update;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,8 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
+pub use transport::{FetchFailure, FetchFailureKind};
 pub use update::Candidate;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -288,7 +289,7 @@ pub struct Receipt {
 }
 pub struct Installer {
     root: PathBuf,
-    client: reqwest::blocking::Client,
+    transport: transport::Transport,
 }
 impl Installer {
     pub fn new(root: &Path) -> Result<Self> {
@@ -296,31 +297,11 @@ impl Installer {
         fs::create_dir_all(root)?;
         real_dir(root)?;
         let root = fs::canonicalize(root)?;
-        let client = reqwest::blocking::Client::builder()
-            .user_agent("service-lasso-native-catalog")
-            .timeout(Duration::from_secs(120))
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::custom(|a| {
-                if a.previous().len() >= 5 || a.url().scheme() != "https" {
-                    a.error("unsafe redirect")
-                } else {
-                    a.follow()
-                }
-            }))
-            .build()?;
-        Ok(Self { root, client })
+        let transport = transport::Transport::new()?;
+        Ok(Self { root, transport })
     }
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {
-        let response = self.client.get(url).send()?.error_for_status()?;
-        if response.content_length().is_some_and(|n| n > max) {
-            return Err(invalid("download too large"));
-        }
-        let mut bytes = Vec::new();
-        response.take(max + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max {
-            return Err(invalid("download too large"));
-        }
-        Ok(bytes)
+        self.transport.get(url, max).map_err(|e| Box::new(e) as _)
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {

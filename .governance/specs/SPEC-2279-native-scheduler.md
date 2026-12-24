@@ -71,6 +71,42 @@ Expose only engine behavior with proved contracts. Dagu/handler/command executio
 and broader response parity remain separately tracked; do not claim they work
 because a cron declaration parses.
 
+### INT-1A · Canonical declaration admission
+
+The engine prerequisite landed in #2296 (`2a097556`) and the authenticated
+baseline in #2281 (`72d28e38`). Integrate calendar/policy admission on that
+canonical gateway, without replacing its guarded, metadata or configuration
+routes. Policy comes only from the selected validated manifest declaration;
+unknown enums, malformed types, zones and expressions remain denied before
+admission. Retain default policy and exact v1 family identity/ledger bytes when
+replaying an unchanged legacy declaration. New policy-aware families use the
+existing version-2 fence; do not silently strip policy for old readers.
+
+The gateway retry attestation is narrower than the engine: only the definite
+pre-dispatch `action_state_rejected` refusal can qualify, and only with the
+action's explicit boolean retrySafe opt-in. Never retry authorization refusal,
+post-dispatch failure or ambiguous effects. Keep command, handler, payloadRef
+and Dagu execution explicitly unsupported in this slice.
+
+Generated real gateway proofs cover timezone/list admission, native effects,
+API-worker recovery, declaration and credential revocation, retry/disable recovery
+and v1 family replay. Credential rotation must hide old families, refuse their
+cancellation/dispatch and still admit a new-owner manual effect. Controlled-clock DST/overlap/crash evidence remains engine
+proof, separate from real wall-clock gateway recurrence. Controllers accept
+absolute binary directories, bound preparation/startup/owned shutdown, report
+the retained directory before fallible cleanup, and fail on forced or
+unconfirmed shutdown. A narrow event observer may extend the existing HTTP
+fixture helper without changing default readiness/custody semantics; restart
+faults use only the current owned gateway's live worker event, never persisted
+PIDs. Keep preparation/startup/forced-close refusal evidence and all original
+positive assertions. Integrate the calendar suite into default native
+acceptance and Linux/Windows gateway CI with the existing state-bin build. The
+process-local receipt validator must recognize all thirteen required calendar
+cases and require an explicit unsupported disposition. Actual partial receipts
+remain unqualified with counted blockers; missing cases/dispositions or malformed
+receipts fail closed, never become invalid merely because the suite was omitted
+from the registry. Bind a regression to the actual generated calendar receipt.
+
 ## PROOF-1 · Automated native evidence
 
 Native no-Node tests must produce real isolated filesystem effects across

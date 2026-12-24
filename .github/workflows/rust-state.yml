@@ -47,3 +47,9 @@ jobs:
           binary=rust/state/target/debug/state-fixture
           if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
           node rust/state/tests/reference-compatibility.mjs "$binary"
+      - name: Compare actual protected Broker credential envelopes
+        shell: bash
+        run: |
+          binary=rust/state/target/debug/state-fixture
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          node rust/state/tests/broker-presence.mjs "$binary"

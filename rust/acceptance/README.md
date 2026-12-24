@@ -27,6 +27,9 @@ its issue's behavioral contract and exit nonzero on missing evidence.
 | resume.mjs | #2274 Linux log cursor recovery, disconnects, logout and run replacement |
 | operations.mjs | #2250 durable audit, archive, cancellation and restart |
 | scheduled-api.mjs | #2251 supervised runs, scheduling and recovery |
+| calendar-api.mjs | #2279 real declared IANA/calendar effects, policy/reopen/denial proof; controlled-clock DST stays in the native engine tests |
+| calendar-legacy.mjs | Actual #2251 baseline writes a v1 UTC family, current gateway replays its identity without upgrade (Linux CI) |
+| calendar-fixture-custody | Shared-helper startup/forced-close faults, bounded event observer and generated preparation retention; not native crash qualification |
 | providers.mjs | #2252 service declarations and Broker interoperability |
 | clients.mjs | #2253 installation, updates and client matrix |
 
@@ -93,6 +96,17 @@ decoded once and validated with the catalog identifier rules. A reverse
 lookup exceeding 4,096 cumulative ancestor entries returns HTTP 413.
 This covers explicit manifest dependencies. Provider resolution, health
 diagnostics and full support bundles have independent proof obligations.
+
+### Full suite receipts (#2324)
+
+The final HTTP, operation, schedule, provider and client checks verify the
+driver's JSON independently of its exit code. Each driver emits one JSON
+object on stdout. Send diagnostics to stderr. The controller rejects malformed
+or duplicate keys, an unexpected suite name, incomplete required cases, focused
+runs, unsupported work, and HTTP comparisons tied to another reference digest.
+It reports safe counts and the exit code, including when the child exits
+unsuccessfully. It omits raw case labels, identities, locations and artifacts.
+A green focused driver alone cannot qualify a full migration.
 
 ## HTTP baseline (#2263; parent #2248)
 

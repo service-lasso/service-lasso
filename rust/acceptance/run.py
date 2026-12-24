@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import suite_receipts
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -139,6 +140,7 @@ def main():
     if args.scope == "all":
         check("core-build", lambda: build("core", "--bins"))
         check("provider-workspace-build", lambda: build("state", "--bins"))
+        check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
@@ -156,15 +158,21 @@ def main():
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
+        check("calendar-fixture-custody", lambda: command(
+            "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
         for issue, name in [(2248, "http"), (2250, "operations"),
-                            (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
+                            (2251, "scheduled-api"), (2279, "calendar-api"),
+                            (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
             if not path.is_file():
                 results[name] = {"ok": False, "missingSuite": issue}
             else:
-                check(name, lambda: command("node", path, BIN))
+                try:
+                    results[name] = suite_receipts.execute(name, path, BIN, ROOT)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    results[name] = {"ok": False, "error": type(exc).__name__}
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
     gaps = missing(reference, results)
     ok = all(item["ok"] for item in results.values())
