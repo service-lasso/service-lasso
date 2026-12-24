@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod transport;
 mod update;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
@@ -11,8 +12,8 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     path::{Path, PathBuf},
-    time::Duration,
 };
+pub use transport::{FetchFailure, FetchFailureKind};
 pub use update::Candidate;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -288,7 +289,7 @@ pub struct Receipt {
 }
 pub struct Installer {
     root: PathBuf,
-    client: reqwest::blocking::Client,
+    transport: transport::Transport,
 }
 impl Installer {
     pub fn new(root: &Path) -> Result<Self> {
@@ -296,31 +297,11 @@ impl Installer {
         fs::create_dir_all(root)?;
         real_dir(root)?;
         let root = fs::canonicalize(root)?;
-        let client = reqwest::blocking::Client::builder()
-            .user_agent("service-lasso-native-catalog")
-            .timeout(Duration::from_secs(120))
-            .https_only(true)
-            .redirect(reqwest::redirect::Policy::custom(|a| {
-                if a.previous().len() >= 5 || a.url().scheme() != "https" {
-                    a.error("unsafe redirect")
-                } else {
-                    a.follow()
-                }
-            }))
-            .build()?;
-        Ok(Self { root, client })
+        let transport = transport::Transport::new()?;
+        Ok(Self { root, transport })
     }
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {
-        let response = self.client.get(url).send()?.error_for_status()?;
-        if response.content_length().is_some_and(|n| n > max) {
-            return Err(invalid("download too large"));
-        }
-        let mut bytes = Vec::new();
-        response.take(max + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > max {
-            return Err(invalid("download too large"));
-        }
-        Ok(bytes)
+        self.transport.get(url, max).map_err(|e| Box::new(e) as _)
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
@@ -476,6 +457,8 @@ impl Installer {
             return Err(invalid("artifact command missing"));
         }
         verify_architecture(&command, &s.host)?;
+        #[cfg(unix)]
+        prepare_command(&command)?;
         let files = inventory(&payload)?;
         let receipt = Receipt {
             selection: s.clone(),
@@ -587,7 +570,31 @@ fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
     }
     pin(&r.sha256)?;
     verify_architecture(&r.command, &s.host)?;
+    #[cfg(unix)]
+    prepare_command(&r.command)?;
     Ok(r)
+}
+// Some release archives encode the declared command as a data file (#1363).
+// Only change the verified command, never the rest of the payload.
+#[cfg(unix)]
+fn prepare_command(path: &Path) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let before = fs::symlink_metadata(path)?;
+    if !before.is_file() || before.nlink() != 1 || before.mode() & 0o7022 != 0 {
+        return Err(invalid("unsafe catalog command"));
+    }
+    if before.mode() & 0o100 == 0 {
+        let file = File::open(path)?;
+        let opened = file.metadata()?;
+        if (before.dev(), before.ino(), before.mode(), before.nlink())
+            != (opened.dev(), opened.ino(), opened.mode(), opened.nlink())
+        {
+            return Err(invalid("catalog command changed"));
+        }
+        file.set_permissions(fs::Permissions::from_mode((opened.mode() & 0o777) | 0o100))?;
+        file.sync_all()?;
+    }
+    Ok(())
 }
 fn verify_architecture(command: &Path, host: &Host) -> Result<()> {
     let mut file = File::open(command)?;
@@ -866,6 +873,32 @@ mod tests {
                 .starts_with(".catalog-staging")
         }));
     }
+    #[cfg(unix)]
+    #[test]
+    fn command_mode_is_owner_only_and_refuses_links_or_unsafe_modes() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tempfile::tempdir().unwrap();
+        let tool = d.path().join("tool");
+        let data = d.path().join("data");
+        for path in [&tool, &data] {
+            fs::write(path, b"payload").unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        prepare_command(&tool).unwrap();
+        prepare_command(&tool).unwrap();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&tool), 0o700);
+        let link = d.path().join("link");
+        symlink(&data, &link).unwrap();
+        assert!(prepare_command(&link).is_err());
+        fs::hard_link(&data, d.path().join("shared")).unwrap();
+        assert!(prepare_command(&data).is_err());
+        assert_eq!(mode(&data), 0o600);
+        for bits in [0o666, 0o4755, 0o2755] {
+            fs::set_permissions(&tool, fs::Permissions::from_mode(bits)).unwrap();
+            assert!(prepare_command(&tool).is_err());
+        }
+    }
     #[test]
     fn offline_receipt_rechecks_files_and_preserves_failed_replacement() {
         let root = tempfile::tempdir().unwrap();
@@ -875,6 +908,15 @@ mod tests {
         let active = fs::canonicalize(root.path()).unwrap().join(id);
         fs::create_dir_all(active.join("payload/bin")).unwrap();
         fs::write(active.join("payload/bin/tool"), b"known good").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(
+                active.join("payload/bin/tool"),
+                fs::Permissions::from_mode(0o644),
+            )
+            .unwrap();
+        }
         let r = Receipt {
             selection: s.clone(),
             sha256: "a".repeat(64),
@@ -894,6 +936,19 @@ mod tests {
         fs::create_dir(&stage).unwrap();
         fs::write(stage.join("partial"), b"interrupted").unwrap();
         assert!(i.acquire(&s, true, true).unwrap().reused);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = || fs::metadata(&r.command).unwrap().permissions().mode() & 0o100;
+            assert_ne!(mode(), 0);
+            fs::set_permissions(&r.command, fs::Permissions::from_mode(0o600)).unwrap();
+            fs::write(&r.command, b"changed").unwrap();
+            assert!(i.acquire(&s, true, true).is_err());
+            assert_eq!(mode(), 0);
+            fs::write(&r.command, b"known good").unwrap();
+            assert!(i.acquire(&s, true, true).unwrap().reused);
+            assert_ne!(mode(), 0);
+        }
         assert!(!stage.exists());
         let old = active.with_file_name(format!(
             "{}.corrupt",

@@ -160,6 +160,28 @@ fn main() {
             unsafe { libc::kill(libc::getppid(), libc::SIGKILL) };
             thread::sleep(Duration::from_millis(150));
         }
+        Some("provider-alias") => {
+            use std::{env, path::PathBuf};
+            let command = PathBuf::from(env::var_os("ALIAS_COMMAND").unwrap());
+            let root = PathBuf::from(env::var_os("ALIAS_ROOT").unwrap());
+            let key = &args[2];
+            assert_eq!(
+                command.canonicalize().unwrap(),
+                env::current_exe().unwrap().canonicalize().unwrap()
+            );
+            assert_eq!(command.parent().unwrap(), root);
+            assert_eq!(env::var_os(key).unwrap(), command);
+            assert_eq!(env::var_os(format!("{key}_HOME")).unwrap(), root);
+            if key == "PYTHON" {
+                assert_eq!(env::var_os("PYTHONPATH").unwrap(), root);
+            }
+            assert_eq!(env::var("MARKER").unwrap(), "consumer");
+            assert_eq!(env::var("SERVICE_ID").unwrap(), "consumer");
+            assert!(env::var_os("PATH").is_none());
+            assert_ne!(root, env::current_dir().unwrap());
+            std::fs::write("ready", "verified").unwrap();
+            sleep();
+        }
         Some("env") => {
             println!(
                 "{}",

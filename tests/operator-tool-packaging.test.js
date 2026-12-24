@@ -66,6 +66,7 @@ async function importFixtureStagers(root) {
 
   const releaseSource = await readFile(path.join(scriptsRoot, "release-artifact-lib.mjs"), "utf8");
   await writeFile(releaseModulePath, releaseSource
+    .replace("./staging-diagnostics.mjs", pathToFileURL(path.join(scriptsRoot, "staging-diagnostics.mjs")).href)
     .replace("./ga-platform-scope-lib.mjs", pathToFileURL(path.join(scriptsRoot, "ga-platform-scope-lib.mjs")).href)
     .replace("../dist/runtime/files/safe-zip.js", pathToFileURL(path.join(path.resolve(), "dist", "runtime", "files", "safe-zip.js")).href)
     .replace("./release-asset-policy.mjs", pathToFileURL(path.join(scriptsRoot, "release-asset-policy.mjs")).href)
@@ -76,6 +77,7 @@ async function importFixtureStagers(root) {
 
   const publishSource = await readFile(path.join(scriptsRoot, "publish-package-lib.mjs"), "utf8");
   await writeFile(publishModulePath, publishSource
+    .replace("./staging-diagnostics.mjs", pathToFileURL(path.join(scriptsRoot, "staging-diagnostics.mjs")).href)
     .replace('from "tar"', `from ${JSON.stringify(import.meta.resolve("tar"))}`)
     .replace("./ga-platform-scope-lib.mjs", pathToFileURL(path.join(scriptsRoot, "ga-platform-scope-lib.mjs")).href)
     .replace("./release-artifact-lib.mjs", releaseModuleUrl)

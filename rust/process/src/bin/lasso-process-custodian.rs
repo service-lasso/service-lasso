@@ -203,6 +203,10 @@ fn run() -> io::Result<()> {
                 },
             )?,
             Ok(Ok(Request::FinishTask)) => {
+                #[cfg(target_os = "linux")]
+                if terminal.is_some() {
+                    return Err(io::Error::other("task requires pipe capture"));
+                }
                 let (live, code) = running(&mut active.tree)?;
                 if live {
                     return Err(io::Error::other("task has not exited"));
