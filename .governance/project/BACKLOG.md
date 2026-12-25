@@ -8,6 +8,7 @@
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
 
 
+- #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.

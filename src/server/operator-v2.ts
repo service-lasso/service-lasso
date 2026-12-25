@@ -11,6 +11,7 @@ export interface OperatorV2ServiceInput {
   installed?: boolean;
   configured?: boolean;
   healthStatus?: OperatorV2Service["healthStatus"];
+  updateStatus?: import("../runtime/updates/check.js").ServiceUpdateStatus | "not_checked" | "unknown";
   providerRole?: "provider" | "service";
   dependencies?: Array<{ fromServiceId: string; toServiceId: string; kind: string; state: string }>;
   endpoints?: Array<{ label: string; protocol: string; port: number | null; availability: OperatorV2Availability }>;
@@ -222,7 +223,7 @@ export function buildOperatorV2Service(input: OperatorV2ServiceInput): OperatorV
     configured: input.configured === true ? "yes" : input.configured === false ? "no" : "unknown",
     running: input.running === true ? "yes" : input.running === false ? "no" : "unknown",
     healthStatus: input.healthStatus ?? "unknown",
-    updateStatus: "not_checked",
+    updateStatus: input.updateStatus ?? "not_checked",
     inboxUnread: input.inboxUnread ?? null,
     queuePending: input.queuePending ?? null,
     capabilityIds: ["read_overview", "read_detail"],

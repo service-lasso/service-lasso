@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readFile } from "node:fs/promises";
 import { ApiError } from "./errors.js";
 import { getServiceStatePaths } from "../runtime/state/paths.js";
 import { createEmptyServiceUpdateState } from "../runtime/updates/state.js";
@@ -113,6 +114,10 @@ export async function readOperatorV2UpdateState(service: DiscoveredService): Pro
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return createEmptyServiceUpdateState(service.manifest.id);
     throw new ApiError("source_unavailable", 503, "Update state is unavailable.");
   }
+  return parseUpdateState(service, raw);
+}
+
+function parseUpdateState(service: DiscoveredService, raw: string): ServiceUpdateState {
   let state: ServiceUpdateState;
   try { state = JSON.parse(raw) as ServiceUpdateState; }
   catch { throw new ApiError("source_corrupt", 503, "Update state is invalid."); }
@@ -123,4 +128,27 @@ export async function readOperatorV2UpdateState(service: DiscoveredService): Pro
     throw new ApiError("source_corrupt", 503, "Update state is invalid.");
   }
   return state;
+}
+
+/** Frequent inventory reads must not block on special files or load unbounded hook output. */
+export async function observeOperatorUpdateStatus(service: DiscoveredService) {
+  const file = getServiceStatePaths(service.serviceRoot).updates;
+  try {
+    const before = await lstat(file);
+    if (!before.isFile() || before.size > 1024 * 1024) return "unknown" as const;
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.ino !== before.ino || stat.dev !== before.dev || stat.size !== before.size) {
+        return "unknown" as const;
+      }
+      const bytes = Buffer.alloc(stat.size);
+      if ((await handle.read(bytes)).bytesRead !== stat.size) return "unknown" as const;
+      return parseUpdateState(service, bytes.toString("utf8")).lastCheck?.status ?? ("not_checked" as const);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? "not_checked" as const : "unknown" as const;
+  }
 }
