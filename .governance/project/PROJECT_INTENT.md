@@ -1891,3 +1891,6 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
+
+### #2370 · Rust Lab TUI delivery
+Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
