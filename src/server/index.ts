@@ -1,3 +1,4 @@
+import { OperatorV2HealthObserver } from "./operator-v2-health.js";
 import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
@@ -5,13 +6,14 @@ import { handleOperatorV2Register, projectOperatorV2RegistrationOperation } from
 import { buildConfigBackupsProjection, buildConfigDiffProjection, handleOperatorV2ConfigRestore, projectConfigDrift } from "./operator-v2-config-history.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
+import { certificateInventory } from "./operator-v2-certificates.js";
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2DefaultRuntimeActions, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActionPermission, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, observeOperatorUpdateStatus, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { CONFIG_PATCH_ACTION, handleOperatorV2ConfigPatchExecute, handleOperatorV2ConfigPatchPreview } from "./operator-v2-config-patch.js";
 import { handleOperatorV2InboxPatch, handleOperatorV2QueueMutation, INBOX_REVIEW_CAPABILITIES } from "./operator-v2-reviews.js";
 import { handleOperatorV2QueuePlanExecute, handleOperatorV2QueuePlanPreview, QUEUE_PLAN_ACTION, resolveQueuePlanRow } from "./operator-v2-queue-plan.js";
@@ -629,6 +631,7 @@ interface ApiRequestTelemetryState {
 
 interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
+  operatorHealthObserver: OperatorV2HealthObserver;
   runtimeStartedMonotonic: number;
   operatorProjectionInstanceId: string;
   operatorTerminalRuntime: Promise<{ leases: OperatorTerminalLeases; canonicalServicesRoot: string } | null>;
@@ -5412,6 +5415,18 @@ async function routeRequestWithoutMutationCoordination(
       }), requestId));
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/certificates") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+        throw new ApiError("permission_denied", 403, "Read permission is required.");
+      }
+      if (url.search) throw new ApiError("invalid_request", 400, "No parameters accepted.");
+      const model = await loadRuntimeModel(config.servicesRoot);
+      const provider = model.registry.getById("@localcert");
+      writeJson(response, 200, operatorV2Envelope(await certificateInventory(provider?.serviceRoot), requestId));
+      return;
+    }
+
     if (request.method === "GET" && (url.pathname === "/api/operator/v2/stack-runtime" || url.pathname === "/api/operator/v2/resource-samples")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
@@ -5670,9 +5685,13 @@ async function routeRequestWithoutMutationCoordination(
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
       const queue = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
+      const globalEnv = collectRuntimeGlobalEnv(runtimeModel.registry.list());
       const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
         id: service.manifest.id,
         name: service.manifest.name,
+        installed: getLifecycleState(service.manifest.id).installed,
+        configured: getLifecycleState(service.manifest.id).configured,
+        updateStatus: await observeOperatorUpdateStatus(service),
         inboxUnread: inbox?.items.filter(item => item.relatedTarget?.serviceId === service.manifest.id && item.state === "unread" && item.visibility === "visible").length ?? null,
         queuePending: queue?.items.filter(item => item.source.serviceId === service.manifest.id && item.status === "open").length ?? null,
         description: service.manifest.description,
@@ -5680,6 +5699,7 @@ async function routeRequestWithoutMutationCoordination(
         generation: config.runtimeGenerationId ?? "generation-1",
         modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
         running: getLifecycleState(service.manifest.id).running,
+        healthStatus: await config.operatorHealthObserver.observe(service, getLifecycleState(service.manifest.id), globalEnv),
       })));
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2ServicesPage(services), requestId));
       return;
@@ -6496,10 +6516,8 @@ async function routeRequestWithoutMutationCoordination(
         const dependencySummary = runtimeModel.graph.getServiceDependencies(serviceId);
         const lifecycle = getLifecycleState(serviceId);
         const provider = isProviderRole(service.manifest);
-        const health = lifecycle.running || (provider && lifecycle.installed && lifecycle.configured)
-          ? await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service,
-            collectRuntimeGlobalEnv(runtimeModel.registry.list()))
-          : undefined;
+        const healthStatus = await config.operatorHealthObserver.observe(service, lifecycle,
+          collectRuntimeGlobalEnv(runtimeModel.registry.list()));
         const inboxState = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
         const queueState = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
         const ports = lifecycle.runtime.ports;
@@ -6517,6 +6535,7 @@ async function routeRequestWithoutMutationCoordination(
           id: service.manifest.id,
           name: service.manifest.name,
           description: service.manifest.description,
+          updateStatus: await observeOperatorUpdateStatus(service),
           inboxUnread: inboxState?.items.filter(item => item.relatedTarget?.serviceId === serviceId && item.state === "unread" && item.visibility === "visible").length ?? null,
           queuePending: queueState?.items.filter(item => item.source.serviceId === serviceId && item.status === "open").length ?? null,
           definitionRevision,
@@ -6526,7 +6545,7 @@ async function routeRequestWithoutMutationCoordination(
           installed: lifecycle.installed,
           configured: lifecycle.configured,
           providerRole: provider ? "provider" : "service",
-          healthStatus: health?.type === "unknown" ? "not_configured" : health ? (health.healthy ? "healthy" : "unhealthy") : "unknown",
+          healthStatus,
           dependencies: dependencySummary.dependencies.map((id) => ({
             fromServiceId: id,
             toServiceId: service.manifest.id,
@@ -10145,6 +10164,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
     healthCheckSamples,
+    operatorHealthObserver: new OperatorV2HealthObserver(),
     runtimeStartedMonotonic: performance.now(),
     operatorProjectionInstanceId,
     operatorTerminalRuntime,

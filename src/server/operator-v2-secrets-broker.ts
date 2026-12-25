@@ -17,6 +17,8 @@ const states = new Set([
   "degraded",
   "disabled",
 ]);
+// Broker producers qualify source IDs with one namespace (for example management:edit).
+const sourceIdPattern = /^[A-Za-z0-9@][A-Za-z0-9@._-]*(?::[A-Za-z0-9@][A-Za-z0-9@._-]*)?$/u;
 const refPattern = /^[A-Za-z0-9@._-]+(?:\/[A-Za-z0-9@._-]+)*$/u;
 function unavailable(): never {
   throw new ApiError("source_unavailable", 503, "The Secrets Broker inventory is unavailable.");
@@ -55,7 +57,7 @@ export async function loadOperatorV2SecretsBrokerRows(input: {
     .map((value) => {
       const source = record(value);
       const ref = name(source.ref, refPattern, 1024);
-      const provider = name(source.sourceId, /^[A-Za-z0-9@][A-Za-z0-9@._-]*$/u, 128);
+      const provider = name(source.sourceId, sourceIdPattern, 128);
       if (seen.has(ref) || typeof source.state !== "string" || !states.has(source.state)) unavailable();
       seen.add(ref);
       const namespace = ref.includes("/") ? ref.slice(0, ref.lastIndexOf("/")) : ref;
