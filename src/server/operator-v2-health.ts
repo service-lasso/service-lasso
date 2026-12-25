@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DiscoveredService } from "../contracts/service.js";
 import type { ServiceLifecycleState } from "../runtime/lifecycle/types.js";
 import { evaluateServiceHealth } from "../runtime/health/evaluateHealth.js";
@@ -15,7 +16,8 @@ async function observeOperatorV2Health(
   if (!lifecycle.running && !(provider && lifecycle.installed && lifecycle.configured)) return "unknown";
   const checks = service.manifest.healthchecks;
   if ((checks?.length ?? 0) > 16) return "unknown";
-  const bounded = (check: NonNullable<typeof service.manifest.healthcheck>) => ({ ...check, timeout: Math.min(check.timeout ?? 2_000, 2_000) });
+  const perCheckBudget = Math.max(1, Math.floor(2_000 / Math.max(1, checks?.length ?? 1)));
+  const bounded = (check: NonNullable<typeof service.manifest.healthcheck>) => ({ ...check, timeout: Math.min(check.timeout ?? perCheckBudget, perCheckBudget) });
   const manifest = { ...service.manifest,
     ...(service.manifest.healthcheck ? { healthcheck: bounded(service.manifest.healthcheck) } : {}),
     ...(checks ? { healthchecks: checks.map(bounded) } : {}),
@@ -31,7 +33,7 @@ export class OperatorV2HealthObserver {
   private readonly waiting: Array<() => void> = [];
 
   async observe(service: DiscoveredService, lifecycle: ServiceLifecycleState, globalEnv: Record<string, string>): Promise<OperatorV2Service["healthStatus"]> {
-    const binding = JSON.stringify([service.manifest, lifecycle, globalEnv]);
+    const binding = createHash("sha256").update(JSON.stringify([service.manifest, lifecycle, globalEnv])).digest("hex");
     const key = service.manifest.id;
     const previous = this.entries.get(key);
     if (previous?.binding === binding && previous.expiresAt > Date.now()) return previous.result;
@@ -46,7 +48,18 @@ export class OperatorV2HealthObserver {
   }
 
   private async run<T>(action: () => Promise<T>): Promise<T> {
-    if (this.active >= 4) await new Promise<void>(resolve => this.waiting.push(resolve));
+    if (this.active >= 4) {
+      if (this.waiting.length >= 64) throw new Error("health_observer_overloaded");
+      await new Promise<void>((resolve, reject) => {
+        const admit = () => { clearTimeout(timer); resolve(); };
+        const timer = setTimeout(() => {
+          const index = this.waiting.indexOf(admit);
+          if (index >= 0) this.waiting.splice(index, 1);
+          reject(new Error("health_observer_deadline"));
+        }, 2_000);
+        this.waiting.push(admit);
+      });
+    }
     else this.active++;
     try { return await action(); }
     finally {

@@ -85,3 +85,20 @@ test('observer caps concurrent probes and coalesces simultaneous reads', async (
     await rm(tempRoot, { recursive: true, force: true });
   }
 });
+
+test('aggregate observations share a two-second timeout budget', async () => {
+  const { OperatorV2HealthObserver } = await import('../dist/server/operator-v2-health.js');
+  const { tempRoot, servicesRoot } = await makeTempServicesRoot('operator-health-deadline-');
+  const target = createServer(() => {});
+  target.listen(0, '127.0.0.1'); await once(target, 'listening');
+  await writeExecutableFixtureService(servicesRoot, 'slow', { healthchecks: Array.from({ length: 16 }, (_, i) => ({ id: `slow-${i}`, type: 'http', url: `http://127.0.0.1:${target.address().port}`, timeout: 60_000 })) });
+  const [source] = await discoverServices(servicesRoot);
+  try {
+    const started = performance.now();
+    assert.equal(await new OperatorV2HealthObserver().observe(source, { ...getLifecycleState('slow'), running: true }, {}), 'unhealthy');
+    assert.ok(performance.now() - started < 4_000, 'sixteen slow checks must not consume 32 seconds');
+  } finally {
+    target.closeAllConnections(); await new Promise(resolve => target.close(resolve));
+    await rm(tempRoot, { recursive: true, force: true });
+  }
+});
