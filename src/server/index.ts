@@ -1,4 +1,3 @@
-import { operatorV2UpdateCandidateId } from "./operator-v2-forms.js";
 import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
@@ -143,6 +142,7 @@ import {
 } from "../runtime/operator/telemetry-scheduler.js";
 import { buildRuntimeLogShippingPreview, sendRuntimeLogShippingMockExport } from "../runtime/operator/log-shipping.js";
 import { buildServiceVariables, collectRuntimeGlobalEnv } from "../runtime/operator/variables.js";
+import { operatorV2UpdateCandidateId } from "./operator-v2-forms.js";
 import { isLoopbackAddress, resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import {
   clearLocalAuthMaterialCache,
