@@ -6,6 +6,7 @@ import { handleOperatorV2Register, projectOperatorV2RegistrationOperation } from
 import { buildConfigBackupsProjection, buildConfigDiffProjection, handleOperatorV2ConfigRestore, projectConfigDrift } from "./operator-v2-config-history.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
+import { certificateInventory } from "./operator-v2-certificates.js";
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
@@ -5414,6 +5415,18 @@ async function routeRequestWithoutMutationCoordination(
       }), requestId));
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/certificates") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+        throw new ApiError("permission_denied", 403, "Read permission is required.");
+      }
+      if (url.search) throw new ApiError("invalid_request", 400, "No parameters accepted.");
+      const model = await loadRuntimeModel(config.servicesRoot);
+      const provider = model.registry.getById("@localcert");
+      writeJson(response, 200, operatorV2Envelope(await certificateInventory(provider?.serviceRoot), requestId));
+      return;
+    }
+
     if (request.method === "GET" && (url.pathname === "/api/operator/v2/stack-runtime" || url.pathname === "/api/operator/v2/resource-samples")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
