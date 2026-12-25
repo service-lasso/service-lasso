@@ -1,3 +1,4 @@
+import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
 import { handleOperatorV2Register, projectOperatorV2RegistrationOperation } from "./operator-v2-register.js";
@@ -5411,7 +5412,7 @@ async function routeRequestWithoutMutationCoordination(
       }), requestId));
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
+    if (request.method === "GET" && (url.pathname === "/api/operator/v2/stack-runtime" || url.pathname === "/api/operator/v2/resource-samples")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
       if (!actorHasPermission(actor, "workspace:read")) {
@@ -5426,6 +5427,11 @@ async function routeRequestWithoutMutationCoordination(
       }
       const model = await loadRuntimeModel(config.servicesRoot);
       if (ids.some(id => !model.registry.getById(id))) throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      if (url.pathname === "/api/operator/v2/resource-samples") {
+        const services = ids.map(id => model.registry.getById(id)!);
+        writeJson(response, 200, operatorV2Envelope(await resourceSamples(services), requestId));
+        return;
+      }
       const entitled = actorHasPermission(actor, "*");
       const [operations, history, setupBlocked] = await Promise.all([
         entitled ? readPassiveMcpOperations(config.workspaceRoot).catch(() => null) : Promise.resolve(null),
