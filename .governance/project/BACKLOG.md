@@ -10,6 +10,7 @@
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
+- #2372 · SPEC-2372 U1–U2/P1 · In progress: guarded operator update install for exact verified candidate.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
