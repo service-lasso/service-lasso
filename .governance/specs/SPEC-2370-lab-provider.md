@@ -8,3 +8,6 @@ Verify the Lab operator on an isolated real Core and an owned unavailable addres
 
 ## LP1 · Selected release
 TUI 2026.12.25-378f5e4 is immutable GitHub release 497834146 at 378f5e462b4eaef8108e9d4a6fbd6e209011de70. Workflow 51862260463 passed all three terminal smoke jobs, five native archives and release binary E2E. Seven asset identities and digests are recorded in CURRENT_TUI_RELEASE. Reviewed tree cfce9954270c46ed31b9600c2d502b12d770f3d6 matches the integration candidate.
+
+## LP1 · Native provider evidence
+Recompute the canonical provider inventory for all 17 declarations. Require the reviewed @tui artifact to be the sole changed field against the previous inventory and retain the focused native consumer gate.
