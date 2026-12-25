@@ -86,10 +86,21 @@ export function buildOperatorV2ActionForm(service: DiscoveredService, definition
   return { serviceId: service.manifest.id, definitionRevision, actions, availability: readable() };
 }
 
-export function buildOperatorV2UpdateForm(service: DiscoveredService, definitionRevision: string, state: ServiceUpdateState) {
+/** Exact public release tag, restricted to the intersection of the existing Go/Rust ID grammar. */
+export function operatorV2UpdateCandidateId(state: ServiceUpdateState): string | null {
+  const tag = state.downloadedCandidate?.tag;
+  return typeof tag === "string" && Buffer.byteLength(tag, "utf8") > 0 && Buffer.byteLength(tag, "utf8") <= 128 &&
+    Buffer.from(tag, "utf8").toString("utf8") === tag && !/[\p{Cc}\u2028-\u202e\u2066-\u2069]/u.test(tag) ? tag : null;
+}
+
+export function buildOperatorV2UpdateForm(service: DiscoveredService, definitionRevision: string, state: ServiceUpdateState,
+  grant?: { availability: OperatorV2Availability; expectedRevision: string | null }) {
+  const availability = grant?.availability ?? unsupported();
   return { serviceId: service.manifest.id, definitionRevision, mode: service.manifest.updates?.mode ?? "disabled",
-    runningService: service.manifest.updates?.runningService ?? "require-stopped", candidateId: null,
-    checkStatus: state.lastCheck?.status ?? "not_checked", availability: unsupported(), expectedRevision: null };
+    runningService: service.manifest.updates?.runningService ?? "require-stopped",
+    candidateId: availability.available ? operatorV2UpdateCandidateId(state) : null,
+    checkStatus: state.lastCheck?.status ?? "not_checked", availability,
+    expectedRevision: availability.available ? grant?.expectedRevision ?? null : null };
 }
 
 function operatorV2RemovalCategories(available: boolean) {
