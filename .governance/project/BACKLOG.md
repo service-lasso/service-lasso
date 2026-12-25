@@ -2153,6 +2153,8 @@ Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and intera
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
+#2364 · SPEC-2364 H1–H3/P1 · In progress: measured operator inventory health and refresh failure/recovery proof.
+
 #2355 · SPEC-2316 D1-D4 · Bounded instance/network and explicit unavailable producer baseline; parent #2316 retains producer/global registry/general resolution gaps.
 
 - #2359 — SPEC-2359 RS1–RS3. Read-only operator resource samples for the Rust TUI.

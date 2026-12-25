@@ -1,3 +1,4 @@
+import { OperatorV2HealthObserver } from "./operator-v2-health.js";
 import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
@@ -629,6 +630,7 @@ interface ApiRequestTelemetryState {
 
 interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
+  operatorHealthObserver: OperatorV2HealthObserver;
   runtimeStartedMonotonic: number;
   operatorProjectionInstanceId: string;
   operatorTerminalRuntime: Promise<{ leases: OperatorTerminalLeases; canonicalServicesRoot: string } | null>;
@@ -5670,6 +5672,7 @@ async function routeRequestWithoutMutationCoordination(
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
       const queue = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
+      const globalEnv = collectRuntimeGlobalEnv(runtimeModel.registry.list());
       const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
         id: service.manifest.id,
         name: service.manifest.name,
@@ -5680,6 +5683,7 @@ async function routeRequestWithoutMutationCoordination(
         generation: config.runtimeGenerationId ?? "generation-1",
         modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
         running: getLifecycleState(service.manifest.id).running,
+        healthStatus: await config.operatorHealthObserver.observe(service, getLifecycleState(service.manifest.id), globalEnv),
       })));
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2ServicesPage(services), requestId));
       return;
@@ -6496,10 +6500,8 @@ async function routeRequestWithoutMutationCoordination(
         const dependencySummary = runtimeModel.graph.getServiceDependencies(serviceId);
         const lifecycle = getLifecycleState(serviceId);
         const provider = isProviderRole(service.manifest);
-        const health = lifecycle.running || (provider && lifecycle.installed && lifecycle.configured)
-          ? await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service,
-            collectRuntimeGlobalEnv(runtimeModel.registry.list()))
-          : undefined;
+        const healthStatus = await config.operatorHealthObserver.observe(service, lifecycle,
+          collectRuntimeGlobalEnv(runtimeModel.registry.list()));
         const inboxState = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
         const queueState = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
         const ports = lifecycle.runtime.ports;
@@ -6526,7 +6528,7 @@ async function routeRequestWithoutMutationCoordination(
           installed: lifecycle.installed,
           configured: lifecycle.configured,
           providerRole: provider ? "provider" : "service",
-          healthStatus: health?.type === "unknown" ? "not_configured" : health ? (health.healthy ? "healthy" : "unhealthy") : "unknown",
+          healthStatus,
           dependencies: dependencySummary.dependencies.map((id) => ({
             fromServiceId: id,
             toServiceId: service.manifest.id,
@@ -10145,6 +10147,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
     healthCheckSamples,
+    operatorHealthObserver: new OperatorV2HealthObserver(),
     runtimeStartedMonotonic: performance.now(),
     operatorProjectionInstanceId,
     operatorTerminalRuntime,
