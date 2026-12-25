@@ -11,3 +11,6 @@ TUI 2026.12.25-378f5e4 is immutable GitHub release 497834146 at 378f5e462b4eaef8
 
 ## LP1 · Native provider evidence
 Recompute the canonical provider inventory for all 17 declarations. Require the reviewed @tui artifact to be the sole changed field against the previous inventory and retain the focused native consumer gate.
+
+## LP2 · Recovery freshness
+On the published Rust Stack, require the exact live API address, Current state, one healthy demo service, Native Demo inspector and advancing measured service uptime across API worker replacement. A ticking wall clock, stale readings, wrong target, simulated data or a restarted service cannot prove recovery. Preserve same-process, epoch, replay and teardown checks.
