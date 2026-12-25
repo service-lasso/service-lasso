@@ -1,3 +1,4 @@
+import { certificateInventory } from "./operator-v2-certificates.js";
 import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
@@ -5412,6 +5413,18 @@ async function routeRequestWithoutMutationCoordination(
       }), requestId));
       return;
     }
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/certificates") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+        throw new ApiError("permission_denied", 403, "Read permission is required.");
+      }
+      if (url.search) throw new ApiError("invalid_request", 400, "No parameters accepted.");
+      const model = await loadRuntimeModel(config.servicesRoot);
+      const provider = model.registry.getById("@localcert");
+      writeJson(response, 200, operatorV2Envelope(await certificateInventory(provider?.serviceRoot), requestId));
+      return;
+    }
+
     if (request.method === "GET" && (url.pathname === "/api/operator/v2/stack-runtime" || url.pathname === "/api/operator/v2/resource-samples")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
