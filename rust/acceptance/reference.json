@@ -54,6 +54,7 @@
     "src/server/index.ts | routeWorkflowFacadeRequest | resource === \"workflow-runs\" | request.method === \"GET\" && pathParts.length === 7 && runId && action === \"artifacts\"",
     "src/server/index.ts | isRuntimeMutationCoordinationExempt | request.method !== \"POST\"",
     "src/server/index.ts | submitOperatorV2Removal | request.method !== \"POST\" || requestBody.actionId !== action || Object.keys(requestBody).length !== fields.length || fields.some(key => key !== \"confirm\" && key !== \"input\" && (typeof requestBody[key] !== \"string\" || requestBody[key] === \"\"))",
+    "src/server/index.ts | submitOperatorV2UpdateInstall | request.method !== \"POST\" || Object.keys(body).sort().join(\",\") !== fields || (executing ? [\"confirmationId\", \"confirmationResponse\", \"expectedRevision\", \"idempotencyKey\", \"planId\"] : [\"definitionRevision\", \"expectedRevision\"]).some(key => typeof body[key] !== \"string\" || !body[key])",
     "src/server/index.ts | routeRequestWithoutMutationCoordination | !isUnauthenticatedRuntimeRoute(method, url.pathname) && !isMcpOwnedAuthenticationRoute(url.pathname) && auth.policy.remoteAuthRequired && !auth.actor.authenticated",
     "src/server/index.ts | routeRequestWithoutMutationCoordination | request.method === \"GET\" && url.pathname === \"/api/health\"",
     "src/server/index.ts | routeRequestWithoutMutationCoordination | request.method === \"GET\" && url.pathname === MCP_PROTECTED_RESOURCE_METADATA_PATH",
