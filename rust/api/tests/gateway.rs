@@ -119,7 +119,31 @@ fn exercise(near_limit: bool) {
     );
     request(&format!("{stopped}?invalid=1"), ADMIN, "", "", 400);
     request(stopped, ADMIN, "", "", 503);
+    let samples = "/api/operator/v2/resource-samples?serviceId=demo";
+    request(samples, "invalid", "", "", 401);
+    request(&format!("{samples}&serviceId=demo"), OBSERVER, "", "", 400);
+    request(&format!("{samples}&pid=1"), ADMIN, "", "", 400);
+    request(&format!("{samples}&serviceId=missing"), ADMIN, "", "", 400);
+    if cfg!(target_os = "linux") {
+        assert!(request(samples, OBSERVER, "", "", 200)["data"]["rows"][0]["root"].is_null());
+    } else {
+        request(samples, OBSERVER, "", "", 503);
+    }
     let first = request(start, ADMIN, "", confirm, 200);
+    if cfg!(target_os = "linux") {
+        let sample = request(samples, OBSERVER, "", "", 200);
+        let data = &sample["data"];
+        assert_eq!(data["rows"][0]["serviceId"], "demo");
+        assert!(data["rows"][0]["root"]["rssKiB"].as_u64().unwrap() > 0);
+        assert!(data["cpu"]["totalMs"].is_u64());
+        assert!(data["totalBytes"].as_u64().unwrap() > 0);
+        assert!(!sample.to_string().contains("pid"));
+        assert_eq!(
+            request(samples, ADMIN, "", "", 200)["data"]["rows"][0]["root"]["epoch"],
+            data["rows"][0]["root"]["epoch"]
+        );
+    }
+
     let logs = "/api/operator/v2/services/demo/logs";
     request(logs, OBSERVER, "", "", 403);
     request(&format!("{logs}?limit=1&limit=2"), ADMIN, "", "", 400);

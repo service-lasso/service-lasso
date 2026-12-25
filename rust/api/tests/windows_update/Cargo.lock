@@ -905,6 +905,7 @@ dependencies = [
  "lasso-workflows",
  "regex",
  "ring",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
