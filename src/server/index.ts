@@ -11,7 +11,7 @@ import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdmi
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2DefaultRuntimeActions, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActionPermission, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, observeOperatorUpdateStatus, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { CONFIG_PATCH_ACTION, handleOperatorV2ConfigPatchExecute, handleOperatorV2ConfigPatchPreview } from "./operator-v2-config-patch.js";
 import { handleOperatorV2InboxPatch, handleOperatorV2QueueMutation, INBOX_REVIEW_CAPABILITIES } from "./operator-v2-reviews.js";
 import { handleOperatorV2QueuePlanExecute, handleOperatorV2QueuePlanPreview, QUEUE_PLAN_ACTION, resolveQueuePlanRow } from "./operator-v2-queue-plan.js";
@@ -5673,6 +5673,9 @@ async function routeRequestWithoutMutationCoordination(
       const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
         id: service.manifest.id,
         name: service.manifest.name,
+        installed: getLifecycleState(service.manifest.id).installed,
+        configured: getLifecycleState(service.manifest.id).configured,
+        updateStatus: await observeOperatorUpdateStatus(service),
         inboxUnread: inbox?.items.filter(item => item.relatedTarget?.serviceId === service.manifest.id && item.state === "unread" && item.visibility === "visible").length ?? null,
         queuePending: queue?.items.filter(item => item.source.serviceId === service.manifest.id && item.status === "open").length ?? null,
         description: service.manifest.description,
@@ -6517,6 +6520,7 @@ async function routeRequestWithoutMutationCoordination(
           id: service.manifest.id,
           name: service.manifest.name,
           description: service.manifest.description,
+          updateStatus: await observeOperatorUpdateStatus(service),
           inboxUnread: inboxState?.items.filter(item => item.relatedTarget?.serviceId === serviceId && item.state === "unread" && item.visibility === "visible").length ?? null,
           queuePending: queueState?.items.filter(item => item.source.serviceId === serviceId && item.status === "open").length ?? null,
           definitionRevision,

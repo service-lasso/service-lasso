@@ -8,6 +8,8 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 
+Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
+
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
