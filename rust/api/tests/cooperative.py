@@ -240,12 +240,12 @@ try:
             if k in os.environ:
                 env[k] = os.environ[k]
         check = subprocess.run(
-            check=False,
             [tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
             env=env,
             cwd=root,
             input=b"",
             capture_output=True,
+            check=False,
             timeout=12,
         )
         assert (
@@ -258,12 +258,12 @@ try:
     if previous:
         bin_dir = previous
         check = subprocess.run(
-            check=False,
             [tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
             env=env,
             cwd=root,
             input=b"",
             capture_output=True,
+            check=False,
             timeout=12,
         )
         assert check.returncode and b'"ready"' not in check.stdout, check.stderr
