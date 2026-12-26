@@ -105,3 +105,9 @@ and production module exports are deferred together. Their passing composition
 commands are `cargo test --manifest-path rust/core/Cargo.toml --locked --test
 managed_update` and `node rust/acceptance/managed-update.mjs <isolated-bin>`.
 The HTTP proof includes credential rotation after durable replay/reopen.
+The final staged matrix has ten native tests, adding dependency/dependent and
+hook-declaration-drift denials, plus typed force/restart options. Both Core and
+API strict all-target Clippy pass. Uncertain outcomes report `restarted: null`,
+preserving lack of knowledge about an interrupted process rather than asserting
+that no restart occurred. The ten tests and real HTTP journey passed again after
+that adjustment.

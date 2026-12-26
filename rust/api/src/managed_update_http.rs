@@ -1,7 +1,7 @@
 //! Separate HTTP Admin confirmation for the one-target lifecycle update contract.
 use crate::{Decision, Query, Role};
 use anyhow::Result;
-use lasso_native::runtime::Runtime;
+use lasso_native::runtime::{ManagedUpdateOptions, Runtime};
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -173,8 +173,10 @@ impl Managed {
             &id,
             &plan.native,
             &request,
-            plan.force,
-            plan.restart,
+            ManagedUpdateOptions {
+                force: plan.force,
+                restart: plan.restart,
+            },
         ) {
             Ok(result) => Ok((200, json!({"replayed":false,"result":result}))),
             Err(_) => Ok(denied("managed_update_unavailable")),

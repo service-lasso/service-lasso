@@ -1,6 +1,11 @@
 //! Explicit single-target managed update; never caller-controlled process custody.
 use super::*;
 use sha2::{Digest, Sha256};
+#[derive(Clone, Copy)]
+pub struct ManagedUpdateOptions {
+    pub force: bool,
+    pub restart: bool,
+}
 pub(super) const KEY: &str = "managed-updates-v1";
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -130,8 +135,13 @@ impl Runtime {
             record.target == id && record.binding == binding,
             "managed update replay conflict"
         );
+        let restarted = if record.phase == Phase::Uncertain {
+            V::Null
+        } else {
+            json!(record.restart && matches!(record.phase, Phase::Succeeded | Phase::Restored))
+        };
         Ok(Some(
-            json!({"serviceId":id,"status":record.phase,"restarted":record.restart && matches!(record.phase,Phase::Succeeded|Phase::Restored)}),
+            json!({"serviceId":id,"status":record.phase,"restarted":restarted}),
         ))
     }
     pub fn managed_request_result(&self, key: &str, id: &str, request: &str) -> Result<Option<V>> {
@@ -152,9 +162,9 @@ impl Runtime {
         id: &str,
         binding: &str,
         request: &str,
-        force: bool,
-        restart: bool,
+        options: ManagedUpdateOptions,
     ) -> Result<V> {
+        let ManagedUpdateOptions { force, restart } = options;
         self.broker_effect_allowed()?;
         ensure!(hex(request), "invalid managed request binding");
         if let Some(record) = self.managed_updates.get(key) {

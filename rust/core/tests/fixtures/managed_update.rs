@@ -1,5 +1,5 @@
 use lasso_catalog::{Candidate, Host, Receipt, resolve};
-use lasso_native::runtime::{ReleaseAction, Runtime, inbox};
+use lasso_native::runtime::{ManagedUpdateOptions, ReleaseAction, Runtime, inbox};
 use lasso_state::{Change, Workspace};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -161,8 +161,10 @@ fn real_managed_update_stops_then_restarts_only_confirmed_target() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true,
+            },
         )
         .unwrap();
     assert_eq!(result["status"], "succeeded");
@@ -170,8 +172,18 @@ fn real_managed_update_stops_then_restarts_only_confirmed_target() {
     assert_ne!(old, new);
     let generation = rt.revision();
     assert_eq!(
-        rt.apply_managed_update(0, &key, "fixture", &binding, &hash("request"), false, true)
-            .unwrap(),
+        rt.apply_managed_update(
+            0,
+            &key,
+            "fixture",
+            &binding,
+            &hash("request"),
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
+        )
+        .unwrap(),
         result
     );
     assert_eq!(rt.revision(), generation);
@@ -212,8 +224,10 @@ fn changed_candidate_receipt_denies_before_touching_the_old_owner() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
         )
         .is_err()
     );
@@ -247,8 +261,10 @@ fn workspace_capacity_refuses_before_stopping_the_prior_owner() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
         )
         .is_err()
     );
@@ -271,8 +287,10 @@ fn failed_new_process_restores_verified_prior_selection_and_running_state() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true,
+            },
         )
         .unwrap();
     assert_eq!(result["status"], "restored");
@@ -332,8 +350,10 @@ fn interrupted_managed_worker() {
         "fixture",
         &binding,
         &hash("request"),
-        false,
-        true,
+        ManagedUpdateOptions {
+            force: false,
+            restart: true,
+        },
     )
     .unwrap();
 }
@@ -390,6 +410,7 @@ fn owner_loss_at_each_managed_phase_never_relaunches_uncertain_custody() {
             action(&mut rt, "stop");
         } else {
             assert_eq!(result["status"], "uncertain");
+            assert!(result["restarted"].is_null());
             assert_eq!(action(&mut rt, "status")["running"], false);
         }
     }
@@ -417,8 +438,10 @@ fn known_stopped_failure_is_distinct_from_uncertain_owner_loss() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true,
+            },
         )
         .unwrap();
     assert_eq!(result["status"], "failed");
@@ -479,8 +502,10 @@ fn rollback_never_touches_an_unrelated_live_service() {
             "fixture",
             &binding,
             &hash("request"),
-            false,
-            true
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
         )
         .unwrap()["status"],
         "restored"
@@ -513,8 +538,10 @@ fn managed_mode_override_still_stops_owner_and_respects_explicit_no_restart() {
             "fixture",
             &binding,
             &hash("request"),
-            true,
-            false,
+            ManagedUpdateOptions {
+                force: true,
+                restart: false,
+            },
         )
         .unwrap();
     assert_eq!(result["status"], "succeeded");
@@ -523,4 +550,42 @@ fn managed_mode_override_still_stops_owner_and_respects_explicit_no_restart() {
     drop(rt);
     let mut rt = f.open();
     assert_eq!(action(&mut rt, "status")["running"], false);
+}
+
+#[test]
+fn dependency_targets_and_hook_declaration_drift_never_gain_managed_authority() {
+    for dependent in [false, true] {
+        let f = Fixture::new("install", true, false, false);
+        fs::create_dir_all(f.catalog.join("other")).unwrap();
+        let mut other =
+            json!({"id":"other","name":"Other","executable":tool("fixture"),"args":["sleep"]});
+        if dependent {
+            other["depend_on"] = json!(["fixture"]);
+        } else {
+            let file = f.catalog.join("fixture/service.json");
+            let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+            value["depend_on"] = json!(["other"]);
+            fs::write(file, value.to_string()).unwrap();
+        }
+        fs::write(f.catalog.join("other/service.json"), other.to_string()).unwrap();
+        let mut rt = f.staged();
+        let before = action(&mut rt, "start")["pid"].clone();
+        let generation = rt.revision();
+        assert!(rt.managed_update_binding("fixture", true, true).is_err());
+        assert_eq!(rt.revision(), generation);
+        assert_eq!(action(&mut rt, "status")["pid"], before);
+        action(&mut rt, "stop");
+    }
+    let f = Fixture::new("install", true, false, false);
+    let mut rt = f.staged();
+    let before = action(&mut rt, "start")["pid"].clone();
+    let file = f.catalog.join("fixture/service.json");
+    let mut value: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    value["hooks"] = json!({});
+    fs::write(file, value.to_string()).unwrap();
+    let generation = rt.revision();
+    assert!(rt.managed_update_binding("fixture", true, true).is_err());
+    assert_eq!(rt.revision(), generation);
+    assert_eq!(action(&mut rt, "status")["pid"], before);
+    action(&mut rt, "stop");
 }
