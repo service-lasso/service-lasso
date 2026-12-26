@@ -1,5 +1,9 @@
 """Validate #2317 receipts after bounded collection and strict JSON decoding."""
+import json
 import re
+import runpy
+
+import suite_receipts
 
 ROUTES = frozenset((
     "/api/setup/status", "/api/runtime/security", "/api/runtime/auth/local",
@@ -54,3 +58,19 @@ def assess(value, code, pin):
     except (KeyError, TypeError, ValueError):
         return failure
     return {"ok": True, "exitCode": 0, "launches": 4, "endpointChecks": 4 * len(ROUTES)}
+
+
+def decode(raw, code, pin):
+    try:
+        require(len(raw) <= suite_receipts.LIMIT)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=suite_receipts.unique,
+                           parse_constant=suite_receipts.invalid)
+    except (ValueError, RecursionError):
+        value = None
+    return assess(value, code, pin)
+
+
+def execute(driver, binary, root):
+    pin = runpy.run_path(str(driver.with_name("admin-catalog.py")))["PIN"]
+    return suite_receipts.collect_receipt(
+        ["node", driver, binary], root, lambda raw, code: decode(raw, code, pin))

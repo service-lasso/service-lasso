@@ -1,7 +1,8 @@
 """Synthetic controller tests. Only a real installed run can qualify."""
 import copy
+import json
 import unittest
-from admin_evidence import ROUTES, assess
+from admin_evidence import ROUTES, assess, decode
 
 PIN = ("example/repo", "v1", "example.tar.gz", "a" * 64)
 
@@ -17,6 +18,15 @@ def receipt():
 
 
 class TestAdmin(unittest.TestCase):
+    def test_decode(self):
+        good = json.dumps(receipt()).encode()
+        self.assertEqual(decode(good, 0, PIN)["endpointChecks"], 40)
+        for bad in [good[:-1], good + good, b'{"ok":false,' + good[1:],
+                    good.replace(b'200', b'NaN'), good.replace(b'200', b'Infinity'),
+                    b'[' * 10000, b'\xff', b" " * (256 * 1024) + good]:
+            self.assertEqual(decode(bad, 0, PIN), {
+                "ok": False, "exitCode": 0, "error": "invalidInstalledAdminEvidence"})
+
     def refused(self, value, code=0):
         self.assertEqual(assess(value, code, PIN),
                          dict(ok=False, exitCode=code, error="invalidInstalledAdminEvidence"))
