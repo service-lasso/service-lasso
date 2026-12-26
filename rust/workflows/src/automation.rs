@@ -65,7 +65,7 @@ pub enum Schedule {
     Interval {
         every_ms: u64,
     },
-    /// Five-field calendar cron with an explicit embedded IANA timezone.
+    /// Five- or six-field calendar cron with an explicit embedded IANA timezone.
     Cron {
         expression: String,
         timezone: String,
