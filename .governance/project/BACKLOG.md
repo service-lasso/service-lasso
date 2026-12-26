@@ -4,6 +4,7 @@
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
+- #2380 · SPEC-2380 OP1–OP2 · Bind archival, operation recovery and actual SDK cancellation evidence to native acceptance.
 
 - #2293 · SPEC-2293 C1–C2 · Durable actor-bound MCP update reservation, cancellation, replay and restart proof.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
@@ -11,6 +12,7 @@
 
 - #2361 — SPEC-2361 NR1–NR3. Native gateway observations for the Rust TUI.
 
+- #2402 · SPEC-2402 §§1–2 · Retire obsolete suspension during explicit stops and prove autostart on clean reopen.
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
 
 
@@ -38,6 +40,7 @@
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
 
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
@@ -2169,6 +2172,8 @@ Core #2424 maps SPEC-2424 M1-M2 to narrow metadata authority during native clien
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
 
+Core #2406 maps SPEC-2406 sections 1–3 to isolated archive catalog verification.
+
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
 #2328 · SPEC-2328 §§1–3 · Require both production-format trial receipts for #2209 qualification.
@@ -2176,6 +2181,8 @@ Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and au
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
+
+Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
@@ -2193,3 +2200,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+
+#2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
