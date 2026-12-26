@@ -31,6 +31,7 @@ use std::{
 };
 
 mod audit_history;
+mod broker_metadata;
 mod editor;
 mod metadata;
 mod retention;
