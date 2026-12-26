@@ -11,6 +11,7 @@ use tokio::sync::oneshot;
 pub(super) struct Profile {
     roles: Vec<Role>,
     actor: [u8; 32],
+    pub(super) credential_digest: [u8; 32],
 }
 
 fn identity(s: &str) -> bool {
@@ -91,7 +92,11 @@ pub(super) fn configured() -> Result<Option<Profile>> {
         credential.trim(),
     ))?)
     .into();
-    Ok(Some(Profile { roles, actor }))
+    Ok(Some(Profile {
+        roles,
+        actor,
+        credential_digest: super::hash(credential.trim().as_bytes()),
+    }))
 }
 
 fn failure(id: &V, code: i32, message: &str) -> V {

@@ -1031,6 +1031,7 @@ async fn main() -> Result<()> {
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
     let reserved: Vec<_> = [
+        profile.as_ref().map(|v| v.credential_digest),
         Some(admin),
         Some(observer),
         audit,

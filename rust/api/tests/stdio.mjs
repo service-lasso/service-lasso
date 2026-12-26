@@ -16,6 +16,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
 import "./contracts.mjs";
+import { catalogFixture } from "./catalog-fixture.mjs";
 
 const bin = resolve(process.argv[2]),
   root = await mkdtemp(join(tmpdir(), "stdio-native-"));
@@ -112,6 +113,8 @@ await writeFile(
   }),
 );
 for (const bad of [
+  { SERVICE_LASSO_MCP_STDIO_CREDENTIAL: env.SERVICE_LASSO_API_TOKEN },
+  { LASSO_MCP_READ_TOKEN: env.SERVICE_LASSO_MCP_STDIO_CREDENTIAL },
   { SERVICE_LASSO_MCP_MODE: "disabled" },
   { SERVICE_LASSO_MCP_MODE: "invalid" },
   { SERVICE_LASSO_MCP_STDIO_CREDENTIAL: "" },
@@ -155,6 +158,8 @@ const enabled = {
   SERVICE_LASSO_MCP_MODE: "guarded",
   SERVICE_LASSO_MCP_STDIO_SCOPES: scopes,
 };
+await catalogFixture(work, catalog);
+let operationId;
 await session(enabled, async (client, pid) => {
   const tools = (await client.listTools()).tools;
   assert.deepEqual(names(tools), names(all));
@@ -224,12 +229,12 @@ await session(enabled, async (client, pid) => {
     assert.ok((await children()).some((p) => p !== before[0]));
     await client.ping();
   }
-  for (const name of ["start_service", "stop_service"]) {
-    const preview = (await tool(client, name, { serviceId: "demo" }))
-      .structuredContent;
+  for (const name of ["start_service", "stop_service", "install_service"]) {
+    const serviceId = name === "install_service" ? "pinned" : "demo";
+    const preview = (await tool(client, name, { serviceId })).structuredContent;
     assert.equal(preview.status, "preflight");
     const args = {
-      serviceId: "demo",
+      serviceId,
       execute: true,
       confirmationId: preview.confirmation.id,
       confirmationPhrase: preview.confirmation.confirmationPhrase,
@@ -237,16 +242,73 @@ await session(enabled, async (client, pid) => {
     };
     const change = (await tool(client, name, args)).structuredContent;
     assert.equal(change.status, "succeeded");
-    assert.equal(
-      change.result.resultingState[0].running,
-      name === "start_service",
-    );
+    if (name === "install_service")
+      assert.equal(change.result.resultingState[0].installed, true);
+    else
+      assert.equal(
+        change.result.resultingState[0].running,
+        name === "start_service",
+      );
     assert.equal(
       (await tool(client, name, args)).structuredContent.idempotency.replayed,
       true,
     );
   }
+
+  const check = { serviceId: "pinned", execute: true, idempotencyKey: key() };
+  const queued = (await tool(client, "check_updates", check)).structuredContent;
+  assert.equal(queued.operation.status, "queued");
+  operationId = queued.operation.operationId;
+  const cancelled = (await tool(client, "cancel_operation", { operationId }))
+    .structuredContent;
+  assert.equal(cancelled.operation.status, "cancelled");
+  assert.deepEqual(cancelled.cancellation, {
+    result: "requested",
+    terminal: true,
+  });
+  assert.deepEqual(
+    (await tool(client, "check_updates", check)).structuredContent.operation,
+    cancelled.operation,
+  );
+  assert.equal(
+    (await tool(client, "list_operations")).structuredContent.pagination.total,
+    4,
+  );
 });
+await session(
+  {
+    ...enabled,
+    SERVICE_LASSO_MCP_STDIO_SCOPES: scopes.split(",").reverse().join(" "),
+  },
+  async (client) => {
+    assert.equal(
+      (await tool(client, "operation_status", { operationId }))
+        .structuredContent.operation.status,
+      "cancelled",
+    );
+  },
+);
+for (const change of [
+  { SERVICE_LASSO_MCP_STDIO_ACTOR: "different" },
+  { SERVICE_LASSO_MCP_STDIO_CLIENT_ID: "other" },
+  { SERVICE_LASSO_MCP_STDIO_CREDENTIAL: key() },
+  {
+    SERVICE_LASSO_MCP_STDIO_SCOPES:
+      "service-lasso:read service-lasso:update:write",
+  },
+]) {
+  await session({ ...enabled, ...change }, async (client) => {
+    assert.equal(
+      (await tool(client, "operation_status", { operationId })).isError,
+      true,
+    );
+    assert.equal(
+      (await tool(client, "list_operations")).structuredContent.pagination
+        .total,
+      0,
+    );
+  });
+}
 // Verify clean EOF exit explicitly: the SDK itself can forcibly terminate a stuck owner.
 const frames =
   [
