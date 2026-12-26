@@ -2,6 +2,10 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod artifact_custody;
+pub use artifact_custody::{
+    ARTIFACT_CUSTODY_ENV, ArtifactGuard, ArtifactProfile, ArtifactRetirement,
+};
 mod command_custody;
 pub use command_custody::CommandCustody;
 mod broker;
@@ -51,6 +55,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("required artifact lifetime custody is unavailable")]
+    ArtifactCustody,
     #[error("workspace lease is already held")]
     Busy,
     #[error("unsafe, redirected or replaced state path")]

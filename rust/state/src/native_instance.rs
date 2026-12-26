@@ -14,6 +14,8 @@ pub struct NativeInstance {
     pub services_id: String,
     pub instance_id: String,
     pub api: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub artifact_tag: Option<String>,
 }
 fn hex(value: &str) -> bool {
     value.len() == 64
@@ -27,7 +29,8 @@ impl NativeInstance {
             .api
             .strip_prefix("http://127.0.0.1:")
             .ok_or(Error::Corrupt)?;
-        if self.schema_version != 1
+        if self.artifact_tag.as_deref().is_some_and(|tag| !hex(tag))
+            || self.schema_version != 1
             || !hex(&self.workspace_id)
             || !hex(&self.services_id)
             || !self
@@ -59,7 +62,11 @@ pub fn native_possession_message(
     if !matches!(role, "admin" | "observer") || !hex(nonce) {
         return Err(Error::Corrupt);
     }
-    let mut message = b"service-lasso.native-possession.v1\0".to_vec();
+    let mut message = if record.artifact_tag.is_some() {
+        b"service-lasso.native-possession.artifact.v1\0".to_vec()
+    } else {
+        b"service-lasso.native-possession.v1\0".to_vec()
+    };
     for value in [
         role,
         &record.instance_id,
@@ -69,6 +76,10 @@ pub fn native_possession_message(
         nonce,
     ] {
         message.extend_from_slice(value.as_bytes());
+        message.push(0);
+    }
+    if let Some(tag) = &record.artifact_tag {
+        message.extend_from_slice(tag.as_bytes());
         message.push(0);
     }
     Ok(message)
@@ -292,9 +303,27 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn artifact_tag_is_optional_but_bound_to_server_possession() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = crate::create_private_workspace(root.path().join("workspace")).unwrap();
+        let mut value = record(&workspace);
+        let legacy = native_possession_message(&value, "admin", &"a".repeat(64)).unwrap();
+        value.artifact_tag = Some("b".repeat(64));
+        let first = native_possession_message(&value, "admin", &"a".repeat(64)).unwrap();
+        assert_ne!(legacy, first);
+        value.artifact_tag = Some("c".repeat(64));
+        assert_ne!(
+            first,
+            native_possession_message(&value, "admin", &"a".repeat(64)).unwrap()
+        );
+        value.artifact_tag = Some("bad".into());
+        assert!(value.validate().is_err());
+    }
     fn record(workspace: &Workspace) -> NativeInstance {
         NativeInstance {
             schema_version: 1,
+            artifact_tag: None,
             workspace_id: workspace.native_workspace_id().unwrap(),
             services_id: "a".repeat(64),
             instance_id: format!("native-owner-{}", "b".repeat(32)),

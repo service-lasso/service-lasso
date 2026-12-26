@@ -89,9 +89,15 @@ impl Drop for Engine {
 }
 impl Engine {
     fn new(path: &Path, epoch: u64) -> Result<Self> {
-        let mut child = Command::new(path)
+        let artifact = lasso_state::ArtifactGuard::from_env()?;
+        let expected_artifact = artifact.as_ref().map(|guard| guard.tag()).transpose()?;
+        let mut command = Command::new(path);
+        command.env_clear();
+        if let Some(value) = std::env::var_os(lasso_state::ARTIFACT_CUSTODY_ENV) {
+            command.env(lasso_state::ARTIFACT_CUSTODY_ENV, value);
+        }
+        let mut child = command
             .arg(epoch.to_string())
-            .env_clear()
             .env(wire::NEGOTIATE, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -131,6 +137,14 @@ impl Engine {
             epoch,
         };
         let ready: V = serde_json::from_slice(&engine.rx.recv_timeout(Duration::from_secs(4))?)?;
+        let mut ready = ready;
+        let observed_artifact = ready
+            .as_object_mut()
+            .and_then(|value| value.remove("artifactCustody"));
+        ensure!(
+            observed_artifact == expected_artifact.map(V::String),
+            "policy artifact custody mismatch"
+        );
         engine.extended = ready
             == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id(),"maxFrame":wire::MAX,"auditReader":true});
         ensure!(
@@ -2385,6 +2399,8 @@ pub async fn serve(
         }
         return Ok(());
     }
+    let artifact = lasso_state::ArtifactGuard::from_env()?;
+    let artifact_tag = artifact.as_ref().map(|guard| guard.tag()).transpose()?;
     if std::env::var_os("LASSO_SUPERVISED_HTTP").is_some() {
         ensure!(
             args.first().is_some_and(|root| root.is_absolute()),
@@ -2671,16 +2687,21 @@ pub async fn serve(
         // no ordinary lifecycle checkpoint until setup has completed.
         if !rt.broker_profile() {
             let instance = if let Some(key) = supervised {
-                let record = rt.publish_supervised_instance(
+                let record = rt.publish_supervised_artifact_instance(
                     &key,
                     &admin,
                     &format!("http://{origin}"),
                     continuation.as_ref(),
+                    artifact_tag.clone(),
                 )?;
                 session.supervised_id(&record)?;
                 record
             } else {
-                rt.publish_instance(session.id(), &format!("http://{origin}"))?
+                rt.publish_artifact_instance(
+                    session.id(),
+                    &format!("http://{origin}"),
+                    artifact_tag.clone(),
+                )?
             };
             session.bind(instance.clone())?;
             if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {

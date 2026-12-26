@@ -163,6 +163,16 @@ impl Runtime {
         api: &str,
         prior: Option<&lasso_state::HttpContinuation>,
     ) -> Result<NativeInstance> {
+        self.publish_supervised_artifact_instance(key, admin, api, prior, None)
+    }
+    pub fn publish_supervised_artifact_instance(
+        &mut self,
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        api: &str,
+        prior: Option<&lasso_state::HttpContinuation>,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         if let Some(proof) = prior {
             proof.recheck(&self.workspace, &self.inventory.root)?;
         } else {
@@ -178,12 +188,21 @@ impl Runtime {
             &instance_catalog_id(&self.inventory)?,
             api,
         );
-        self.publish_instance(&id, api)
+        self.publish_artifact_instance(&id, api, artifact_tag)
     }
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
+        self.publish_artifact_instance(id, api, None)
+    }
+    pub fn publish_artifact_instance(
+        &mut self,
+        id: &str,
+        api: &str,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag,
             workspace_id: self.workspace.native_workspace_id()?,
             services_id: instance_catalog_id(&self.inventory)?,
             instance_id: id.into(),
@@ -312,6 +331,28 @@ mod tests {
         let custodian = root.path().join("custodian");
         std::fs::write(&custodian, b"metadata-only fixture, never executed").unwrap();
         (root, workspace, services, custodian)
+    }
+    #[test]
+    fn supervised_publication_preserves_explicit_artifact_binding() {
+        for tag in [None, Some("a".repeat(64))] {
+            let (_root, workspace, services, custodian) = fixture();
+            let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+            let record = rt
+                .publish_supervised_artifact_instance(
+                    &[1; 32],
+                    &[2; 32],
+                    "http://127.0.0.1:12345",
+                    None,
+                    tag.clone(),
+                )
+                .unwrap();
+            assert_eq!(record.artifact_tag, tag);
+            assert_eq!(
+                lasso_state::read_native_instance(&workspace).unwrap(),
+                Some(record)
+            );
+            rt.shutdown().unwrap();
+        }
     }
     #[test]
     fn command_name_requires_explicit_live_custody_before_runtime_open() {

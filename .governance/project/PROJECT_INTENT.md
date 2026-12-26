@@ -1996,3 +1996,5 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 Development #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Explicit single-target restart Doctor, monotonic reader admission and retained source/owner custody; #2515 generated reconciliation remains separate.
 
 Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A existing selected execservice aliases using the trusted receipt contract, with G4-B generated HTTP/CLI evidence. General exports, new persistence and released-provider adoption remain open; no generated rewrite authority.
+
+#2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
