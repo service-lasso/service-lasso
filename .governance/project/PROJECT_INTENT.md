@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
