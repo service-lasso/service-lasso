@@ -20,3 +20,12 @@ import. Exercise protected PUT, start/stop, owner exclusion, interruption,
 tampering and cleanup. Read the result via the previous server, refuse stale
 hash and permit a current edit without altering native state. Keep lifecycle
 journal translation and general upgrade/adoption gates separate.
+
+## C3 · Unconditional previous writers (#2479)
+The unchanged reference PUT ignored stale expectedHash and expectedRevision
+in the initial combined trial. Require stale rejection on both the native
+guarded save and the Rust export boundary. On an independent sacrificial
+copy measure the previous writer's real behavior. If it accepts a stale
+edit, report this explicitly and deny write handoff. Only a current edit
+is allowed on the actual returning copy. A passed projection is never
+sufficient authority to select an older version.
