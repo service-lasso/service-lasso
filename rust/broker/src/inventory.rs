@@ -13,6 +13,9 @@ pub struct Metadata {
     pub status: String,
 }
 fn source(name: &str) -> bool {
+    if name == "management:create:broker_generated" {
+        return true;
+    }
     name.len() <= 128
         && name.split(':').count() <= 2
         && name.split(':').all(|s| {
@@ -80,6 +83,15 @@ mod tests {
     use serde_json::json;
     #[test]
     fn reject_unknown_duplicate_or_unbounded_records() {
+        assert!(source("management:create:broker_generated"));
+        for bad in [
+            "management:create:other",
+            "management:create:broker_generated:more",
+            "management:create:broker_generated\n",
+            "management:edit:broker_generated",
+        ] {
+            assert!(!source(bad));
+        }
         let row = json!({"ref":"example/db","state":"missing","sourceId":"management:edit","value":"PRIVATE"});
         let parse = |rows: Vec<Value>| project(&json!({"outcome":"ready","results":rows}));
         assert_eq!(parse(vec![row.clone()]).unwrap()[0].status, "missing");
