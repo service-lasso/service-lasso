@@ -1,4 +1,6 @@
 //! Bounded metadata-only qualification process, not manifest/discovery admission.
+#[path = "manifest_normalization/composed.rs"]
+mod composed;
 use anyhow::{Result, ensure};
 use std::io::Read;
 fn run() -> Result<()> {
@@ -28,12 +30,15 @@ fn run() -> Result<()> {
             || args == ["setup"]
             || args == ["broker"]
             || args == ["actions"]
-            || args == ["captures"],
+            || args == ["captures"]
+            || args == ["composed"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["composed"] {
+        println!("{}", composed::projection(&value)?);
     } else if args == ["captures"] {
         println!(
             "{}",
