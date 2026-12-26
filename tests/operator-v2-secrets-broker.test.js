@@ -77,7 +77,7 @@ test("Broker rows reconcile referencing services with canonical namespace import
 });
 
 test("Broker source identifiers preserve installed producer namespaces", async () => {
-  for (const sourceId of ["local-store", "generated:example", "broker-generated:@example", "management:edit", "x".repeat(128)]) {
+  for (const sourceId of ["local-store", "generated:example", "broker-generated:@example", "management:edit", "management:create:broker_generated", "x".repeat(128)]) {
     const rows = await read({ outcome: "ready", results: [{ ...source, sourceId }] });
     assert.equal(rows[0].provider, sourceId);
     assert.deepEqual(Object.keys(rows[0]).sort(), ["namespace", "provider", "ref", "rowId", "serviceIds", "status"]);
@@ -85,7 +85,7 @@ test("Broker source identifiers preserve installed producer namespaces", async (
   }
 });
 test("Broker source identifier qualification stays bounded and rejects private path shapes", async () => {
-  for (const sourceId of ["", ":edit", "management:", "management::edit", "management:edit:extra", "https://example", "../private", "management:../private", "management:/private", "management:..", "management:edit?token=x", "management:edit#private", "management:edit\n", "management:edit\u001b", "management:é", "management:edit value", "x".repeat(129), null, 42]) {
+  for (const sourceId of ["", ":edit", "management:", "management::edit", "management:edit:extra", "management:create:other", "management:create:broker_generated:more", "management:create:broker_generated\n", "management:edit:broker_generated", "https://example", "../private", "management:../private", "management:/private", "management:..", "management:edit?token=x", "management:edit#private", "management:edit\n", "management:edit\u001b", "management:é", "management:edit value", "x".repeat(129), null, 42]) {
     await assert.rejects(read({ outcome: "ready", results: [{ ...source, sourceId }] }),
       (error) => error.code === "source_unavailable" && error.statusCode === 503 && error.message === "The Secrets Broker inventory is unavailable.");
   }
