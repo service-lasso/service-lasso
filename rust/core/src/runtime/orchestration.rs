@@ -144,6 +144,7 @@ impl Runtime {
             RuntimeAction::StartAll => self.start_roots(approved),
             RuntimeAction::StopAll => {
                 if !approved.is_empty() {
+                    self.saved.suspended.clear();
                     self.shutdown()?;
                 }
                 Ok(())
