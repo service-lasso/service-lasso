@@ -117,6 +117,8 @@ pub enum Auth {
     Bearer,
 }
 pub struct Client {
+    #[cfg(target_os = "linux")]
+    required_pid: Option<u32>,
     target: Target,
     header: HeaderValue,
     auth: Auth,
@@ -161,8 +163,18 @@ impl Client {
             target,
             auth,
             header,
+            #[cfg(target_os = "linux")]
+            required_pid: None,
             deadline,
         })
+    }
+    #[cfg(target_os = "linux")]
+    pub fn require_unix_pid(mut self, pid: u32) -> Result<Self, Error> {
+        if pid == 0 || !matches!(self.target.0, Endpoint::Unix(_)) {
+            return Err(InvalidConfiguration);
+        }
+        self.required_pid = Some(pid);
+        Ok(self)
     }
     pub async fn status(&self) -> Result<Status, Error> {
         let value = tokio::time::timeout(
@@ -202,15 +214,23 @@ impl Client {
             }
             Endpoint::Unix(path) => {
                 #[cfg(unix)]
-                return self
-                    .exchange(
-                        tokio::net::UnixStream::connect(path)
-                            .await
-                            .map_err(|_| Unavailable)?,
-                        operation,
-                        payload,
-                    )
-                    .await;
+                {
+                    let stream = tokio::net::UnixStream::connect(path)
+                        .await
+                        .map_err(|_| Unavailable)?;
+                    #[cfg(target_os = "linux")]
+                    if let Some(pid) = self.required_pid
+                        && stream
+                            .peer_cred()
+                            .map_err(|_| Unavailable)?
+                            .pid()
+                            .and_then(|p| u32::try_from(p).ok())
+                            != Some(pid)
+                    {
+                        return Err(Unavailable);
+                    }
+                    return self.exchange(stream, operation, payload).await;
+                }
                 #[cfg(not(unix))]
                 {
                     let _ = path;

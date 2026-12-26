@@ -217,3 +217,40 @@ async fn real_pipe() {
     let (_, r) = tokio::join!(server, c.status());
     assert_eq!(r.unwrap(), good());
 }
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn owned_unix_connection_checks_peer_before_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owned.sock");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let make = |pid| {
+        client(
+            resolve(Options {
+                socket: path.to_str(),
+                ..Default::default()
+            })
+            .unwrap(),
+            Auth::Bearer,
+        )
+        .require_unix_pid(pid)
+    };
+    assert!(make(0).is_err());
+    let other = make(std::process::id() + 1).unwrap();
+    let (empty, result) = tokio::join!(
+        async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut byte = [0; 1];
+            socket.read(&mut byte).await.unwrap()
+        },
+        other.status()
+    );
+    assert_eq!(empty, 0);
+    assert!(matches!(result, Err(Error::Unavailable)));
+    let owned = make(std::process::id()).unwrap();
+    let (_, result) = tokio::join!(
+        async { peer(listener.accept().await.unwrap().0, true, &frame(BODY)).await },
+        owned.status()
+    );
+    assert_eq!(result.unwrap(), good());
+}
