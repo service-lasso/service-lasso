@@ -223,6 +223,18 @@ fn exercise(near_limit: bool) {
     request(&preview, OBSERVER, "", &body, 403);
     let plan = request(&preview, ADMIN, "", &body, 200)["data"].clone();
     assert_eq!(plan["targets"], json!(["db", "demo"]));
+    assert_eq!(plan["effects"], json!(["start_runtime"]));
+    let nonce = plan["confirmation"]["phraseKey"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("confirm service-start ")
+        .unwrap();
+    assert_eq!(nonce.len(), 32);
+    assert!(
+        nonce
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    );
     let mut submission = json!({"planId":plan["planId"],"confirmationId":plan["confirmation"]["id"],"confirmationResponse":"wrong","expectedRevision":rev,"idempotencyKey":"operator-test-request"});
     request(&execute, ADMIN, "", &submission.to_string(), 409);
     submission["confirmationResponse"] = plan["confirmation"]["phraseKey"].clone();

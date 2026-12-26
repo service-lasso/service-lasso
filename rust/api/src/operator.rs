@@ -83,3 +83,23 @@ pub fn availability(q: &Query, id: &str) -> V {
     }
     json!({"serviceId":id,"definitionRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"capabilities":caps,"mutationBindings":bindings,"availability":available()})
 }
+
+/// Describe a plan only after independent action and actor admission.
+/// A native artifact install leaves configuration to a separate operation.
+pub fn preview_effect(action: &str, id: &str) -> Option<&'static str> {
+    Some(match action {
+        "service_install" => "install_runtime",
+        "service_configure" => "materialize_config",
+        "service_start" | "runtime_start_all" => "start_runtime",
+        "service_stop" | "runtime_stop_all" => "stop_runtime",
+        "service_restart" => "restart_runtime",
+        "service_reload" | "runtime_reload" => "reload_runtime",
+        "runtime_set_autostart" if id == "startup-on" => "enable_autostart",
+        "runtime_set_autostart" if id == "startup-off" => "disable_autostart",
+        "setup_step_run" => "run_setup",
+        "update_check" => "check_update",
+        "update_download" => "download_update",
+        "update_install" => "install_update",
+        _ => return None,
+    })
+}
