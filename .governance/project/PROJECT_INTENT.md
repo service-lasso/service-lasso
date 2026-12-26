@@ -1934,4 +1934,4 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
-- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G6; design only, exact previous generation and user-edit preservation before any implementation.
+- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G10; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.

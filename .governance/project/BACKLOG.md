@@ -2200,4 +2200,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
-- [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G6; dependency #2440/#2507, no implicit rewrite or launch authority.
+- [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G10; dependency #2440/#2507, no implicit rewrite or launch authority.
