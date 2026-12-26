@@ -204,7 +204,7 @@ impl BrokerConnector {
         self.issuer.custodian = custodian.to_owned();
         self.verify(workspace)
     }
-    fn verify(&self, workspace: &Workspace) -> Result<()> {
+    pub(super) fn verify(&self, workspace: &Workspace) -> Result<()> {
         workspace
             .verify_broker_runtime_probe(&self.target, &self.token)
             .map_err(unavailable)?;
@@ -299,7 +299,14 @@ impl Runtime {
         custodian: &Path,
         connector: BrokerConnector,
     ) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true, Some(connector))
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            Some(None),
+            Some(connector),
+        )
     }
     pub(super) fn broker_public_manifest(&self, id: &str) -> Result<V> {
         let manifest = &self.inventory.services[id];
@@ -445,6 +452,7 @@ impl Runtime {
         use sha2::{Digest, Sha256};
         ensure!(
             !self.blocked
+                && !self.retired_operation(key)
                 && expected == self.revision
                 && key.len() == 64
                 && key.bytes().all(|b| b.is_ascii_hexdigit()),

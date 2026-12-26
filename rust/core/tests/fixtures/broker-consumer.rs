@@ -121,7 +121,36 @@ fn run() -> Result<Value> {
         Value::Null
     };
     let mut rt = if i.mode == "default" {
-        Runtime::open_broker_profile(&i.root, &i.catalog, &i.custodian)?
+        Runtime::open_broker(
+            &i.root,
+            &i.catalog,
+            &i.custodian,
+            Some(lasso_native::runtime::BrokerProbe {
+                target: i.target.clone(),
+                token: i.token.clone(),
+                status: |target, token| {
+                    use lasso_broker::{Auth, Client, Options, resolve};
+                    let endpoint = resolve(Options {
+                        socket: target.strip_prefix("unix:"),
+                        ..Default::default()
+                    })
+                    .map_err(|_| anyhow::anyhow!("invalid endpoint"))?;
+                    let client =
+                        Client::new(endpoint, Auth::TokenHeader, token, Duration::from_secs(3))
+                            .map_err(|_| anyhow::anyhow!("client unavailable"))?;
+                    let status = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()?
+                        .block_on(client.status())
+                        .map_err(|_| anyhow::anyhow!("status unavailable"))?;
+                    ensure!(
+                        status.ready && status.key_available,
+                        "authority unavailable"
+                    );
+                    Ok(())
+                },
+            }),
+        )?
     } else {
         Runtime::open_broker_consumer(&i.root, &i.catalog, &i.custodian, connector(&i)?)?
     };
@@ -254,7 +283,7 @@ fn run() -> Result<Value> {
     );
     rt.shutdown()?;
     Ok(
-        json!({"staleReloadPreserved":true,"rotationRestart":true,"rotationReplayNoEffects":true,"ordinaryPreserved":true,"otherNamespacePreserved":true,"consumer":true,"warmStable":true,"freshPid":true,"replayNoEffects":true,"optionalAbsent":true,"nativeStatePrivate":true,"digest":two["digest"]}),
+        json!({"staleReloadPreserved":true,"rotationRestart":true,"rotationReplayNoEffects":true,"ordinaryPreserved":true,"otherNamespacePreserved":true,"consumer":true,"warmStable":true,"freshPid":true,"replayNoEffects":true,"optionalAbsent":true,"nativeStatePrivate":true}),
     )
 }
 fn main() {
