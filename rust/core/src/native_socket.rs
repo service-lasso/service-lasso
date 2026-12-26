@@ -168,6 +168,28 @@ pub struct Verified {
     token: String,
     host: String,
 }
+/// Opaque owner association obtained only after authenticated same-socket readback.
+/// This is neither runtime selection authority nor a previous-reader permit.
+#[derive(Clone)]
+pub struct Captured {
+    record: NativeInstance,
+    workspace: PathBuf,
+    services: PathBuf,
+}
+impl Captured {
+    pub fn binding(&self) -> &NativeInstance {
+        &self.record
+    }
+    /// Requires the captured physical lane, a real stopped lifecycle document
+    /// and its exclusive workspace lease. Never accepts an empty replacement.
+    pub fn bound_stopped(&self) -> Result<bool> {
+        Ok(crate::runtime::native_bound_stopped(
+            &self.workspace,
+            &self.services,
+            &self.record,
+        )?)
+    }
+}
 impl Verified {
     fn locator(&self, busy: bool) -> Result<()> {
         require(
@@ -267,6 +289,31 @@ impl Verified {
         self.locator(true)?;
         Ok(value)
     }
+    /// Associate exact lifetime custody with an actual authenticated owner.
+    /// The expected tag comes from the caller's independently verified profile.
+    pub fn capture(&mut self, expected_tag: &str) -> Result<Captured> {
+        require(
+            expected_tag.len() == 64
+                && expected_tag
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                && self.record.artifact_tag.as_deref() == Some(expected_tag),
+        )?;
+        let view = self.get("/api/runtime/instance")?;
+        let observed: NativeInstance = serde_json::from_value(view["nativeBinding"].clone())?;
+        require(
+            observed == self.record
+                && view["instance"]["instanceId"] == self.record.instance_id
+                && view["instance"]["generationId"] == self.record.instance_id
+                && view["instance"]["apiUrl"] == self.record.api,
+        )?;
+        self.locator(true)?;
+        Ok(Captured {
+            record: self.record.clone(),
+            workspace: self.workspace.clone(),
+            services: self.services.clone(),
+        })
+    }
     pub fn shutdown(&mut self) -> Result<()> {
         self.locator(true)?;
         let body = json!({"confirm":true,"instanceId":self.record.instance_id,"workspaceId":self.record.workspace_id,"servicesId":self.record.services_id});
@@ -317,7 +364,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let record = NativeInstance {
             schema_version: 1,
-            artifact_tag: None,
+            artifact_tag: Some("a".repeat(64)),
             workspace_id: state.native_workspace_id().unwrap(),
             services_id: lasso_state::native_catalog_id(&services).unwrap(),
             instance_id: format!("native-owner-{}", "e".repeat(32)),
@@ -416,6 +463,43 @@ mod tests {
             assert!(
                 Verified::connect(&workspace, &services, record, TOKEN.into(), "admin").is_err()
             );
+            server.join().unwrap();
+        }
+    }
+    #[test]
+    fn capture_requires_exact_tag_and_authenticated_instance_readback() {
+        for valid in [false, true] {
+            let (_root, _lease, workspace, services, record, listener) = fixture();
+            let server_record = record.clone();
+            let server = thread::spawn(move || {
+                let (stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream);
+                let first = request(&mut reader);
+                assert!(!first.contains("Authorization:"));
+                response(&mut reader, &proof(&server_record, &first, true));
+                let second = request(&mut reader);
+                assert!(second.contains(&format!("Authorization: Bearer {TOKEN}")));
+                let mut view = json!({"nativeBinding":server_record,"instance":{
+                    "instanceId":server_record.instance_id,
+                    "generationId":server_record.instance_id,"apiUrl":server_record.api}});
+                if !valid {
+                    view["instance"]["generationId"] = json!("swapped");
+                }
+                response(&mut reader, &view);
+            });
+            let mut owner =
+                Verified::connect(&workspace, &services, record.clone(), TOKEN.into(), "admin")
+                    .unwrap();
+            // A mismatching custody tag refuses before any credentialed request.
+            assert!(owner.capture(&"b".repeat(64)).is_err());
+            let captured = owner.capture(&"a".repeat(64));
+            if valid {
+                let captured = captured.unwrap();
+                assert_eq!(captured.binding(), &record);
+                assert!(captured.bound_stopped().is_err()); // owner lease is live
+            } else {
+                assert!(captured.is_err());
+            }
             server.join().unwrap();
         }
     }
