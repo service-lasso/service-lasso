@@ -1,11 +1,13 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
-mod broker_setup;
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
 
 mod releases;
+
+mod broker_setup;
+
 use crate::{
     config::Config,
     history::{self, History, Reason},

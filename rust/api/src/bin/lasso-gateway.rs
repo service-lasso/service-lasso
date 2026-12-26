@@ -16,11 +16,13 @@ mod os_identity;
 mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
-#[path = "../setup_http.rs"]
-mod setup_http;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
+
+#[path = "../setup_http.rs"]
+mod setup_http;
+
 use anyhow::{Context, Result, ensure};
 use axum::{
     Json, Router,
