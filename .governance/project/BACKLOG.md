@@ -1,5 +1,7 @@
 # Backlog
 
+- #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; blueprint review pending.
+
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
 
