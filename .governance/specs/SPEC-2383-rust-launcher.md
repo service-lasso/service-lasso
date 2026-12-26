@@ -138,3 +138,11 @@ never infers StartAll or baseline acquisition. Actual comparison: a fresh native
 lane reports no started services; the TypeScript baseline transaction performs
 ordered install/config/start and compensates partial or interrupted work. The
 staged launcher remains unqualified for that baseline bootstrap parity.
+
+Before restart shutdown, validate the captured complete startup/profile with the
+actual verified gateway's private validation-only mode. That mode reuses role,
+Broker, viewer, browser lifetime and catalog opt-in syntax checks, then exits
+before binding a listener, opening a workspace/journal or spawning policy/service
+children. It grants no workspace admission. Bad optional role collisions or
+profile settings must preserve the existing live owner and checkpoint. Retain
+resolved environment and exact components through the subsequent launch.
