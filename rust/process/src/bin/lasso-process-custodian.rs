@@ -64,6 +64,24 @@ fn capture(
     });
     (ring, completed)
 }
+fn capture_failure_phase(
+    stream: Stream,
+    result: Result<bool, mpsc::RecvTimeoutError>,
+) -> Option<&'static str> {
+    Some(match (stream, result) {
+        (_, Ok(true)) => return None,
+        (Stream::Stdout, Ok(false)) => "stdout EOF unconfirmed",
+        (Stream::Stderr, Ok(false)) => "stderr EOF unconfirmed",
+        (Stream::Stdout, Err(mpsc::RecvTimeoutError::Timeout)) => "stdout EOF deadline",
+        (Stream::Stderr, Err(mpsc::RecvTimeoutError::Timeout)) => "stderr EOF deadline",
+        (Stream::Stdout, Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            "stdout EOF acknowledgment missing"
+        }
+        (Stream::Stderr, Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            "stderr EOF acknowledgment missing"
+        }
+    })
+}
 fn snapshot(
     tree: &mut Tree,
     out: &Arc<Mutex<Ring>>,
@@ -261,14 +279,7 @@ fn run() -> io::Result<()> {
                 {
                     let result =
                         completion.recv_timeout(deadline.saturating_duration_since(Instant::now()));
-                    if result != Ok(true) {
-                        let phase = match (stream, result) {
-                            (Stream::Stdout, Ok(false)) => "stdout EOF unconfirmed",
-                            (Stream::Stderr, Ok(false)) => "stderr EOF unconfirmed",
-                            (Stream::Stdout, _) => "stdout EOF deadline",
-                            (Stream::Stderr, _) => "stderr EOF deadline",
-                            _ => unreachable!(),
-                        };
+                    if let Some(phase) = capture_failure_phase(stream, result) {
                         return Err(io::Error::other(phase));
                     }
                 }
@@ -389,5 +400,21 @@ impl ActiveCustody {
 impl Drop for ActiveCustody {
     fn drop(&mut self) {
         let _ = self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod teardown_diagnostic_tests {
+    use super::*;
+    #[test]
+    fn eof_is_success_only_with_positive_acknowledgment() {
+        for stream in [Stream::Stdout, Stream::Stderr] {
+            assert!(capture_failure_phase(stream, Ok(true)).is_none());
+            assert!(capture_failure_phase(stream, Ok(false)).is_some());
+            assert!(capture_failure_phase(stream, Err(mpsc::RecvTimeoutError::Timeout)).is_some());
+            assert!(
+                capture_failure_phase(stream, Err(mpsc::RecvTimeoutError::Disconnected)).is_some()
+            );
+        }
     }
 }

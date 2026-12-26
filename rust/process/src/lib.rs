@@ -85,6 +85,8 @@ fn teardown_phase(error: &io::Error) -> Option<&'static str> {
         "capture closure unconfirmed" => Some("capture-eof"),
         "stdout EOF unconfirmed" => Some("stdout-eof"),
         "stderr EOF unconfirmed" => Some("stderr-eof"),
+        "stdout EOF acknowledgment missing" => Some("stdout-eof-channel"),
+        "stderr EOF acknowledgment missing" => Some("stderr-eof-channel"),
         "stdout EOF deadline" => Some("stdout-eof-timeout"),
         "stderr EOF deadline" => Some("stderr-eof-timeout"),
         _ => None,
@@ -491,4 +493,24 @@ pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
         return Err(failure("health identity mismatch"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod teardown_phase_privacy_tests {
+    use super::*;
+    #[test]
+    fn unknown_or_suffixed_private_errors_are_not_reported() {
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline")),
+            Some("stdout-eof-timeout")
+        );
+        assert_eq!(
+            teardown_phase(&failure("PRIVATE-CANARY/path and service output")),
+            None
+        );
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline PRIVATE-CANARY")),
+            None
+        );
+    }
 }
