@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
