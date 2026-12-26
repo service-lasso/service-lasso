@@ -117,6 +117,7 @@ fn step(v: &Value) -> Result<Step> {
 pub fn setup(v: &Value) -> Result<SetupMetadata> {
     ensure!(v.is_object(), "metadata object required");
     ensure!(serde_json::to_vec(v)?.len() <= LIMIT, "setup input limit");
+    let dependencies = strings(v.get("depend_on"), true, false, false)?.unwrap_or_default();
     let setup = v
         .get("setup")
         .map(|v| -> Result<Setup> {
