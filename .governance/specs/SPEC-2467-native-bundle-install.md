@@ -34,7 +34,10 @@ launcher continuity model; document the same-UID trusted-writer limitation.
 ## B3 · Installation custody and explicit selection
 
 Use a dedicated private installation root outside services/workspace authority,
-under existing Core release ownership and policy. Do not write user workspaces,
+under existing Core release ownership and pre-enrolled policy. Existing API-only
+installation/enrollment never implies bundle opt-in. Maintain independent
+monotonic sequence/equivocation protection for bundle identity; API-image
+sequence state is neither reset nor borrowed. Do not write user workspaces,
 package-manager paths or foreign command names. A versioned staged directory and
 closed journal record must bind the complete bundle, candidate/prior identities
 and transition state. Serialize installers with an actual retained installation
