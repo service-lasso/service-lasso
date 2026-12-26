@@ -19,7 +19,7 @@ const source=git('rev-parse','HEAD');assert.equal(git('status','--porcelain'),''
 const identities={native:hash(native),reference:hash(reference)};
 const {discoverServices}=await import(pathToFileURL(reference));
 const root=mkdtempSync(join(tmpdir(),'manifest-discovery-'));let complete=false,accepted=0,refused=0,nativeSafety=0,nativeOnly=0;
-const service=(p,id,value={id,name:'Generated '+id})=>{mkdirSync(join(p,id));writeFileSync(join(p,id,'service.json'),typeof value==='string'?value:JSON.stringify(value));};
+const service=(p,id,value={id,name:'Generated '+id})=>{mkdirSync(join(p,id));writeFileSync(join(p,id,'service.json'),typeof value==='string'?value:JSON.stringify({description:'Generated discovery fixture',...value}));};
 function snapshot(p){const out=[];function visit(path,name){const s=lstatSync(path);out.push([name,s.dev,s.ino,s.mode,s.uid,s.gid,s.nlink,s.size,s.mtimeMs,s.ctimeMs,s.isFile()?hash(path):s.isSymbolicLink()?readlinkSync(path):null]);if(s.isDirectory())for(const child of readdirSync(path).sort())visit(join(path,child),name+'/'+child);}visit(p,'');return out;}
 async function trial(name,seed,safety=false){
  const p=join(root,name);mkdirSync(p);writeFileSync(join(p,'DISCOVERY-QUALIFICATION'),'generated-manifest-discovery-v1\n');seed(p);
@@ -50,8 +50,8 @@ try{
  await trial('manifest-alias',p=>{writeFileSync(join(p,'original'),JSON.stringify({id:'alias',name:'Alias'}));mkdirSync(join(p,'alias'));symlinkSync('../original',join(p,'alias/service.json'));},true);
  await trial('directory-alias',p=>{service(p,'original');symlinkSync('original',join(p,'alias'));},true);
  await trial('hardlinked-manifest',p=>{service(p,'linked');linkSync(join(p,'linked/service.json'),join(p,'second-link'));},true);
- await trial('case-alias',p=>{service(p,'same');service(p,'Same');});
- await trial('nonportable-name',p=>service(p,'com1'),true);
+ await trial('case-alias',p=>{service(p,'same');service(p,'Same');},true);
+ await trial('nonportable-name',p=>service(p,'com0'),true);
  await trial('entry-quota',p=>{for(let i=0;i<1024;i++)writeFileSync(join(p,'file'+i),'ignored');},true);
  await trial('service-quota',p=>{for(let i=0;i<1001;i++)service(p,'s'+i);},true);
  assert.equal(hash(native),identities.native);assert.equal(hash(reference),identities.reference);assert.equal(git('status','--porcelain'),'');
