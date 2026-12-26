@@ -195,3 +195,8 @@ equality, alias and malformed namespace refusals with a healthy positive control
 after each, plus all publication/shutdown/retirement controls. Actual Windows
 execution is required; Linux proofs alone do not qualify this correction. No
 credential, locator, lease, lifecycle or reader trust rule is relaxed.
+
+Native workflow checks must place every Cargo build/test/Clippy target outside
+the exact source checkout before packaging clean-source preflight. Set the check
+step target under runner.temp for Linux and Git Bash Windows; preserve explicit
+external startup/product targets and strict clean-source refusal.

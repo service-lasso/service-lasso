@@ -51,6 +51,8 @@ jobs:
           python3 -B rust/launcher/packaging/host.py '${{ matrix.target }}' '${{ matrix.triple }}' '${{ matrix.suffix }}' "$REVISION"
           rustup target add '${{ matrix.triple }}'
       - name: Locked source and startup checks
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/core2383-check-target
         run: |
           cargo test --locked --manifest-path rust/launcher/Cargo.toml
           cargo clippy --locked --manifest-path rust/launcher/Cargo.toml --all-targets -- -D warnings
