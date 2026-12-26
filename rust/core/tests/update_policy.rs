@@ -81,6 +81,11 @@ impl Fixture {
                 .join(hash(serde_json::to_vec(&selection).unwrap()));
             let payload = active.join("payload");
             fs::create_dir_all(&payload).unwrap();
+            // Real Installer receipts use its canonical cache root. Windows
+            // canonical paths include the extended-length prefix, so generated
+            // receipts must retain that exact identity as well.
+            let active = fs::canonicalize(active).unwrap();
+            let payload = active.join("payload");
             let command = payload.join(command);
             fs::write(&command, &bytes).unwrap();
             #[cfg(unix)]
