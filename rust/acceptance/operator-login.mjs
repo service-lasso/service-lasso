@@ -136,6 +136,13 @@ async function browserJourney(identity) {
     await browser.close();
   }
 }
+async function malformedForms() {
+  const invalid = { method: "password", username: "other", password: "invalid" };
+  for (const form of [invalid, { ...invalid, username: "local-operator", password: "" },
+    { ...invalid, username: "local-operator", actor: "owner" },
+    { method: "password", username: "local-operator" }])
+    await request(login, 400, form);
+}
 const setup = "/api/setup/status",
   bootstrap = "/api/setup/bootstrap",
   first = "/api/runtime/auth/first-run",
@@ -171,6 +178,7 @@ try {
   await request(bootstrap, 403, {}, null, { "x-forwarded-for": "192.0.2.1" });
   await request(bootstrap, 400, { actor: "admin" });
   assert.equal((await request(setup, 200)).setup.vault.ready, false);
+  await malformedForms();
   await request(login, 503, { method: "token", token: observer });
   const result = await request(bootstrap, 201, {});
   assert.equal(result.setup.auth.policy.firstRunPending, true);
@@ -255,6 +263,7 @@ try {
   await writeFile(file, JSON.stringify(changed));
   await request(inventory, 401, undefined, next);
   await request(setup, 503);
+  await malformedForms();
   await request(login, 503, { method: "token", token: observer });
   await request(login, 503, password);
   await writeFile(file, original);

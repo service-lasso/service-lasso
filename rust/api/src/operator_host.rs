@@ -235,7 +235,10 @@ impl Host {
                 "validate"=>Ok((200,V::Null)),
                 "login"=>{
                     let accepted=match b["method"].as_str(){
-                        Some("password") if b.as_object().is_some_and(|o|o.len()==3) && b["username"].as_str().map(str::trim)==Some("local-operator") && b["password"].as_str().is_some_and(|s|!s.is_empty())=>bool::from(binding.password.ct_eq(&hash(b["password"].as_str().unwrap().as_bytes()))),
+                        Some("password") => {
+                            let Some(password)=password_form(b) else{return Ok((400,json!({"error":"invalid_request"})))};
+                            bool::from(binding.password.ct_eq(&hash(password.as_bytes())))
+                        },
                         Some("token") if b.as_object().is_some_and(|o|o.len()==2) && b["token"].as_str().is_some_and(|s|!s.trim().is_empty())=>bool::from(binding.token.ct_eq(&hash(b["token"].as_str().unwrap().as_bytes()))),
                         _=>return Ok((400,json!({"error":"invalid_request"})))
                     };
@@ -258,6 +261,18 @@ impl Host {
         }
         Ok(result)
     }
+}
+
+/// Parse the public form before scheduling any Broker work. The owner checks
+/// the same shape again before consulting the enrolled password binding.
+pub(super) fn password_form(body: &V) -> Option<&str> {
+    if body["method"] != "password"
+        || body.as_object()?.len() != 3
+        || body["username"].as_str()?.trim() != "local-operator"
+    {
+        return None;
+    }
+    body["password"].as_str().filter(|s| !s.is_empty())
 }
 
 pub fn direct(headers: &HeaderMap) -> bool {

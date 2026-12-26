@@ -465,6 +465,9 @@ async fn handler(
         }
         #[cfg(target_os = "linux")]
         if app.managed && body["method"] == "password" {
+            if operator_host::password_form(&body).is_none() {
+                return error(400, "invalid_request");
+            }
             return operator_host::dispatch(&app, "login", body, Role::Anonymous).await;
         }
         if body["method"] != "token"
