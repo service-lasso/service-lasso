@@ -118,7 +118,7 @@ def verify(pair):
     return files | operator
 
 
-def ready(proc):
+def event(proc):
     with selectors.DefaultSelector() as selector:
         selector.register(proc.stdout, selectors.EVENT_READ)
         until = time.monotonic() + 25
@@ -129,15 +129,19 @@ def ready(proc):
             block = os.read(proc.stdout.fileno(), 8193 - len(raw))
             require(block and len(raw) + len(block) <= 8192, "readiness frame")
             raw.extend(block)
-    info = decode(raw.split(b"\n")[0])
+    return decode(raw.split(b"\n")[0])
+
+
+def ready(proc):
+    info = event(proc)
     url = urlsplit(info["api"])
     require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and
             url.netloc == f"127.0.0.1:{url.port}" and not (url.path or url.query or url.fragment),
             "local listener")
-    return info["api"], url.port
+    return info["api"], url.port, info
 
 
-def exercise(home, installed, pair, env, credentials, prior_replies):
+def exercise(home, installed, pair, env, credentials, prior_replies, hashes):
     admin, observer, mcp = credentials
     owner = subprocess.Popen(
         [installed / "service-lasso", "serve", "--noautostart", "--services-root",
@@ -146,7 +150,7 @@ def exercise(home, installed, pair, env, credentials, prior_replies):
         env=dict(env, SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer,
                  LASSO_MCP_READ_TOKEN=mcp))
     try:
-        api, port = ready(owner)
+        api, port, first = ready(owner)
 
         def request(path, token, body=None, expected=200, key=None):
             client = http.client.HTTPConnection("127.0.0.1", port, timeout=15)
@@ -209,6 +213,16 @@ def exercise(home, installed, pair, env, credentials, prior_replies):
         require(type(receipt["state"]["pid"]) is int, "real process")
         prior_replies[key] = receipt
         check(True)
+
+        def continuity():
+            check(True)
+            require(same(request(start, admin, {"confirm": True}, key=key), receipt),
+                    "worker restart replay")
+            current = request("/api/services", admin)["services"][0]
+            require(current["lifecycle"]["pid"] == receipt["state"]["pid"], "service replaced")
+
+        from installed_recovery import recover
+        recover(home, env, api, observer, owner, first, event, hashes, continuity)
         request("/api/services/demo/stop", admin, {"confirm": True})
         check(False)
     finally:
@@ -227,7 +241,7 @@ def exercise(home, installed, pair, env, credentials, prior_replies):
     return {k: {f: pin[f] for f in ("sha256", "version", "revision")} for k, pin in pair.items()}
 
 
-def rehearse(candidates, fixture):
+def rehearse(candidates, fixture, tui, tui_hash):
     require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
     require(candidates.keys() == {"prior", "current"}, "release set")
     for role in ("core", "cli"):
@@ -235,8 +249,13 @@ def rehearse(candidates, fixture):
             require(candidates["prior"][role][key] != candidates["current"][role][key],
                     "distinct candidates")
     verified = {name: verify(pair) for name, pair in candidates.items()}
+    terminal = read(tui, LIMIT)
+    require(digest(terminal) == tui_hash and terminal[:6] == b"\x7fELF\x02\x01" and
+            terminal[18:20] == b"\x3e\0", "development TUI pin")
     home = Path(tempfile.mkdtemp(prefix="installed-rust-", dir=Path.home())).resolve()
     try:
+        (home / "tui").write_bytes(terminal)
+        (home / "tui").chmod(0o700)
         for name, entries in verified.items():
             target = home / name
             target.mkdir(mode=0o700)
@@ -248,7 +267,7 @@ def rehearse(candidates, fixture):
         service = home / "services/demo"
         service.mkdir(parents=True)
         (service / "service.json").write_text(json.dumps(
-            dict(id="demo", name="Demo", executable=str(fixture.resolve(strict=True)), args=["sleep"])))
+            dict(id="demo", name="Native Demo", executable=str(fixture.resolve(strict=True)), args=["sleep"])))
         env = dict(PATH="", HOME=str(home), TMPDIR=str(home / "tmp"))
         runs = []
         credentials = tuple(secrets.token_hex(32) for _ in range(3))
@@ -256,9 +275,11 @@ def rehearse(candidates, fixture):
         for name in ("prior", "current", "prior"):
             for file, data in verified[name].items():
                 require(read(home / name / file, LIMIT) == data, "changed executable")
+            hashes = {key: digest(verified[name][key]) for key in COMPONENTS}
+            require(read(home / "tui", LIMIT) == terminal, "TUI changed")
             try:
                 runs.append(exercise(home, home / name, candidates[name], env,
-                                     credentials, prior_replies))
+                                     credentials, prior_replies, hashes))
             except Exception as exc:
                 print(json.dumps(dict(qualified=False, completed=len(runs), failed=name,
                                       error=type(exc).__name__)), file=sys.stderr)
@@ -267,13 +288,15 @@ def rehearse(candidates, fixture):
         print("Retained failed isolated rehearsal", home, file=sys.stderr)
         raise
     shutil.rmtree(home)
-    return dict(qualified=False, kind="source-archives", target="linux-x64", runs=runs,
-                checks=["rest", "mcp-read", "mcp-denial", "cli-list", "cli-denial", "start-stop", "replay", "eof"])
+    return dict(qualified=False, kind="source-archives", target="linux-x64", runs=runs, tuiDevelopment=tui_hash,
+                checks=["rest", "mcp-read", "mcp-denial", "cli-list", "cli-denial", "start-stop", "replay", "live-tui", "worker-recovery", "eof"])
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--pins", required=True, type=Path)
     parser.add_argument("--fixture", required=True, type=Path)
+    parser.add_argument("--tui", required=True, type=Path)
+    parser.add_argument("--tui-sha256", required=True)
     options = parser.parse_args()
-    print(json.dumps(rehearse(decode(read(options.pins, 16384)), options.fixture)))
+    print(json.dumps(rehearse(decode(read(options.pins, 16384)), options.fixture, options.tui, options.tui_sha256)))

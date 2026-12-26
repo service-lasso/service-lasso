@@ -55,7 +55,7 @@ class Installed(unittest.TestCase):
             pair = dict(core=pin, cli=pin)
             for candidates in (dict(prior=pair), dict(prior=pair, current=pair)):
                 with self.assertRaises(ValueError):
-                    proof.rehearse(candidates, None)
+                    proof.rehearse(candidates, None, None, None)
             verify.assert_not_called()
 
 
