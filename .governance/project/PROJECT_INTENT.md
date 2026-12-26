@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
