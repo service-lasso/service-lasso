@@ -9,6 +9,7 @@ mod files;
 mod ingress;
 mod interactive;
 mod logs;
+mod policies;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use declarations::{DeclarationMetadata, declarations};
@@ -19,6 +20,7 @@ pub use files::{FilesMetadata, files};
 pub use ingress::{IngressMetadata, ingress};
 pub use interactive::{InteractiveMetadata, interactive};
 pub use logs::{LogMetadata, logs};
+pub use policies::{PolicyMetadata, policies};
 use serde::Serialize;
 use serde_json::Value;
 
