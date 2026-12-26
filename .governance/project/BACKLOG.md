@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2579 under #2245 and #2283 covers browser evidence in SPEC-2579 B1-B2.
+
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
 
 Development #2573 under #2287 covers verified stopped history return in SPEC-2573 H1-H2.
