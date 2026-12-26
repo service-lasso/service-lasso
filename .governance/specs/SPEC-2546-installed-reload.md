@@ -1,8 +1,8 @@
 # Development · #2546 · Installed service reload
 
 ## K1 · Pinned inputs
-Reuse #2542 Linux x64 archive verification with explicit pins for process
-and state fixtures. Select only the trusted TUI test sources at that same
+Reuse #2542 Linux x64 archive verification with a pinned process
+fixture and actual packaged launcher workspace creation. Select only the trusted TUI test sources at that same
 revision. Run the installed supervisor, worker, custodian and client with
 empty PATH in fresh private directories. No ambient identity, live workspace,
 npm, Go wrapper, production release or default change.
