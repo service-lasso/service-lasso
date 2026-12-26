@@ -372,3 +372,19 @@ Pair unchanged full validator for malformed shapes, enums, cross-field matrix,
 raw number boundaries, window strings and all catalog manifests. Preserve earlier
 partial proofs and explicit native input envelope; whole-manifest admission,
 Runtime/discovery and writer effects remain disabled.
+
+
+## N2-O · Setup step declarations
+
+Normalize optional setup/steps objects with canonical trimmed step keys and
+JavaScript ordering/collision behavior. Preserve string-only optional text,
+required nonblank execution-provider/cwd fields, trimmed args/dependencies, exact
+command/environment maps, whole timeout >=1 and closed rerun policies.
+Creates/outputs/fingerprint arrays require 1..32 entries; creates/outputs use the
+existing host lexical service-relative guard, fingerprint entries are nonblank
+trimmed templates and ifChanged requires fingerprint. No filesystem access,
+provider resolution, setup execution or generated writer authority.
+
+Pair actual unchanged TypeScript for shapes, omissions, empty strings, maps,
+rerun dependencies, raw numeric boundaries, host lexical paths, array limits and
+all catalog inputs. Preserve all prior domain and persisted-decoder controls.
