@@ -86,6 +86,13 @@ to reference 0c19a154d592e235d432271ffa4e1c1203ffefa6; the overlay receipt
 is under _verification/rust-ga-2379/2451 and HTTP proof log is
 /tmp/sl-2451-http-go-restart-proof.log. This is collection consumption, not UI or
 effect adoption. Pure producers remain outside issue-branch dispatch until #2449
-lands. CI integration, source-denial HTTP cases, final integrated review and normal
+lands. CI integration, early-error no-store wrapper, final integrated review and normal
 protected delivery remain outstanding. Broader public URL, listening/proxy health
 and general resolver gaps stay in #2157/#2267.
+
+A subsequent real HTTP run also proves unresolved network source returns 503
+rather than an empty successful collection, while a genuinely empty catalog
+returns two empty successful collections. Fresh snapshots after stop report no
+allocation while the prior frozen traversal preserves its original allocation.
+Evidence: /tmp/sl-2451-http-denials-proof.log. Common early-error no-store wiring
+is coordinated with #2450 and remains an explicit pending check.
