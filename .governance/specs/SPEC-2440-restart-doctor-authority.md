@@ -286,3 +286,30 @@ live-case assertion incorrectly required the already completed original receipt
 to become unknown; that failure remains retained. Final12-scenario proof:
 /tmp/sl-2440-physical-live4.log. Core22 library and API11 library tests pass.
 Final integrated CI/receipt registration and protected delivery remain pending.
+
+## SR1–SR6 · Approved monotonic native-store reader fence
+
+Coordinator reserves the scoped rust/state change to2440 after actual published
+crash proof found accepted.json and journal.json changed before Saved refusal.
+SR1: preserve exact default v1 bytes before explicit adoption; a closed monotonic
+minimum-reader header grants no lifecycle authority or implicit live switch.
+SR2: first durable restart parent commits this fence with its private epoch and
+linked ledger; retain all actor, input, custody and child guards.
+SR3: reject unknown/downgrade reader requests and decreasing journal transitions
+before writes; ordinary later commits preserve the adopted minimum.
+SR4: exact previous binary first passes a framed, zero-effect pre-adoption control,
+then refuses head or journal.after before readiness or recovery-file mutations.
+SR5: distinguish an uncommitted pre-journal candidate from adoption and exercise
+all cross-schema persistence phases and unrelated commits. No implicit replay.
+SR6: after standalone proof compose #2425 offline reader6c379621, and the range
+intersection against e976fb32, with exact previous binaries and distinct review.
+Keep2440 blocked until the stronger published-store recovery case passes.
+
+Earlier negative-only2440 reader calls omitted supervise and tested a ready string
+instead of its actual framed handshake. Those older causal marker claims are
+withdrawn; retain the logs. Corrected2 schema/12 physical controls pass on3acec457,
+but do not cover generic-store Published recovery. That actual remaining red is
+/tmp/sl-2440-published-reader-red.log; only changed fixed filenames are emitted.
+Standalone2416 uses supervise correctly and is unaffected. Fresh pinned source
+client/Broker gate passes /tmp/sl-2440-current-full3.json, without resolving SR3-6.
+No host, client execute, UI, default-profile, live migration or GA claim is added.

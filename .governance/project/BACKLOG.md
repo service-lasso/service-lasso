@@ -17,7 +17,7 @@
 
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
 - #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
-- #2440 · SPEC-2440 RD1–RD5 · Bind Doctor preflight to an explicit original single-target restart grant, durable custody and actual reference/recovery proof. Design reviewed; native staged checkpoint with four tests and explicit old-reader fence proof, HTTP and physical crash proofs pending; standalone2416 remains separate.
+- #2440 · SPEC-2440 RD1–RD5 · Bind Doctor preflight to an explicit original single-target restart grant, durable custody and actual reference/recovery proof. RD1-RD5 staged; SR1-SR6 monotonic store fence approved and required before integration; standalone2416 remains separate.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
