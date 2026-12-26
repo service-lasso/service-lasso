@@ -130,6 +130,20 @@ pub fn setup(v: &Value) -> Result<SetupMetadata> {
                         ensure!(!trim(key).is_empty(), "setup step id required");
                         out.insert(trim(key).to_owned(), serde_json::to_value(step(value)?)?);
                     }
+                    for value in out.values() {
+                        if let Some(provider) = value.get("execservice").and_then(Value::as_str) {
+                            ensure!(
+                                dependencies.iter().any(|d| d == provider)
+                                    || value
+                                        .get("depend_on")
+                                        .and_then(Value::as_array)
+                                        .is_some_and(|a| a
+                                            .iter()
+                                            .any(|d| d.as_str() == Some(provider))),
+                                "undeclared setup provider"
+                            );
+                        }
+                    }
                     Ok::<_, anyhow::Error>(ordered(out))
                 })
                 .transpose()?;

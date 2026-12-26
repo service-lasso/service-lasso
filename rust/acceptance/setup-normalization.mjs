@@ -29,6 +29,7 @@ for(const value of [-1,0,1,1.5,1e20,1e30,1e308]) step('timeout '+JSON.stringify(
 for(const number of ['-0','0.9999999999999999','1.9999999999999998','9007199254740993','18446744073709551615','1.234567890123456789e30','1.0000000000000001e308']) {
  const raw='{"id":"svc","name":"Service","description":"Raw setup","setup":{"steps":{"run":{"timeoutSeconds":'+number+'}}}}';cases.push({name:'raw timeout '+number,input:JSON.parse(raw),raw});
 }
+for(const depend_on of [undefined,[],['x'],[' x '],['y']]) for(const local of [undefined,[],['x'],[' x '],['y']]) add('provider dependency '+JSON.stringify([depend_on,local]),{depend_on,setup:{steps:{run:{execservice:' x ',depend_on:local}}}});
 const catalogInputs=[];
 for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:true})) {
  if(!entry.isDirectory()||entry.name==='.service-lasso-removed')continue;

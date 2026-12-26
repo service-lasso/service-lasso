@@ -388,3 +388,7 @@ provider resolution, setup execution or generated writer authority.
 Pair actual unchanged TypeScript for shapes, omissions, empty strings, maps,
 rerun dependencies, raw numeric boundaries, host lexical paths, array limits and
 all catalog inputs. Preserve all prior domain and persisted-decoder controls.
+
+N2-O dependency admission additionally requires each final normalized step execution
+provider in normalized service depend_on or that step depend_on; this is lexical
+reference checking only, not provider resolution or Runtime admission.
