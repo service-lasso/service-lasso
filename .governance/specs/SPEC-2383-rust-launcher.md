@@ -256,3 +256,9 @@ stopped checkpoint and retired locator, then require both existing command and
 recovery names absent. Wait only for typed contention within the existing cleanup
 budget, refuse every observed changed locator, and preserve physical/catalog,
 malformed/pending and foreign-name refusals. Do not broaden launch retries.
+
+An Active owner appearing between cleanup and successor launch is an intervening
+owner for restart, never an already-running success. Reject it before reading its
+service inventory; ordinary start remains idempotent. Bound retirement additionally
+requires both fixed native locator and pending-publication names absent under the
+same State lease. A valid pending record is not completed retirement.
