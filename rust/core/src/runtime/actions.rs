@@ -9,6 +9,7 @@ pub enum CommandOrigin {
     Manual,
     Schedule,
 }
+#[derive(Clone, Copy)]
 pub struct CommandInput<'a> {
     pub params: &'a V,
     pub inline: Option<&'a V>,
@@ -29,7 +30,7 @@ impl Runtime {
     }
 
     // The launch description and inputs never cross the policy worker boundary.
-    fn prepare_command(
+    pub(super) fn prepare_command(
         &self,
         id: &str,
         action_id: &str,

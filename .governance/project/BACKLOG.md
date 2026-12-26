@@ -1,5 +1,6 @@
 # Backlog
 
+- In progress: #2340 · SPEC-2340 OWN-1..REC-1 / PROOF-1; native command ownership and terminal HTTP; #2309/#2251 dependencies, workflow pending execution remains separate.
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 

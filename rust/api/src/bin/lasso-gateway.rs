@@ -1,5 +1,7 @@
 #[path = "../browser.rs"]
 mod browser;
+#[path = "../command_owner.rs"]
+mod command_owner;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../ingress.rs"]
@@ -813,6 +815,7 @@ fn actor(
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
+    let mut pending_commands = command_owner::Pending::default();
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
@@ -821,6 +824,7 @@ fn actor(
         if stop.try_recv().is_ok() {
             return rt.shutdown();
         }
+        pending_commands.tick(&mut rt)?;
         if Instant::now() >= next {
             rt.tick()?;
             if !fenced && engine.child.try_wait()?.is_none() {
@@ -914,6 +918,10 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        let command_route = command_owner::handles(&rt, &q);
+        if command_route {
+            q.body = V::Null;
+        }
         if call.method == "GET"
             && let Some(kind) =
                 lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
@@ -955,6 +963,18 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
+                    if command_route {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"scheduledRoute":true})
+                            && q.role == Role::Admin
+                        {
+                            pending_commands.accept(&mut rt, &q, call);
+                        } else {
+                            let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        }
+                        continue;
+                    }
                     let reply = if matches!(
                         q.role,
                         Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates

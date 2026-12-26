@@ -1,5 +1,6 @@
 # Project Intent
 
+Development #2340 · SPEC-2340 OWN-1 / TERM-1 / REC-1. Integrate owned native command actions with actual terminal HTTP responses while preserving supervisor responsiveness.
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
