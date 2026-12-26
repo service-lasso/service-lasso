@@ -1,14 +1,14 @@
 //! Setup declarations only, never command, provider or writer authority.
 use super::{
     LIMIT,
-    artifact::{entries, ordered},
+    artifact::{entries, index},
     execution::mapping,
     files::relative,
     policies::{Whole, whole},
     required, trim,
 };
 use anyhow::{Context, Result, ensure};
-use serde::Serialize;
+use serde::{Serialize, Serializer, ser::SerializeMap};
 use serde_json::{Map, Value};
 #[derive(Serialize)]
 pub struct SetupMetadata {
@@ -18,7 +18,17 @@ pub struct SetupMetadata {
 #[derive(Serialize)]
 struct Setup {
     #[serde(skip_serializing_if = "Option::is_none")]
-    steps: Option<Map<String, Value>>,
+    steps: Option<Steps>,
+}
+struct Steps(Vec<(String, Step)>);
+impl Serialize for Steps {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, step) in &self.0 {
+            map.serialize_entry(key, step)?;
+        }
+        map.end()
+    }
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -127,26 +137,31 @@ pub fn setup(v: &Value) -> Result<SetupMetadata> {
                 .get("steps")
                 .map(|v| {
                     let map = v.as_object().context("setup steps object required")?;
-                    let mut out = Map::new();
+                    let mut out: Vec<(String, Step)> = Vec::new();
                     for (key, value) in entries(map) {
-                        ensure!(!trim(key).is_empty(), "setup step id required");
-                        out.insert(trim(key).to_owned(), serde_json::to_value(step(value)?)?);
+                        let key = trim(key);
+                        ensure!(!key.is_empty(), "setup step id required");
+                        let step = step(value)?;
+                        if let Some((_, previous)) = out.iter_mut().find(|(k, _)| k == key) {
+                            *previous = step;
+                        } else {
+                            out.push((key.to_owned(), step));
+                        }
                     }
-                    for value in out.values() {
-                        if let Some(provider) = value.get("execservice").and_then(Value::as_str) {
+                    for (_, value) in &out {
+                        if let Some(provider) = &value.execservice {
                             ensure!(
-                                dependencies.iter().any(|d| d == provider)
+                                dependencies.contains(provider)
                                     || value
-                                        .get("depend_on")
-                                        .and_then(Value::as_array)
-                                        .is_some_and(|a| a
-                                            .iter()
-                                            .any(|d| d.as_str() == Some(provider))),
+                                        .depend_on
+                                        .as_ref()
+                                        .is_some_and(|a| a.contains(provider)),
                                 "undeclared setup provider"
                             );
                         }
                     }
-                    Ok::<_, anyhow::Error>(ordered(out))
+                    out.sort_by_key(|(key, _)| (index(key).is_none(), index(key).unwrap_or(0)));
+                    Ok::<_, anyhow::Error>(Steps(out))
                 })
                 .transpose()?;
             Ok(Setup { steps })

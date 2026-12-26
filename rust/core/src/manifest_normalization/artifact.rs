@@ -62,7 +62,7 @@ fn optional_nonempty(value: &Value, key: &str) -> Result<Option<String>> {
         .transpose()
 }
 // JavaScript's own integer-index keys precede other keys, in numeric order.
-fn index(key: &str) -> Option<u32> {
+pub(super) fn index(key: &str) -> Option<u32> {
     let index = key.parse::<u32>().ok()?;
     (index < u32::MAX && index.to_string() == key).then_some(index)
 }
