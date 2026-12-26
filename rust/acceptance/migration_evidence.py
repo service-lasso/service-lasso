@@ -23,7 +23,7 @@ COMMON = ['actual reference server creates and stops production lifecycle state;
 SUPPORTED = 'actual old-owner strict reader sees native edits; stale CAS refused; current CAS accepted'
 REFERENCE_METADATA = ('reference HTTP metadata patch and invalid fields compared against native API '
                       'and persisted service state')
-RUNTIME_HISTORY = 'settled start and stop history read by previous lifecycle parser without owner adoption'
+RUNTIME_HISTORY = 'verified start-stop and start-restart-stop across native reopen read by previous lifecycle parser without owner adoption'
 REFUSAL_METADATA = ('native metadata authorization, patch, stale revision, key conflict, replay '
                     'across restart and exported previous-reader copy')
 REFUSAL = ('independent generated-root gateway/API/custodian start/stop with empty PATH; rollback '

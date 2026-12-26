@@ -146,24 +146,7 @@ pub fn inspect_stopped_history(
     let raw = docs.get(KEY).context("missing lifecycle")?;
     let saved: Saved = serde_json::from_value(raw.clone())?;
     let (_, rows) = saved.history.read_verified(|id| files.audit(id))?;
-    ensure!(
-        saved.audit.len() == rows.len().min(128),
-        "recent evidence missing"
-    );
-    for (row, mut verified) in saved.audit.iter().rev().zip(rows.into_iter().rev()) {
-        let map = verified.as_object_mut().context("event")?;
-        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
-            map.remove(key);
-        }
-        ensure!(
-            row["ok"].is_boolean()
-                && row["revision"]
-                    .as_u64()
-                    .is_some_and(|rev| rev < snapshot.generation)
-                && event(row) == verified,
-            "recent event mismatch"
-        );
-    }
+    verify_recent(&saved.audit, rows, snapshot.generation, false)?;
     retention::Retention::from_segments(&saved.retired_segments, |id| files.receipts(id))?;
     let counts = docs.get(inbox::KEY);
     let details = docs.get(inbox::DETAILS);
@@ -182,4 +165,65 @@ pub fn inspect_stopped_history(
         _ => anyhow::bail!("unknown inbox"),
     }
     Ok(())
+}
+
+fn verify_recent(
+    audit: &std::collections::VecDeque<V>,
+    rows: Vec<V>,
+    generation: u64,
+    complete: bool,
+) -> Result<()> {
+    ensure!(
+        audit.len() == rows.len().min(128) && (!complete || audit.len() == rows.len()),
+        "recent evidence missing"
+    );
+    for (row, mut verified) in audit.iter().rev().zip(rows.into_iter().rev()) {
+        let map = verified.as_object_mut().context("event")?;
+        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+            map.remove(key);
+        }
+        ensure!(
+            row["ok"].is_boolean()
+                && row["revision"].as_u64().is_some_and(|rev| rev < generation)
+                && event(row) == verified,
+            "recent event mismatch"
+        );
+    }
+    Ok(())
+}
+
+/// A previous-reader export cannot treat the bounded recent window as the
+/// complete sequence. Read the accepted snapshot through the existing lease.
+pub fn verify_complete_history(
+    workspace: &Workspace,
+    expected: &lasso_state::Snapshot,
+) -> Result<()> {
+    let snapshot = workspace.snapshot()?;
+    ensure!(&snapshot == expected, "history snapshot changed");
+    let raw = snapshot.documents.get(KEY).context("missing lifecycle")?;
+    let saved: Saved = serde_json::from_value(raw.clone())?;
+    let (_, rows) = saved.history.verified(workspace)?;
+    verify_recent(&saved.audit, rows, snapshot.generation, true)
+}
+
+#[cfg(test)]
+mod return_tests {
+    use super::*;
+
+    #[test]
+    fn migration_refuses_partial_recent_windows_and_altered_rows() {
+        let mut audit = std::collections::VecDeque::new();
+        for revision in 1..=129 {
+            audit.push_back(json!({"at":"2026-01-01T00:00:00.000Z","serviceId":"demo",
+                "revision":revision,"action":"start","ok":true}));
+        }
+        let rows: Vec<_> = audit.iter().map(event).collect();
+        audit.pop_front();
+        verify_recent(&audit, rows.clone(), 130, false).unwrap();
+        assert!(verify_recent(&audit, rows.clone(), 130, true).is_err());
+        let exact = rows[1..].to_vec();
+        verify_recent(&audit, exact.clone(), 130, true).unwrap();
+        audit[2]["action"] = json!("restart");
+        assert!(verify_recent(&audit, exact, 130, true).is_err());
+    }
 }

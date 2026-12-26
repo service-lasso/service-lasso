@@ -290,7 +290,7 @@ try{
     assert.deepEqual(await readFile(output),bytes);
     assert.deepEqual(await readers(),before);
     assert.deepEqual(run('inspect'),accepted);
-    report.checks.push('settled start and stop history read by previous lifecycle parser without owner adoption');
+    report.checks.push('verified start-stop and start-restart-stop across native reopen read by previous lifecycle parser without owner adoption');
     const readback=await readServiceMetaRevision(previous);
     assert.deepEqual(readback.meta,{favorite:false,dependencyGraphPosition:{x:19,y:-31}});
     report.checks.push('native metadata authorization, patch, stale revision, key conflict, replay across restart and exported previous-reader copy');

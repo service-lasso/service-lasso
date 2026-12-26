@@ -8,33 +8,50 @@ const ID: &str = "migration-demo";
 fn actions(life: &Value, generation: u64) -> Result<Value> {
     ensure!(
         life["phase"] == "stopped"
-            && life["pending"].is_null()
+            && life.get("pending").is_some_and(Value::is_null)
             && life["desired"] == json!([])
-            && life["owners"] == json!({})
-            && life["launches"] == json!({"migration-demo":1}),
+            && life["owners"] == json!({}),
         "unsettled service history"
     );
     let audit = life["audit"]
         .as_array()
         .ok_or_else(|| anyhow::anyhow!("no action history"))?;
-    ensure!(audit.len() == 2, "incomplete action history");
+    ensure!(
+        (2..=128).contains(&audit.len()),
+        "incomplete action history"
+    );
     let mut prior = 0;
-    for (entry, expected) in audit.iter().zip(["start", "stop"]) {
+    let mut live = false;
+    let mut launches = 0u64;
+    let mut history = Vec::with_capacity(audit.len());
+    for entry in audit {
         let revision = entry["revision"].as_u64().unwrap_or(0);
         ensure!(
             entry["serviceId"] == ID
-                && entry["action"] == expected
                 && entry["ok"] == true
                 && revision > prior
                 && revision < generation,
             "invalid action history"
         );
+        let action = entry["action"].as_str().unwrap_or_default();
+        match (live, action) {
+            (false, "start") | (true, "restart") => {
+                live = true;
+                launches += 1;
+            }
+            (true, "stop") => live = false,
+            _ => bail!("invalid lifecycle transition"),
+        }
+        history.push(action);
         prior = revision;
     }
+    ensure!(
+        !live && life["launches"] == json!({"migration-demo":launches}),
+        "unsettled launch count"
+    );
     Ok(
         json!({"schemaVersion":"service-lasso.runtime-state.v1","running":false,
-        "pid":null,"generationId":null,"lastAction":audit[1]["action"],
-        "actionHistory":[audit[0]["action"],audit[1]["action"]]}),
+        "pid":null,"generationId":null,"lastAction":"stop","actionHistory":history}),
     )
 }
 
@@ -52,6 +69,7 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
             && life["digest"] == catalog.digest,
         "foreign catalog"
     );
+    lasso_native::runtime::verify_complete_history(target, &snapshot)?;
     let bytes = serde_json::to_vec(&actions(life, expected)?)?;
     let previous = root.join("previous-reader");
     safe(&previous, true)?;
@@ -73,7 +91,7 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
     #[cfg(unix)]
     fs::File::open(&state)?.sync_all()?;
     ensure!(
-        read(&output)? == bytes && target.generation()? == expected,
+        read(&output)? == bytes && target.snapshot()? == snapshot,
         "runtime export not confirmed"
     );
     Ok(())
@@ -83,7 +101,7 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
 mod tests {
     use super::*;
     #[test]
-    fn only_a_settled_single_cycle_is_projected() {
+    fn invalid_or_unfinished_cycles_are_refused() {
         let valid = json!({"phase":"stopped","pending":null,"desired":[],"owners":{},
             "launches":{"migration-demo":1},"audit":[
             {"serviceId":ID,"action":"start","ok":true,"revision":2},
@@ -99,6 +117,10 @@ mod tests {
             ("/launches/migration-demo", json!(2)),
             ("/audit/0/serviceId", json!("other")),
             ("/audit/1/action", json!("restart")),
+            ("/audit/1/action", json!("install")),
+            ("/audit/0/action", json!("stop")),
+            ("/audit/0/action", json!("restart")),
+            ("/audit/1/action", json!("start")),
             ("/audit/0/revision", json!(4)),
             ("/audit/1/ok", json!(false)),
             ("/audit", json!([])),
