@@ -122,6 +122,10 @@ impl Managed {
             if restart {
                 effects.push("start_verified_target");
             }
+            effects.push("restore_verified_prior_if_needed");
+            if restart {
+                effects.push("restart_verified_prior_if_needed");
+            }
             let result = json!({"serviceId":id,"targets":[id],"effects":effects,"force":force,"restart":restart,"confirmation":{"id":key,"phrase":phrase,"expectedBinding":native,"expiresAt":(chrono::Utc::now()+chrono::Duration::seconds(120)).to_rfc3339()}});
             self.plans.insert(
                 key,

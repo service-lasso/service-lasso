@@ -135,3 +135,6 @@ is part of final wiring. Neither an unwired module nor a skipped backend is a
 passing integrated proof. Full composition regression after the review fixes
 passed84 Core tests (2 existing external-evidence tests ignored), all25 API tests,
 the existing guarded MCP suite and actual prior-gateway update HTTP proof.
+The Admin preview explicitly lists conditional restoration of the verified prior
+selection and, when restart was requested, restarting that prior selection. The
+actual HTTP proof checks this complete possible-effect list before confirming.

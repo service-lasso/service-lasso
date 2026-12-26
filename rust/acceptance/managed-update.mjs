@@ -58,7 +58,7 @@ try{
   await post('update/install',{confirm:true,force:true},409);
   const preview=await post('update/managed/preview',{restart:true});
   assert.deepEqual(preview.targets,['pinned']);
-  assert.deepEqual(preview.effects,['stop_owned_target','install_verified_candidate','start_verified_target']);
+  assert.deepEqual(preview.effects,['stop_owned_target','install_verified_candidate','start_verified_target','restore_verified_prior_if_needed','restart_verified_prior_if_needed']);
   const args={confirmationId:preview.confirmation.id,confirmationPhrase:preview.confirmation.phrase,expectedBinding:preview.confirmation.expectedBinding,idempotencyKey:token()};
   for(const [credential,status] of [[null,401],[observer,403],[updates,401]]){
     await post('update/managed/execute',args,status,credential);
