@@ -169,7 +169,12 @@ impl Components {
         let temporary = tempfile::Builder::new()
             .prefix("service-lasso-components-")
             .tempdir()?;
+        #[cfg(not(windows))]
         let root_path = temporary.path().canonicalize()?.join("bundle");
+        // Preserve the native workspace's refusal of verbatim Windows paths.
+        // Descriptor traversal still rejects every reparse alias in the temp root.
+        #[cfg(windows)]
+        let root_path = std::path::absolute(temporary.path())?.join("bundle");
         let private = lasso_state::create_private_workspace(&root_path)?;
         // The OS temp parent may be sticky world-writable; the exclusively created
         // child is private and held. No untrusted name is appended to this root.

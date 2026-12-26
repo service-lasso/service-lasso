@@ -279,7 +279,19 @@ impl Verified {
             Some(&body),
         )?;
         require(status == 202 && value == json!({"ok":true,"action":"shutdown","accepted":true}))?;
-        self.locator(false)
+        match lasso_state::read_native_instance(&self.workspace)? {
+            Some(_) => self.locator(false),
+            None => {
+                require(
+                    lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
+                )?;
+                require(lasso_state::native_lease_available(&self.workspace)?)?;
+                require(lasso_native::runtime::native_quiescent(
+                    &self.workspace,
+                    &self.services,
+                )?)
+            }
+        }
     }
 }
 

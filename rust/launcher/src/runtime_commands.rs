@@ -219,7 +219,9 @@ fn stop(options: &Options) -> Result<Value> {
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
-                if lasso_state::read_native_instance(&options.workspace)?.as_ref() != Some(&record)
+                if lasso_state::read_native_instance(&options.workspace)?
+                    .as_ref()
+                    .is_some_and(|current| current != &record)
                 {
                     return Err("native instance changed during shutdown".into());
                 }

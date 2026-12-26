@@ -123,11 +123,32 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+        Self::open_mode(path.as_ref(), true, None)
+    }
+    /// Recover an existing native namespace; never creates or adopts one.
+    pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, None)
+    }
+    /// Fence physical replacement before any namespace creation or recovery.
+    pub fn open_bound(path: impl AsRef<Path>, expected_workspace: &str) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, Some(expected_workspace))
+    }
+    fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let path = path.to_path_buf();
         let root = io::root(&path)?;
-        let service = io::child(&root, ".service-lasso", true)?;
-        let state = io::child(&service, "native-state", true)?;
-        let lease = io::open(&state, "lease", true)?.into_std();
+        if expected
+            .is_some_and(|id| native_instance::root_identity(&root).ok().as_deref() != Some(id))
+        {
+            return Err(Error::UnsafePath);
+        }
+        let service = io::child(&root, ".service-lasso", create)?;
+        let state = io::child(&service, "native-state", create)?;
+        let lease = if create {
+            io::open(&state, "lease", true)?
+        } else {
+            io::open_existing_write(&state, "lease")?
+        }
+        .into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()

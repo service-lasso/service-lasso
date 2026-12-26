@@ -73,7 +73,7 @@ pub fn native_possession_message(
     }
     Ok(message)
 }
-fn root_identity(root: &cap_std::fs::Dir) -> Result<String> {
+pub(crate) fn root_identity(root: &cap_std::fs::Dir) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"service-lasso.native-workspace.v1\0");
     io::hash_identity(&mut hash, &root.dir_metadata()?);
@@ -160,6 +160,31 @@ impl Workspace {
     pub fn native_workspace_id(&self) -> Result<String> {
         self.verify()?;
         root_identity(&self.root)
+    }
+    /// Retire only this exact transient locator while the caller holds the
+    /// native lease. Lifecycle admission is separately checked by the owner.
+    pub fn retire_native_instance(&self, expected: &NativeInstance) -> Result<()> {
+        self.verify()?;
+        expected.validate()?;
+        if expected.workspace_id != root_identity(&self.root)? {
+            return Err(Error::UnsafePath);
+        }
+        let sl = io::child(&self.root, ".service-lasso", false)?;
+        for name in [NAME, PENDING] {
+            if let Some(raw) = io::read_private(&sl, name)? {
+                let value: NativeInstance =
+                    serde_json::from_value(crate::decode_bounded_json(&raw)?)
+                        .map_err(|_| Error::Corrupt)?;
+                value.validate()?;
+                if &value != expected {
+                    return Err(Error::UnsafePath);
+                }
+            }
+        }
+        self.verify()?;
+        io::remove(&sl, NAME)?;
+        io::remove(&sl, PENDING)?;
+        self.verify()
     }
     pub fn publish_native_instance(&self, value: &NativeInstance) -> Result<()> {
         self.verify()?;

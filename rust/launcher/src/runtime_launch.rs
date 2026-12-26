@@ -2,9 +2,11 @@
 use crate::{components::Components, root};
 use lasso_catalog::Result;
 use std::{
-    path::PathBuf,
-    process::{Command, ExitCode},
+    io::{BufRead, BufReader, Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, ExitCode, Stdio},
     sync::atomic::{AtomicU8, Ordering},
+    sync::mpsc,
     time::{Duration, Instant},
 };
 static STOP: AtomicU8 = AtomicU8::new(0);
@@ -80,6 +82,7 @@ fn signal(child: &std::process::Child, number: u8) -> Result<()> {
 }
 struct Running {
     child: std::process::Child,
+    binding: Option<lasso_state::NativeInstance>,
     components: Option<Components>,
 }
 impl Drop for Running {
@@ -91,6 +94,67 @@ impl Drop for Running {
             {
                 components.retain();
             }
+        }
+    }
+}
+enum Output {
+    Line(Vec<u8>),
+    End,
+    Invalid,
+}
+fn observe(
+    output: Output,
+    running: &mut Running,
+    workspace: &Path,
+    services: &Path,
+) -> Result<bool> {
+    let Output::Line(line) = output else {
+        return match output {
+            Output::End => Ok(true),
+            _ => Err("native output unavailable".into()),
+        };
+    };
+    let value = lasso_state::decode_bounded_json(&line)?;
+    if value["event"] == "native-binding" {
+        if value.as_object().is_none_or(|v| v.len() != 3) || value["pid"] != running.child.id() {
+            return Err("native binding producer mismatch".into());
+        }
+        let record: lasso_state::NativeInstance = serde_json::from_value(value["binding"].clone())?;
+        record.validate()?;
+        if lasso_state::read_native_instance(workspace)?.as_ref() != Some(&record)
+            || record.services_id != lasso_state::native_catalog_id(services)?
+            || running.binding.as_ref().is_some_and(|b| b != &record)
+        {
+            return Err("native binding namespace mismatch".into());
+        }
+        running.binding = Some(record);
+    } else {
+        if value["event"] == "ready" && running.binding.is_none() {
+            return Err("native binding missing before ready".into());
+        }
+        std::io::stdout().write_all(&line)?;
+        std::io::stdout().flush()?;
+    }
+    Ok(false)
+}
+fn prior_admission(
+    workspace: &Path,
+    services: &Path,
+    record: &lasso_state::NativeInstance,
+) -> Result<()> {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        match lasso_native::runtime::admit_prior_after_stop(workspace, services, record) {
+            Ok(()) => return Ok(()),
+            Err(error)
+                if error
+                    .downcast_ref::<lasso_state::Error>()
+                    .is_some_and(|e| matches!(e, lasso_state::Error::Busy))
+                    && Instant::now() < until =>
+            {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            Err(error) => return Err(error.into()),
         }
     }
 }
@@ -174,7 +238,9 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         .arg(components.custodian())
         .arg(components.policy())
         .args(options)
-        .env_clear();
+        .stdout(Stdio::piped())
+        .env_clear()
+        .env("LASSO_NATIVE_BINDING_PIPE", "1");
     for name in [
         "SERVICE_LASSO_API_TOKEN",
         "LASSO_OBSERVER_TOKEN",
@@ -207,11 +273,36 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     }
     let _signals = Signals::install()?;
     components.check()?;
-    let child = command.spawn()?;
+    let mut child = command.spawn()?;
+    let output = child.stdout.take().ok_or("native output missing")?;
+    let (send, receive) = mpsc::sync_channel(16);
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(output);
+        loop {
+            let mut line = Vec::new();
+            match reader.by_ref().take(8193).read_until(b'\n', &mut line) {
+                Ok(0) => {
+                    let _ = send.send(Output::End);
+                    return;
+                }
+                Ok(_) if line.len() <= 8192 && line.ends_with(b"\n") => {
+                    if send.send(Output::Line(line)).is_err() {
+                        return;
+                    }
+                }
+                _ => {
+                    let _ = send.send(Output::Invalid);
+                    return;
+                }
+            }
+        }
+    });
     let mut running = Running {
         child,
+        binding: None,
         components: Some(components),
     };
+    let mut ended = false;
     let identity = running.components.as_mut().unwrap().check();
     let mut deadline = None;
     if identity.is_err() {
@@ -219,7 +310,21 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         deadline = Some(Instant::now() + Duration::from_secs(15));
     }
     loop {
+        while let Ok(output) = receive.try_recv() {
+            ended |= observe(output, &mut running, &workspace, &services)?;
+        }
         if let Some(status) = running.child.try_wait()? {
+            let until = Instant::now() + Duration::from_secs(2);
+            while !ended {
+                let output = receive
+                    .recv_timeout(until.saturating_duration_since(Instant::now()))
+                    .map_err(|_| "native output completion unavailable")?;
+                ended = observe(output, &mut running, &workspace, &services)?;
+            }
+            if let Some(record) = &running.binding {
+                prior_admission(&workspace, &services, record)?;
+            }
+
             running.components.as_mut().unwrap().check()?;
             identity?;
             return Ok(ExitCode::from(

@@ -47,8 +47,11 @@ pub fn instance_catalog_id(inventory: &Inventory) -> Result<String> {
 /// Inspect a native terminal checkpoint under its exclusive lease. This performs
 /// ordinary journal recovery, never process reconciliation or adoption.
 pub fn native_quiescent(path: &Path, services: &Path) -> Result<bool> {
-    let workspace = Workspace::open(path)?;
-    validate(&workspace)?;
+    let workspace = Workspace::open_existing(path)?;
+    quiescent_locked(&workspace, path, services)
+}
+fn quiescent_locked(workspace: &Workspace, path: &Path, services: &Path) -> Result<bool> {
+    validate(workspace)?;
     lasso_state::read_native_instance(path)?;
     let Some(value) = workspace.read(super::KEY)? else {
         let snapshot = workspace.snapshot()?;
@@ -59,11 +62,41 @@ pub fn native_quiescent(path: &Path, services: &Path) -> Result<bool> {
         saved.root == services.canonicalize()?,
         "native catalog lane mismatch"
     );
-    saved.history.verified(&workspace)?;
+    saved.history.verified(workspace)?;
     Ok(saved.phase == "stopped"
         && saved.desired.is_empty()
         && saved.owners.is_empty()
         && saved.pending.is_none())
+}
+
+/// Prior-reader bridge after a retained verified child has exited. Never adopts
+/// processes or removes any user payload, control receipt or foreign locator.
+pub fn admit_prior_after_stop(
+    path: &Path,
+    services: &Path,
+    expected: &NativeInstance,
+) -> Result<()> {
+    expected.validate()?;
+    ensure!(
+        expected.services_id == lasso_state::native_catalog_id(services)?,
+        "native prior catalog mismatch"
+    );
+    ensure!(
+        lasso_state::read_native_instance(path)?.as_ref() == Some(expected),
+        "native prior locator mismatch"
+    );
+    let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
+    ensure!(
+        quiescent_locked(&workspace, path, services)?,
+        "native stopped checkpoint required"
+    );
+    ensure!(
+        expected.workspace_id == workspace.native_workspace_id()?
+            && expected.services_id == lasso_state::native_catalog_id(services)?,
+        "native prior admission binding mismatch"
+    );
+    workspace.retire_native_instance(expected)?;
+    Ok(())
 }
 
 impl Runtime {
@@ -192,6 +225,76 @@ mod tests {
         let custodian = root.path().join("custodian");
         std::fs::write(&custodian, b"metadata-only fixture, never executed").unwrap();
         (root, workspace, services, custodian)
+    }
+    #[test]
+    fn prior_admission_removes_only_owned_transient_after_stopped_checkpoint() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = rt
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        assert!(admit_prior_after_stop(&workspace, &services, &record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(record.clone())
+        );
+        rt.confirm_shutdown(rt.revision(), &record, &"a".repeat(64), &"b".repeat(32))
+            .unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        let before = Workspace::open(&workspace).unwrap().snapshot().unwrap();
+        admit_prior_after_stop(&workspace, &services, &record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            before,
+            Workspace::open(&workspace).unwrap().snapshot().unwrap()
+        );
+    }
+    #[test]
+    fn prior_admission_preserves_foreign_and_malformed_metadata() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = rt
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        let bare = workspace.with_file_name("replacement-bare");
+        std::fs::create_dir(&bare).unwrap();
+        assert!(Workspace::open_bound(&bare, &record.workspace_id).is_err());
+        assert!(!bare.join(".service-lasso").exists());
+        assert!(Workspace::open_existing(&bare).is_err());
+        assert!(!bare.join(".service-lasso").exists());
+        let state = Workspace::open(&workspace).unwrap();
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        state.publish_native_instance(&foreign).unwrap();
+        drop(state);
+        assert!(admit_prior_after_stop(&workspace, &services, &record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(foreign)
+        );
+        let pending = workspace.join(".service-lasso/native-instance.pending.json");
+        let raw = b"{\"foreign\":true}";
+        std::fs::write(&pending, raw).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&pending, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert!(admit_prior_after_stop(&workspace, &services, &record).is_err());
+        assert_eq!(std::fs::read(&pending).unwrap(), raw);
     }
     #[test]
     fn free_lease_without_terminal_checkpoint_is_not_quiescence() {

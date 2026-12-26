@@ -1244,6 +1244,12 @@ async fn main() -> Result<()> {
         };
         let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
         session.bind(instance.clone())?;
+        if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
+            println!(
+                "{}",
+                json!({"event":"native-binding","pid":std::process::id(),"binding":instance})
+            );
+        }
         *native_owner
             .lock()
             .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =

@@ -1,5 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
-pub use control::{instance_catalog_id, native_quiescent};
+pub use control::{admit_prior_after_stop, instance_catalog_id, native_quiescent};
 mod actions;
 mod control;
 pub use actions::{CommandInput, CommandOrigin};
