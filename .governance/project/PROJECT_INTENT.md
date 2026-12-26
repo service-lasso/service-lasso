@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2559 under #2269 covers managed login admission in SPEC-2559 F1-F2.
+
 Development #2557 under #2269 covers managed discovery in SPEC-2557 S1-S2.
 
 Development #2555 under #2285 covers Echo listener readiness in SPEC-2555 R1-R2.
