@@ -46,3 +46,71 @@ fn malformed_sources_and_private_metadata_remain_closed() {
     assert!(!values.to_string().contains("PRIVATE"));
     assert!(!values.to_string().contains("/tmp"));
 }
+
+#[test]
+fn real_owned_ports_are_distinct_from_listening_and_reads_do_not_write() {
+    use lasso_native::runtime::{Request, Runtime};
+    use std::{fs, net::TcpListener, path::Path};
+    let directory = tempfile::tempdir().unwrap();
+    let workspace = directory.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&workspace).unwrap());
+    let catalog = directory.path().join("catalog");
+    fs::create_dir_all(catalog.join("api")).unwrap();
+    let first = TcpListener::bind("127.0.0.1:0").unwrap();
+    let second = TcpListener::bind("127.0.0.1:0").unwrap();
+    let (a, b) = (first.local_addr().unwrap(), second.local_addr().unwrap());
+    assert_ne!(a, b);
+    let bin = Path::new(env!("CARGO_BIN_EXE_lasso-gateway"))
+        .parent()
+        .unwrap();
+    let tool = |name: &str| {
+        bin.join(format!(
+            "lasso-process-{name}{}",
+            std::env::consts::EXE_SUFFIX
+        ))
+    };
+    fs::write(catalog.join("api/service.json"),json!({"id":"api","name":"Generated","executable":tool("fixture"),"args":["sleep"],"ports":{"first":a.port(),"second":b.port()}}).to_string()).unwrap();
+    drop(first);
+    drop(second);
+    let mut runtime = Runtime::open(&workspace, &catalog, &tool("custodian")).unwrap();
+    assert!(runtime.owned_network_ports("api").is_none());
+    runtime
+        .dispatch(Request {
+            action: "start".into(),
+            service_id: Some("api".into()),
+            offline: true,
+            generation: Some(runtime.revision()),
+        })
+        .unwrap();
+    let state = runtime
+        .dispatch(Request {
+            action: "status".into(),
+            service_id: Some("api".into()),
+            offline: true,
+            generation: None,
+        })
+        .unwrap();
+    assert_eq!(state["running"], true);
+    let file = workspace.join(".service-lasso/native-state/state.json");
+    let before = fs::read(&file).unwrap();
+    let selected = runtime.owned_network_ports("api").unwrap();
+    assert_eq!(selected.len(), 2);
+    assert!(selected.contains(&a) && selected.contains(&b));
+    assert!(runtime.owned_network_ports("absent").is_none());
+    let rows = operator_network::rows(&runtime, &[json!({"id":"api","lifecycle":state})]).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["endpointId"], "first");
+    assert_eq!(rows[0]["port"], a.port());
+    assert_eq!(rows[1]["endpointId"], "second");
+    assert_eq!(rows[1]["port"], b.port());
+    assert!(
+        rows.iter()
+            .all(|r| r["allocated"] == true && r.get("listening").is_none())
+    );
+    assert_eq!(fs::read(file).unwrap(), before);
+    // The generated sleep process owns the selected configuration but opens no sockets.
+    drop(TcpListener::bind(a).unwrap());
+    drop(TcpListener::bind(b).unwrap());
+    runtime.shutdown().unwrap();
+    assert!(runtime.owned_network_ports("api").is_none());
+}

@@ -58,3 +58,11 @@ stopped, intent without proxy/liveness claims and malformed/private source refus
 These are controlled-source projections. The approved Core getter compiles, but
 real owned-port evidence, HTTP/shared-cache integration, actual client readers and
 host qualification remain pending. Both producer files remain outside dispatch.
+
+The native source proof now starts a real generated two-port service and reads
+its retained owned address set. Both identities match their distinct selected
+ports; missing owners yield no allocation. The generated sleep process opens
+neither socket, demonstrated by independent successful binds, while its selected
+allocation remains truthful. The projection adds no listening field and does not
+rewrite the state file. Four focused producer/native-source tests pass. HTTP,
+shared cache and actual client collection proofs remain pending.
