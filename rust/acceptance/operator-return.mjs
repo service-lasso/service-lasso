@@ -1,3 +1,4 @@
+import {tmpdir} from "node:os";
 // #2489. Only a new, self-provisioned workspace can enter this trial.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -10,7 +11,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { brokerTrial } from "./broker-trial.mjs";
 import { isAbsolute, join, resolve } from "node:path";
 import { fixture } from "./http-fixtures.mjs";
 import {
@@ -19,15 +20,15 @@ import {
   writeLocalOperatorAuthState,
 } from "../../dist/runtime/auth/local-auth-store.js";
 
+const trial = await brokerTrial(process.argv.slice(3));
 const bin = process.argv[2];
 assert.ok(
   process.platform === "linux" &&
     process.arch === "x64" &&
-    process.argv.length === 3 &&
     isAbsolute(bin),
 );
 const tool = (name) => join(bin, "lasso-" + name);
-const root = await mkdtemp(join(tmpdir(), "lasso-profile-return-"));
+const root = await mkdtemp(join(trial.parent, "lasso-profile-return-"));
 const work = join(root, "workspace"),
   services = join(root, "services"),
   state = join(work, ".service-lasso");
@@ -47,7 +48,7 @@ const env = {
   LASSO_OBSERVER_TOKEN: observer,
   LASSO_BROKER_WORKSPACE: "1",
   LASSO_OWNED_BROKER_CATALOG: resolve("services"),
-  LASSO_OWNED_BROKER_CACHE: join(root, "cache"),
+  LASSO_OWNED_BROKER_CACHE: trial.cache(root),
 };
 let child,
   api,

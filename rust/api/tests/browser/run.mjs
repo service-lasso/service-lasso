@@ -23,7 +23,7 @@ try {
   if (process.argv[3] === '--combined') {
     for (const suite of ['operator-login', 'managed-provisioning']) {
       const script = fileURLToPath(new URL(`../../../acceptance/${suite}.mjs`, import.meta.url));
-      execFileSync(process.execPath, [script, bin, tooling], {stdio:'inherit', timeout:240000});
+      execFileSync(process.execPath, [script, bin, tooling, ...process.argv.slice(4)], {stdio:'inherit', timeout:240000});
     }
   }
   const {chromium} = await import(pathToFileURL(join(tooling,'node_modules/playwright/index.mjs')));

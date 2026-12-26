@@ -1,5 +1,6 @@
 """Unattended migration checks. Only the controller needs build tools."""
 import argparse
+import broker_trial
 import hashlib
 import importlib.util
 import json
@@ -156,7 +157,10 @@ def main():
 
     def check(name, fn):
         try:
-            results[name] = {"ok": True, "evidence": fn()}
+            evidence = fn()
+            if trial and name in ("operator-profile", "broker-bootstrap", "browser", "operator-return"):
+                trial.observe()
+            results[name] = {"ok": True, "evidence": evidence}
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
             # Never mirror arbitrary response bodies or command environments.
             results[name] = {"ok": False, "error": type(exc).__name__}
@@ -164,6 +168,8 @@ def main():
     # A full Linux x64 run collects the same drivers once with fresh challenges.
     live_continuity = (args.scope == "all" and sys.platform == "linux"
                        and platform.machine().lower() in ("x86_64", "amd64"))
+    trial = broker_trial.BrokerTrial() if live_continuity else None
+    cache_args = trial.args if trial else ()
     check("native", native)
     if args.scope != "native":
         if not args.prepared:
@@ -194,10 +200,11 @@ def main():
     if args.scope == "all":
         results["packed-embedding"] = consumers.run("packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))
+        check("operator-profile", lambda: command("node", HERE / "operator-profile.mjs", BIN, *cache_args))
         for name in history_receipts.CASES:
             results[name] = history_receipts.execute(name, HERE, BIN, ROOT)
         for suite in ("config", "service-reload", "removal", "action-forms",
-                      "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",
+                      "operator-meta", "operator-patch", "dashboard-reads",
                       "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
             check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
         if sys.platform == "linux":
@@ -218,11 +225,11 @@ def main():
         check("provider-aliases", lambda: command("node", core_tests / "provider-aliases.mjs"))
         check("runtime-readiness", lambda: command("node", core_tests / "readiness.mjs", runtime))
         if sys.platform == "linux":
-            check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN))
+            check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN, *cache_args))
             check("broker-consumer", lambda: command(
                 "node", HERE / "broker-consumer.mjs", BIN, "--focused"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
-        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined"))
+        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined", *cache_args))
         if sys.platform == "linux" and platform.machine().lower() in ("x86_64", "amd64"):
             if not live_continuity:
                 check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))
@@ -245,7 +252,11 @@ def main():
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
             check("protected-build", lambda: build("adoption/protected", "--bins"))
             check("protected-snapshot", lambda: protected_snapshot.execute(ROOT, BIN))
-            check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN))
+            check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN, *cache_args))
+        if trial:
+            check("broker-cache", lambda: trial.finish(results))
+            if not results["broker-cache"]["ok"]:
+                print("Retained generated Broker trial", trial.root, file=sys.stderr)
         try:
             results["migration"] = migration_evidence.execute(BIN, ROOT)
         except (OSError, subprocess.SubprocessError) as exc:
