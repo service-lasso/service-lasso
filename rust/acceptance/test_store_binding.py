@@ -71,6 +71,16 @@ class Binding(unittest.TestCase):
         with self.assertRaises(ValueError):
             binding.identity(manifest, 1024, True)
 
+    def test_growth_is_bounded_and_short_reads_fail(self):
+        from io import BytesIO
+        for size in (6, 1048599):
+            growing = BytesIO(b"x" * (size + 1024))
+            with self.assertRaises(ValueError):
+                binding.hash_exact(growing, size)
+            self.assertEqual(growing.tell(), size + 1)
+            with self.assertRaises(ValueError):
+                binding.hash_exact(BytesIO(b"x" * (size - 1)), size)
+
     def test_last_reader_swap_with_identical_bytes(self):
         def swap(name, *_):
             if name == binding.TRIALS[-1]:

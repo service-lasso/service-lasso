@@ -24,6 +24,17 @@ def require(condition):
         raise ValueError("unbound migration evidence")
 
 
+def hash_exact(f, size):
+    hasher = hashlib.sha256()
+    while size:
+        block = f.read(min(size, 1048576))
+        require(0 < len(block) <= size)
+        size -= len(block)
+        hasher.update(block)
+    require(f.read(1) == b"")
+    return hasher.hexdigest()
+
+
 def identity(path, limit, manifest=False):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= limit)
@@ -37,12 +48,10 @@ def identity(path, limit, manifest=False):
             require(type(data) is dict and data.get("id") == path.parent.name)
             digest = hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
         else:
-            hasher = hashlib.sha256()
-            for block in iter(lambda: f.read(1048576), b""):
-                hasher.update(block)
-            digest = hasher.hexdigest()
+            digest = hash_exact(f, info.st_size)
         final = path.lstat()
-        require(os.path.samestat(info, final) and info.st_ctime_ns == final.st_ctime_ns)
+        require(os.path.samestat(info, final) and info.st_ctime_ns == final.st_ctime_ns
+                and info.st_size == final.st_size)
     return info.st_dev, info.st_ino, info.st_ctime_ns, digest
 
 
