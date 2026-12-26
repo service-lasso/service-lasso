@@ -1,0 +1,180 @@
+--- a/rust/core/src/runtime.rs
++++ b/rust/core/src/runtime.rs
+@@ -1,6 +1,8 @@
+ //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+ mod accounting;
+ mod doctor;
++mod restart_doctor;
++pub use restart_doctor::{RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun};
+ mod managed_update;
+ pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
+ pub use managed_update::ManagedUpdateOptions;
+@@ -63,6 +65,8 @@
+ #[derive(Default, Clone, Serialize, Deserialize)]
+ #[serde(deny_unknown_fields)]
+ struct Saved {
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    restart_doctor_epoch: Option<u8>,
+     #[serde(
+         default,
+         rename = "metricsEpoch",
+@@ -137,6 +141,7 @@
+     releases: BTreeMap<String, releases::Release>,
+     release_snapshots: BTreeMap<String, releases::Snapshot>,
+     managed_updates: BTreeMap<String, managed_update::Record>,
++    restart_doctors: restart_doctor::Ledger,
+     saved: Saved,
+     history: History,
+     revision: u64,
+@@ -404,6 +409,7 @@
+             releases: BTreeMap::new(),
+             release_snapshots: releases::load_snapshots(&workspace)?,
+             managed_updates: managed_update::load(&workspace)?,
++            restart_doctors: restart_doctor::load(&workspace, saved.restart_doctor_epoch)?,
+             history: History::load(workspace.read(history::KEY)?)?,
+             inbox,
+             workspace,
+@@ -437,9 +443,15 @@
+             });
+             runtime.saved.digest = runtime.inventory.digest.clone();
+         }
++        runtime.validate_restart_doctor_links()?;
+         let (readers, coverage) = admit(&runtime)?;
+         runtime.verify_coverage(&coverage)?;
++        let unresolved_restart = runtime.recover_restart_doctors()?;
+         let unresolved_doctor = runtime.recover_doctors()?;
++        if unresolved_restart {
++            runtime.blocked = true;
++            bail!("restart Doctor recovery remains unresolved");
++        }
+         runtime.recover_commands()?;
+         runtime.recover_managed_updates();
+         runtime.reconcile_releases()?;
+@@ -617,6 +629,12 @@
+                 serde_json::to_value(&self.release_snapshots)?,
+             ));
+         }
++        if self.saved.restart_doctor_epoch.is_some() {
++            changes.push(Change::put(
++                restart_doctor::KEY,
++                serde_json::to_value(&self.restart_doctors)?,
++            ));
++        }
+         let observer = self.observer;
+         if !self.managed_updates.is_empty() || self.workspace.read(managed_update::KEY)?.is_some() {
+             changes.push(Change::put(
+@@ -994,7 +1012,12 @@
+             "explicit installation required"
+         );
+         self.validate_current()?;
+-        validate_service_policy(&self.inventory.services[id])?;
++        if self.inventory.services[id].get("doctor").is_some() {
++            self.doctor_binding(id)?;
++            validate_service_policy_with_doctor(&self.inventory.services[id])?;
++        } else {
++            validate_service_policy(&self.inventory.services[id])?;
++        }
+         let cfg = self.config_for_run(id)?;
+         if self.inventory.services[id]["role"] == "provider" {
+             self.command(id)
+@@ -1018,12 +1041,25 @@
+         outcome
+     }
+     fn try_launch(&mut self, id: &str, restart: bool) -> Result<()> {
++        self.try_launch_with_doctor(id, restart, None)
++    }
++    fn try_launch_with_doctor(
++        &mut self,
++        id: &str,
++        restart: bool,
++        admission: Option<&restart_doctor::LaunchAdmission<'_>>,
++    ) -> Result<()> {
+         if self.running(id) {
+             return Ok(());
+         }
+         self.persist("preflight_reconciliation", Some(id))?;
+         let cfg = self.config_for_run(id)?;
+-        validate_service_policy(&self.inventory.services[id])?;
++        if let Some(admission) = admission {
++            self.verify_restart_launch(id, admission)?;
++            validate_service_policy_with_doctor(&self.inventory.services[id])?;
++        } else {
++            validate_service_policy(&self.inventory.services[id])?;
++        }
+         let (program, args) = self.command(id)?;
+         let args = if let Some(line) =
+             crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
+@@ -1065,6 +1101,9 @@
+             false
+         };
+         self.persist("configuration_materialized", Some(id))?;
++        if let Some(admission) = admission {
++            self.verify_restart_launch(id, admission)?;
++        }
+         drop(held);
+         let started = Instant::now();
+         let mut process =
+@@ -1439,6 +1478,7 @@
+             }
+             _ => (),
+         }
++        ensure!(!self.restart_doctor_busy(), "restart operation busy");
+         self.broker_effect_allowed()?;
+         self.audit_ready()?;
+         ensure!(
+@@ -1480,6 +1520,9 @@
+     pub fn tick(&mut self) -> Result<()> {
+         ensure!(!self.blocked, "lost custody");
+         for id in self.order.clone() {
++            if self.restart_doctor_holds(&id) {
++                continue;
++            }
+             if let Some(r) = self.live.get_mut(&id) {
+                 let s = match r.process.status() {
+                     Ok(s) => s,
+@@ -1622,6 +1665,12 @@
+     validate_service_policy(v)
+ }
+ fn validate_service_policy(v: &V) -> Result<()> {
++    validate_service_policy_inner(v, false)
++}
++fn validate_service_policy_with_doctor(v: &V) -> Result<()> {
++    validate_service_policy_inner(v, true)
++}
++fn validate_service_policy_inner(v: &V, admitted_doctor: bool) -> Result<()> {
+     terminal::validate(v)?;
+     direct::validate(v)?;
+     crate::provider::aliases(v)?;
+@@ -1637,6 +1686,9 @@
+         "outputvarregex",
+         "healthcheck",
+     ] {
++        if field == "doctor" && admitted_doctor {
++            continue;
++        }
+         ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
+     }
+     ensure!(
+--- a/rust/core/src/runtime/doctor.rs
++++ b/rust/core/src/runtime/doctor.rs
+@@ -354,6 +354,10 @@
+         ensure!(
+             !self.blocked && revision == self.revision && hex(key) && hex(scope),
+             "stale doctor request"
++        );
++        ensure!(
++            self.restart_doctor_child_admitted(key, scope, claim.as_ref())?,
++            "restart custody occupied"
+         );
+         let mut ledger = self.doctor_ledger()?;
+         ensure!(
+--- a/rust/core/src/runtime/orchestration.rs
++++ b/rust/core/src/runtime/orchestration.rs
+@@ -136,6 +136,7 @@
+         action: RuntimeAction,
+         approved: &[String],
+     ) -> Result<()> {
++        ensure!(!self.restart_doctor_busy(), "restart operation busy");
+         self.broker_runtime_effect_allowed(action)?;
+         ensure!(
+             revision == self.revision && self.runtime_targets(action)? == approved,

@@ -1,0 +1,334 @@
+use lasso_native::runtime::{Request, RestartDoctorClaim, RestartDoctorRun, Runtime, inbox};
+use lasso_state::Change;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+    sync::OnceLock,
+    thread,
+    time::{Duration, Instant},
+};
+fn hash(value: &str) -> String {
+    format!("{:x}", Sha256::digest(value.as_bytes()))
+}
+fn program() -> &'static Path {
+    static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+    PROGRAM.get_or_init(|| {
+        let d = tempfile::tempdir().unwrap().keep();
+        let source = d.join("program.rs");
+        fs::write(&source, include_str!("fixtures/doctor_program.rs")).unwrap();
+        let bin = d.join(format!("program{}", std::env::consts::EXE_SUFFIX));
+        assert!(
+            Command::new("rustc")
+                .args(["--edition=2024", "-o"])
+                .arg(&bin)
+                .arg(source)
+                .status()
+                .unwrap()
+                .success()
+        );
+        bin
+    })
+}
+struct Fixture {
+    _root: Option<tempfile::TempDir>,
+    root: PathBuf,
+    catalog: PathBuf,
+    service: PathBuf,
+    custodian: PathBuf,
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(root) = self._root.take()
+        {
+            eprintln!(
+                "Retained generated restart fixture {}",
+                root.keep().display()
+            );
+        }
+    }
+}
+impl Fixture {
+    fn new(mode: &str, policy: &str) -> Self {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("workspace");
+        let mut ws = lasso_state::create_private_workspace(&root).unwrap();
+        ws.commit(
+            0,
+            vec![Change::put(
+                inbox::KEY,
+                inbox::fresh_inbox_document(&ws).unwrap(),
+            )],
+        )
+        .unwrap();
+        drop(ws);
+        let catalog = d.path().join("catalog");
+        let service = catalog.join("demo");
+        fs::create_dir_all(&service).unwrap();
+        let main = d
+            .path()
+            .join(format!("main-program{}", std::env::consts::EXE_SUFFIX));
+        let doctor = d
+            .path()
+            .join(format!("doctor-program{}", std::env::consts::EXE_SUFFIX));
+        fs::copy(program(), &main).unwrap();
+        fs::copy(program(), &doctor).unwrap();
+        fs::write(service.join("service.json"),json!({"id":"demo","name":"Demo","executable":main,"args":["sleep"],"doctor":{"enabled":true,"steps":[{"name":mode,"command":doctor,"args":[mode],"timeoutSeconds":1,"failurePolicy":policy}]}}).to_string()).unwrap();
+        let custodian = Path::new(env!("CARGO_BIN_EXE_lasso-native")).with_file_name(format!(
+            "lasso-process-custodian{}",
+            std::env::consts::EXE_SUFFIX
+        ));
+        Self {
+            _root: Some(d),
+            root,
+            catalog,
+            service,
+            custodian,
+        }
+    }
+    fn open(&self) -> Runtime {
+        Runtime::open(&self.root, &self.catalog, &self.custodian).unwrap()
+    }
+    fn count(&self) -> usize {
+        fs::read_to_string(self.service.join("invocations"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    }
+    fn configured(&self) -> Runtime {
+        let mut rt = self.open();
+        act(&mut rt, "configure").unwrap();
+        rt
+    }
+}
+fn act(rt: &mut Runtime, action: &str) -> anyhow::Result<Value> {
+    rt.dispatch(Request {
+        action: action.into(),
+        service_id: Some("demo".into()),
+        generation: Some(rt.revision()),
+        offline: true,
+    })
+}
+fn begin(rt: &mut Runtime, n: u32) -> RestartDoctorRun {
+    let binding = rt.restart_doctor_binding("demo").unwrap();
+    let claim = RestartDoctorClaim {
+        operation_id: format!("restart-doctor-operation-{n:032x}"),
+        plan_id: format!("restart-doctor-plan-{n:032x}"),
+        definition_revision: rt.inventory.digest.clone(),
+        generation: rt.revision(),
+        epoch: 1,
+        expires_at: (chrono::Utc::now() + chrono::Duration::seconds(120))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    };
+    rt.begin_restart_doctor(
+        "demo",
+        &binding,
+        &hash(&format!("key{n}")),
+        &hash("actor"),
+        &hash("request"),
+        claim,
+        &|| true,
+    )
+    .unwrap()
+}
+fn finish(
+    rt: &mut Runtime,
+    run: &mut RestartDoctorRun,
+) -> lasso_native::runtime::RestartDoctorResult {
+    let end = Instant::now() + Duration::from_secs(8);
+    loop {
+        if let Some(out) = rt.poll_restart_doctor(run, 1, &|| true).unwrap() {
+            return out;
+        }
+        assert!(Instant::now() < end);
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+#[test]
+fn real_initial_configuration_runs_no_doctor_and_ordinary_launch_stays_refused() {
+    let f = Fixture::new("success", "block");
+    let mut rt = f.open();
+    assert!(rt.restart_doctor_binding("demo").is_err());
+    assert_eq!(f.count(), 0);
+    act(&mut rt, "configure").unwrap();
+    assert_eq!(f.count(), 0);
+    assert!(!rt.running("demo"));
+    assert!(act(&mut rt, "start").is_err());
+    assert!(!rt.running("demo"));
+    assert!(rt.restart_doctor_binding("demo").is_ok());
+    let state: Value = serde_json::from_slice(
+        &fs::read(f.root.join(".service-lasso/native-state/state.json")).unwrap(),
+    )
+    .unwrap();
+    assert!(
+        state["documents"]["lifecycle-v1"]
+            .get("restart_doctor_epoch")
+            .is_none()
+    );
+}
+#[test]
+fn initial_and_live_restarts_use_owned_preflight_and_committed_linkage() {
+    let f = Fixture::new("success", "block");
+    let mut rt = f.configured();
+    let mut run = begin(&mut rt, 1);
+    assert_eq!(finish(&mut rt, &mut run).status, "succeeded");
+    let old = act(&mut rt, "status").unwrap()["pid"].clone();
+    assert!(old.is_u64());
+    assert_eq!(f.count(), 1);
+    let mut run = begin(&mut rt, 2);
+    assert_eq!(finish(&mut rt, &mut run).status, "succeeded");
+    let new = act(&mut rt, "status").unwrap()["pid"].clone();
+    assert_ne!(old, new);
+    assert_eq!(f.count(), 2);
+    rt.shutdown().unwrap();
+    drop(rt);
+    let mut reopened = f.open();
+    assert!(!reopened.running("demo"));
+    assert_eq!(
+        reopened
+            .restart_doctor_result(&hash("key2"), &hash("actor"), &hash("request"))
+            .unwrap()
+            .unwrap()
+            .status,
+        "succeeded"
+    );
+    let mut run = begin(&mut reopened, 3);
+    assert_eq!(finish(&mut reopened, &mut run).status, "succeeded");
+    assert_eq!(f.count(), 3);
+    reopened.shutdown().unwrap();
+}
+#[test]
+fn block_warn_continue_and_timeout_have_truthful_native_outcomes() {
+    for (mode, policy, expected) in [
+        ("failure", "block", "failed"),
+        ("failure", "warn", "succeeded"),
+        ("failure", "continue", "succeeded"),
+        ("sleep", "block", "failed"),
+    ] {
+        let f = Fixture::new(mode, policy);
+        let mut rt = f.configured();
+        let mut run = begin(&mut rt, 1);
+        assert_eq!(finish(&mut rt, &mut run).status, expected);
+        assert_eq!(rt.running("demo"), expected == "succeeded");
+        assert_eq!(f.count(), 1);
+        rt.shutdown().unwrap();
+    }
+}
+
+fn prepared_panic(phase: &str) {
+    assert_ne!(
+        phase, "restart_doctor_prepared",
+        "controlled prepared boundary"
+    );
+}
+#[test]
+#[ignore = "requires explicit immutable previous-reader binary and hash"]
+fn unchanged_reader_refuses_prepared_without_child_and_completed_before_writes() {
+    let old = PathBuf::from(std::env::var_os("RESTART_PREVIOUS_READER").unwrap());
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&old).unwrap())),
+        std::env::var("RESTART_PREVIOUS_READER_SHA256").unwrap()
+    );
+    for completed in [false, true] {
+        let f = Fixture::new("success", "block");
+        let mut rt = f.configured();
+        if completed {
+            let mut run = begin(&mut rt, 1);
+            assert_eq!(finish(&mut rt, &mut run).status, "succeeded");
+            rt.shutdown().unwrap();
+        } else {
+            rt.observe(prepared_panic);
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| begin(&mut rt, 1)))
+                    .is_err()
+            );
+        }
+        drop(rt);
+        let path = f.root.join(".service-lasso/native-state/state.json");
+        let before = fs::read(&path).unwrap();
+        let value: Value = serde_json::from_slice(&before).unwrap();
+        assert_eq!(
+            value["documents"]["lifecycle-v1"]["restart_doctor_epoch"],
+            1
+        );
+        if !completed {
+            assert!(value["documents"].get("doctor-runs-v1").is_none());
+            assert_eq!(f.count(), 0);
+        }
+        let output = Command::new(&old)
+            .args([&f.root, &f.catalog, &f.custodian])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        if completed {
+            let mut reopened = f.open();
+            assert!(!reopened.running("demo"));
+            let mut run = begin(&mut reopened, 2);
+            assert_eq!(finish(&mut reopened, &mut run).status, "succeeded");
+            assert_eq!(f.count(), 2);
+            reopened.shutdown().unwrap();
+        } else {
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            let state: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+            let rows = state["documents"]["restart-doctor-v1"].as_object().unwrap();
+            assert!(rows.values().all(|r| r["phase"] == "unknown_after_crash"));
+            assert_eq!(f.count(), 0);
+            let recovered = fs::read(&path).unwrap();
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            assert_eq!(fs::read(&path).unwrap(), recovered);
+        }
+    }
+}
+
+#[test]
+fn invalid_configuration_and_revoked_original_authority_execute_nothing() {
+    let f = Fixture::new("success", "block");
+    let path = f.service.join("service.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    manifest["doctor"]["steps"][0]["command"] = json!("/definitely-missing-restart-doctor");
+    fs::write(&path, manifest.to_string()).unwrap();
+    let mut rt = f.open();
+    assert!(act(&mut rt, "configure").is_err());
+    assert_eq!(f.count(), 0);
+    assert!(!rt.running("demo"));
+    rt.shutdown().unwrap();
+    drop(rt);
+
+    let f = Fixture::new("success", "block");
+    let mut rt = f.configured();
+    let before = fs::read(f.root.join(".service-lasso/native-state/state.json")).unwrap();
+    let binding = rt.restart_doctor_binding("demo").unwrap();
+    let claim = RestartDoctorClaim {
+        operation_id: format!("restart-doctor-operation-{:032x}", 91),
+        plan_id: format!("restart-doctor-plan-{:032x}", 91),
+        definition_revision: rt.inventory.digest.clone(),
+        generation: rt.revision(),
+        epoch: 1,
+        expires_at: (chrono::Utc::now() + chrono::Duration::seconds(120))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    };
+    assert!(
+        rt.begin_restart_doctor(
+            "demo",
+            &binding,
+            &hash("denied-key"),
+            &hash("actor"),
+            &hash("request"),
+            claim,
+            &|| false
+        )
+        .is_err()
+    );
+    assert_eq!(
+        before,
+        fs::read(f.root.join(".service-lasso/native-state/state.json")).unwrap()
+    );
+    assert_eq!(f.count(), 0);
+    assert!(!rt.running("demo"));
+    rt.shutdown().unwrap();
+}
