@@ -62,8 +62,10 @@ async function launch(native, unsafe = false) {
       "generated-update-http-v1\n",
     );
     assert.equal(
-      spawnSync(join(bin, "examples", "update-http-fixture"), [work], { env })
-        .status,
+      spawnSync(join(bin, "examples", "update-http-fixture"), [work], {
+        env,
+        timeout: 10000,
+      }).status,
       0,
     );
   } else await mkdir(work, { mode: 0o700 });
@@ -114,6 +116,7 @@ function project(b) {
     .sort((a, b) => a.serviceId.localeCompare(b.serviceId));
 }
 let native;
+let passed = false;
 try {
   native = await launch(true);
   const reference = await launch(false);
@@ -139,9 +142,10 @@ try {
   assert.equal(m.role, null);
   assert.deepEqual(m.ports, { OK: 8123 });
   assert.equal(m.version, "[REDACTED]");
+  passed = true;
 } finally {
   const closed = await Promise.all(children.map((owner) => owner.close()));
   assert.ok(closed.every(Boolean));
-  await rm(root, { recursive: true, force: true });
+  if (passed) await rm(root, { recursive: true, force: true });
 }
 console.log(JSON.stringify({ paired: 3, unknown: 2, observerDenied: true }));
