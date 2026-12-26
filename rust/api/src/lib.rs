@@ -3,6 +3,7 @@ pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod audit_http;
 pub mod current_logs;
 pub const BUNDLE: &str = "/api/diagnostics/bundle";
 pub fn bundle_policy(q: &Query) -> Decision {

@@ -356,7 +356,7 @@ async fn operator_no_store(
     next: axum::middleware::Next,
 ) -> Response {
     let operator = request.uri().path().starts_with("/api/operator/v2/")
-        || request.uri().path() == "/api/mcp/info";
+        || matches!(request.uri().path(), "/api/mcp/info" | "/api/audit");
     let mut response = next.run(request).await;
     if operator {
         response
@@ -1733,6 +1733,20 @@ fn actor(
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
+        if call.target.split('?').next() == Some("/api/audit") {
+            let reply = if call.stdio || !matches!(call.role, Role::Admin | Role::Observer) {
+                (403, json!({"error":"permission_denied"}))
+            } else if call.method != "GET" {
+                (405, json!({"error":"method_not_allowed"}))
+            } else {
+                match rt.lifecycle_events() {
+                    Ok(events) => (200, lasso_api::audit_http::page(events, &call.target)),
+                    Err(_) => (503, json!({"error":"source_unavailable"})),
+                }
+            };
+            let _ = call.reply.send(reply);
             continue;
         }
         if call.method == "GET" && call.target.split('?').next() == Some("/api/mcp/info") {

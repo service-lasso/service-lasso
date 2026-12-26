@@ -94,6 +94,55 @@ impl History {
         Ok(())
     }
 }
+fn validate_lifecycle_events(rows: &[V], generation: u64) -> Result<()> {
+    for saved in rows {
+        let revision = saved["relatedRevisionId"]
+            .as_str()
+            .context("revision")?
+            .parse::<u64>()?;
+        let action = saved["action"].as_str().context("action")?;
+        let service = saved["serviceId"].as_str().context("service")?;
+        let ok = saved["outcome"] == "success";
+        let at = saved["timestamp"].as_str().context("timestamp")?;
+        ensure!(
+            revision < generation
+                && !service.is_empty()
+                && service.len() <= 256
+                && service
+                    .bytes()
+                    .all(|v| v.is_ascii_alphanumeric() || b"@._-".contains(&v))
+                && chrono::DateTime::parse_from_rfc3339(at).is_ok(),
+            "invalid lifecycle event"
+        );
+        let mut receipt =
+            json!({"revision":revision,"ok":ok,"serviceId":service,"action":action,"at":at});
+        if action == "service.stdin.write" {
+            let m = &saved["metadata"];
+            receipt["metadata"] = if ok {
+                json!({"policy":"allowed","provider":"direct","byteLength":m["bytelength"].as_u64().context("length")?,"newlineAppended":m["newlineappended"].as_bool().context("newline")?})
+            } else if m["policy"] == "denied" {
+                json!({"policy":"denied","provider":"direct"})
+            } else {
+                json!({"policy":"unavailable","provider":null})
+            };
+        } else {
+            ensure!(
+                matches!(
+                    action,
+                    "start" | "stop" | "restart" | "configure" | "install" | "update"
+                ),
+                "unknown lifecycle action"
+            );
+        }
+        let mut expected = event(&receipt);
+        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+            expected[key] = saved[key].clone();
+        }
+        ensure!(&expected == saved, "unexpected lifecycle fields");
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub fn audit_ready(&self) -> Result<()> {
         ensure!(
@@ -111,6 +160,23 @@ impl Runtime {
             "audit reserve unavailable"
         );
         Ok(())
+    }
+    /// Return only events reproducible from the native lifecycle schema.
+    /// A valid generic chain alone does not authorize arbitrary audit payloads.
+    pub fn lifecycle_events(&self) -> Result<Vec<V>> {
+        ensure!(
+            !self.blocked && self.workspace.generation()? == self.revision,
+            "lost audit custody"
+        );
+        let (_, rows) = self.saved.history.verified(&self.workspace)?;
+        verify_recent(
+            &self.saved.audit,
+            rows[rows.len().saturating_sub(128)..].to_vec(),
+            self.revision,
+            false,
+        )?;
+        validate_lifecycle_events(&rows, self.revision)?;
+        Ok(rows)
     }
     pub fn audit_projection(&self) -> Result<Vec<V>> {
         let (_, rows) = self.saved.history.verified(&self.workspace)?;
@@ -226,4 +292,27 @@ mod return_tests {
         audit[2]["action"] = json!("restart");
         assert!(verify_recent(&audit, exact, 130, true).is_err());
     }
+}
+
+#[test]
+fn lifecycle_shape_rejects_unexpected_material() {
+    let row = json!({"revision":1,"at":"2026-01-01T00:00:00.000Z","serviceId":"demo","ok":true,"action":"service.stdin.write","metadata":{"policy":"allowed","provider":"direct","byteLength":3,"newlineAppended":false}});
+    let mut saved = event(&row);
+    for k in ["sequence", "chainStatus", "eventHash", "previousHash"] {
+        saved[k] = V::Null;
+    }
+    validate_lifecycle_events(&[saved.clone()], 2).unwrap();
+    for (field, value) in [
+        ("reason", "private"),
+        ("subject", "/private"),
+        ("action", "other"),
+        ("summary", "private"),
+        ("serviceId", "/private"),
+    ] {
+        let mut altered = saved.clone();
+        altered[field] = json!(value);
+        assert!(validate_lifecycle_events(&[altered], 2).is_err());
+    }
+    saved["metadata"]["input"] = json!("private");
+    assert!(validate_lifecycle_events(&[saved], 2).is_err());
 }
