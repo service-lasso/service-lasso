@@ -5,6 +5,29 @@ on:
     paths: &inputs
       - rust/acceptance/providers.mjs
       - rust/acceptance/provider-inventory.json
+      - rust/acceptance/manifest-normalization.mjs
+      - rust/acceptance/artifact-normalization.mjs
+      - rust/acceptance/execution-normalization.mjs
+      - rust/acceptance/declaration-normalization.mjs
+      - rust/acceptance/interactive-normalization.mjs
+      - rust/acceptance/log-normalization.mjs
+      - rust/acceptance/files-normalization.mjs
+      - rust/acceptance/ingress-normalization.mjs
+      - rust/acceptance/endpoint-normalization.mjs
+      - rust/acceptance/capture-normalization.mjs
+      - rust/acceptance/action-normalization.mjs
+      - rust/acceptance/broker-normalization.mjs
+      - rust/acceptance/setup-normalization.mjs
+      - rust/acceptance/update-normalization.mjs
+      - rust/acceptance/network-normalization.mjs
+      - rust/acceptance/policy-normalization.mjs
+      - rust/acceptance/hook-normalization.mjs
+      - rust/acceptance/isolation-normalization.mjs
+      - rust/acceptance/health-normalization.mjs
+      - rust/acceptance/manifest-input-refusals.mjs
+      - src/runtime/discovery/**
+      - package-lock.json
+      - tsconfig.json
       - rust/core/**
       - rust/audit/**
       - rust/process/**
@@ -49,6 +72,7 @@ jobs:
       - name: Compare native lock generation with TypeScript
         shell: bash
         run: |
+          umask 022
           npm ci
           npm run build
           binary=rust/core/target/debug/lasso-native
@@ -58,6 +82,26 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
+          node rust/acceptance/manifest-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/artifact-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/execution-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/declaration-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/interactive-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/log-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/files-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/ingress-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/endpoint-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/capture-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/action-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/broker-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/setup-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/update-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/network-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/policy-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/hook-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/isolation-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/health-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/manifest-input-refusals.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
