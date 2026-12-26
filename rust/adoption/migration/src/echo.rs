@@ -1,0 +1,141 @@
+//! Dedicated, stopped Echo event stores only. No generic caller-selected SQL or paths.
+use super::*;
+use anyhow::Context;
+use rusqlite::{Connection, OpenFlags};
+type Event = (i64, String, String, String);
+struct Snapshot {
+    _connection: Connection,
+    bytes: Vec<u8>,
+    rows: Vec<Event>,
+}
+fn no_sidecars(path: &Path) -> Result<()> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let file = path.with_file_name(format!("echo.sqlite{suffix}"));
+        ensure!(
+            matches!(fs::symlink_metadata(file),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+            "pending database sidecar"
+        );
+    }
+    Ok(())
+}
+fn snapshot(path: &Path) -> Result<Snapshot> {
+    no_sidecars(path)?;
+    safe(path, false)?;
+    ensure!(
+        fs::metadata(path)?.len() <= 262144,
+        "oversized echo database"
+    );
+    let mut db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; BEGIN EXCLUSIVE;")?;
+    no_sidecars(path)?;
+    let scalar = |sql| db.query_row(sql, [], |r| r.get::<_, String>(0));
+    ensure!(
+        scalar("PRAGMA journal_mode")? == "delete",
+        "unsupported journal mode"
+    );
+    ensure!(
+        scalar("PRAGMA integrity_check")? == "ok",
+        "database integrity failed"
+    );
+    let mut ddl = db.prepare("SELECT sql FROM sqlite_schema WHERE name != 'sqlite_sequence'")?;
+    let definitions = ddl
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    drop(ddl);
+    ensure!(
+        definitions.len() == 1
+            && definitions[0]
+                .split_whitespace()
+                .collect::<String>().eq_ignore_ascii_case("createtableevents(idintegerprimarykeyautoincrement,kindtextnotnull,detailtextnotnull,created_attextnotnull)"),
+        "unsupported Echo schema"
+    );
+    let mut stmt = db.prepare("SELECT id,kind,detail,created_at FROM events ORDER BY id")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<rusqlite::Result<Vec<Event>>>()?;
+    drop(stmt);
+    ensure!(!rows.is_empty(), "empty event fixture");
+    // Read through SQLite's own connection so a second descriptor cannot release its POSIX locks.
+    let bytes = db.serialize(rusqlite::MAIN_DB)?.to_vec();
+    ensure!(bytes.len() <= 262144, "oversized snapshot");
+    Ok(Snapshot {
+        _connection: db,
+        bytes,
+        rows,
+    })
+}
+fn publish_once(path: &Path, bytes: &[u8]) -> Result<()> {
+    no_sidecars(path)?;
+    match fs::symlink_metadata(path) {
+        Ok(_) => ensure!(read(path)? == bytes, "divergent database destination"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path, bytes, None)?,
+        Err(e) => return Err(e.into()),
+    }
+    ensure!(read(path)? == bytes, "database copy mismatch");
+    Ok(())
+}
+pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
+    let native = root.join("native");
+    safe(&native, true)?;
+    let ws = Workspace::open(&native)?;
+    let state = ws.read("lifecycle-v1")?.context("no configured runtime")?;
+    ensure!(
+        state["phase"] == "stopped"
+            && state["desired"] == json!([])
+            && state["owners"] == json!({}),
+        "active native service"
+    );
+    let key = state["data_paths"]["echo-service"]
+        .as_str()
+        .context("no configured Echo")?;
+    ensure!(
+        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "invalid runtime path"
+    );
+    let mut dir = native;
+    for part in [
+        ".service-lasso",
+        "native-state",
+        "services",
+        "run",
+        "echo-service",
+        key,
+        "runtime",
+    ] {
+        dir.push(part);
+        safe(&dir, true)?;
+    }
+    let db = dir.join("echo.sqlite");
+    let legacy = root.join("legacy");
+    let old = root.join("return");
+    for p in [&legacy, &old, &root.join("backup")] {
+        safe(p, true)?;
+    }
+    let source = snapshot(&legacy.join("echo.sqlite"))?;
+    let backup = root.join("backup/echo.sqlite");
+    if returning {
+        ensure!(read(&backup)? == source.bytes, "source or backup drift");
+        let current = snapshot(&db)?;
+        ensure!(
+            current.rows.len() > source.rows.len() && current.rows.starts_with(&source.rows),
+            "lost or conflicting event history"
+        );
+        publish_once(&old.join("echo.sqlite"), &current.bytes)?;
+        println!(
+            "{}",
+            json!({"restored":current.rows.len(),"digest":hash(&current.bytes)})
+        );
+    } else {
+        publish_once(&backup, &source.bytes)?;
+        publish_once(&db, &source.bytes)?;
+        println!(
+            "{}",
+            json!({"imported":source.rows.len(),"digest":hash(&source.bytes)})
+        );
+    }
+    Ok(())
+}

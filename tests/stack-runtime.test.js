@@ -38,6 +38,10 @@ test('AC-SR real runtime restart, passive durable in-flight/terminal operation a
     const res = await fetch(`${runtime.url}/api/operator/v2/stack-runtime?${query}`, { headers });
     return {status:res.status, body:await res.json()};
   };
+  const resources = async (query = 'serviceId=stack-service&serviceId=never-run', headers) => {
+    const res = await fetch(`${runtime.url}/api/operator/v2/resource-samples?${query}`, {headers});
+    return {status:res.status, body:await res.json()};
+  };
   let release; const gate = new Promise(resolve => release = resolve);
   let submission;
   try {
@@ -50,10 +54,27 @@ test('AC-SR real runtime restart, passive durable in-flight/terminal operation a
     const first = (await read()).body.data;
     assert.ok(first.coreUptimeMs >= 0); assert.ok(first.rows[0].uptimeMs >= 0);
     assert.equal(first.rows[0].restartCount, 0);
+    const samples = (await resources()).body.data;
+    assert.ok(samples.totalBytes > 0);
+    assert.equal(samples.rows[1].root, null);
+    assert.equal(Object.hasOwn(first.rows[0], 'root'), false);
+    assert.doesNotMatch(JSON.stringify(samples), /"pid"|command|serviceRoot|workspaceRoot|password|token/i);
+    assert.equal((await resources("serviceId=unknown")).status,400);
+    assert.equal((await resources("serviceId=stack-service&serviceId=stack-service")).status,400);
+    assert.equal((await resources("pid=123")).status,400);
+    if (process.platform === 'linux') {
+      const root = samples.rows[0].root;
+      assert.ok(root?.rssKiB > 0 && root.cpuMs >= 0);
+      assert.equal((await resources()).body.data.rows[0].root.epoch, root.epoch);
+    }
     await act(restartService);
+    if (process.platform === 'linux') {
+      assert.notEqual((await resources()).body.data.rows[0].root.epoch, samples.rows[0].root.epoch);
+    }
     result = await read(); assert.equal(result.body.data.rows[0].restartCount, 1);
     assert.ok(result.body.data.coreUptimeMs >= first.coreUptimeMs);
     await act(stopService); assert.equal((await read()).body.data.rows[0].uptimeMs, null);
+    assert.equal((await resources()).body.data.rows[0].root,null);
     await act(startService);
     process.kill(getLifecycleState('stack-service').runtime.pid, 'SIGKILL');
     result = await waitForObserved(
@@ -100,6 +121,8 @@ test('AC-SR real runtime restart, passive durable in-flight/terminal operation a
     assert.equal(result.body.data.activeOperations.count, 0); assert.equal(result.body.data.incidents[0].kind, 'operation_failed');
     assert.doesNotMatch(JSON.stringify(result.body), /PRIVATE_|test-owner|test-client|operationId|summary/);
     const trusted = {'x-service-lasso-internal-proxy':'serviceadmin','x-service-lasso-proxy':'serviceadmin','x-service-lasso-trusted-ingress':'serviceadmin-loopback','x-service-lasso-client-address':'192.0.2.61'};
+    assert.equal((await resources(undefined, trusted)).status,401);
+    assert.equal((await resources(undefined, {...trusted,'x-service-lasso-zitadel-user-id':'denied','x-service-lasso-zitadel-roles':'no-permissions'})).status,403);
     assert.equal((await read(undefined, trusted)).status,401);
     assert.equal((await read(undefined, {...trusted,'x-service-lasso-zitadel-user-id':'denied','x-service-lasso-zitadel-roles':'no-permissions'})).status,403);
     const viewer = await read(undefined, {...trusted,'x-service-lasso-zitadel-user-id':'viewer','x-service-lasso-zitadel-roles':'viewer'});

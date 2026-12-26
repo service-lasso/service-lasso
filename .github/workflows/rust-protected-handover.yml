@@ -1,0 +1,86 @@
+name: Protected handover preflight
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/adoption/protected/**
+      - rust/state/**
+      - rust/api/**
+      - rust/core/**
+      - rust/process/**
+      - src/runtime/**
+      - src/server/**
+      - package-lock.json
+      - .github/workflows/rust-protected-handover.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  protected:
+    name: Linux protected generation and preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/protected-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - name: Build actual reference readers and native binaries
+        run: |
+          npm ci
+          npm run build
+          cargo fmt --manifest-path rust/adoption/protected/Cargo.toml --check
+          cargo clippy --locked --manifest-path rust/adoption/protected/Cargo.toml --all-targets -- -D warnings
+          cargo build --locked --manifest-path rust/adoption/protected/Cargo.toml
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins
+      - name: Acquire exact isolated production Broker peer
+        run: |
+          python3 - <<'PY'
+          import hashlib, io, os, pathlib, tarfile, tempfile, time, urllib.parse, urllib.request
+          root=pathlib.Path(tempfile.mkdtemp(prefix='sl2286-peer-',dir=os.environ['RUNNER_TEMP']))
+          url='https://github.com/service-lasso/lasso-secretsbroker/releases/download/2026.10.15-3590178/secretsbroker-linux.tar.gz'
+          class SecureRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, request, fp, code, message, headers, url):
+                  parsed=urllib.parse.urlparse(url)
+                  if parsed.scheme!='https' or parsed.username or parsed.password:
+                      raise RuntimeError('unsafe reference peer redirect')
+                  return super().redirect_request(request,fp,code,message,headers,url)
+          opener=urllib.request.build_opener(SecureRedirect)
+          data=bytearray()
+          deadline=time.monotonic()+90
+          with opener.open(url,timeout=20) as response:
+              while chunk:=response.read1(65536):
+                  data.extend(chunk)
+                  if len(data)>64*1024*1024 or time.monotonic()>deadline:
+                      raise RuntimeError('bounded peer acquisition failed')
+          assert hashlib.sha256(data).hexdigest()=='5827a621bca6173d2d578e1acf9a4f074fc836bc5c89e73a15aedbf259124614'
+          with tarfile.open(fileobj=io.BytesIO(data),mode='r:gz') as archive:
+              entries=[m for m in archive.getmembers() if m.name in ('secretsbroker','./secretsbroker') and m.isfile()]
+              assert len(entries)==1 and entries[0].size<=64*1024*1024
+              binary=archive.extractfile(entries[0]).read(64*1024*1024+1)
+          assert hashlib.sha256(binary).hexdigest()=='555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a'
+          peer=root/'secretsbroker'
+          with peer.open('xb') as output:
+              output.write(binary)
+          peer.chmod(0o700)
+          with open(os.environ['GITHUB_ENV'],'a') as output:
+              output.write(f'SL2286_REFERENCE_PEER={peer}\n')
+          PY
+      - name: Exercise real protected generation and negative preflight
+        run: node rust/adoption/protected/run.mjs "$CARGO_TARGET_DIR/debug" "$SL2286_REFERENCE_PEER" --focused
+      - name: Keep full qualification fail closed
+        run: |
+          set +e
+          node rust/adoption/protected/run.mjs "$CARGO_TARGET_DIR/debug" "$SL2286_REFERENCE_PEER" > .tmp/protected-full.json 2> .tmp/protected-full.err
+          result=$?
+          set -e
+          test "$result" -eq 1
+          node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync} from "node:fs"; const r=JSON.parse(readFileSync(".tmp/protected-full.json","utf8")); assert.equal(r.focused,false); assert.equal(r.qualification,false); assert.ok(r.remainingGroups.length>=5);'

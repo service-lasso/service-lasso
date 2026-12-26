@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { rootCertificates } from "node:tls";
+import { X509Certificate } from "node:crypto";
+import { mkdir, rm, writeFile, link } from "node:fs/promises";
+import path from "node:path";
+import { startApiServer } from "../dist/server/index.js";
+import { certificateInventory } from "../dist/server/operator-v2-certificates.js";
+import { makeTempServicesRoot, writeExecutableFixtureService } from "./test-helpers.js";
+
+test("certificate lifetime, bounded public files and authorized HTTP inventory", async t => {
+  const {tempRoot, servicesRoot} = await makeTempServicesRoot("certificate-");
+  t.after(() => rm(tempRoot, { recursive:true, force:true }));
+  assert.deepEqual(await certificateInventory(), { rows:[] });
+  await writeExecutableFixtureService(servicesRoot, "@localcert");
+  const root = path.join(servicesRoot, "@localcert");
+  const data = path.join(root, "data");
+  await mkdir(data, {recursive:true});
+  const file = path.join(data, "mkcert.pem");
+  const pem = rootCertificates[0];
+  const cert = new X509Certificate(pem);
+  const end = Date.parse(cert.validTo);
+  const leaf = async now => (await certificateInventory(root, now)).rows[0];
+  assert.equal((await leaf(end)).status, "unavailable");
+  await writeFile(file, "PRIVATE_MATERIAL");
+  assert.equal((await leaf(end)).status, "unavailable");
+  await writeFile(file, pem + " ".repeat(32768));
+  assert.equal((await leaf(end)).status, "unavailable");
+  await writeFile(file, pem);
+  await link(file, path.join(data, "linked"));
+  assert.equal((await leaf(end)).status, "unavailable");
+  await rm(path.join(data, "linked"));
+  assert.equal((await leaf(Date.parse(cert.validFrom)-1)).status, "pending");
+  assert.equal((await leaf(end-31*86400000)).status, "valid");
+  assert.equal((await leaf(end-1)).status, "expiring");
+  assert.equal((await leaf(end)).status, "expired");
+  const workspaceRoot = path.join(tempRoot, "workspace");
+  await mkdir(workspaceRoot, {recursive:true});
+  const api = await startApiServer({port:0, servicesRoot, workspaceRoot});
+  try {
+    const read = (headers, query="") => fetch(api.url+"/api/operator/v2/certificates"+query, {headers});
+    const trusted = {'x-service-lasso-internal-proxy':'serviceadmin','x-service-lasso-proxy':'serviceadmin','x-service-lasso-trusted-ingress':'serviceadmin-loopback','x-service-lasso-client-address':'192.0.2.61'};
+    assert.equal((await read(trusted)).status,401);
+    assert.equal((await read({...trusted,'x-service-lasso-zitadel-user-id':'denied','x-service-lasso-zitadel-roles':'no-permissions'})).status,403);
+    assert.equal((await read({}, "?path=other")).status,400);
+    const response = await read();
+    assert.equal(response.status,200);
+    const {data: {rows}} = await response.json();
+    assert.equal(rows.length,2);
+    assert.deepEqual(Object.keys(rows[0]).sort(), ["algorithm","days","kind","status"]);
+    assert.equal(rows[0].kind, "leaf");
+    assert.ok(rows[0].algorithm);
+    assert.deepEqual(rows[1], {kind:"authority",status:"unavailable",days:null,algorithm:null});
+  } finally { await api.stop(); }
+});
