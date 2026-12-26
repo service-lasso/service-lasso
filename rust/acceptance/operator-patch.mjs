@@ -25,6 +25,7 @@ async function call(path, status, body, token = admin) {
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(10000),
   });
+  if (response.ok) assert.equal(response.headers.get("cache-control"), "no-store");
   const text = await response.text();
   assert.ok(
     ![root, admin, observer, "private-note"].some((s) => text.includes(s)),
@@ -36,9 +37,8 @@ const form = () => call(base + "config-form", 200);
 try {
   const source = join(root, "source"),
     catalog = join(root, "catalog"),
-    workspace = join(root, "work"),
-    referenceWork = join(root, "reference");
-  for (const name of ["source", "work", "reference", "home", "foreign"])
+    workspace = join(root, "work");
+  for (const name of ["source", "work", "home"])
     await mkdir(join(root, name), { mode: 0o700 });
   await mkdir(join(source, "demo"));
   const manifest = {
