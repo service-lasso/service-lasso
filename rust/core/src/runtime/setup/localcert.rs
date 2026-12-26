@@ -80,11 +80,13 @@ impl Runtime {
         );
         // Never expand the provider PATH or trust-store environment for this profile.
         let cfg = Config::with_root(&json!({"id":ID}), Some(&self.run_path(ID)))?;
-        self.persist("setup_reserved", Some(ID))?;
         let cwd = self.materialize(ID, &cfg)?;
         let data = cwd.join("data");
         let identity = fs::symlink_metadata(&data)?;
         ensure!(fs::read_dir(&data)?.next().is_none(), "fresh data required");
+        // Record the actual data generation before launching either child.
+        // A later catalog revision must not make an interrupted store look new.
+        self.persist("setup_reserved", Some(ID))?;
         IsolatedStore::installed(&cwd.join(".state"), &data, &self.custodian, || {
             self.verify_run(ID, &cfg)?;
             let m = fs::symlink_metadata(&data)?;

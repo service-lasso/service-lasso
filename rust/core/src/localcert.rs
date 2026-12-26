@@ -107,6 +107,9 @@ impl IsolatedStore {
                 file.set_permissions(fs::Permissions::from_mode(m.mode() & 0o600))?;
             }
             let mut bytes = Vec::new();
+            if generated.contains(&name) {
+                file.sync_all()?;
+            }
             file.take(65537).read_to_end(&mut bytes)?;
             ensure!(bytes.len() as u64 == m.len(), "store size changed");
             rows.insert(name.into(), hash(&bytes));
@@ -167,10 +170,14 @@ impl IsolatedStore {
             dest.canonicalize()? == dest && fs::read_dir(dest)?.next().is_none(),
             "occupied destination"
         );
+        fs::File::open(&store.data)?.sync_all()?;
         // A directory rename cannot replace a nonempty directory. Never merge files.
         fs::rename(&store.data, dest)?;
         fs::File::open(dest.parent().unwrap())?.sync_all()?;
-        fs::remove_dir_all(store.root)?;
+        // Leave unexpected evidence intact, including any foreign members.
+        fs::remove_file(store.root.join("setup.lock"))?;
+        fs::remove_dir(store.root)?;
+        fs::File::open(stage)?.sync_all()?;
         Ok(())
     }
     fn generate_using(
