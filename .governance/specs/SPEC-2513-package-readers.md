@@ -15,3 +15,11 @@ Prove authorized reads and writes, stale and omitted precondition rejection,
 durable replay, stopped journal inspection, incompatible reader denial and
 byte preservation. Fail absent, ambiguous, changed or wrong-profile evidence.
 Keep other platforms, live adoption, publication and selection unauthorized.
+
+## L3 · Launcher configuration continuity
+
+Forward the explicit HTTP MCP policy through the canonical executable's
+private allowlist. Prove disabled and invalid modes stay closed across an
+actual packaged start and restart. Preserve guarded defaults, empty
+read-only policy and disabled stdio behavior. Refuse unavailable Broker
+enrollment profiles before replacing an existing owner.

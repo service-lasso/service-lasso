@@ -2208,3 +2208,5 @@ Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
 
 Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
 - #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
+
+#2513 SPEC-2513 L3 covers MCP mode and protected profile continuity in the launcher.
