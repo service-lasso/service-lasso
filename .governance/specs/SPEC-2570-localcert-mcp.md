@@ -20,3 +20,10 @@ Refuse uncertain replay, store drift, caller arguments and changed identity.
 Exercise generated private roots with an unchanged SDK, installed tool,
 denials, two steps, receipt replay after restart and independent key/certificate
 readback. Never return private bytes. No live migration, host trust or release.
+
+## G4 · Mandatory installed SDK proof
+On Linux x64 the full acceptance run must execute #2571 using the same
+cryptography interpreter as the isolated generation check. Bind the receipt
+to both catalog manifests, the pinned archive and payload, and all three
+native executables. Reject changed participants, extra output, missing fields
+or type substitutions. Preserve the narrower generation check independently.
