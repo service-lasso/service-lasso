@@ -140,3 +140,13 @@ creation-to-acquisition interruption, policy restart, live service handoff and
 retirement overlap. Every surviving descendant must either retain the lease or
 be rejected before effects; process IDs and absent listeners are never proof.
 This protocol does not admit new installer flags or production trust/defaults.
+
+Installer-qualified runtime archives additionally compile all native members in
+custody-required mode and attest that mode in signed provenance. Omitted child
+propagation then refuses before effects. Ordinary source/standalone packaging
+keeps optional mode; metadata alone never upgrades an older image. This is a
+build-time switch with a Cargo rebuild trigger, never a runtime trust override.
+Qualification must rebuild the same target without that input and prove the
+ordinary optional default returns. Selection pins the lifetime profile release
+fingerprint independently to the actual selected signed envelope. Private worker
+handshakes must match the expected tag; omitted/mismatched propagation refuses.
