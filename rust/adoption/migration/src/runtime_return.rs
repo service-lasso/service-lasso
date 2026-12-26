@@ -55,7 +55,12 @@ fn actions(life: &Value, generation: u64) -> Result<Value> {
     )
 }
 
-pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<()> {
+pub(super) fn export(
+    root: &Path,
+    target: &Workspace,
+    expected: u64,
+    pause: Option<&str>,
+) -> Result<()> {
     let snapshot = target.snapshot()?;
     ensure!(snapshot.generation == expected, "stale history generation");
     lasso_native::runtime::inspect_stopped_accounting(&snapshot)?;
@@ -76,6 +81,11 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
     let state = previous.join(".state");
     safe(&state, true)?;
     let output = state.join("runtime.json");
+    ensure!(
+        matches!(fs::symlink_metadata(&output), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "occupied runtime output"
+    );
+    let stage = state.join("runtime.history-pending");
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -83,23 +93,203 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    // Private derivative only. A partial file is never reused or overwritten.
-    let mut file = options.open(&output)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    drop(file);
-    #[cfg(unix)]
-    fs::File::open(&state)?.sync_all()?;
+    match options.open(&stage) {
+        Ok(mut file) => {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    // A killed writer may have completed the bytes but missed the flush.
+    let mut held = held_stage(&stage, true)?;
+    verify_member(&stage, &mut held, &bytes)?;
+    held.sync_all()?;
+    #[cfg(target_os = "linux")]
+    let directory = {
+        use std::os::unix::fs::OpenOptionsExt;
+        let dir = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&state)?;
+        dir.sync_all()?;
+        dir
+    };
+    phase(pause, "HistoryStaged");
+    safe(&previous, true)?;
+    safe(&state, true)?;
+    verify_member(&stage, &mut held, &bytes)?;
+    ensure!(target.snapshot()? == snapshot, "history changed");
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let named = fs::symlink_metadata(&state)?;
+        let bound = directory.metadata()?;
+        ensure!(
+            (named.dev(), named.ino()) == (bound.dev(), bound.ino()),
+            "replaced state directory"
+        );
+        publish_history(&directory)?;
+        directory.sync_all()?;
+    }
+    #[cfg(not(target_os = "linux"))]
+    publish_history(&stage, &output)?;
+    verify_member(&output, &mut held, &bytes)?;
     ensure!(
-        read(&output)? == bytes && target.snapshot()? == snapshot,
+        target.snapshot()? == snapshot,
         "runtime export not confirmed"
     );
     Ok(())
 }
 
+fn held_stage(path: &Path, writable: bool) -> Result<fs::File> {
+    safe(path, false)?;
+    let mut options = OpenOptions::new();
+    options.read(true).write(writable);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    Ok(options.open(path)?)
+}
+
+#[cfg(unix)]
+fn identity(file: &fs::File) -> Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = file.metadata()?;
+    ensure!(
+        m.is_file()
+            && m.uid() == unsafe { libc::geteuid() }
+            && m.nlink() == 1
+            && m.mode() & 0o7777 == 0o600,
+        "unsafe history member"
+    );
+    Ok((m.dev(), m.ino()))
+}
+
+#[cfg(windows)]
+fn identity(file: &fs::File) -> Result<(u64, u64)> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
+        GetFileInformationByHandle,
+    };
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // The borrowed file and output pointer remain valid for this call.
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    ensure!(
+        info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) == 0
+            && info.nNumberOfLinks == 1,
+        "unsafe history member"
+    );
+    Ok((
+        info.dwVolumeSerialNumber.into(),
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow),
+    ))
+}
+
+fn verify_member(path: &Path, file: &mut fs::File, bytes: &[u8]) -> Result<()> {
+    use std::io::Seek;
+    ensure!(
+        identity(file)? == identity(&held_stage(path, false)?)?,
+        "replaced history member"
+    );
+    file.rewind()?;
+    let mut actual = Vec::new();
+    file.take(bytes.len() as u64 + 1).read_to_end(&mut actual)?;
+    ensure!(actual == bytes, "changed runtime stage");
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn publish_history(directory: &fs::File) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let from = c"runtime.history-pending";
+    let to = c"runtime.json";
+    // Both paths are live and NUL terminated in the same private directory.
+    if unsafe {
+        libc::renameat2(
+            directory.as_raw_fd(),
+            from.as_ptr(),
+            directory.as_raw_fd(),
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn publish_history(stage: &Path, output: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let from = wide(stage);
+    let to = wide(output);
+    // Both buffers are live and terminated. Deliberately omit REPLACE_EXISTING.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn publish_history(_: &Path, _: &Path) -> Result<()> {
+    bail!("unsupported history publication host")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn identical_replacement_is_not_the_synced_member() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("lasso-history-held-{}", std::process::id()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            fs::DirBuilder::new().mode(0o700).create(&dir)?;
+        }
+        #[cfg(not(unix))]
+        fs::create_dir(&dir)?;
+        let path = dir.join("history");
+        let original = dir.join("original");
+        let write = || -> Result<()> {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options.open(&path)?.write_all(b"history")?;
+            Ok(())
+        };
+        write()?;
+        let mut file = held_stage(&path, true)?;
+        verify_member(&path, &mut file, b"history")?;
+        file.sync_all()?;
+        fs::rename(&path, &original)?;
+        write()?;
+        assert!(verify_member(&path, &mut file, b"history").is_err());
+        verify_member(&original, &mut file, b"history")?;
+        drop(file);
+        fs::remove_file(path)?;
+        fs::remove_file(original)?;
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+
     #[test]
     fn invalid_or_unfinished_cycles_are_refused() {
         let valid = json!({"phase":"stopped","pending":null,"desired":[],"owners":{},

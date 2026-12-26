@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2578 under #2287 covers atomic history publication in SPEC-2578 R1-R2.
+
 Development #2579 under #2245 and #2283 covers browser evidence in SPEC-2579 B1-B2.
 
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.

@@ -282,8 +282,11 @@ fn run() -> Result<()> {
             )?;
         }
         "export-runtime" => {
-            ensure!(args.len() == 4, "expected generation required");
-            runtime_return::export(&root, &target, args[3].parse()?)?;
+            ensure!(
+                args.len() == 4 || (args.len() == 5 && pause == Some("HistoryStaged")),
+                "expected generation required"
+            );
+            runtime_return::export(&root, &target, args[3].parse()?, pause)?;
         }
         "export-meta" => {
             let previous = root.join("previous-reader");

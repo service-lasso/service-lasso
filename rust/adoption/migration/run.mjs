@@ -278,7 +278,27 @@ try{
       assert.match(run('export-runtime',1,[revision]),/foreign catalog/);
     }finally{await writeFile(declaration,manifest);}
     await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const stage=join(previous,'.state/runtime.history-pending');
+    const absent=()=>assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const refused=()=>run('export-runtime',1,[revision]);
+    await writeFile(stage,'{',{flag:'wx',mode:0o600});
+    refused();await absent();assert.equal(await readFile(stage,'utf8'),'{');await unlink(stage);
+    await killAt('export-runtime',revision,'HistoryStaged');
+    await absent();assert.deepEqual(run('inspect'),accepted);
+    const staged=await readFile(stage);
+    const changed=Buffer.from(staged);changed[0]^=1;
+    await writeFile(stage,changed);refused();await absent();assert.deepEqual(await readFile(stage),changed);
+    await writeFile(stage,staged);
+    await link(stage,stage+'.link');refused();await absent();await unlink(stage+'.link');
+    if(!windows){
+      await chmod(stage,0o644);refused();await absent();await chmod(stage,0o600);
+    }
+    await writeFile(output,'occupied',{flag:'wx',mode:0o600});
+    refused();assert.equal(await readFile(output,'utf8'),'occupied');
+    assert.deepEqual(await readFile(stage),staged);await unlink(output);
     assert.deepEqual(run('export-runtime',0,[revision]),accepted);
+    await assert.rejects(readFile(stage),e=>e.code==='ENOENT');
+    assert.deepEqual(await readFile(output),staged);
     const bytes=await readFile(output);
     const stored=await readStoredState(previous);
     assert.deepEqual(stored.runtime,{schemaVersion:'service-lasso.runtime-state.v1',running:false,
