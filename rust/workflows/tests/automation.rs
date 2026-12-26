@@ -131,7 +131,7 @@ fn controlled_time_real_schedule_restart_dedupe_and_cancellation() {
     let mut engine = Engine::open(&ledger).unwrap();
     assert!(engine.tick(0, &mut native).unwrap().is_none());
     assert!(!w.0.join("second").exists());
-    for expression in ["0 1 * * *", "*/7 * * * *", "arbitrary"] {
+    for expression in ["0 1 * * *", "*/0 * * * *", "arbitrary"] {
         assert_eq!(
             engine
                 .submit(

@@ -19,6 +19,11 @@ fn main() -> Result<()> {
             println!("{v}");
             Ok(())
         }
+        Some("prepare-editor") if args.len() == 5 => lasso_native::runtime::prepare_catalog(
+            Path::new(&args[2]),
+            Path::new(&args[3]),
+            Path::new(&args[4]),
+        ),
         Some("supervise") if args.len() == 5 => {
             lasso_native::driver::serve(lasso_native::runtime::Runtime::open(
                 Path::new(&args[2]),
@@ -27,7 +32,7 @@ fn main() -> Result<()> {
             )?)
         }
         _ => bail!(
-            "expected plan SERVICES or lock SERVICES or supervise WORKSPACE SERVICES CUSTODIAN"
+            "expected plan SERVICES, lock SERVICES, prepare-editor SOURCE NEW_CATALOG FRESH_WORKSPACE or supervise WORKSPACE SERVICES CUSTODIAN"
         ),
     }
 }

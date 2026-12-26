@@ -56,6 +56,22 @@ def check_cli(command, response):
                 and row["running"] == "yes", "demo not running")
 
 
+def live_uptime(frame, api, previous=None):
+    """Use the live Stack inspector's measured uptime, never the header clock."""
+    if not (re.search(r"RUST · CORE", frame)
+            and re.search(re.escape(api) + r" +▾ +Current +● +1 healthy\b", frame)
+            and re.search(r"Services · 1\b", frame)
+            and re.search(r"› +demo +● +healthy\b", frame)
+            and "Native Demo" in frame):
+        return None
+    match = re.search(r"│ +Uptime +(\d+)s +│", frame)
+    if match:
+        seconds = int(match[1])
+        if seconds > 0 and (previous is None or seconds > previous):
+            return seconds
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bin", type=Path, required=True)
@@ -125,10 +141,9 @@ def main():
             deadline = time.monotonic() + 15
             while time.monotonic() < deadline:
                 frame = tm("capture-pane", "-p", "-t", "proof")
-                stamp = re.search(r"Last success\s+(\d\d:\d\d:\d\d UTC)", frame)
-                if (stamp and stamp[1] != previous and "Current" in frame and
-                        "1 running" in frame and "Native Demo" in frame):
-                    return stamp[1]
+                seconds = live_uptime(frame, api, previous)
+                if seconds is not None:
+                    return seconds
                 time.sleep(0.2)
             raise AssertionError("TUI never refreshed with the live service")
 
