@@ -16,6 +16,7 @@ CASES = [
     "public-read-grants-no-mutation", "unavailable-provisioning GET",
     "unavailable-provisioning POST", "provider-header-spoof-grants-no-identity",
     "foreign-origin-public-read-denied",
+    "MCP HTTP discovery",
 ]
 EXPECTED = {
     "browser": [

@@ -27,7 +27,7 @@ impl Mode {
             _ => Self::Invalid,
         }
     }
-    pub(super) fn early(self, method: &Method) -> Option<Response> {
+    pub(super) fn unavailable(self) -> Option<Response> {
         let policy = |status: StatusCode, code: &str| {
             (
                 status,
@@ -37,11 +37,15 @@ impl Mode {
         };
         use axum::http::StatusCode;
         match self {
-            Self::Disabled => return Some(policy(StatusCode::NOT_FOUND, "mcp_disabled")),
-            Self::Invalid => {
-                return Some(policy(StatusCode::SERVICE_UNAVAILABLE, "invalid_mcp_mode"));
-            }
-            _ => (),
+            Self::Disabled => Some(policy(StatusCode::NOT_FOUND, "mcp_disabled")),
+            Self::Invalid => Some(policy(StatusCode::SERVICE_UNAVAILABLE, "invalid_mcp_mode")),
+            _ => None,
+        }
+    }
+    pub(super) fn early(self, method: &Method) -> Option<Response> {
+        use axum::http::StatusCode;
+        if let Some(reply) = self.unavailable() {
+            return Some(reply);
         }
         if !matches!(*method, Method::GET | Method::DELETE) {
             return None;
