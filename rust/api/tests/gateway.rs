@@ -486,6 +486,14 @@ fn durable_login_audit_and_volatile_sessions() {
     }
     let observer = login(OBSERVER, 200);
     assert_eq!(observer["auth"]["actor"]["actorId"], "local-observer-token");
+    assert_eq!(
+        observer["auth"]["contractVersion"],
+        "service-lasso.auth-status.v1"
+    );
+    assert_eq!(observer["auth"]["request"]["local"], true);
+    assert_eq!(observer["auth"]["policy"]["localOperatorConfigured"], false);
+    assert_eq!(observer["auth"]["policy"]["localTokenConfigured"], true);
+    assert!(observer["auth"]["actor"].get("permissions").is_none());
     let session = observer["session"]["token"].as_str().unwrap();
     send(&host, "/api/runtime/auth/logout", session, "", "{}", 200);
     send(&host, "/api/runtime/auth/logout", session, "", "{}", 401);

@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2580 under #2248 covers local login responses in SPEC-2580 A1-A2.
+
 Development #2578 under #2287 covers atomic history publication in SPEC-2578 R1-R2.
 
 Development #2579 under #2245 and #2283 covers browser evidence in SPEC-2579 B1-B2.

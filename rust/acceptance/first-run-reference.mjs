@@ -54,13 +54,57 @@ export async function publicSecurity(origin,identity,legacy=false) {
  assert.equal(rows[0].credentialsAcknowledged,!rows[0].firstRunPending);
  return rows[0];
 }
+export function loginProjection(value, identity) {
+  const {auth, session} = value;
+  assert.ok(Object.keys(value).length === 2 && session?.kind === "local-token" &&
+    Object.keys(session).length === 2 && typeof session.token === "string" &&
+    session.token.length >= 32 && session.token !== identity.password && session.token !== identity.token,
+    "expected independent session");
+  const text = JSON.stringify(auth);
+  assert.ok(![session.token, identity.token, identity.password].some(secret => text.includes(secret)),
+    "private material in sign-in policy");
+  assert.equal(auth.contractVersion, "service-lasso.auth-status.v1");
+  assert.deepEqual(auth.request, {clientAddress:"127.0.0.1",local:true});
+  assert.deepEqual(auth.actor, {authenticated:true, kind:"local-token", actorId:"local-admin-token"});
+  assert.equal(auth.mode, "local-token");
+  assert.deepEqual(auth.blockers, []);
+  assert.equal(auth.policy.localOperatorConfigured, true);
+  assert.equal(auth.policy.remoteAuthRequired, false);
+  assert.equal(auth.policy.firstRunPending, !auth.policy.credentialsAcknowledged);
+  return auth;
+}
+
+async function referenceLogin(origin, identity, method) {
+  const form = method === "token" ? {method,token:identity.token} :
+    {method,username:"local-operator",password:identity.password};
+  const post = body => fetch(origin + "/api/runtime/auth/local", {
+    method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body),
+    signal:AbortSignal.timeout(10000),
+  });
+  const denied = await post({...form,[method]:"invalid"});
+  assert.equal(denied.status, 401);
+  const error = await denied.json();
+  assert.ok(error.error === "local_auth_rejected" && !error.session);
+  const response = await post(form);
+  assert.equal(response.status, 200);
+  const value = await response.json();
+  const auth = loginProjection(value, identity);
+  const read = await fetch(origin + "/api/services", {
+    headers:{"x-service-lasso-admin-token":value.session.token},
+    signal:AbortSignal.timeout(10000),
+  });
+  assert.equal(read.status, 200);
+  await read.arrayBuffer();
+  return auth;
+}
+
 export async function referenceJourney(root,services) {
   const work=join(root,"reference");
   await mkdir(work,{mode:0o700});
   const password=randomBytes(32).toString("hex"), token=randomBytes(32).toString("hex");
   await writeLocalOperatorAuthState(work,{token,password,credentialsAcknowledged:false});
   let projection;
-  const security=[];
+  const security=[],logins=[];
   for (const reopened of [false,true]) {
     const owner=fixture(process.execPath,[fileURLToPath(new URL("./http-reference.mjs",import.meta.url)),work,services],
       {PATH:"",HOME:work,SERVICE_LASSO_WORKSPACE_ROOT:work});
@@ -82,12 +126,14 @@ export async function referenceJourney(root,services) {
           projection=publicReveal(value);
           assert.ok(value.firstRun.token===token && value.firstRun.password===password);
         }
+        logins.push(await referenceLogin(origin,{password,token},"password"));
         acknowledged(await read(true,200));
       }
       security.push(await publicSecurity(origin,{password,token},true));
+      logins.push(await referenceLogin(origin,{password,token},reopened?"password":"token"));
       denied(await read(false,404),{token,password});
       denied(await read(true,404),{token,password});
     } finally {assert.equal(await owner.close(),true,"reference shutdown unconfirmed");}
   }
-  return {projection,security};
+  return {projection,security,logins};
 }

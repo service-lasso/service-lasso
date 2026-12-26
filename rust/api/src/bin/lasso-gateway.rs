@@ -225,11 +225,32 @@ pub fn live_catalog(id: &str) -> Result<CatalogData> {
     };
     Ok((entries, package))
 }
+struct LoginProfile {
+    acknowledged: Option<bool>,
+}
+impl LoginProfile {
+    fn auth(&self, role: Role) -> V {
+        let mut auth = lasso_api::discovery::security(role)["auth"].take();
+        // The sign-in contract exposes an identity, not a grant list.
+        auth["actor"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|key, _| matches!(key.as_str(), "actorId" | "kind" | "authenticated"));
+        // This is the request-specific loopback decision. No remote login admission.
+        auth["policy"]["remoteAuthRequired"] = json!(false);
+        if let Some(ack) = self.acknowledged {
+            auth["policy"]["localOperatorConfigured"] = json!(true);
+            auth["policy"]["firstRunPending"] = json!(!ack);
+            auth["policy"]["credentialsAcknowledged"] = json!(ack);
+        }
+        auth
+    }
+}
 enum Work {
     Request(Box<Call>),
     Login {
         accepted: bool,
-        reply: oneshot::Sender<bool>,
+        reply: oneshot::Sender<Option<LoginProfile>>,
     },
 }
 struct Call {
@@ -503,17 +524,21 @@ async fn handler(
                 reply,
             })
             .is_err()
-            || rx.await != Ok(true)
         {
             return error(503, "login_audit_unavailable");
         }
+        let Ok(Some(profile)) = rx.await else {
+            return error(503, "login_audit_unavailable");
+        };
         let Some(role) = role else {
             return error(401, "local_auth_rejected");
         };
         let Some(token) = app.sessions.issue(role) else {
             return error(503, "session_limit");
         };
-        let mut response = Json(json!({"auth":{"actor":{"authenticated":true,"kind":"local-token","actorId":if role == Role::Admin {"local-admin-token"} else {"local-observer-token"}},"mode":"local-token","blockers":[]},"session":{"kind":"local-token","token":token}})).into_response();
+        let mut response =
+            Json(json!({"auth":profile.auth(role),"session":{"kind":"local-token","token":token}}))
+                .into_response();
         response
             .headers_mut()
             .insert("cache-control", "no-store".parse().unwrap());
@@ -1582,13 +1607,13 @@ fn actor(
             match rx.recv_timeout(Duration::from_millis(40)) {
                 Ok(Work::Request(call)) => *call,
                 Ok(Work::Login { accepted, reply }) => {
-                    let permitted = !fenced;
+                    let profile = (!fenced).then_some(LoginProfile { acknowledged: None });
                     #[cfg(target_os = "linux")]
-                    let permitted = permitted
-                        && managed
-                            .as_mut()
-                            .is_none_or(|host| host.validate_login(&rt).is_ok());
-                    let written = permitted && rt.record_login(accepted).is_ok();
+                    let profile = profile.and_then(|plain| match managed.as_mut() {
+                        Some(host) => host.login_profile(&rt).ok(),
+                        None => Some(plain),
+                    });
+                    let written = profile.filter(|_| rt.record_login(accepted).is_ok());
                     let _ = reply.send(written);
                     continue;
                 }
