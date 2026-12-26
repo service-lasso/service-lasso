@@ -1,4 +1,5 @@
 // Real Admin HTTP confirmation and process-backed managed update; generated roots only.
+import {probeUpdates} from './offline-update.mjs';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
@@ -132,6 +133,8 @@ with subprocess.Popen([${JSON.stringify(join(bin,'lasso-api'))},*sys.argv[1:]],s
   await post('update/managed/execute',execute,409,rotated);
   assert.equal((await request('/api/services/pinned/updates',undefined,200,rotated)).update.state,'installed');
   await post('stop',{confirm:true},200,rotated);
+  assert.equal(await owner.close(),true);owner=null;
+  await probeUpdates(bin,work);
   passed=true;
 }finally{
   if(owner)assert.equal(await owner.close(),true,'managed listener shutdown');

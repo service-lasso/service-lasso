@@ -46,8 +46,19 @@ fn hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 pub(super) fn load(ws: &Workspace) -> Result<BTreeMap<String, Record>> {
-    let rows: BTreeMap<String, Record> = ws
-        .read(KEY)?
+    decode(ws.read(KEY)?)
+}
+pub(super) fn inspect(document: Option<V>) -> Result<()> {
+    let rows = decode(document)?;
+    ensure!(
+        rows.values()
+            .all(|r| r.phase.terminal() && r.phase != Phase::Uncertain),
+        "unsettled managed update"
+    );
+    Ok(())
+}
+fn decode(document: Option<V>) -> Result<BTreeMap<String, Record>> {
+    let rows: BTreeMap<String, Record> = document
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
