@@ -323,6 +323,28 @@ pub(super) fn shutdown_progress(
     bound_stopped(workspace, services, record)
 }
 
+/// A successor cannot launch until exact retirement has released its State lease.
+pub(super) fn retirement_progress(
+    workspace: &Path,
+    services: &Path,
+    record: &NativeInstance,
+) -> Result<bool> {
+    if let Some(observed) = capture_shutdown_locator(workspace)? {
+        require(observed == *record)?;
+    }
+    match lasso_native::runtime::native_bound_retired(workspace, services, record) {
+        Ok(retired) => Ok(retired),
+        Err(error)
+            if error
+                .downcast_ref::<lasso_state::Error>()
+                .is_some_and(|e| matches!(e, lasso_state::Error::Busy)) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// An observation never substitutes for acquiring the captured workspace lease.
 /// Only typed contention is pending; unsafe/corrupt/foreign state remains fatal.
 pub(super) fn bound_stopped(

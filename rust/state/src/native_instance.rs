@@ -160,6 +160,15 @@ pub fn native_lease_available(path: &Path) -> Result<bool> {
     Ok(available)
 }
 impl Workspace {
+    /// Read-only retirement fact under this lease; never selection authority alone.
+    pub fn native_instance_retired(&self) -> Result<bool> {
+        self.verify()?;
+        let sl = io::child(&self.root, ".service-lasso", false)?;
+        let retired =
+            io::read_private(&sl, NAME)?.is_none() && io::read_private(&sl, PENDING)?.is_none();
+        self.verify()?;
+        Ok(retired)
+    }
     pub fn native_workspace_id(&self) -> Result<String> {
         self.verify()?;
         root_identity(&self.root)
@@ -228,6 +237,24 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn retired_locator_fact_requires_both_fixed_names_absent() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("workspace");
+        let workspace = crate::create_private_workspace(&path).unwrap();
+        let sl = io::child(&workspace.root, ".service-lasso", false).unwrap();
+        assert!(workspace.native_instance_retired().unwrap());
+        for name in [NAME, PENDING] {
+            io::write_new(&sl, name, b"retained evidence").unwrap();
+            assert!(!workspace.native_instance_retired().unwrap());
+            assert_eq!(
+                io::read_private(&sl, name).unwrap().unwrap(),
+                b"retained evidence"
+            );
+            io::remove(&sl, name).unwrap();
+            assert!(workspace.native_instance_retired().unwrap());
+        }
+    }
     #[test]
     fn catalog_identity_is_physical_and_does_not_open_workspace() {
         let root = tempfile::tempdir().unwrap();

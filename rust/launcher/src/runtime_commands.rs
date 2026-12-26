@@ -281,15 +281,16 @@ fn result(
         .and_then(|(_, s)| s.parse::<u16>().ok());
     json!({"schema":"service-lasso.workspace-lifecycle.v1","action":"stop","outcome":outcome,"ok":ok,"status":if ok{"completed"}else{"blocked"},"workspaceRoot":options.workspace,"servicesRoot":options.services,"ownership":if ok{"not_running"}else{"unknown_owner"},"stopMode":if outcome=="stopped"{"online"}else{"none"},"apiReachable":false,"instanceId":id,"generationId":id,"ownerPid":null,"apiUrl":api,"apiPort":port,"stoppedServices":stopped,"startedServices":[],"endpoints":record.map(|r|vec![json!({"name":"api","url":r.api})]).unwrap_or_default(),"health":if ok{"stopped"}else{"unknown"},"blockers":if ok{vec![]}else{vec!["native_shutdown_unconfirmed"]},"logPaths":[],"requestedServiceIds":[],"serviceOrder":[],"services":[]})
 }
-fn stop(options: &Options) -> Result<Value> {
+struct StopReceipt {
+    output: Value,
+    binding: Option<NativeInstance>,
+}
+fn stop(options: &Options) -> Result<StopReceipt> {
     match probe(options, true)? {
-        Selection::Stopped(record) => Ok(result(
-            options,
-            "already_stopped",
-            record.as_ref(),
-            vec![],
-            true,
-        )),
+        Selection::Stopped(record) => Ok(StopReceipt {
+            output: result(options, "already_stopped", record.as_ref(), vec![], true),
+            binding: record,
+        }),
         Selection::Active {
             record,
             mut channel,
@@ -323,7 +324,10 @@ fn stop(options: &Options) -> Result<Value> {
                     if std::net::TcpStream::connect_timeout(&address, Duration::from_millis(200))
                         .is_err()
                     {
-                        return Ok(result(options, "stopped", Some(&record), stopped, true));
+                        return Ok(StopReceipt {
+                            output: result(options, "stopped", Some(&record), stopped, true),
+                            binding: Some(record),
+                        });
                     }
                 }
                 std::thread::sleep(Duration::from_millis(50));
@@ -332,6 +336,30 @@ fn stop(options: &Options) -> Result<Value> {
         }
     }
 }
+fn prior_cleanup_complete(options: &Options, binding: Option<&NativeInstance>) -> Result<bool> {
+    if let Some(record) = binding {
+        if !crate::native_socket::retirement_progress(
+            &options.workspace,
+            &options.services,
+            record,
+        )? {
+            return Ok(false);
+        }
+    } else if !options.workspace.exists() {
+        return Ok(true);
+    } else if lasso_state::read_native_instance(&options.workspace)?.is_some() {
+        return Ok(false);
+    }
+    for name in ["workspace-command.lock", "workspace-command.lock.recovery"] {
+        match std::fs::symlink_metadata(options.workspace.join(".service-lasso").join(name)) {
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Ok(true)
+}
+
 fn print_lifecycle(options: &Options, value: &Value) -> Result<()> {
     if options.json {
         println!("{}", serde_json::to_string_pretty(&value)?)
@@ -384,6 +412,12 @@ fn live_result(
     value["health"] = json!("healthy");
     Ok(value)
 }
+fn existing_owner_services(action: &str, read: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    if action != "start" {
+        return Err("restart observed an intervening native owner".into());
+    }
+    read()
+}
 fn start_once(
     options: &Options,
     action: &str,
@@ -400,7 +434,10 @@ fn start_once(
             view,
             mut channel,
         } => {
-            let rows = launch_at("active-services", channel.get("/api/services"))?;
+            let rows = launch_at(
+                "active-services",
+                existing_owner_services(action, || channel.get("/api/services")),
+            )?;
             let mut value = live_result(
                 options,
                 action,
@@ -563,7 +600,7 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
         let (resolved, components) = prepared.unwrap();
         return start(&options, mode, vec![], resolved, components, "none");
     } else if mode == "restart" {
-        let value = match stop(&options) {
+        let receipt = match stop(&options) {
             Ok(value) => value,
             Err(_) => {
                 return blocked(
@@ -575,6 +612,7 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
                 );
             }
         };
+        let value = receipt.output;
         let stop_mode = value["stopMode"]
             .as_str()
             .ok_or("invalid stop mode")?
@@ -590,13 +628,20 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
             })
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let until = Instant::now() + Duration::from_secs(3);
-        while options.workspace.exists()
-            && (lasso_state::read_native_instance(&options.workspace)?.is_some()
-                || options
-                    .workspace
-                    .join(".service-lasso/workspace-command.lock")
-                    .exists())
-        {
+        loop {
+            match prior_cleanup_complete(&options, receipt.binding.as_ref()) {
+                Ok(true) => break,
+                Ok(false) => (),
+                Err(_) => {
+                    return blocked(
+                        &options,
+                        mode,
+                        stopped,
+                        "runtime:previous_owner_cleanup_unconfirmed",
+                        &stop_mode,
+                    );
+                }
+            }
             if Instant::now() >= until {
                 return blocked(
                     &options,
@@ -611,7 +656,7 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
         let (resolved, components) = prepared.unwrap();
         return start(&options, mode, stopped, resolved, components, &stop_mode);
     } else {
-        stop(&options)
+        stop(&options).map(|receipt| receipt.output)
     };
     let (value, status) = match operation {
         Ok(value) => (value, ExitCode::SUCCESS),
@@ -696,6 +741,86 @@ mod tests {
         assert!(!retry_start(error.as_ref(), true, now, deadline));
         assert!(!retry_start(error.as_ref(), false, deadline, deadline));
         assert_eq!(std::fs::read(name).unwrap(), b"foreign command evidence");
+    }
+    #[test]
+    fn retired_names_do_not_complete_cleanup_until_captured_lease_is_released() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let mut runtime = lasso_native::runtime::Runtime::open(
+            &workspace,
+            &services,
+            &std::env::current_exe().unwrap(),
+        )
+        .unwrap();
+        let record = runtime
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        let options = Options {
+            workspace: workspace.clone(),
+            services,
+            json: true,
+            generation: None,
+            launch: vec![],
+        };
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let retiring =
+            lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        retiring.retire_native_instance(&record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !workspace
+                .join(".service-lasso/workspace-command.lock")
+                .exists()
+        );
+        // The previous names-only condition passes here, but its lease is still held.
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let mut successor = record.clone();
+        successor.instance_id = format!("native-owner-{}", "c".repeat(32));
+        retiring.publish_native_instance(&successor).unwrap();
+        assert!(prior_cleanup_complete(&options, Some(&record)).is_err());
+        retiring.retire_native_instance(&successor).unwrap();
+        drop(retiring);
+        assert!(prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let recovery = workspace.join(".service-lasso/workspace-command.lock.recovery");
+        std::fs::write(&recovery, b"foreign evidence").unwrap();
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        assert_eq!(std::fs::read(&recovery).unwrap(), b"foreign evidence");
+        std::fs::remove_file(&recovery).unwrap();
+        std::fs::rename(&workspace, root.path().join("original")).unwrap();
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        assert!(prior_cleanup_complete(&options, Some(&record)).is_err());
+    }
+    #[test]
+    fn restart_rejects_intervening_owner_before_reading_its_services() {
+        for action in ["restart", "unknown"] {
+            let reads = std::cell::Cell::new(0);
+            let result = existing_owner_services(action, || {
+                reads.set(reads.get() + 1);
+                Ok(json!({"services":[]}))
+            });
+            assert!(result.is_err());
+            assert_eq!(reads.get(), 0);
+        }
+        let reads = std::cell::Cell::new(0);
+        let result = existing_owner_services("start", || {
+            reads.set(reads.get() + 1);
+            Ok(json!({"services":[]}))
+        })
+        .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert_eq!(result, json!({"services":[]}));
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {

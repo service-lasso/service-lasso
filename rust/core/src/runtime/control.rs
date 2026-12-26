@@ -64,6 +64,22 @@ pub fn native_bound_stopped(
     let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
     bound_stopped_locked(&workspace, path, services, expected)
 }
+/// Confirm prior retirement under the exact captured workspace lease.
+/// Locator absence before acquiring this lease is not completion authority.
+pub fn native_bound_retired(
+    path: &Path,
+    services: &Path,
+    expected: &NativeInstance,
+) -> Result<bool> {
+    expected.validate()?;
+    ensure!(
+        lasso_state::native_catalog_id(services)? == expected.services_id,
+        "native catalog mismatch"
+    );
+    let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
+    Ok(bound_stopped_locked(&workspace, path, services, expected)?
+        && workspace.native_instance_retired()?)
+}
 fn bound_stopped_locked(
     workspace: &Workspace,
     path: &Path,
@@ -330,6 +346,44 @@ mod tests {
         drop(owner);
         let mut previous = Runtime::open(&workspace, &services, &custodian).unwrap();
         previous.shutdown().unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn valid_pending_publication_is_not_completed_bound_retirement() {
+        use std::{io::Write, os::unix::fs::OpenOptionsExt};
+        let (_root, workspace, services, custodian) = fixture();
+        let mut runtime = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = runtime
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        let held = Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        held.retire_native_instance(&record).unwrap();
+        let pending = workspace.join(".service-lasso/native-instance.pending.json");
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&pending)
+            .unwrap();
+        file.write_all(&serde_json::to_vec(&record).unwrap())
+            .unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        drop(held);
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert!(native_bound_stopped(&workspace, &services, &record).unwrap());
+        assert!(!native_bound_retired(&workspace, &services, &record).unwrap());
+        std::fs::remove_file(pending).unwrap();
+        assert!(native_bound_retired(&workspace, &services, &record).unwrap());
     }
     #[test]
     fn direct_owner_retirement_requires_exact_successful_stopped_checkpoint() {
