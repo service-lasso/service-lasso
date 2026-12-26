@@ -82,3 +82,7 @@ at GET /api/native/command-runs/{runId} and POST on its /cancel suffix.
 Require the same owner and a confirmed cancellation. No pending result may
 be represented as successful legacy command completion. The dispatch path
 must not copy input bodies or action environment into policy worker frames.
+
+The fixed selector by-key on both status and cancellation resolves the
+authenticated caller's original Idempotency-Key header so a disconnected
+caller can recover the run ID. Without that header this selector is refused.
