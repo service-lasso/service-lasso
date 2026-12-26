@@ -30,6 +30,7 @@ for(const number of ['-0','0.416231774003369099','0.9999999999999999','1.0000000
  const text=JSON.stringify(dense).replace('"v":100000000000000000000','"v":'+number);
  cases.push({name:'raw parameter '+number,input:JSON.parse(text),raw:text});
 }
+for(const pattern of [String.raw`(?<𝒜>a)\k<𝒜>`,String.raw`\k<𝒜>(?<𝒜>a)`,String.raw`(?<\u{1d49c}>a)\k<𝒜>`,String.raw`(?<𝒜>a)|(?<\u{1d49c}>b)`,String.raw`[😀-😁]`])add('Unicode capture integration '+pattern,{outputvarregex:{VALUE:pattern}});
 const catalogInputs=[];
 for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:true})) {
  if(!entry.isDirectory()||entry.name==='.service-lasso-removed')continue;
@@ -47,7 +48,6 @@ for(const {name,input,raw} of cases) {
  else{assert.equal(result.status,0,name+': '+result.stderr);assert.equal(result.stdout,JSON.stringify(expected)+'\n',name);accepted++;}
 }
 const nativeEnvelope=[
- ['literal astral named identifier',{outputvarregex:{VALUE:'(?<𝒜>x)'}}],
  ['pattern byte quota',{outputvarregex:{VALUE:'a'.repeat(4097)}}],
  ['group quota',{outputvarregex:{VALUE:'(a)'.repeat(129)}}],
  ['nesting quota',{outputvarregex:{VALUE:'('.repeat(65)+'a'+')'.repeat(65)}}],

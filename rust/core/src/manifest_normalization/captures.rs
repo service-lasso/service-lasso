@@ -40,7 +40,9 @@ pub fn captures(v: &Value) -> Result<CaptureMetadata> {
                     "capture syntax outside native envelope"
                 );
                 regress::Regex::from_unicode(
-                    pattern.encode_utf16().map(u32::from),
+                    capture_syntax::parser_units(pattern)
+                        .context("capture syntax unavailable")?
+                        .into_iter(),
                     regress::Flags {
                         no_opt: true,
                         ..Default::default()
