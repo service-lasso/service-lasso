@@ -96,6 +96,29 @@ pub struct Attachment {
     owner: Weak<SourceBinding>,
 }
 #[cfg(target_os = "linux")]
+pub struct TerminalInputAttempted;
+#[cfg(target_os = "linux")]
+impl std::fmt::Display for TerminalInputAttempted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("terminal input outcome unavailable")
+    }
+}
+#[cfg(target_os = "linux")]
+impl std::fmt::Debug for TerminalInputAttempted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+#[cfg(target_os = "linux")]
+impl std::error::Error for TerminalInputAttempted {}
+#[cfg(target_os = "linux")]
+pub enum TerminalAuditRequest {
+    Attach,
+    Enable,
+    Input(usize),
+    Resize(u16, u16),
+}
+#[cfg(target_os = "linux")]
 impl Runtime {
     pub fn attach_terminal(&self, id: &str) -> Result<Attachment> {
         ensure!(!self.blocked, "owner unavailable");
@@ -143,18 +166,110 @@ impl Runtime {
         );
         Ok(owner.verify()?)
     }
+    /// Readiness for new control effects, without creating a grant or receipt.
+    pub fn terminal_control_ready(&self, handle: &Attachment) -> Result<()> {
+        self.verify_terminal_source(handle)?;
+        self.validate_current()?;
+        self.audit_ready()?;
+        ensure!(
+            !self.restart_doctor_busy()
+                && !self.doctor_custody_occupied()?
+                && self.setup_task.is_none()
+                && !self.command_occupies_service(&handle.service),
+            "terminal control custody occupied"
+        );
+        self.verify_terminal_source(handle)?;
+        self.broker_effect_allowed()?;
+        Ok(())
+    }
+    /// Closed authorization facts only. This is not an input-outcome receipt.
+    pub fn record_terminal_request(
+        &mut self,
+        handle: &Attachment,
+        request: &str,
+        event: TerminalAuditRequest,
+    ) -> Result<()> {
+        self.record_terminal_request_checked(handle, request, event, &|| true)
+    }
+    pub fn record_terminal_request_checked(
+        &mut self,
+        handle: &Attachment,
+        request: &str,
+        event: TerminalAuditRequest,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        self.verify_terminal_source(handle)?;
+        self.audit_ready()?;
+        ensure!(
+            request.len() == 32
+                && request
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "invalid terminal audit identity"
+        );
+        let (action, metadata) = match event {
+            TerminalAuditRequest::Attach => ("service.terminal.v2.attach_requested", None),
+            TerminalAuditRequest::Enable => ("service.terminal.v2.input_enable_requested", None),
+            TerminalAuditRequest::Input(length) => {
+                ensure!(
+                    (1..=48_000).contains(&length),
+                    "invalid terminal audit count"
+                );
+                (
+                    "service.terminal.v2.input_requested",
+                    Some(json!({"byteLength":length})),
+                )
+            }
+            TerminalAuditRequest::Resize(rows, cols) => {
+                lasso_process::terminal::dimensions(rows, cols)?;
+                (
+                    "service.terminal.v2.resize_requested",
+                    Some(json!({"rows":rows,"cols":cols})),
+                )
+            }
+        };
+        self.verify_terminal_source(handle)?;
+        self.broker_effect_allowed()?;
+        ensure!(authorize(), "terminal authority expired");
+        self.record_observation(&handle.service, action, request, true, metadata)
+    }
     pub fn read_terminal_v2(&mut self, handle: &Attachment) -> Result<Screen> {
         self.verify_terminal_source(handle)?;
         self.read_terminal(handle)
     }
     pub fn resize_terminal_v2(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {
-        self.verify_terminal_source(handle)?;
+        self.resize_terminal_v2_checked(handle, rows, cols, &|| true)
+    }
+    pub fn resize_terminal_v2_checked(
+        &mut self,
+        handle: &Attachment,
+        rows: u16,
+        cols: u16,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        self.terminal_control_ready(handle)?;
+        ensure!(authorize(), "terminal authority expired");
         self.resize_terminal(handle, rows, cols)
     }
     /// Explicit operator-v2 bounded input only; legacy input retains its bound.
     pub fn input_terminal_v2(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {
-        self.verify_terminal_source(handle)?;
-        Ok(self.terminal_owner(handle)?.input_v2(bytes)?)
+        self.input_terminal_v2_checked(handle, bytes, &|| true)
+    }
+    pub fn input_terminal_v2_checked(
+        &mut self,
+        handle: &Attachment,
+        bytes: &[u8],
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        ensure!(
+            (1..=48_000).contains(&bytes.len()),
+            "invalid terminal v2 input length"
+        );
+        self.terminal_control_ready(handle)?;
+        ensure!(authorize(), "terminal authority expired");
+        self.terminal_owner(handle)?
+            .input_v2(bytes)
+            .context(TerminalInputAttempted)
     }
     pub fn resize_terminal(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {
         Ok(self.terminal_owner(handle)?.resize(rows, cols)?)

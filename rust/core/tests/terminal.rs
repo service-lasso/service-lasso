@@ -198,3 +198,121 @@ fn v2_terminal_cannot_inherit_same_bytes_replaced_service_root() -> anyhow::Resu
     rt.shutdown()?;
     Ok(())
 }
+
+#[test]
+fn terminal_request_audit_contains_counts_and_no_input_or_command_receipt() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::TerminalAuditRequest;
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let payload = b"private-v2-audit-canary\n";
+    rt.record_terminal_request(
+        &handle,
+        &"a".repeat(32),
+        TerminalAuditRequest::Input(payload.len()),
+    )?;
+    assert_eq!(
+        rt.audit().back().unwrap()["metadata"],
+        json!({"byteLength":payload.len()})
+    );
+    rt.input_terminal_v2(&handle, payload)?;
+    screen(&mut rt, &handle, "private-v2-audit-canary")?;
+    let revision = rt.revision();
+    assert!(
+        rt.record_terminal_request(&handle, "not-a-request-id", TerminalAuditRequest::Attach)
+            .is_err()
+    );
+    assert_eq!(rt.revision(), revision);
+    let state = fs::read_to_string(
+        dir.path()
+            .join("workspace/.service-lasso/native-state/state.json"),
+    )?;
+    assert!(
+        !state.contains("private-v2-audit-canary")
+            && !state.contains("dataBase64")
+            && !state.contains("controllerToken")
+    );
+    let data: Value = serde_json::from_str(&state)?;
+    assert!(
+        data["documents"]["lifecycle-v1"]["receipts"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    rt.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn v2_incomplete_input_is_typed_uncertain_but_preflight_denial_is_not() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::TerminalInputAttempted;
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let invalid = rt.input_terminal_v2(&handle, &[0; 48_001]).unwrap_err();
+    assert!(!invalid.is::<TerminalInputAttempted>());
+    rt.input_terminal(&handle, b"pause\n")?;
+    screen(&mut rt, &handle, "paused")?;
+    let failed = rt
+        .input_terminal_v2(&handle, &vec![b'x'; 48_000])
+        .unwrap_err();
+    assert!(failed.is::<TerminalInputAttempted>());
+    rt.verify_terminal_source(&handle)?;
+    assert!(rt.read_terminal(&handle)?.running);
+    rt.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn terminal_late_authority_refusal_precedes_audit_input_and_resize() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::{TerminalAuditRequest, TerminalInputAttempted};
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let revision = rt.revision();
+    assert!(
+        rt.record_terminal_request_checked(
+            &handle,
+            &"b".repeat(32),
+            TerminalAuditRequest::Attach,
+            &|| false
+        )
+        .is_err()
+    );
+    assert_eq!(rt.revision(), revision);
+    let denied = rt
+        .input_terminal_v2_checked(&handle, b"never-forward-this\n", &|| false)
+        .unwrap_err();
+    assert!(!denied.is::<TerminalInputAttempted>());
+    assert!(
+        rt.resize_terminal_v2_checked(&handle, 44, 120, &|| false)
+            .is_err()
+    );
+    let captured = rt.read_terminal(&handle)?;
+    assert!(!String::from_utf8_lossy(&captured.bytes).contains("never-forward-this"));
+    rt.input_terminal(&handle, b"size\n")?;
+    let end = Instant::now() + Duration::from_secs(4);
+    let mut observed = Vec::new();
+    loop {
+        let next = rt.read_terminal(&handle)?;
+        observed.extend(next.bytes);
+        if String::from_utf8_lossy(&observed).contains("accepted=size") {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "positive input acknowledgement missing"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!String::from_utf8_lossy(&observed).contains("never-forward-this"));
+    assert!(String::from_utf8_lossy(&observed).contains("size=30x100"));
+    rt.shutdown()?;
+    Ok(())
+}

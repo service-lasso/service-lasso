@@ -97,3 +97,13 @@ cannot inherit a running child. Existing legacy input/read methods retain their
 bounds. Actual source replacement denies v2 access while the original child stays
 owned and stoppable; source descriptor unit cases also reject edits and symlinks.
 This is a native prerequisite only; HTTP/private frame/controller proof remains open.
+
+Native v2 control readiness checks source, current declarations, audit capacity and
+occupied effects before the final Broker fence. Checked audit/input/resize calls
+accept a late authority callback immediately before their effect. Authorization
+refusal never becomes an attempted-input claim. Input failures after transport
+admission carry an opaque typed uncertainty marker; the HTTP owner must revoke
+control and quarantine uncertain input until a fresh native launch, without
+resend or implicit restart. Request audit stores closed byte counts/geometry only,
+not a durable terminal command or outcome receipt. Real Core terminal7 cases pass
+with the catalog case still ignored in this scoped prerequisite run.
