@@ -1923,3 +1923,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
 Development #2450 / SPEC-2450 S1–S4 adds native operator security and MCP metadata producers from admitted identity policy and enabled descriptors, using the shared actor-bound page owner after #2449. Preserve unsupported states, closed redaction and actual client proof; do not infer readiness or expand authentication.
+### #2449 · Operator updates
+Expose verified native update grants and confirmed operations to operator v2 clients under SPEC-2449 P1–P3 with native workspace ownership and explicit failures.

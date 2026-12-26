@@ -2187,3 +2187,4 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 - #2450 in_progress — SPEC-2450 S1–S4 / SPEC-2202 R5/R7: operator security/MCP metadata; isolated producer ownership, coordinate frozen pages/facade after #2449 with #2451, require real HTTP/Rust/Go proof before closure.
+#2449 · SPEC-2449 P1–P3 · Expose verified native update grants and confirmed operations to operator v2 clients
