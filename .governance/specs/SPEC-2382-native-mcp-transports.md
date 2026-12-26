@@ -18,3 +18,8 @@ Active under #2249, #2379 and SPEC-2202 R5–R7.
    cancellation, worker replacement, redaction and shutdown. Require both
    transport proofs for full qualification. Preserve remaining gaps explicitly.
    No live user data, production switch, promotion or release.
+
+For stdio, require observed successful calls to all 29 descriptors. Confirm
+guarded mutations, wait for asynchronous terminal results, verify setup output
+and update state, and require the exact observed name set. Discovery, preview,
+replay and failed execution alone cannot establish a successful mutation.

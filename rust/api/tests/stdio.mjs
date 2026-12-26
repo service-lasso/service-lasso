@@ -1,5 +1,5 @@
 // External SDK driver. The native gateway, policy and service have no product runtime on PATH.
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { Client, evidence } from "./evidence.mjs";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert/strict";
 import {
@@ -11,7 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as wait } from "node:timers/promises";
@@ -229,7 +229,23 @@ await session(enabled, async (client, pid) => {
     assert.ok((await children()).some((p) => p !== before[0]));
     await client.ping();
   }
-  for (const name of ["start_service", "stop_service", "install_service"]) {
+  for (const descriptor of contract.tools) {
+    const name = descriptor.name.slice("service_lasso_".length);
+    if (["operation_status", "list_operations", "logs_summary"].includes(name))
+      continue;
+    const args = descriptor.inputSchema.required?.includes("serviceId")
+      ? { serviceId: "demo" }
+      : {};
+    const reply = await tool(client, name, args);
+    assert.ok(!reply.isError, name);
+    assert.ok(reply.structuredContent?.contractVersion, name);
+  }
+  for (const name of [
+    "start_service",
+    "restart_service",
+    "stop_service",
+    "install_service",
+  ]) {
     const serviceId = name === "install_service" ? "pinned" : "demo";
     const preview = (await tool(client, name, { serviceId })).structuredContent;
     assert.equal(preview.status, "preflight");
@@ -242,12 +258,17 @@ await session(enabled, async (client, pid) => {
     };
     const change = (await tool(client, name, args)).structuredContent;
     assert.equal(change.status, "succeeded");
+    if (name === "start_service") {
+      const logs = await tool(client, "logs_summary", { serviceId });
+      assert.ok(!logs.isError, "running log summary");
+      assert.ok(logs.structuredContent?.contractVersion);
+    }
     if (name === "install_service")
       assert.equal(change.result.resultingState[0].installed, true);
     else
       assert.equal(
         change.result.resultingState[0].running,
-        name === "start_service",
+        name !== "stop_service",
       );
     assert.equal(
       (await tool(client, name, args)).structuredContent.idempotency.replayed,
@@ -272,7 +293,7 @@ await session(enabled, async (client, pid) => {
   );
   assert.equal(
     (await tool(client, "list_operations")).structuredContent.pagination.total,
-    4,
+    5,
   );
 });
 await session(
@@ -309,6 +330,132 @@ for (const change of [
     );
   });
 }
+async function confirmed(client, name, fields = {}) {
+  const preview = (await tool(client, name, fields)).structuredContent;
+  assert.equal(preview?.status, "preflight", name);
+  const args = {
+    ...fields,
+    execute: true,
+    confirmationId: preview.confirmation.id,
+    confirmationPhrase: preview.confirmation.confirmationPhrase,
+    idempotencyKey: key(),
+  };
+  if (name === "download_update") return terminal(client, name, args);
+  const data = (await tool(client, name, args)).structuredContent;
+  assert.ok(data, name);
+  return data;
+}
+async function terminal(client, name, args) {
+  const accepted = (await tool(client, name, args)).structuredContent;
+  assert.equal(accepted.operation.status, "queued");
+  for (let i = 0; i < 100; i++) {
+    await wait(100);
+    const { operation } = (
+      await tool(client, "operation_status", {
+        operationId: accepted.operation.operationId,
+      })
+    ).structuredContent;
+    if (operation.status === "queued") continue;
+    assert.equal(operation.status, "succeeded");
+    assert.equal(operation.cancellationSupported, false);
+    assert.deepEqual(
+      (await tool(client, name, args)).structuredContent.operation,
+      operation,
+    );
+    return;
+  }
+  assert.fail("No terminal update result");
+}
+await session(enabled, async (client) => {
+  const pinned = { serviceId: "pinned" };
+  await terminal(client, "check_updates", {
+    ...pinned,
+    execute: true,
+    idempotencyKey: key(),
+  });
+  await confirmed(client, "download_update", pinned);
+  assert.equal(
+    (await confirmed(client, "install_update", pinned)).status,
+    "succeeded",
+  );
+  assert.equal(
+    (await tool(client, "update_status", pinned)).structuredContent.services[0]
+      .state,
+    "installed",
+  );
+  for (const [name, fields] of [
+    ["configure_service", { serviceId: "demo" }],
+    ["set_autostart", { autostart: true }],
+    ["start_all"],
+    ["reload_runtime"],
+    ["stop_all"],
+    ["set_autostart", { autostart: false }],
+  ]) {
+    const change = await confirmed(client, name, fields);
+    assert.equal(change.status, "succeeded", name);
+    if (["start_all", "stop_all"].includes(name))
+      assert.equal(
+        change.result.resultingState[0].running,
+        name === "start_all",
+      );
+  }
+});
+const executable = join(bin, "lasso-process-fixture");
+await mkdir(join(catalog, "setup"));
+await writeFile(
+  join(catalog, "setup", "service.json"),
+  JSON.stringify({
+    id: "setup",
+    name: "Setup",
+    executable,
+    args: ["sleep"],
+    setup: {
+      nativeSubcommandsSha256: createHash("sha256")
+        .update(await readFile(executable))
+        .digest("hex"),
+      steps: {
+        prepare: {
+          executable,
+          args: ["task-first"],
+          outputs: ["data/first"],
+        },
+        finish: {
+          executable,
+          args: ["task-next"],
+          depend_on: ["prepare"],
+          outputs: ["data/effects"],
+          rerun: "always",
+        },
+      },
+    },
+  }),
+);
+const step = { serviceId: "setup", stepId: "finish" };
+
+await session(enabled, async (client) => {
+  assert.equal(
+    (await confirmed(client, "run_setup_step", step)).status,
+    "succeeded",
+  );
+});
+const outputs = (
+  await readdir(work, { recursive: true, withFileTypes: true })
+).filter((f) => f.name === "effects");
+assert.equal(outputs.length, 1);
+assert.equal(
+  await readFile(join(outputs[0].parentPath, "effects"), "utf8"),
+  "x",
+);
+const observed = evidence();
+assert.deepEqual(observed.tools, names(all));
+assert.deepEqual(
+  observed.resources,
+  contract.resources.map((r) => r.uri).sort(),
+);
+assert.deepEqual(
+  observed.templates,
+  contract.templates.map((r) => r.uriTemplate).sort(),
+);
 // Verify clean EOF exit explicitly: the SDK itself can forcibly terminate a stuck owner.
 const frames =
   [
@@ -338,9 +485,9 @@ await rm(root, { force: true, recursive: true });
 console.log(
   JSON.stringify({
     transport: "stdio",
-    tools: all.length,
-    resources: contract.resources.length,
-    templates: contract.templates.length,
+    tools: observed.tools.length,
+    resources: observed.resources.length,
+    templates: observed.templates.length,
     ok: true,
   }),
 );
