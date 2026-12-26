@@ -58,3 +58,14 @@ identity for explicit recovery without recreating it. Pass private login
 and first-run requests only to the supervisor, never to the policy worker.
 Verify credentials and enforce acknowledged state, private response caching,
 session lifetime, logout and authority drift. No automatic production rollout.
+
+## O4 · Login decision custody
+
+Extend #2436 to Broker-validated password and token decisions using only a
+closed method and boolean result under the runtime lease. Verify the live
+binding first and persist before returning to the HTTP session issuer.
+Reject unsupported inputs before journaling. Require durable method and
+outcome counts with no private input after both direct and Chromium logins,
+restart, acknowledgement and authority drift. The generated first-run
+workspace must remain eligible for setup before enrollment. Never pass
+these credentials to the policy worker.
