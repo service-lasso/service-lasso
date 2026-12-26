@@ -1,5 +1,6 @@
 //! Canonical metadata primitives only. Results never validate a whole manifest
 //! or grant filesystem, discovery, execution, catalog or writer authority.
+mod actions;
 mod artifact;
 mod broker;
 mod declarations;
@@ -12,11 +13,13 @@ mod hooks;
 mod ingress;
 mod interactive;
 mod isolation;
+mod json_metadata;
 mod logs;
 mod network;
 mod policies;
 mod setup;
 mod updates;
+pub use actions::{ActionMetadata, actions};
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use broker::{BrokerMetadata, broker};
