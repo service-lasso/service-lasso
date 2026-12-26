@@ -74,6 +74,7 @@ pub enum Request {
     LaunchTerminal(Box<LaunchSpec>, u16, u16),
     #[cfg(target_os = "linux")]
     Input(Vec<u8>),
+    #[cfg(target_os = "linux")]
     InputV2(Vec<u8>),
     #[cfg(target_os = "linux")]
     Resize(u16, u16),
@@ -97,9 +98,19 @@ impl TaskOutput {
     }
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(deserialize_with = "required_nullable")]
     pub snapshot: Option<Snapshot>,
+    #[serde(deserialize_with = "required_nullable")]
     pub error: Option<String>,
+}
+fn required_nullable<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(decoder)
 }
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
@@ -382,7 +393,10 @@ impl OwnedService {
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
+        #[cfg(target_os = "linux")]
         let v2_input = matches!(&request, Request::InputV2(_));
+        #[cfg(not(target_os = "linux"))]
+        let v2_input = false;
         let mut known_v2_refusal = false;
         let result = (|| {
             if Instant::now() >= deadline {
@@ -401,7 +415,8 @@ impl OwnedService {
                 return Err(failure("custody response deadline"));
             }
             if let Some(error) = reply.error {
-                known_v2_refusal = v2_input && error == "terminal_v2_input_incomplete";
+                known_v2_refusal =
+                    v2_input && reply.snapshot.is_none() && error == "terminal_v2_input_incomplete";
                 return Err(failure(error));
             }
             reply

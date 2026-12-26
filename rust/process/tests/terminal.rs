@@ -148,3 +148,57 @@ fn v2_backpressure_refusal_retains_custody_for_read_resize_and_stop() {
     owner.read().unwrap();
     owner.stop().unwrap();
 }
+
+#[test]
+fn contradictory_unknown_missing_or_unrecognized_v2_replies_poison_before_another_input() {
+    for mode in ["contradictory", "unknown", "missing", "other"] {
+        let root = tempfile::tempdir().unwrap();
+        let mut launch = spec();
+        launch.cwd = root.path().into();
+        launch.args = vec![mode.into()];
+        let mut owner = OwnedTerminal::start(
+            Path::new(env!("CARGO_BIN_EXE_lasso-process-v2-reply-fixture")),
+            launch,
+            24,
+            80,
+        )
+        .unwrap();
+        assert!(owner.input_v2(b"private").is_err());
+        assert!(owner
+            .input_v2(b"never resend")
+            .unwrap_err()
+            .to_string()
+            .contains("poisoned"));
+        assert!(owner.status().unwrap_err().to_string().contains("poisoned"));
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("v2-requests")).unwrap(),
+            "input\n"
+        );
+        assert!(owner.stop().is_err());
+    }
+}
+#[test]
+fn known_v2_refusal_does_not_exempt_legacy_input_from_poisoning() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = spec();
+    launch.cwd = root.path().into();
+    launch.args = vec!["closed".into()];
+    let mut owner = OwnedTerminal::start(
+        Path::new(env!("CARGO_BIN_EXE_lasso-process-v2-reply-fixture")),
+        launch,
+        24,
+        80,
+    )
+    .unwrap();
+    assert!(owner.input(b"private").is_err());
+    assert!(owner
+        .input_v2(b"never resend")
+        .unwrap_err()
+        .to_string()
+        .contains("poisoned"));
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("v2-requests")).unwrap(),
+        "input\n"
+    );
+    assert!(owner.stop().is_err());
+}
