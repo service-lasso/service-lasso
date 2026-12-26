@@ -34,15 +34,46 @@ def command(*args, **kwargs):
     subprocess.run(args, cwd=ROOT, check=True, timeout=900, stdout=sys.stderr, **kwargs)
 
 
-def exact_case(crate, suite, name):
+def exact_case(crate, suite, name, *, ignored=False):
     result = subprocess.run(
         ["cargo", "test", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
-         "--test", suite, name, "--", "--exact", "--format", "pretty", "--color", "never"],
+         "--test", suite, name, "--", "--exact", *(["--ignored"] if ignored else []), "--format", "pretty", "--color", "never"],
         cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)), check=True,
         timeout=900, text=True, stdout=subprocess.PIPE)
     if result.stdout.splitlines().count(f"test {name} ... ok") != 1:
         raise RuntimeError("required test receipt missing")
     return {"suite": suite, "test": name}
+
+
+def isolation_readback():
+    def assess(raw, code):
+        expected = {"policies": 19, "readbacks": 38, "closed": True}
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=suite_receipts.unique)
+        if code or not isinstance(data, dict) or data.keys() != expected.keys() or any(
+                type(data[k]) is not type(v) or data[k] != v for k, v in expected.items()):
+            raise ValueError("invalid policy readback")
+        return data
+
+    result = suite_receipts.collect_receipt(
+        ["node", HERE / "isolation-policy.mjs", BIN], ROOT, assess)
+    if result.get("closed") is not True:
+        raise ValueError("missing policy readback")
+    return result
+
+
+def policy_cases(check):
+    check("isolation-readback", isolation_readback)
+    for suite, names in (
+        ("lifecycle", ("unsupported_launch_requirements_block_before_dependency_effects",
+                       "isolation_is_checked_before_dependency_launch",
+                       "isolation_refusal_keeps_live_restart_target_and_dependency",
+                       "ordered_readiness_honors_required_retries_and_rolls_back_owned_children")),
+        ("terminal", ("handle_is_bound_to_one_launch", "rejects_incompatible_terminal_before_launch",
+                      "supervisor_loss_reacquires_pty_without_adopting_pid", "catalog_echo_terminal")),
+    ):
+        for name in names:
+            check(f"policy-{name}", lambda group=suite, case=name: exact_case(
+                "core", group, case, ignored=case == "catalog_echo_terminal"))
 
 
 def build(crate, *targets):
@@ -221,6 +252,8 @@ def main():
     if args.scope == "all":
         results["packed-embedding"] = consumers.run("packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))
+        if live_continuity:
+            policy_cases(check)
         check("operator-profile", lambda: command("node", HERE / "operator-profile.mjs", BIN, *cache_args))
         for name in history_receipts.CASES:
             results[name] = history_receipts.execute(name, HERE, BIN, ROOT)
