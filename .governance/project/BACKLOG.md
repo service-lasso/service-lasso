@@ -2187,3 +2187,5 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2464 · SPEC-2464 C1–C3 · Coordinate workflow and command retirement.
+
+#2464 C4 / #2425 J2b · Offline command and compacted workflow coverage under both journal leases.

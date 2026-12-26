@@ -27,3 +27,15 @@ restart before and after compaction, old readers, stale or missing ledgers,
 terminal-state mismatch, idempotent cancellation and actual gateway effects.
 Run existing schedule, command, private payload and journal tests unchanged.
 Generated isolated workspaces only. No production cutover or release.
+
+## C4 · Stopped rollback reader (#2425 J2b)
+
+Extend the offline candidate reader with command journal seal, schema,
+terminal-state and workflow coverage checks under both leases. Reuse the
+normal opening decoders and coverage proof. Reject missing or altered
+state, uncertain claims, stale or missing workflow evidence, interrupted
+publication and pending schedules without consuming recovery. Compare the
+exact state and ledger before and after each probe, including an actual
+compacted, cancelled schedule and a subsequent successful restart. Return
+a distinct scoped receipt that cannot authorize selection. Do not promote
+a previous operator-only probe to linked evidence.
