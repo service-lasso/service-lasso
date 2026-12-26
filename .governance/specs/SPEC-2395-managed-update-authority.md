@@ -207,7 +207,9 @@ ledger and an earlier hook that disturbed the baseline autostart proof failed
 and remain retained; the passing final hook preserves the complete baseline.
 
 Evidence: /tmp/sl-2395-integrated-real-broker5.log; strict all-target API Clippy
-/tmp/sl-2395-integrated-broker-clippy.log. The fixture uses locally cached
+/tmp/sl-2395-integrated-broker-clippy2.log. The first new-example lint run
+failed field-reassign-with-default; the fixture now initializes the same closed
+Options directly, without lint suppression. The fixture uses locally cached
 verified selections and makes no release acquisition or publication claim.
 The driver is staged under rust/api/tests/fixtures/managed_broker.rs until
 qualified shared wiring moves it into an API example. The focused setup-hook

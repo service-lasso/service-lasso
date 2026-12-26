@@ -30,8 +30,10 @@ fn probe(target: &str, token: &str) -> Result<()> {
     let socket = target
         .strip_prefix("unix:")
         .context("private Unix probe required")?;
-    let mut options = Options::default();
-    options.socket = Some(socket);
+    let options = Options {
+        socket: Some(socket),
+        ..Options::default()
+    };
     let endpoint = resolve(options).map_err(|_| anyhow::anyhow!("peer unavailable"))?;
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
