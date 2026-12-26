@@ -299,3 +299,28 @@ shapes, boolean/fraction/large/raw numeric limits and real catalog manifests.
 Reuse existing private lexical path/numeric helpers without changing their
 behavior, keep host differences and native physical admission separate, retain
 all earlier domain proofs and strict state-decoder contrast.
+
+## N2-L · Healthcheck declaration metadata
+
+Normalize singular healthcheck or nonempty plural healthchecks, refusing both
+present. Plural entries need unique case-sensitive nonblank trimmed IDs and
+default required true. Select representative healthcheck by actual role/order:
+provider selects first required non-process; service selects first required or
+first entry. Validate influencing role exactly, preserve optional singular IDs
+and required flags, and normalize readiness whole numbers with canonical minima.
+
+Support process/http/tcp/udp/file/variable declaration shapes. Preserve lexical
+strings and selectors without probing, resolving or authorizing them. HTTP
+expected_status preserves any finite numeric value (wrong types omitted) and
+cookies use canonical string maps. TCP permits the reference's empty form,
+rejects deprecated aliases and mixed address versus host/port. UDP requires
+address or paired host/port plus nonblank send/expect. Numeric ports are integers
+1..65535; string selectors remain opaque nonblank text. Match omitted/unknown
+fields and use manifest-only raw numeric decoding/serialization. Existing
+non-finite-input quota/refusal remains explicit and whole-manifest admission false.
+
+Pair actual unchanged full TypeScript for shape, enum spelling, defaults, role
+selection/order, IDs, selectors, aliases, boundaries and raw decimal/fractional
+HTTP status, readiness values and all catalog manifests. No health execution,
+network/file access, readiness projection or Runtime grammar adoption follows.
+Retain previous domain proofs and persisted decoder contrast.
