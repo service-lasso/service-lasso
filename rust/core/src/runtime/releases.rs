@@ -50,8 +50,10 @@ fn receipt_commitment(receipt: &lasso_catalog::Receipt) -> Result<String> {
     ))
 }
 pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot>> {
-    let rows: BTreeMap<String, Snapshot> = ws
-        .read(SNAPSHOTS)?
+    decode_snapshots(ws.read(SNAPSHOTS)?)
+}
+fn decode_snapshots(document: Option<V>) -> Result<BTreeMap<String, Snapshot>> {
+    let rows: BTreeMap<String, Snapshot> = document
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
@@ -566,4 +568,71 @@ impl Runtime {
         }
         self.persist("release_recorded", Some(id))
     }
+}
+
+/// Structural evidence only. Does not resolve a catalog, acquire assets or approve rollback.
+pub fn inspect_settled_updates(snapshot: &lasso_state::Snapshot) -> Result<()> {
+    let docs = &snapshot.documents;
+    managed_update::inspect(docs.get(managed_update::KEY).cloned())?;
+    let saved: Saved = docs
+        .get(super::KEY)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let rows: BTreeMap<String, Release> = docs
+        .get(RELEASES)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let snapshots = decode_snapshots(docs.get(SNAPSHOTS).cloned())?;
+    ensure!(rows.len() <= 1000, "release limit");
+    for (id, row) in &rows {
+        part(id)?;
+        ensure!(
+            row.manifest.len() == 64 && row.manifest.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid manifest binding"
+        );
+        DateTime::parse_from_rfc3339(&row.checked)?;
+        DateTime::parse_from_rfc3339(&row.changed)?;
+        ensure!(
+            !row.staged || row.pending.is_some(),
+            "missing staged release"
+        );
+        for c in row.active.iter().chain(row.pending.iter()) {
+            catalog(c.validate_record())?;
+        }
+        if let Some(active) = &row.active {
+            ensure!(
+                saved.installed.get(id) == Some(&active.sha256) && snapshots.contains_key(id),
+                "missing active binding"
+            );
+        }
+    }
+    for (id, pair) in &snapshots {
+        let release = rows.get(id).context("orphan release snapshot")?;
+        for endpoint in [&pair.current, &pair.previous] {
+            if endpoint.baseline {
+                // The snapshot decoder checked length, controls and pin. Catalog
+                // baselines allow literal slash tags and "pinned", unlike updates.
+                ensure!(
+                    !matches!(endpoint.candidate.tag.as_str(), "latest" | "stable"),
+                    "moving baseline"
+                );
+            } else {
+                catalog(endpoint.candidate.validate_record())?;
+            }
+        }
+        ensure!(
+            pair.manifest == release.manifest
+                && pair.current.candidate != pair.previous.candidate
+                && !(pair.current.baseline && pair.previous.baseline)
+                && saved.installed.get(id) == Some(&pair.current.candidate.sha256)
+                && release.active.as_ref()
+                    == (!pair.current.baseline).then_some(&pair.current.candidate),
+            "inconsistent release snapshot"
+        );
+    }
+    Ok(())
 }

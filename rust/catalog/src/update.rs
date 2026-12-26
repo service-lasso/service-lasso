@@ -22,6 +22,12 @@ fn tag(s: &str) -> Result<()> {
     Ok(())
 }
 impl Candidate {
+    /// Check journal fields only, without selecting a release or resolving a source.
+    pub fn validate_record(&self) -> Result<()> {
+        tag(&self.tag)?;
+        pin(&self.sha256)?;
+        Ok(())
+    }
     pub fn selection(&self, base: &Selection) -> Result<Selection> {
         tag(&self.tag)?;
         if base.asset_url.is_some() {

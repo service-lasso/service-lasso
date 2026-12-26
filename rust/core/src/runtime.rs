@@ -44,7 +44,7 @@ use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
 pub use orchestration::RuntimeAction;
-pub use releases::ReleaseAction;
+pub use releases::{ReleaseAction, inspect_settled_updates};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
 use std::{

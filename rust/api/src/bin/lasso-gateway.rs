@@ -2238,9 +2238,13 @@ pub async fn serve(
     catalog_source: CatalogSource,
 ) -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let doctors = args
+    let updates = args
         .first()
-        .is_some_and(|p| p == "--inspect-settled-doctors");
+        .is_some_and(|p| p == "--inspect-settled-updates");
+    let doctors = updates
+        || args
+            .first()
+            .is_some_and(|p| p == "--inspect-settled-doctors");
     if doctors || args.first().is_some_and(|p| p == "--inspect-journals") {
         ensure!(
             args.len() == 2 && args[1].is_absolute(),
@@ -2260,13 +2264,17 @@ pub async fn serve(
                     lasso_native::runtime::inspect_settled_doctors(snapshot)
                         .map_err(|_| anyhow::anyhow!("Doctor journal refused"))?;
                 }
+                if updates {
+                    lasso_native::runtime::inspect_settled_updates(snapshot)
+                        .map_err(|_| anyhow::anyhow!("update journal refused"))?;
+                }
                 Ok((snapshot.generation, snapshot.minimum_reader_version()))
             })
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))??;
         if doctors {
             println!(
                 "{}",
-                json!({"scope":"operator-workflow-command-doctor-v3","generation":generation,
+                json!({"scope":if updates {"operator-workflow-command-doctor-update-v4"}else{"operator-workflow-command-doctor-v3"},"generation":generation,
             "minimumReaderVersion":minimum,"selectionAuthorized":false})
             );
         } else {
