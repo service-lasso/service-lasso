@@ -1,6 +1,8 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
 pub use actions::{CommandInput, CommandOrigin};
+mod doctor;
+pub use doctor::{DoctorResult, DoctorRun};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
@@ -254,12 +256,13 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        let unresolved_doctor = runtime.recover_doctors()?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
-        for id in desired {
+        for id in desired.into_iter().filter(|_| !unresolved_doctor) {
             if !runtime
                 .inventory
                 .order(&id)?
@@ -270,6 +273,9 @@ impl Runtime {
             }
         }
         runtime.persist("generation_committed", None)?;
+        if unresolved_doctor {
+            runtime.blocked = true;
+        }
         Ok(runtime)
     }
     /// Receives durable phase names, never manifest or service data.

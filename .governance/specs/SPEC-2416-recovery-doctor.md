@@ -48,3 +48,28 @@ No live service, host migration, arbitrary hook authority, release or deployment
 Unsupported interpreter/provider/privileged backends stay explicitly refused
 unless separately proved within this contract. No implementation, passing proof,
 client adoption or completion is claimed at the spec-first checkpoint.
+
+## Native owner checkpoint
+
+The first native owner validates explicit manifest programs, hashes executable
+bytes and resolved inputs, bounds 32 steps/300 total seconds and runs the existing
+nonblocking OwnedTask controller. Current support accepts literal bounded native
+arguments and source-relative existing directories; interpreter/file-input and
+outside-source cwd semantics are explicitly refused. Ambient environment is not
+inherited. No HTTP grant, restart doctor integration or full parity is enabled.
+
+Real generated native tests pass block/warn/ignore, private-output suppression,
+timeout/cancellation with an actual descendant listener torn down, program drift
+and malformed declaration refusal. The separate doctor-runs-v1 document carries
+intent before launch and committed completion counts. Interrupted prepared or
+running records recover as unknown_after_crash, fence automatic startup and block
+new effects; no ambiguous work is relaunched or treated as a successful receipt.
+
+An actual previous native reader built from signed #2415 head
+6603910db575e6ab7566d018e1270124226bba55 performs real stop/shutdown writes and
+reopens around both completed and unresolved doctor documents. It preserves the
+new document byte-for-value, including a still-live tree retained under explicit
+test custody. The new reader remains fenced before and after that known owner
+is cancelled and its listener disappears. This proves preservation, not execution
+support in the old reader. API actor binding, committed-history projection,
+fault injection, Broker composition and protected delivery remain pending.
