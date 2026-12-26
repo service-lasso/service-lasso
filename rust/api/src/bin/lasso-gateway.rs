@@ -455,7 +455,7 @@ async fn handler(
     {
         return error(503, "busy");
     }
-    match rx.await {
+    let mut response = match rx.await {
         Ok((200, value))
             if role == Role::Admin
                 && method == Method::GET
@@ -473,7 +473,13 @@ async fn handler(
         )
             .into_response(),
         Err(_) => error(503, "unavailable"),
+    };
+    if uri.path().starts_with("/api/operator/v2/") {
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
     }
+    response
 }
 // Free-form manifest labels may contain paths, terminal commands or
 // diagnostics. Keep an entire suspect field out of the worker and clients.

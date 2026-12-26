@@ -141,6 +141,8 @@ try {
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(10000),
     });
+    if (path.startsWith("/api/operator/v2/") && r.ok)
+      assert.equal(r.headers.get("cache-control"), "no-store");
     const text = await r.text();
     for (const secret of [admin, observer, root])
       assert.ok(!text.includes(secret));

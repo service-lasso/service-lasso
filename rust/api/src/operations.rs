@@ -47,10 +47,10 @@ use std::{
 };
 #[path = "guarded.rs"]
 mod guarded;
-#[path = "installed.rs"]
-mod installed;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_pages.rs"]
+mod operator_pages;
 #[path = "operator_updates.rs"]
 mod operator_updates;
 type Reply = (u16, V);
@@ -209,7 +209,7 @@ fn cancellable(v: &V) -> bool {
     )
 }
 pub struct Operations {
-    installed: installed::Installed,
+    pages: operator_pages::Pages,
     reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
@@ -217,7 +217,7 @@ pub struct Operations {
 impl Operations {
     pub fn load(rt: &Runtime) -> Result<Self> {
         let ops = Self {
-            installed: Default::default(),
+            pages: Default::default(),
             reserved: None,
             plans: BTreeMap::new(),
             records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
@@ -328,7 +328,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
-            "installed" => self.installed.page(rt, q),
+            "installed" => self.pages.page(q, || operator_pages::installed(rt, q)),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, operator_updates::lifecycle(rt, q, id))),
             "update-form" => Ok(envelope(q, operator_updates::form(rt, q, id))),

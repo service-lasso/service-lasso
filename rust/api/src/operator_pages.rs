@@ -1,8 +1,9 @@
-//! Freeze installed rows for each short-lived operator traversal. The cursor
+//! Freeze public rows for each short-lived operator traversal. The cursor
 //! carries no local filesystem identity or artifact receipt.
 use super::*;
 use std::collections::VecDeque;
 struct Snapshot {
+    route: String,
     owner: String,
     epoch: u64,
     revision: String,
@@ -11,9 +12,14 @@ struct Snapshot {
     deadline: Instant,
 }
 #[derive(Default)]
-pub(super) struct Installed(VecDeque<Snapshot>);
-impl Installed {
-    pub(super) fn page(&mut self, rt: &Runtime, q: &Query) -> Result<Reply> {
+pub(super) struct Pages(VecDeque<Snapshot>);
+impl Pages {
+    pub(super) fn page(
+        &mut self,
+        q: &Query,
+        project: impl FnOnce() -> Option<Vec<V>>,
+    ) -> Result<Reply> {
+        let route = q.target.split('?').next().unwrap_or_default();
         let mut cursor = None;
         let mut size = None;
         for (name, value) in
@@ -47,7 +53,8 @@ impl Installed {
                 return Ok(reject(400, "invalid_request"));
             }
             let Some(snapshot) = self.0.iter().find(|s| {
-                s.owner == q.binding
+                s.route == route
+                    && s.owner == q.binding
                     && s.revision == hash
                     && chrono::DateTime::parse_from_rfc3339(&s.expires)
                         .is_ok_and(|t| t.timestamp_millis() == ms)
@@ -56,15 +63,10 @@ impl Installed {
             };
             (snapshot, start)
         } else {
-            let rows:Vec<_>=q.services.iter().map(|s|{
-                let id=s["id"].as_str().unwrap();
-                let state=&s["lifecycle"];
-                let version=if state["installed"]==true {rt.installed_release_tag(id).map(|tag|super::super::display(&json!(tag),""))}else{None};
-                let label=|v:&V|v.as_str().map(|s|s.chars().take(128).collect::<String>());
-                json!({"rowId":id,"serviceId":id,"name":label(&s["name"]),"role":s["role"],"declaredVersion":label(&s["version"]),
-                    "installedVersion":version,"installed":state["installed"],"configured":state["configured"],"running":state["running"]})
-            }).collect();
-            let rows = serde_json::to_vec(&rows)?.into_boxed_slice();
+            let Some(projected) = project() else {
+                return Ok(reject(503, "source_unavailable"));
+            };
+            let rows = serde_json::to_vec(&projected)?.into_boxed_slice();
             const MAX: usize = 4 * 1024 * 1024;
             if rows.len() > MAX {
                 return Ok(reject(503, "source_unavailable"));
@@ -72,7 +74,7 @@ impl Installed {
             let revision = format!(
                 "{:x}",
                 Sha256::digest(serde_json::to_vec(&(
-                    "installed",
+                    route,
                     &q.binding,
                     q.epoch,
                     &q.digest,
@@ -86,6 +88,7 @@ impl Installed {
                     self.0.pop_front();
                 }
                 self.0.push_back(Snapshot {
+                    route: route.into(),
                     owner: q.binding.clone(),
                     epoch: q.epoch,
                     revision: revision.clone(),
@@ -109,4 +112,18 @@ impl Installed {
             json!({"snapshotId":revision,"sourceRevision":revision,"rows":rows[start..end],"nextCursor":next,"expiresAt":snapshot.expires,"truncated":false}),
         ))
     }
+}
+
+pub(super) fn installed(rt: &Runtime, q: &Query) -> Option<Vec<V>> {
+    let label = |v: &V| v.as_str().map(|s| s.chars().take(128).collect::<String>());
+    q.services.iter().map(|s| {
+        let id=s["id"].as_str()?;
+        let state=&s["lifecycle"];
+        let version=if state["installed"]==true {
+            rt.installed_release_tag(id).map(|tag|super::super::display(&json!(tag),""))
+        } else {None};
+        Some(json!({"rowId":id,"serviceId":id,"name":label(&s["name"]),"role":s["role"],
+            "declaredVersion":label(&s["version"]),"installedVersion":version,
+            "installed":state["installed"],"configured":state["configured"],"running":state["running"]}))
+    }).collect()
 }
