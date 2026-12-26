@@ -15,6 +15,25 @@ def exact(actual, expected):
             and all(type(actual[k]) is type(v) for k, v in expected.items()))
 
 
+def verify_channel(value, identity):
+    require = suite_receipts.require
+    channel = value["channel"]
+    stages = ("baseline", "trial-refused", "activated", "recovered", "recovered-again", "rolled-back")
+    require(isinstance(channel, dict) and set(channel) == {
+        "cliReads", "retainedPane", "closed", "identities", "stages"})
+    require(channel["closed"] is True and channel["retainedPane"] is True
+            and type(channel["cliReads"]) is int and channel["cliReads"] == len(stages))
+    pins = {key: value["operators"][key]["binarySha256"] for key in ("@cli", "@tui")}
+    require(len(set(pins.values())) == 2 and channel["identities"] == {**identity, **pins})
+    rows = channel["stages"]
+    require(isinstance(rows, list) and len(rows) == len(stages))
+    last = 0
+    for row, stage in zip(rows, stages):
+        require(isinstance(row, list) and len(row) == 2 and row[0] == stage
+                and type(row[1]) is int and row[1] > last)
+        last = row[1]
+
+
 class Consumers:
     def __init__(self, root, binary):
         self.root, self.binary = Path(root), Path(binary)
@@ -60,7 +79,8 @@ class Consumers:
                                and all(isinstance(v, str) and v.strip() for v in gaps)
                                and len(gaps) == len(set(gaps)) and REQUIRED <= set(gaps)
                                and value["echo"]["binaries"] == self.identity)
-        covered = set()
+        verify_channel(value, self.identity)
+        covered = {"channel-upgrade"}
         if {"embedded", "packed-embedding"} <= self.done:
             covered.add("embedded")
         if "catalog-admin" in self.done:
