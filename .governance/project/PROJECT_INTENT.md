@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+
 Development #2542 under #2384 covers installed TUI recovery in SPEC-2542 C1-C2.
 
 Development #2540 under #2272 covers supervised diagnostics bundles in SPEC-2540 C1-C2.
