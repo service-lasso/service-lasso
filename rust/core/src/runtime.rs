@@ -1,6 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod accounting;
 mod doctor;
+mod hooks;
 mod restart_doctor;
 pub use restart_doctor::{
     RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun, inspect_settled_doctors,

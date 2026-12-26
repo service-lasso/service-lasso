@@ -45,6 +45,18 @@ def exact_case(crate, suite, name, *, ignored=False):
     return {"suite": suite, "test": name}
 
 
+def hook_phases():
+    name = "runtime::hooks::tests::paired_hooks"
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", "rust/core/Cargo.toml",
+         "--lib", name, "--", "--exact", "--ignored", "--format", "pretty", "--color", "never"],
+        cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET), LASSO_HOOK_BIN=str(BIN)),
+        check=True, timeout=900, text=True, stdout=subprocess.PIPE)
+    if result.stdout.splitlines().count(f"test {name} ... ok") != 1:
+        raise RuntimeError("paired phase receipt missing")
+    return {"test": name}
+
+
 def isolation_readback():
     def assess(raw, code):
         expected = {"policies": 19, "readbacks": 38, "closed": True}
@@ -227,6 +239,7 @@ def main():
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
         if sys.platform.startswith("linux"):
+            check("owned-hook-phases", hook_phases)
             check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
             check("managed-update", lambda: command("node", HERE / "managed-update.mjs", BIN))
             check("managed-update-broker", lambda: command("node", HERE / "managed-update-broker.mjs", BIN))
