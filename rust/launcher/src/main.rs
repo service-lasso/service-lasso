@@ -1,5 +1,7 @@
 mod client_env;
+mod components;
 mod information;
+mod runtime_launch;
 use lasso_catalog::{Installer, Result};
 use std::{
     env, fs,
@@ -10,6 +12,9 @@ use std::{
 
 fn root(key: &str, default: &str) -> Result<PathBuf> {
     let value = env::var_os(key).unwrap_or_else(|| default.into());
+    checked_root(value)
+}
+fn checked_root(value: std::ffi::OsString) -> Result<PathBuf> {
     if value.is_empty() {
         return Err("empty root".into());
     }
@@ -101,6 +106,15 @@ fn run() -> Result<ExitCode> {
         .collect::<std::result::Result<Vec<_>, _>>()?;
     if let Some(result) = information::run(&args) {
         return Ok(result);
+    }
+    if args.is_empty() {
+        return runtime_launch::run(&[]);
+    }
+    if args[0] == "serve" {
+        return runtime_launch::run(&args[1..]);
+    }
+    if args[0] == "--noautostart" {
+        return runtime_launch::run(&args);
     }
     let mut words = args.into_iter();
     let client = words.next().ok_or("command required")?;

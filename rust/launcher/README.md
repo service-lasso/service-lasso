@@ -22,3 +22,21 @@ or use `--cli ABSOLUTE_RUST_CLI --tui ABSOLUTE_RUST_TUI` to exercise actual
 candidate commands in a generated offline cache. The test controller builds
 the fixtures. Each child runs with an empty PATH. A failed test retains the
 printed private directory. No installed user workspace is inspected.
+
+## Staged canonical runtime (#2383)
+
+Global help/version require no catalog or workspace. Runtime serve requires a
+closed component manifest digest embedded at build time; ordinary unqualified
+builds refuse it. The approved packaging path builds gateway, policy worker and
+custodian first and binds their exact fixed-name bytes, source, version and host.
+A fresh private workspace provides the staging directory security boundary.
+The launcher re-hashes copied bytes and checks held/named file and directory
+identities before and after launch, retaining files until owned child exit.
+These checks detect observed drift under the trusted same-UID filesystem model;
+they do not claim resistance to hostile concurrent same-UID writes or renames.
+No runtime digest, component path or authority override exists.
+
+The existing gateway still owns API, MCP, updates, service custody and shutdown.
+Canonical instance discovery, stop/restart, reservation-ledger/range and remaining
+legacy command parity are staged obligations, not established by this foundation.
+The installed default and production catalog remain unchanged.
