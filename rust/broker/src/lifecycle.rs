@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy)]
 pub(crate) enum Operation {
     Status,
+    Inventory,
     Resolve,
     Writeback,
     Provision,
@@ -14,13 +15,14 @@ pub(crate) enum Operation {
 impl Operation {
     pub(crate) fn method(self) -> &'static str {
         match self {
-            Self::Status => "GET",
+            Self::Status | Self::Inventory => "GET",
             _ => "POST",
         }
     }
     pub(crate) fn path(self) -> &'static str {
         match self {
             Self::Status => "/v1/management/lifecycle/status",
+            Self::Inventory => "/v1/management/secrets",
             Self::Resolve => "/v1/resolve",
             Self::Writeback => "/v1/writeback",
             Self::Provision => "/v1/provisioning/operations/apply",
@@ -37,7 +39,7 @@ fn text(value: &str, limit: usize) -> bool {
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"@._-/".contains(&b))
 }
-fn reference(value: &str) -> bool {
+pub(crate) fn reference(value: &str) -> bool {
     text(value, 1024)
         && value
             .split('/')

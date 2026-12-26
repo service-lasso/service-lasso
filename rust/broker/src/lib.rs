@@ -1,5 +1,7 @@
 //! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
+mod inventory;
 mod lifecycle;
+pub use inventory::Metadata;
 mod materialize;
 pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
 pub mod policy;

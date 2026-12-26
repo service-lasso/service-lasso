@@ -217,3 +217,40 @@ async fn real_pipe() {
     let (_, r) = tokio::join!(server, c.status());
     assert_eq!(r.unwrap(), good());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn inventory_reads_one_fixed_route_and_returns_no_peer_extras() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = resolve(Options {
+        manifest_port: Some(listener.local_addr().unwrap().port()),
+        ..Default::default()
+    })
+    .unwrap();
+    let c = client(target, Auth::TokenHeader);
+    let server = async {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut raw = vec![];
+        while !raw.ends_with(b"\r\n\r\n") {
+            assert!(raw.len() < 8192);
+            raw.push(conn.read_u8().await.unwrap());
+        }
+        let request = String::from_utf8(raw).unwrap().to_ascii_lowercase();
+        assert!(request.starts_with("get /v1/management/secrets http/1.1\r\n"));
+        assert!(request.contains(&format!("\r\nx-secretsbroker-token: {TOKEN}\r\n")));
+        let body = r#"{"outcome":"ready","results":[{"ref":"api/db","sourceId":"management:edit","state":"present","value":"PRIVATE","owner":"PRIVATE"}],"extra":"PRIVATE"}"#;
+        conn.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    };
+    let (result, ()) = tokio::join!(c.inventory(), server);
+    let rows = result.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider, "management:edit");
+    assert!(!format!("{rows:?}").contains("PRIVATE"));
+}
