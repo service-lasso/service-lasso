@@ -345,3 +345,20 @@ uncommitted Candidate case; four negative admission-control tests pass.
 The min-reader implementation preserves default serialization, rejects null/
 unknown values and decreasing journal transitions. Standalone State4 tests and
 corrected physical12 tests pass; joint offline/range qualification remains SR6.
+
+
+### SR6 ranged endpoint composition
+
+The #2507 composition must preserve its bounded reservation/reprojection and
+healthchecks. A restart commitment distinguishes unchanged declared endpoint
+intent from the original owner's verified selected configuration. Any retained
+selected-port observation is private, ordered, bounded and validated against the
+current declarations; it grants neither a new range nor a new target. Rechecking
+a live fallback after its explicit stop must not silently compare it with the
+preferred port. An initially stopped target whose materialized selection cannot
+be verified remains refused. Fresh launch selection still occurs only through
+the existing reservation policy and late Doctor authority fences. Actual proof
+must hold the preferred port, observe fallback, exercise stopped and live Doctor
+restart, verify rendered/health and Network allocation projection, and show that
+Fleet exposes no invented address. This section is an obligation, not a passing
+result; the isolated composition remains unqualified until observed.
