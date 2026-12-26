@@ -155,3 +155,95 @@ fn release_signature_revocation_and_freshness_are_mandatory() {
     future["expires"] = json!(issued + 600);
     assert!(bundle::verify_offer(&f.trust, &f.sign(&future)).is_err());
 }
+fn enrollment() -> bundle::Enrollment {
+    bundle::Enrollment {
+        schema_version: 1,
+        product: "service-lasso-core-bundle".into(),
+        bundle_enabled: true,
+        policy: lasso_updater::Policy::default(),
+    }
+}
+fn api_release(sequence: u64) -> Value {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    json!({"product":"service-lasso-core-api","channel":"qualification","sequence":sequence,"version":sequence.to_string(),"sourceCommit":"a".repeat(40),"repository":"service-lasso/service-lasso","host":lasso_updater::host(),"stateSchema":1,"protocol":1,"issued":now-1,"expires":now+600,"url":format!("https://github.com/service-lasso/service-lasso/releases/download/{sequence}/lasso-api-{}{}",lasso_updater::host(),std::env::consts::EXE_SUFFIX),"size":64,"sha256":"b".repeat(64)})
+}
+#[test]
+fn independent_bundle_sequence_never_adopts_or_resets_api_image_fence() {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("install");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let api_offer = f.sign(&api_release(100));
+    let mut api = Updater::open(&root, f.trust.clone()).unwrap();
+    api.observe(&api_offer).unwrap();
+    drop(api);
+    let snapshot = root.join(".service-lasso/native-state/state.json");
+    let before = std::fs::read(&snapshot).unwrap();
+    let mut disabled = enrollment();
+    disabled.bundle_enabled = false;
+    assert!(bundle::Store::open_pre_enrolled(&root, f.trust.clone(), disabled).is_err());
+    assert_eq!(std::fs::read(&snapshot).unwrap(), before);
+    let mut store = bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).unwrap();
+    assert_eq!(store.highest_sequence().unwrap(), 0);
+    assert!(bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).is_err());
+    let mut second = f.offer.clone();
+    second["sequence"] = json!(2);
+    let offer = f.sign(&second);
+    let inspected = store.inspect(&offer).unwrap();
+    assert!(store.permits_activation(&inspected, true).is_err());
+    let observed = store.observe(&offer).unwrap();
+    assert!(store.permits_activation(&observed, true).unwrap());
+    assert!(!store.permits_activation(&observed, false).unwrap());
+    assert_eq!(store.highest_sequence().unwrap(), 2);
+    let after = std::fs::read(&snapshot).unwrap();
+    store.observe(&offer).unwrap();
+    assert_eq!(std::fs::read(&snapshot).unwrap(), after);
+    assert!(store.observe(&f.sign(&f.offer)).is_err());
+    let mut conflicting = second.clone();
+    conflicting["sha256"] = json!("e".repeat(64));
+    assert!(store.observe(&f.sign(&conflicting)).is_err());
+    assert_eq!(std::fs::read(&snapshot).unwrap(), after);
+    drop(store);
+    let mut reopened =
+        bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).unwrap();
+    assert_eq!(reopened.highest_sequence().unwrap(), 2);
+    assert!(reopened.observe(&f.sign(&f.offer)).is_err());
+    drop(reopened);
+    let api = Updater::open(&root, f.trust.clone()).unwrap();
+    assert!(api.inspect(&api_offer).is_ok());
+    assert!(api.inspect(&f.sign(&api_release(99))).is_err());
+    drop(api);
+    assert!(bundle::Store::open_pre_enrolled(&root, Fixture::new().trust, enrollment()).is_err());
+    let mut revoked = f.trust.clone();
+    revoked.revoked.insert("fixture".into());
+    assert!(bundle::Store::open_pre_enrolled(&root, revoked, enrollment()).is_err());
+    assert_eq!(std::fs::read(&snapshot).unwrap(), after);
+}
+#[test]
+fn inconsistent_bundle_sequence_evidence_refuses_reopen() {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("install");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let mut store = bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).unwrap();
+    store.observe(&f.sign(&f.offer)).unwrap();
+    drop(store);
+    let mut state = lasso_state::Workspace::open(&root).unwrap();
+    let mut record = state.read("core-bundle-install-v1").unwrap().unwrap();
+    record["highest"] = json!(3);
+    let revision = state.generation().unwrap();
+    state
+        .commit(
+            revision,
+            vec![lasso_state::Change::put("core-bundle-install-v1", record)],
+        )
+        .unwrap();
+    drop(state);
+    assert!(bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).is_err());
+    let missing = dir.path().join("foreign");
+    assert!(bundle::Store::open_pre_enrolled(&missing, f.trust, enrollment()).is_err());
+    assert!(!missing.exists());
+}

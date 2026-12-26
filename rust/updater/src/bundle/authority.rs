@@ -1,0 +1,167 @@
+//! Bundle observations use a distinct document and an explicit pre-enrollment.
+use super::*;
+use crate::Policy;
+use lasso_state::{Change, Workspace};
+use std::path::Path;
+const KEY: &str = "core-bundle-install-v1";
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Enrollment {
+    pub schema_version: u32,
+    pub product: String,
+    pub bundle_enabled: bool,
+    pub policy: Policy,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Journal {
+    schema_version: u32,
+    authority: String,
+    highest: u64,
+    observed: Option<Envelope>,
+}
+/// A caller must provide the existing trusted installation root and explicit
+/// owner-enrolled bundle policy. This library does not discover/enroll trust.
+pub struct Store {
+    workspace: Workspace,
+    trust: Trust,
+    enrollment: Enrollment,
+    journal: Journal,
+    revision: u64,
+    blocked: bool,
+}
+impl Store {
+    pub fn open_pre_enrolled(root: &Path, trust: Trust, enrollment: Enrollment) -> Result<Self> {
+        ensure!(
+            enrollment.schema_version == 1
+                && enrollment.product == "service-lasso-core-bundle"
+                && enrollment.bundle_enabled,
+            "bundle installation not enrolled"
+        );
+        ensure!(
+            root.is_absolute() && root.symlink_metadata()?.is_dir(),
+            "existing trusted installation root required"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            ensure!(
+                root.symlink_metadata()?.mode() & 0o077 == 0,
+                "private installation root required"
+            );
+        }
+        let workspace = Workspace::open(root)?;
+        let revision = workspace.generation()?;
+        let authority = crate::digest(&serde_json::to_vec(&(
+            &trust.keys,
+            &trust.channel,
+            &enrollment,
+        ))?);
+        let journal: Journal = match workspace.read(KEY)? {
+            Some(value) => serde_json::from_value(value)?,
+            None => Journal {
+                schema_version: 1,
+                authority: authority.clone(),
+                highest: 0,
+                observed: None,
+            },
+        };
+        ensure!(
+            journal.schema_version == 1 && journal.authority == authority,
+            "bundle enrollment authority changed"
+        );
+        match &journal.observed {
+            Some(envelope) => {
+                let release = verify(&trust, envelope, false)?;
+                ensure!(
+                    journal.highest == release.release().sequence,
+                    "invalid bundle sequence journal"
+                );
+            }
+            None => ensure!(journal.highest == 0, "missing bundle sequence evidence"),
+        }
+        Ok(Self {
+            workspace,
+            trust,
+            enrollment,
+            journal,
+            revision,
+            blocked: false,
+        })
+    }
+    fn current(&self) -> Result<()> {
+        ensure!(
+            !self.blocked && self.workspace.generation()? == self.revision,
+            "reopen bundle installation"
+        );
+        if let Some(value) = self.workspace.read(KEY)? {
+            ensure!(
+                value == serde_json::to_value(&self.journal)?,
+                "bundle authority record changed"
+            );
+        } else {
+            ensure!(
+                self.journal.highest == 0 && self.journal.observed.is_none(),
+                "bundle authority record missing"
+            );
+        }
+        Ok(())
+    }
+    pub fn inspect(&self, envelope: &Envelope) -> Result<Verified> {
+        self.current()?;
+        let verified = verify_offer(&self.trust, envelope)?;
+        let release = verified.release();
+        ensure!(
+            release.sequence > self.journal.highest
+                || release.sequence == self.journal.highest
+                    && self
+                        .journal
+                        .observed
+                        .as_ref()
+                        .is_some_and(|old| old.payload == envelope.payload),
+            "bundle rollback or sequence conflict"
+        );
+        Ok(verified)
+    }
+    /// A trusted observation raises the bundle fence even if activation policy
+    /// subsequently defers it. The API-image fence is neither read nor changed.
+    pub fn observe(&mut self, envelope: &Envelope) -> Result<Verified> {
+        let verified = self.inspect(envelope)?;
+        if verified.release().sequence > self.journal.highest {
+            self.journal.highest = verified.release().sequence;
+            self.journal.observed = Some(envelope.clone());
+            self.blocked = true;
+            self.revision = self.workspace.commit(
+                self.revision,
+                vec![Change::put(KEY, serde_json::to_value(&self.journal)?)],
+            )?;
+            self.blocked = false;
+        }
+        Ok(verified)
+    }
+    pub fn highest_sequence(&self) -> Result<u64> {
+        self.current()?;
+        Ok(self.journal.highest)
+    }
+    pub fn permits_activation(&self, release: &Verified, manual: bool) -> Result<bool> {
+        self.current()?;
+        // Reverify the retained envelope under this store's enrolled authority;
+        // a Verified from another caller never carries authority into this store.
+        let current = verify(&self.trust, release.envelope(), true)?;
+        ensure!(
+            current.release() == release.release()
+                && self.journal.highest == release.release().sequence
+                && self
+                    .journal
+                    .observed
+                    .as_ref()
+                    .is_some_and(|e| e.payload == release.envelope().payload),
+            "bundle selection identity changed"
+        );
+        Ok(self
+            .enrollment
+            .policy
+            .permits(&release.release().version, crate::now()?, manual))
+    }
+}

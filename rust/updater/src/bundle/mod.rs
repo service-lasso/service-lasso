@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod archive;
+mod authority;
 pub use archive::{Contents, inspect_archive};
+pub use authority::{Enrollment, Store};
 
 const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;
 const MAX_PAYLOAD: u64 = 512 * 1024 * 1024;
