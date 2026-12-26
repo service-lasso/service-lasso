@@ -33,7 +33,7 @@ fn output(rt: &mut Runtime, id: &str) -> Result<V> {
     }
     Ok(json!(logs))
 }
-fn service(rt: &mut Runtime, id: &str) -> Result<V> {
+fn service(rt: &mut Runtime, id: &str, dependents: &[String]) -> Result<V> {
     let state = rt.dispatch(Request {
         action: "status".into(),
         service_id: Some(id.into()),
@@ -56,8 +56,36 @@ fn service(rt: &mut Runtime, id: &str) -> Result<V> {
         names.sort();
         names
     };
-    let manifest = json!({"id":id,"name":redact(&m["name"])?,"enabled":m["enabled"]!=false,"dependencies":deps,
- "envKeys":keys("env"),"globalenvKeys":keys("globalenv"),"urlKeys":keys("urls")});
+    let field = |key: &str| -> Result<V> {
+        let v = &m[key];
+        if let Some(text) = v.as_str() {
+            for path in [rt.workspace_root(), rt.inventory.root.as_path()] {
+                if text.contains(path.to_str().context("non-UTF8 root")?) {
+                    return Ok(V::Null);
+                }
+            }
+            return redact(v);
+        }
+        Ok(V::Null)
+    };
+    let mut ports = json!({});
+    if let Some(map) = m["ports"].as_object() {
+        for (key, value) in map {
+            if !key.is_empty()
+                && key.len() <= 128
+                && key
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+                && value.as_u64().is_some_and(|port| port <= 65535)
+            {
+                ports[key] = value.clone();
+            }
+        }
+    }
+    let manifest = json!({"id":id,"name":field("name")?,"description":field("description")?,
+        "version":field("version")?,"role":field("role")?,"ports":ports,"dependents":dependents,
+        "enabled":m["enabled"]!=false,"dependencies":deps,
+        "envKeys":keys("env"),"globalenvKeys":keys("globalenv"),"urlKeys":keys("urls")});
     let recovery = rt.recovery_history(id);
     let recovery = recovery.as_array().map(|rows| {
         rows.iter()
@@ -110,10 +138,19 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -
     if ids.len() > 64 {
         return Ok((413, json!({"error":"projection_limit"})));
     }
+    let mut reverse = std::collections::BTreeMap::<String, Vec<String>>::new();
+    for edge in rt.inventory.graph.edges().map_err(anyhow::Error::msg)? {
+        reverse
+            .entry(edge["from"].as_str().context("source")?.into())
+            .or_default()
+            .push(edge["to"].as_str().context("target")?.into());
+    }
     let mut services = Vec::new();
     let mut size = 0;
     for id in ids {
-        let row = service(rt, &id)?;
+        let mut dependents = reverse.remove(&id).unwrap_or_default();
+        dependents.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+        let row = service(rt, &id, &dependents)?;
         size += serde_json::to_vec(&row)?.len();
         if size > 240 * 1024 {
             return Ok((413, json!({"error":"projection_limit"})));

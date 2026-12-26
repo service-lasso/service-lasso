@@ -1,5 +1,6 @@
 # Backlog
 
+Development #2550 under #2272 covers diagnostic metadata comparison in SPEC-2550 B1-B2.
 Development #2548 under #2287 covers stopped action return in SPEC-2548 L1-L2.
 
 Development #2547 under #2268 covers terminal and policy evidence in SPEC-2547 A1-A2.
