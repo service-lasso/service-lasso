@@ -117,12 +117,12 @@ def assess(name, raw, code, reference):
     return result
 
 
-def execute(name, driver, binary, root):
+def collect_receipt(argv, root, evaluate):
     # Drain concurrently so even a driver that never closes stdout has a deadline.
     # The reader owns the pipe. Keep at most LIMIT + 1 bytes, including on Windows.
     done = threading.Event()
     raw = bytearray()
-    process = subprocess.Popen(["node", driver, binary], cwd=root,
+    process = subprocess.Popen(argv, cwd=root,
                                stdout=subprocess.PIPE, bufsize=0)
     failed = threading.Event()
 
@@ -152,4 +152,11 @@ def execute(name, driver, binary, root):
             process.wait(timeout=10)
     if failed.is_set():
         return {"ok": False, "exitCode": code, "error": "receiptReadFailed"}
-    return assess(name, bytes(raw), code, (driver.parent / "reference.json").read_bytes())
+    if len(raw) > LIMIT:
+        return {"ok": False, "exitCode": code, "error": "oversizedReceipt"}
+    return evaluate(bytes(raw), code)
+
+
+def execute(name, driver, binary, root):
+    return collect_receipt(["node", driver, binary], root, lambda raw, code: assess(
+        name, raw, code, (driver.parent / "reference.json").read_bytes()))
