@@ -17,3 +17,4 @@ lasso-state = { path = "../state" }
 lasso-audit = {path="../audit"}
 lasso-catalog = { path = "../catalog" }
 chrono = "0.4"
+chrono-tz = "0.10"
