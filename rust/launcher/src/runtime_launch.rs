@@ -149,8 +149,13 @@ fn observe(
                 return Ok(false);
             }
         }
-        std::io::stdout().write_all(&line)?;
-        std::io::stdout().flush()?;
+        if translate_ready {
+            std::io::stderr().write_all(&line)?;
+            std::io::stderr().flush()?;
+        } else {
+            std::io::stdout().write_all(&line)?;
+            std::io::stdout().flush()?;
+        }
     }
     Ok(false)
 }
@@ -178,11 +183,22 @@ fn prior_admission(
 pub fn run(args: &[String]) -> Result<ExitCode> {
     run_ready(args, false, &mut |_| Ok(()))
 }
+#[derive(Clone)]
+pub struct Resolved {
+    services: PathBuf,
+    workspace: PathBuf,
+    options: Vec<String>,
+    environment: Vec<(String, std::ffi::OsString)>,
+}
 pub fn run_ready(
     args: &[String],
     translate_ready: bool,
     on_ready: &mut dyn FnMut(&lasso_state::NativeInstance) -> Result<()>,
 ) -> Result<ExitCode> {
+    let resolved = resolve(args)?;
+    run_resolved(resolved, Components::load()?, translate_ready, on_ready)
+}
+pub fn resolve(args: &[String]) -> Result<Resolved> {
     let mut services = None;
     let mut workspace = None;
     let mut options = Vec::new();
@@ -263,7 +279,51 @@ pub fn run_ready(
     {
         return Err("distinct native credentials required".into());
     }
-    let mut components = Components::load()?;
+    let mut environment = Vec::new();
+    for name in [
+        "SERVICE_LASSO_API_TOKEN",
+        "LASSO_OBSERVER_TOKEN",
+        "LASSO_MCP_READ_TOKEN",
+        "LASSO_MCP_AUDIT_TOKEN",
+        "LASSO_MCP_LOG_TOKEN",
+        "LASSO_MCP_LIFECYCLE_TOKEN",
+        "LASSO_MCP_UPDATE_TOKEN",
+        "LASSO_MCP_RUNTIME_TOKEN",
+        "LASSO_MCP_CONFIG_TOKEN",
+        "LASSO_BROKER_STATUS_TARGET",
+        "LASSO_BROKER_STATUS_TOKEN",
+        "LASSO_VIEWER_INGRESS_PUBLIC_KEY",
+        "LASSO_VIEWER_INGRESS_WORKSPACE",
+        "LASSO_WRITABLE_CATALOG",
+        "LASSO_BROWSER_SESSION_TTL_SECONDS",
+        "SystemRoot",
+        "SYSTEMROOT",
+        "TEMP",
+        "TMP",
+    ] {
+        if let Some(value) = std::env::var_os(name) {
+            environment.push((name.to_string(), value));
+        }
+    }
+    Ok(Resolved {
+        services,
+        workspace,
+        options,
+        environment,
+    })
+}
+pub fn run_resolved(
+    resolved: Resolved,
+    mut components: Components,
+    translate_ready: bool,
+    on_ready: &mut dyn FnMut(&lasso_state::NativeInstance) -> Result<()>,
+) -> Result<ExitCode> {
+    let Resolved {
+        services,
+        workspace,
+        options,
+        environment,
+    } = resolved;
     // Refuse non-native existing workspaces through the unchanged owner API.
     let _fresh = if !workspace.exists() {
         Some(lasso_state::create_private_workspace(&workspace)?)
@@ -291,30 +351,8 @@ pub fn run_ready(
             "LASSO_NATIVE_COMMAND_PARENT",
             std::process::id().to_string(),
         );
-    for name in [
-        "SERVICE_LASSO_API_TOKEN",
-        "LASSO_OBSERVER_TOKEN",
-        "LASSO_MCP_READ_TOKEN",
-        "LASSO_MCP_AUDIT_TOKEN",
-        "LASSO_MCP_LOG_TOKEN",
-        "LASSO_MCP_LIFECYCLE_TOKEN",
-        "LASSO_MCP_UPDATE_TOKEN",
-        "LASSO_MCP_RUNTIME_TOKEN",
-        "LASSO_MCP_CONFIG_TOKEN",
-        "LASSO_BROKER_STATUS_TARGET",
-        "LASSO_BROKER_STATUS_TOKEN",
-        "LASSO_VIEWER_INGRESS_PUBLIC_KEY",
-        "LASSO_VIEWER_INGRESS_WORKSPACE",
-        "LASSO_WRITABLE_CATALOG",
-        "LASSO_BROWSER_SESSION_TTL_SECONDS",
-        "SystemRoot",
-        "SYSTEMROOT",
-        "TEMP",
-        "TMP",
-    ] {
-        if let Some(value) = std::env::var_os(name) {
-            command.env(name, value);
-        }
+    for (name, value) in environment {
+        command.env(name, value);
     }
     #[cfg(windows)]
     {

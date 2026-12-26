@@ -333,6 +333,8 @@ fn start_once(
     action: &str,
     stopped: &[String],
     emitted: &mut bool,
+    resolved: &crate::runtime_launch::Resolved,
+    components: Option<crate::components::Components>,
 ) -> Result<ExitCode> {
     credential(true)?;
     match probe(options, true)? {
@@ -360,22 +362,11 @@ fn start_once(
         }
         Selection::Stopped(None) => (),
     }
-    let mut words = vec![
-        "--workspace-root".into(),
-        options
-            .workspace
-            .to_str()
-            .ok_or("invalid workspace root")?
-            .to_owned(),
-        "--services-root".into(),
-        options
-            .services
-            .to_str()
-            .ok_or("invalid services root")?
-            .to_owned(),
-    ];
-    words.extend(options.launch.clone());
-    crate::runtime_launch::run_ready(&words, true, &mut |expected| {
+    let components = match components {
+        Some(value) => value,
+        None => crate::components::Components::load()?,
+    };
+    crate::runtime_launch::run_resolved(resolved.clone(), components, true, &mut |expected| {
         let Selection::Active {
             record,
             view,
@@ -407,11 +398,25 @@ fn blocked(options: &Options, action: &str, stopped: Vec<String>) -> Result<Exit
     print_lifecycle(options, &value)?;
     Ok(ExitCode::FAILURE)
 }
-fn start(options: &Options, action: &str, stopped: Vec<String>) -> Result<ExitCode> {
+fn start(
+    options: &Options,
+    action: &str,
+    stopped: Vec<String>,
+    resolved: crate::runtime_launch::Resolved,
+    components: crate::components::Components,
+) -> Result<ExitCode> {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut emitted = false;
+    let mut components = Some(components);
     loop {
-        match start_once(options, action, &stopped, &mut emitted) {
+        match start_once(
+            options,
+            action,
+            &stopped,
+            &mut emitted,
+            &resolved,
+            components.take(),
+        ) {
             Ok(status) => return Ok(status),
             Err(_)
                 if !emitted
@@ -428,6 +433,24 @@ fn start(options: &Options, action: &str, stopped: Vec<String>) -> Result<ExitCo
         }
     }
 }
+fn launch_words(options: &Options) -> Result<Vec<String>> {
+    let mut words = vec![
+        "--workspace-root".into(),
+        options
+            .workspace
+            .to_str()
+            .ok_or("invalid workspace root")?
+            .to_owned(),
+        "--services-root".into(),
+        options
+            .services
+            .to_str()
+            .ok_or("invalid services root")?
+            .to_owned(),
+    ];
+    words.extend(options.launch.clone());
+    Ok(words)
+}
 pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
     let options = options(args, mode)?;
     if mode == "instance" {
@@ -439,8 +462,19 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
         print_instance(&view, options.json)?;
         return Ok(ExitCode::SUCCESS);
     }
+    let prepared = if matches!(mode, "start" | "restart") {
+        match crate::runtime_launch::resolve(&launch_words(&options)?)
+            .and_then(|resolved| Ok((resolved, crate::components::Components::load()?)))
+        {
+            Ok(value) => Some(value),
+            Err(_) => return blocked(&options, mode, vec![]),
+        }
+    } else {
+        None
+    };
     let operation = if mode == "start" {
-        return start(&options, mode, vec![]);
+        let (resolved, components) = prepared.unwrap();
+        return start(&options, mode, vec![], resolved, components);
     } else if mode == "restart" {
         let value = match stop(&options) {
             Ok(value) => value,
@@ -469,7 +503,8 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
             }
             std::thread::sleep(Duration::from_millis(20));
         }
-        return start(&options, mode, stopped);
+        let (resolved, components) = prepared.unwrap();
+        return start(&options, mode, stopped, resolved, components);
     } else {
         stop(&options)
     };
