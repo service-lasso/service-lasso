@@ -25,6 +25,7 @@ fn main() {
         Err(error) => error,
     };
     assert_eq!(error.to_string(), "terminal v2 metadata unavailable");
+    assert!(owner.finish_v2().is_err());
     assert!(owner.status().unwrap().running);
     // Deliberate legacy compatibility call, never an API fallback.
     owner.input(b"legacy-explicit\n").unwrap();

@@ -91,6 +91,8 @@ pub enum Request {
     Resize(u16, u16),
     #[cfg(target_os = "linux")]
     Screen,
+    #[cfg(target_os = "linux")]
+    FinishTerminalV2,
     Status,
     Stop,
     FinishTask,

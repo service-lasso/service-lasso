@@ -153,6 +153,8 @@ pub struct Runtime {
     history: History,
     revision: u64,
     live: BTreeMap<String, Running>,
+    #[cfg(target_os = "linux")]
+    closed_terminals: BTreeMap<String, terminal::Closed>,
     base: PathBuf,
     inbox: inbox::Source,
     workspace_root: PathBuf,
@@ -515,6 +517,8 @@ impl Runtime {
             inventory,
             custodian: custodian.to_owned(),
             live: BTreeMap::new(),
+            #[cfg(target_os = "linux")]
+            closed_terminals: BTreeMap::new(),
             failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
             setup_task: None,
@@ -1234,6 +1238,8 @@ impl Runtime {
         }
         drop(held);
         let started = Instant::now();
+        #[cfg(target_os = "linux")]
+        self.closed_terminals.remove(id);
         let mut process = match terminal::Process::start(
             &self.custodian,
             spec,
@@ -1392,6 +1398,14 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        self.closed_terminals.clear();
+        let result = self.shutdown_inner();
+        #[cfg(target_os = "linux")]
+        self.closed_terminals.clear();
+        result
+    }
+    fn shutdown_inner(&mut self) -> Result<()> {
         let setup_settled = self.drain_setup();
         let cleanup = self.stop_commands();
         if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {

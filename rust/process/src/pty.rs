@@ -28,6 +28,7 @@ pub struct Pty {
     master: File,
     capture: Arc<Mutex<Buffer>>,
     started: u64,
+    complete: std::sync::mpsc::Receiver<bool>,
 }
 // Monotonic including suspend: sleeping the host cannot extend authority.
 fn ticks() -> io::Result<u64> {
@@ -110,6 +111,7 @@ impl Pty {
         }));
         let sink = capture.clone();
         let capacity = spec.log_capacity;
+        let (done, complete) = std::sync::mpsc::sync_channel(1);
         thread::Builder::new().spawn(move || {
             let mut buf = [0; 4096];
             loop {
@@ -160,6 +162,8 @@ impl Pty {
                     }
                 }
             }
+            let success = sink.lock().is_ok_and(|buffer| !buffer.failed);
+            let _ = done.send(success);
         })?;
         Ok((
             tree,
@@ -167,6 +171,7 @@ impl Pty {
                 master,
                 capture,
                 started,
+                complete,
             },
         ))
     }
@@ -207,6 +212,18 @@ impl Pty {
             ring.bytes.drain(..).collect(),
             std::mem::take(&mut ring.dropped),
         ))
+    }
+    /// Called only after the existing owner has confirmed descendant teardown.
+    pub fn finish_capture(&mut self) -> io::Result<(Vec<u8>, u64)> {
+        if self
+            .complete
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .ok()
+            != Some(true)
+        {
+            return Err(failure("terminal capture closure unconfirmed"));
+        }
+        self.read()
     }
     pub fn resize(&self, rows: u16, cols: u16) -> io::Result<()> {
         let dimensions = size(rows, cols)?;
@@ -370,5 +387,32 @@ mod v2_tests {
         assert!(bounded_v2_input(&mut master, &payload()).is_err());
         peer.join().unwrap();
         assert!(start.elapsed() < Duration::from_secs(1));
+    }
+    #[test]
+    fn final_capture_refuses_failed_missing_and_unconfirmed_reader_closure() {
+        for mode in 0..3 {
+            let (master, _slave) = pair();
+            let (sender, complete) = std::sync::mpsc::sync_channel(1);
+            let mut sender = Some(sender);
+            if mode == 0 {
+                sender.as_ref().unwrap().send(false).unwrap();
+            }
+            if mode == 1 {
+                sender.take();
+            }
+            let mut pty = Pty {
+                master,
+                complete,
+                started: 0,
+                capture: Arc::new(Mutex::new(Buffer {
+                    bytes: b"private-unconfirmed-tail".iter().copied().collect(),
+                    ..Buffer::default()
+                })),
+            };
+            let start = Instant::now();
+            assert!(pty.finish_capture().is_err());
+            assert!(start.elapsed() < Duration::from_secs(3));
+            assert_eq!(pty.read().unwrap().0, b"private-unconfirmed-tail");
+        }
     }
 }

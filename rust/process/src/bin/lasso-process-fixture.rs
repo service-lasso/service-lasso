@@ -214,6 +214,17 @@ fn main() {
                 if line == "burst\n" {
                     println!("{}end-burst", "x".repeat(131072));
                 }
+                if matches!(line.as_str(), "tail\n" | "finish\n") {
+                    use std::io::Write;
+                    println!("private-final-tail-witness");
+                    std::io::stdout().flush().unwrap();
+                    if let Some(path) = std::env::var_os("PTY_TAIL_READY") {
+                        std::fs::write(path, b"ready").unwrap();
+                    }
+                    if line == "finish\n" {
+                        return;
+                    }
+                }
                 if line == "pause\n" {
                     // Canonical mode discards overlong lines. Use raw mode so
                     // the kernel must apply backpressure to the PTY master.

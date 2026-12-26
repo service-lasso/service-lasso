@@ -314,6 +314,34 @@ fn run() -> io::Result<()> {
                     },
                 )?;
             }
+            #[cfg(target_os = "linux")]
+            Ok(Ok(Request::FinishTerminalV2)) => {
+                let pty = terminal
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("terminal not enabled"))?;
+                active.shutdown()?;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for completion in [&out_done, &err_done] {
+                    if completion
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .ok()
+                        != Some(true)
+                    {
+                        return Err(io::Error::other("capture closure unconfirmed"));
+                    }
+                }
+                let mut state = snapshot_stopped(&mut active.tree, &out, &err);
+                (state.stdout, state.stdout_dropped) = pty.finish_capture()?;
+                state.terminal = Some(pty.status()?);
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(state),
+                        error: None,
+                    },
+                )?;
+                return Ok(());
+            }
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
                 let deadline = Instant::now() + Duration::from_secs(2);

@@ -57,6 +57,43 @@ fn real_terminal_dimensions_input_capture_and_teardown() {
     assert!(owner.read().is_err());
 }
 #[test]
+fn v2_final_capture_waits_for_real_pty_eof_after_stop_and_natural_exit() {
+    for natural in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let ready = root.path().join("tail-ready");
+        let mut launch = spec();
+        launch.log_capacity = 8192;
+        launch
+            .env
+            .insert("PTY_TAIL_READY".into(), ready.to_str().unwrap().into());
+        let mut owner = OwnedTerminal::start(custodian(), launch, 33, 99).unwrap();
+        assert!(owner.finish_v2().is_err());
+        assert!(owner.status().unwrap().running);
+        owner.read_v2().unwrap();
+        assert!(owner.v2_admitted());
+        owner
+            .input_v2(if natural { b"finish\n" } else { b"tail\n" })
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !ready.exists() || (natural && owner.status().unwrap().running) {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        // No intervening Screen read: the final capture owns the actual tail.
+        let (ordinary, final_screen) = owner.finish_v2_accounted().unwrap();
+        assert!(
+            ordinary.stdout.is_empty() && ordinary.stderr.is_empty() && ordinary.terminal.is_none()
+        );
+        let counters = ordinary.output.unwrap().counts.unwrap();
+        assert!(counters.stdout.eof && counters.stderr.eof);
+        assert!(!final_screen.running && final_screen.dropped == 0);
+        assert_eq!((final_screen.rows, final_screen.cols), (33, 99));
+        assert!(String::from_utf8_lossy(&final_screen.bytes).contains("private-final-tail-witness"));
+        assert!(owner.finish_v2().is_err());
+        assert!(owner.read().is_err());
+    }
+}
+#[test]
 fn terminal_bytes_are_private_and_owner_eof_reaps_session() {
     let mut child = Command::new(custodian())
         .stdin(Stdio::piped())

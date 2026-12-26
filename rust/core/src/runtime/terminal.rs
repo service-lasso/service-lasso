@@ -47,6 +47,22 @@ pub(super) enum Process {
     #[cfg(target_os = "linux")]
     Terminal(OwnedTerminal, Arc<SourceBinding>),
 }
+pub(super) struct Final {
+    pub state: lasso_process::Snapshot,
+    #[cfg(target_os = "linux")]
+    pub closed: Option<Closed>,
+}
+#[cfg(target_os = "linux")]
+pub(super) struct Closed {
+    owner: Arc<SourceBinding>,
+    screen: V2Screen,
+}
+#[cfg(target_os = "linux")]
+impl Drop for Closed {
+    fn drop(&mut self) {
+        self.screen.bytes.fill(0);
+    }
+}
 impl Process {
     pub(super) fn start(
         custodian: &Path,
@@ -82,12 +98,32 @@ impl Process {
             Self::Terminal(p, _) => p.status(),
         }
     }
-    pub(super) fn stop_snapshot(&mut self) -> io::Result<lasso_process::Snapshot> {
-        match self {
-            Self::Ordinary(p) => p.stop_snapshot(),
+    pub(super) fn stop_snapshot(&mut self) -> io::Result<Final> {
+        let state = match self {
             #[cfg(target_os = "linux")]
-            Self::Terminal(p, _) => p.stop_snapshot(),
-        }
+            Self::Terminal(p, owner) if p.v2_admitted() => {
+                let (mut state, screen) = p.finish_v2_accounted()?;
+                // Accounting never receives terminal bytes or private metadata.
+                state.stdout.clear();
+                state.stderr.clear();
+                state.terminal = None;
+                return Ok(Final {
+                    state,
+                    closed: Some(Closed {
+                        owner: owner.clone(),
+                        screen,
+                    }),
+                });
+            }
+            Self::Ordinary(p) => p.stop_snapshot()?,
+            #[cfg(target_os = "linux")]
+            Self::Terminal(p, _) => p.stop_snapshot()?,
+        };
+        Ok(Final {
+            state,
+            #[cfg(target_os = "linux")]
+            closed: None,
+        })
     }
 }
 #[cfg(target_os = "linux")]
@@ -234,6 +270,30 @@ impl Runtime {
         self.record_observation(&handle.service, action, request, true, metadata)
     }
     pub fn read_terminal_v2(&mut self, handle: &Attachment) -> Result<V2Screen> {
+        if !self.live.contains_key(&handle.service) {
+            ensure!(!self.blocked, "owner unavailable");
+            let closed = self
+                .closed_terminals
+                .get_mut(&handle.service)
+                .context("no terminal capture")?;
+            ensure!(
+                handle.owner.ptr_eq(&Arc::downgrade(&closed.owner)),
+                "stale terminal"
+            );
+            if let Err(error) = closed.owner.verify() {
+                self.closed_terminals.remove(&handle.service);
+                return Err(error.into());
+            }
+            return Ok(V2Screen {
+                bytes: std::mem::take(&mut closed.screen.bytes),
+                dropped: std::mem::take(&mut closed.screen.dropped),
+                running: false,
+                rows: closed.screen.rows,
+                cols: closed.screen.cols,
+                age: closed.screen.age,
+                idle: closed.screen.idle,
+            });
+        }
         self.verify_terminal_source(handle)?;
         Ok(self.terminal_owner(handle)?.read_v2()?)
     }

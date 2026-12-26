@@ -175,3 +175,16 @@ bytes nor attachments enter state, audit, ordinary status or recovery journals.
 Prove natural exit and explicit stop tail bytes, capture deadline refusal and
 old-reader compatibility, including missing v2 producer support before admission.
 The HTTP adapter remains gated until this path and actual consumers are proved.
+
+T11 foundation proof: Process57 tests and strict all-target lint pass, including
+real natural-exit and explicit-stop final-tail bytes plus false/missing/deadline
+reader-closure refusals. New final capture is unavailable until a successful v2
+metadata read. Numeric ordinary capture counters retain EOF while PTY bytes and
+metadata are removed before accounting. Core9 terminal tests pass (catalog test
+remains ignored), including closed read-once capture, no closed control, old
+legacy handle refusal, new-launch invalidation, same-bytes source replacement
+with no restoration of the destroyed capture, and shutdown destruction. Runtime
+retains at most256 closed captures of the existing16KiB native launch bound.
+Actual old5c80a926 reader/new custodian and new reader/old producer reproof passes;
+the missing-metadata producer cannot admit the new finish request. No HTTP,
+consuming-client, catalog or host qualification is inferred from these proofs.

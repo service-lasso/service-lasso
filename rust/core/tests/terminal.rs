@@ -77,6 +77,73 @@ fn handle_is_bound_to_one_launch() -> anyhow::Result<()> {
     Ok(())
 }
 #[test]
+fn v2_closed_tail_is_private_and_cannot_control_or_follow_a_new_launch() -> anyhow::Result<()> {
+    for natural in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let ready = dir.path().join("tail-ready");
+        let mut declaration = fixture();
+        declaration["env"] = json!({"PTY_TAIL_READY":ready});
+        let mut rt = open(dir.path(), &declaration)?;
+        request(&mut rt, "start")?;
+        let handle = rt.attach_terminal("echo-tui")?;
+        rt.read_terminal_v2(&handle)?;
+        rt.input_terminal_v2(&handle, if natural { b"finish\n" } else { b"tail\n" })?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !ready.exists() || (natural && request(&mut rt, "status")?["running"] == true) {
+            anyhow::ensure!(Instant::now() < deadline, "child tail deadline");
+            thread::sleep(Duration::from_millis(5));
+        }
+        if natural {
+            rt.tick()?;
+        } else {
+            request(&mut rt, "stop")?;
+        }
+        let tail = rt.read_terminal_v2(&handle)?;
+        assert!(!tail.running && tail.dropped == 0);
+        assert!(String::from_utf8_lossy(&tail.bytes).contains("private-final-tail-witness"));
+        assert!(rt.read_terminal_v2(&handle)?.bytes.is_empty());
+        assert!(rt.read_terminal(&handle).is_err());
+        assert!(rt.input_terminal_v2(&handle, b"refused\n").is_err());
+        assert!(rt.resize_terminal_v2(&handle, 20, 20).is_err());
+        assert!(!serde_json::to_string(rt.audit())?.contains("private-final-tail-witness"));
+        request(&mut rt, "start")?;
+        assert!(rt.read_terminal_v2(&handle).is_err());
+        rt.shutdown()?;
+        assert!(
+            !fs::read_to_string(
+                dir.path()
+                    .join("workspace/.service-lasso/native-state/state.json")
+            )?
+            .contains("private-final-tail-witness")
+        );
+    }
+    Ok(())
+}
+#[test]
+fn v2_closed_capture_is_destroyed_on_source_drift_and_shutdown() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    rt.read_terminal_v2(&handle)?;
+    request(&mut rt, "stop")?;
+    let source = dir.path().join("services/echo-tui");
+    let retained = dir.path().join("original-source");
+    fs::rename(&source, &retained)?;
+    fs::create_dir(&source)?;
+    fs::copy(retained.join("service.json"), source.join("service.json"))?;
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    fs::remove_dir_all(&source)?;
+    fs::rename(&retained, &source)?;
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    request(&mut rt, "start")?;
+    let fresh = rt.attach_terminal("echo-tui")?;
+    rt.read_terminal_v2(&fresh)?;
+    rt.shutdown()?;
+    assert!(rt.read_terminal_v2(&fresh).is_err());
+    Ok(())
+}
+#[test]
 fn rejects_incompatible_terminal_before_launch() -> anyhow::Result<()> {
     for patch in [
         json!({"terminal":null}),
