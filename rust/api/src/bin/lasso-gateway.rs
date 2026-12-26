@@ -284,11 +284,16 @@ async fn handler(
     }
     let session_role = app.sessions.role(&token);
     if uri.path() == "/api/runtime/auth/logout" && method == Method::POST {
-        if session_role.is_none() {
-            return error(401, "authentication_required");
-        }
-        app.sessions.revoke(&token);
-        return Json(json!({"ok":true})).into_response();
+        let mut response = if session_role.is_some() {
+            app.sessions.revoke(&token);
+            Json(json!({"ok":true})).into_response()
+        } else {
+            error(401, "authentication_required")
+        };
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
     }
     let role = if viewer.is_some() {
         Role::Observer
