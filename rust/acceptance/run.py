@@ -137,6 +137,8 @@ def main():
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
+        if sys.platform == "linux":
+            check("managed-update", lambda: command("node", HERE / "managed-update.mjs", BIN))
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
