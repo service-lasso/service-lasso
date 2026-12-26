@@ -13,6 +13,7 @@ Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker r
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
