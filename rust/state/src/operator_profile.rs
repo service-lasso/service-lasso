@@ -181,3 +181,14 @@ impl Workspace {
         self.verify()
     }
 }
+
+pub(crate) fn settled_profile(dir: &Dir) -> Result<OperatorHashes> {
+    let row = read(dir, AUTH)?.ok_or(Error::Corrupt)?;
+    if !row.credentials_acknowledged
+        || read(dir, NEXT)?.is_some()
+        || io::read_private(dir, FIRST)?.is_some()
+    {
+        return Err(Error::Corrupt);
+    }
+    Ok(row)
+}

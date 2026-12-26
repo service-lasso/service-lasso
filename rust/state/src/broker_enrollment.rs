@@ -192,6 +192,10 @@ pub fn open_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspa
 
 fn record(workspace: &Workspace) -> Result<Enrollment> {
     let value = workspace.read(KEY)?.ok_or(Error::Unsupported)?;
+    decode_record(workspace, value)
+}
+
+fn decode_record(workspace: &Workspace, value: serde_json::Value) -> Result<Enrollment> {
     let record: Enrollment = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
     if record.schema != SCHEMA
         || record.root != root_enrollment_commitment(workspace)?
@@ -212,6 +216,10 @@ fn record(workspace: &Workspace) -> Result<Enrollment> {
 }
 
 fn inventory(workspace: &Workspace) -> Result<()> {
+    inspect_inventory(workspace, None)
+}
+
+fn inspect_inventory(workspace: &Workspace, _committed: Option<&Enrollment>) -> Result<()> {
     workspace.verify()?;
     for entry in workspace.root.entries()? {
         if entry?.file_name() != ".service-lasso" {
@@ -232,7 +240,10 @@ fn inventory(workspace: &Workspace) -> Result<()> {
         ) {
             crate::operator_profile::validate_files(
                 &service,
-                record(workspace)?.metadata.is_some(),
+                match _committed {
+                    Some(known) => known.metadata.is_some(),
+                    None => record(workspace)?.metadata.is_some(),
+                },
             )?;
             continue;
         }
@@ -385,6 +396,38 @@ fn check_probe_binding(workspace: &Workspace, target: &str, token: &str) -> Resu
         return Err(Error::Corrupt);
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+impl Workspace {
+    /// Structural admission evidence only. No recovery, live peer or identity grant.
+    pub fn inspect_enrolled_operator(path: &Path) -> Result<u64> {
+        let ws = Self::acquire(path, false, None)?;
+        let head = ws.committed_snapshot()?;
+        let record = decode_record(
+            &ws,
+            head.documents.get(KEY).cloned().ok_or(Error::Unsupported)?,
+        )?;
+        let check = || -> Result<crate::OperatorHashes> {
+            inspect_inventory(&ws, Some(&record))?;
+            let (presence, binding) = inspect_bound(&ws)?;
+            let actual = binding.ok_or(Error::Corrupt)?;
+            if !presence.credentials_present
+                || !presence.protected_store_present
+                || record.metadata.as_ref() != Some(&actual.enrollment_commitment())
+            {
+                return Err(Error::Corrupt);
+            }
+            let service = io::child(&ws.root, ".service-lasso", false)?;
+            crate::operator_profile::settled_profile(&service)
+        };
+        let before = check()?;
+        if ws.committed_snapshot()? != head || check()? != before {
+            return Err(Error::Corrupt);
+        }
+        ws.verify()?;
+        Ok(head.generation)
+    }
 }
 
 #[cfg(test)]

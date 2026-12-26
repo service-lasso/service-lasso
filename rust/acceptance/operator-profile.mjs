@@ -1,4 +1,5 @@
 // Reference verification only, with credentials produced in a disposable Rust trial.
+import {inspectOperator} from "./offline-enrollment.mjs";
 import {
   materialFromState,
   readFirstRunEnvelope,
@@ -48,6 +49,7 @@ for (const pending of [true, false]) {
         acknowledged: !pending,
       },
     );
+    await inspectOperator(bin,workspace,pending);
     const state = await readLocalOperatorAuthState(workspace);
     assert.ok(state && state.credentialsAcknowledged === !pending);
     const auth = materialFromState(state, undefined);
