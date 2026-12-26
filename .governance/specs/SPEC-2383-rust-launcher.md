@@ -224,3 +224,8 @@ roots, malformed state and uncertain checkpoints remain refusals; never resend
 shutdown, reconnect with credentials, delete a foreign command lock or infer
 success from disappearance alone. Prove legitimate retirement and lease contention
 without weakening stopped/lifecycle/listener checks.
+
+Unconfirmed native launch diagnostics may name only a closed internal phase on
+stderr. Never print underlying error text, credentials, service data or paths;
+JSON lifecycle output and refusal semantics remain unchanged. Diagnose exact
+archive restart repetitions before qualifying a cleanup-race correction.
