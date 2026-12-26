@@ -58,7 +58,7 @@ arguments and source-relative existing directories; interpreter/file-input and
 outside-source cwd semantics are explicitly refused. Ambient environment is not
 inherited. No HTTP grant, restart doctor integration or full parity is enabled.
 
-Real generated native tests pass block/warn/ignore, private-output suppression,
+Real generated native tests pass block/warn/continue, private-output suppression,
 timeout/cancellation with an actual descendant listener torn down, program drift
 and malformed declaration refusal. The separate doctor-runs-v1 document carries
 intent before launch and committed completion counts. Interrupted prepared or
@@ -97,3 +97,35 @@ descendant listener and then confirms custodian teardown on creator loss. Only
 Published reopens as succeeded. Other points retain unknown/fenced custody,
 with zero effects before launch or one observed effect after launch and no repeat.
 HTTP integration and actor-scoped operation claims remain pending.
+
+## Standalone HTTP checkpoint
+
+DoctorClaim now commits request fingerprint, actor/credential scope commitment,
+source generation/epoch/definition and distinct doctor-plan/doctor-operation IDs
+in the same native intent transaction. Typed claims are validated on reopen;
+there is no second API journal or uncommitted result cache. The native HTTP owner
+retains OwnedTask, checks session/worker authority and serves exact generic
+preview/execute/read/cancel paths. Request bodies, including malformed doctor
+namespaces, remain in the supervisor; the worker receives closed shape/source.
+Read/cancel queries omit unrelated service projections. While a doctor owns work,
+other mutations and queued workflow dispatch are held; reads remain available,
+and MCP busy refusal preserves its JSON-RPC error envelope. Existing pending or
+uncertain operator work prevents admitting a new doctor. No response is cached.
+
+Generated actual native HTTP and unchanged TypeScript reference pass block/warn/
+continue, timeout, exact public preview and actual process counts. The reference
+proof found and removed an initial unsupported `ignore` spelling. Wrong body,
+role, source/program or confirmation refuses effects; scoped replay, cross-service
+key collision, owner reopen and credential rotation are exercised. Native cancel
+and session revocation tear down an actual descendant before committed cancelled
+facts. Native process output and invocation details stay private.
+
+The unchanged Go/reference operation contract forbids an advertised doctor cancel
+flag. Default cancellationSupported remains false; native cancel has standalone
+proof and is not Rust-client negotiation/adoption. The HTTP script's explicit
+--native-only development mode uses the existing definition reader and makes no
+typed recovery-grant claim. Default mode requires real fleet recovery and an
+immutable actual Rust client, pending disposable composition with #2415. Current
+native startup still refuses implicit doctor-bearing lifecycle policy. Integrated
+restart doctor semantics, Broker/every-effect fences (#2300), linked journal
+ordering (#2425), full typed frontend adoption and broader hosts remain open.

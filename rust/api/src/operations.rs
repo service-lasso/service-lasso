@@ -201,6 +201,15 @@ pub struct Operations {
     records: BTreeMap<String, Record>,
 }
 impl Operations {
+    pub fn effects_pending(&self) -> bool {
+        self.reserved.is_some()
+            || self.records.values().any(|record| {
+                matches!(
+                    record.operation["status"].as_str(),
+                    Some("queued" | "running" | "unknown_after_crash")
+                )
+            })
+    }
     pub fn open(rt: &mut Runtime) -> Result<Self> {
         let mut ops = Self {
             reserved: None,

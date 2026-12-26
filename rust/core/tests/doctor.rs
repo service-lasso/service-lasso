@@ -80,6 +80,31 @@ fn begin(runtime: &mut Runtime) -> DoctorRun {
         )
         .unwrap()
 }
+fn begin_operation(runtime: &mut Runtime) -> DoctorRun {
+    let binding = runtime.doctor_binding("fixture").unwrap();
+    let generation = runtime.revision();
+    let claim = lasso_native::runtime::DoctorClaim {
+        request: "c".repeat(64),
+        plan_id: format!("doctor-plan-{}", "d".repeat(32)),
+        operation_id: format!("doctor-operation-{}", "e".repeat(32)),
+        correlation_id: "f".repeat(32),
+        definition_revision: runtime.inventory.digest.clone(),
+        generation,
+        epoch: 1,
+        expires_at: (chrono::Utc::now() + chrono::TimeDelta::days(1))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    };
+    runtime
+        .begin_doctor_operation(
+            generation,
+            "fixture",
+            &binding,
+            &"a".repeat(64),
+            &"b".repeat(64),
+            claim,
+        )
+        .unwrap()
+}
 fn finish(runtime: &mut Runtime, run: &mut DoctorRun) -> lasso_native::runtime::DoctorResult {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
@@ -95,7 +120,7 @@ fn actual_native_success_and_failure_policies_are_durable_and_private() {
     for (policy, status, count, blocked) in [
         ("block", "failed", 1, true),
         ("warn", "succeeded", 2, false),
-        ("ignore", "succeeded", 2, false),
+        ("continue", "succeeded", 2, false),
     ] {
         let fixture = Fixture::new(json!([step("failure", policy), step("success", "block")]));
         let mut runtime = fixture.open();
@@ -105,6 +130,12 @@ fn actual_native_success_and_failure_policies_are_durable_and_private() {
         assert_eq!(result.blocked, blocked);
         assert_eq!(result.failed_steps, 1);
         assert_eq!(fixture.count(), count);
+        let history = runtime.recovery_history("fixture");
+        assert_eq!(history.as_array().unwrap().len(), 1);
+        assert_eq!(history[0]["kind"], "doctor");
+        assert_eq!(history[0]["stepSummary"]["total"], count);
+        assert_eq!(history[0]["stepSummary"]["failed"], 1);
+        assert_eq!(history[0]["ok"], status == "succeeded");
         let text = serde_json::to_string(&result).unwrap();
         assert!(!text.contains("PRIVATE") && !text.contains("doctor-fixture"));
         assert!(
@@ -205,6 +236,7 @@ fn changed_native_program_and_unsupported_inputs_refuse_before_launch() {
         json!({"args":["input.txt"]}),
         json!({"timeoutSeconds":0}),
         json!({"callerCommand":"injected"}),
+        json!({"failurePolicy":"ignore"}),
     ] {
         manifest = original.clone();
         for (key, value) in unsupported.as_object().unwrap() {
@@ -269,7 +301,7 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     for complete in [true, false] {
         let fixture = Fixture::new(json!([step("success", "block")]));
         let mut runtime = fixture.open();
-        let mut run = begin(&mut runtime);
+        let mut run = begin_operation(&mut runtime);
         if complete {
             assert_eq!(finish(&mut runtime, &mut run).status, "succeeded");
         }
@@ -290,6 +322,9 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
                 "unknown_after_crash"
             }
         );
+        if !complete {
+            assert!(reopened.recovery_history("fixture").is_null());
+        }
         assert_eq!(fixture.count(), usize::from(complete));
         if complete {
             reopened.shutdown().unwrap();
@@ -325,7 +360,7 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     declaration["env"] = json!({"DOCTOR_TEST_ADDRESS":address.to_string()});
     let fixture = Fixture::new(json!([declaration]));
     let mut runtime = fixture.open();
-    let mut run = begin(&mut runtime);
+    let mut run = begin_operation(&mut runtime);
     assert!(runtime.poll_doctor(&mut run).unwrap().is_none());
     let end = Instant::now() + Duration::from_secs(5);
     while TcpStream::connect(address).is_err() {

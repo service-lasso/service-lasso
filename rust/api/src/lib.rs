@@ -7,6 +7,7 @@ mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod doctor;
 mod history;
 mod mcp;
 pub mod mcp_logs;
@@ -125,6 +126,9 @@ impl Query {
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if let Some(decision) = doctor::decide(self) {
+            return Ok(decision);
         }
         if matches!(
             self.role,

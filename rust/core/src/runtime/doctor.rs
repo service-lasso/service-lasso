@@ -2,9 +2,93 @@
 use super::*;
 use lasso_process::task::{Completion, OwnedTask, TaskState};
 use sha2::{Digest, Sha256};
-use std::io::Read;
+use std::io::{Read, Seek};
 const KEY: &str = "doctor-runs-v1";
 const MAX_DIGEST_BYTES: u64 = 32 * 1024 * 1024;
+fn native_header(file: &mut fs::File) -> Result<()> {
+    let mut header = [0u8; 4096];
+    let n = file.read(&mut header)?;
+    file.rewind()?;
+    let valid = if cfg!(target_os = "linux") {
+        n >= 64
+            && &header[..4] == b"\x7fELF"
+            && header[5] == 1
+            && matches!(
+                (
+                    std::env::consts::ARCH,
+                    u16::from_le_bytes([header[18], header[19]])
+                ),
+                ("x86_64", 62) | ("aarch64", 183) | ("x86", 3)
+            )
+    } else if cfg!(windows) && n >= 64 && &header[..2] == b"MZ" {
+        let offset = u32::from_le_bytes(header[60..64].try_into()?) as usize;
+        offset.checked_add(6).is_some_and(|end| end <= n)
+            && &header[offset..offset + 4] == b"PE\0\0"
+            && matches!(
+                (
+                    std::env::consts::ARCH,
+                    u16::from_le_bytes([header[offset + 4], header[offset + 5]])
+                ),
+                ("x86_64", 0x8664) | ("aarch64", 0xaa64) | ("x86", 0x14c)
+            )
+    } else if cfg!(target_os = "macos") {
+        n >= 32
+            && header[..4] == [0xcf, 0xfa, 0xed, 0xfe]
+            && matches!(
+                (
+                    std::env::consts::ARCH,
+                    u32::from_le_bytes(header[4..8].try_into()?)
+                ),
+                ("x86_64", 0x01000007) | ("aarch64", 0x0100000c)
+            )
+    } else {
+        false
+    };
+    ensure!(
+        valid,
+        "unsupported doctor executable format or architecture"
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        ensure!(
+            file.metadata()?.permissions().mode() & 0o111 != 0,
+            "doctor program is not executable"
+        );
+    }
+    Ok(())
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct DoctorClaim {
+    pub request: String,
+    pub plan_id: String,
+    pub operation_id: String,
+    pub correlation_id: String,
+    pub definition_revision: String,
+    pub generation: u64,
+    pub epoch: u64,
+    pub expires_at: String,
+}
+impl DoctorClaim {
+    fn valid(&self) -> bool {
+        let prefixed = |value: &str, prefix: &str| {
+            value
+                .strip_prefix(prefix)
+                .is_some_and(|tail| tail.len() == 32 && tail.bytes().all(|b| b.is_ascii_hexdigit()))
+        };
+        hex(&self.request)
+            && prefixed(&self.plan_id, "doctor-plan-")
+            && prefixed(&self.operation_id, "doctor-operation-")
+            && self.correlation_id.len() == 32
+            && self.correlation_id.bytes().all(|b| b.is_ascii_hexdigit())
+            && hex(&self.definition_revision)
+            && self.epoch > 0
+            && self.generation > 0
+            && self.expires_at.len() == 24
+            && chrono::DateTime::parse_from_rfc3339(&self.expires_at).is_ok()
+    }
+}
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DoctorResult {
@@ -19,6 +103,8 @@ pub struct DoctorResult {
     pub failed_steps: u64,
     pub timed_out_steps: u64,
     pub blocked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<DoctorClaim>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     capacity: String,
 }
@@ -69,6 +155,7 @@ impl Runtime {
         let ledger: Ledger =
             serde_json::from_value(self.workspace.read(KEY)?.unwrap_or(json!({})))?;
         ensure!(ledger.len() <= 128, "doctor ledger limit");
+        let mut operations = BTreeSet::new();
         ensure!(
             serde_json::to_vec(&ledger)?.len() <= 65_536,
             "doctor ledger bytes limit"
@@ -133,6 +220,15 @@ impl Runtime {
                     "invalid doctor time"
                 );
             }
+            if let Some(claim) = &r.claim {
+                ensure!(
+                    claim.valid()
+                        && claim.generation < self.revision
+                        && claim.expires_at >= r.at
+                        && operations.insert(&claim.operation_id),
+                    "invalid doctor operation claim"
+                );
+            }
         }
         Ok(ledger)
     }
@@ -195,6 +291,24 @@ impl Runtime {
             .remove(key)
             .filter(|r| r.scope == scope))
     }
+    pub fn doctor_results(&self, scope: &str) -> Result<Vec<(String, DoctorResult)>> {
+        ensure!(hex(scope), "invalid doctor result scope");
+        Ok(self
+            .doctor_ledger()?
+            .into_iter()
+            .filter(|(_, r)| r.scope == scope)
+            .collect())
+    }
+    pub(super) fn doctor_history(&self, id: &str) -> Result<Vec<V>> {
+        let records = self.doctor_ledger()?;
+        ensure!(
+            !records
+                .values()
+                .any(|r| r.service_id == id && r.status == "unknown_after_crash"),
+            "doctor history contains unresolved custody"
+        );
+        Ok(records.values().filter(|r|r.service_id==id&&matches!(r.status.as_str(),"succeeded"|"failed"|"cancelled")).map(|r|json!({"kind":"doctor","at":r.finished_at,"ok":r.status=="succeeded","blocked":r.blocked,"stepSummary":{"total":r.completed_steps,"failed":r.failed_steps,"timedOut":r.timed_out_steps}})).collect())
+    }
     pub fn begin_doctor(
         &mut self,
         revision: u64,
@@ -202,6 +316,34 @@ impl Runtime {
         binding: &str,
         key: &str,
         scope: &str,
+    ) -> Result<DoctorRun> {
+        self.begin_doctor_claim(revision, id, binding, key, scope, None)
+    }
+    pub fn begin_doctor_operation(
+        &mut self,
+        revision: u64,
+        id: &str,
+        binding: &str,
+        key: &str,
+        scope: &str,
+        claim: DoctorClaim,
+    ) -> Result<DoctorRun> {
+        ensure!(
+            claim.valid()
+                && claim.generation == revision
+                && claim.definition_revision == self.inventory.digest,
+            "stale doctor operation claim"
+        );
+        self.begin_doctor_claim(revision, id, binding, key, scope, Some(claim))
+    }
+    fn begin_doctor_claim(
+        &mut self,
+        revision: u64,
+        id: &str,
+        binding: &str,
+        key: &str,
+        scope: &str,
+        claim: Option<DoctorClaim>,
     ) -> Result<DoctorRun> {
         ensure!(
             !self.blocked && revision == self.revision && hex(key) && hex(scope),
@@ -215,6 +357,15 @@ impl Runtime {
             "doctor work already admitted"
         );
         let prepared = self.prepare_doctor(id)?;
+        if let Some(claim) = &claim {
+            ensure!(
+                !ledger.values().any(|r| r
+                    .claim
+                    .as_ref()
+                    .is_some_and(|c| c.operation_id == claim.operation_id)),
+                "doctor operation already admitted"
+            );
+        }
         ensure!(binding == prepared.binding, "doctor inputs changed");
         let at = stamp();
         ledger.insert(
@@ -231,6 +382,7 @@ impl Runtime {
                 failed_steps: 0,
                 timed_out_steps: 0,
                 blocked: false,
+                claim,
                 capacity: String::new(),
             },
         );
@@ -322,6 +474,7 @@ impl Runtime {
         let run_root = directory(&self.base, "run")?;
         directory(&run_root, &record.service_id)?;
         record.status = "running".into();
+        record.finished_at = stamp();
         self.commit_doctor(&ledger, "doctor_launch_intent")?;
         match OwnedTask::start(&self.custodian, step.spec, step.timeout) {
             Ok(task) => {
@@ -346,7 +499,7 @@ impl Runtime {
 pub enum DoctorFailurePolicy {
     Block,
     Warn,
-    Ignore,
+    Continue,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -399,6 +552,13 @@ fn declared_cwd(root: &Path, raw: Option<&str>) -> Result<PathBuf> {
 
 impl Runtime {
     pub fn doctor_binding(&self, id: &str) -> Result<String> {
+        ensure!(
+            !self
+                .doctor_ledger()?
+                .values()
+                .any(|record| unfinished(&record.status)),
+            "doctor work already admitted"
+        );
         Ok(self.prepare_doctor(id)?.binding)
     }
 
@@ -459,7 +619,8 @@ impl Runtime {
             let executable = if let Some(digest) = files.get(&program) {
                 digest.clone()
             } else {
-                let file = fs::File::open(&program)?;
+                let mut file = fs::File::open(&program)?;
+                native_header(&mut file)?;
                 let length = file.metadata()?.len();
                 digested = digested
                     .checked_add(length)
@@ -478,6 +639,28 @@ impl Runtime {
                 digest
             };
             let cwd = declared_cwd(&root, step.cwd.as_deref())?;
+            ensure!(step.env.len() <= 64, "doctor environment limit");
+            for (key, value) in &step.env {
+                ensure!(
+                    !key.is_empty()
+                        && key.len() <= 128
+                        && key
+                            .bytes()
+                            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
+                        && !key.starts_with("SERVICE_")
+                        && !key.starts_with("LD_")
+                        && !key.starts_with("DYLD_")
+                        && !matches!(
+                            key.as_str(),
+                            "PATH" | "COMSPEC" | "SYSTEMROOT" | "HOME" | "USERPROFILE" | "LOCPATH"
+                        ),
+                    "unsupported doctor environment key"
+                );
+                ensure!(
+                    value.len() <= 4096 && !value.contains('\0'),
+                    "unsupported doctor environment value"
+                );
+            }
             let config = Config::with_root(&json!({"id":id,"env":step.env}), Some(&root))?;
             let spec = LaunchSpec {
                 program,
