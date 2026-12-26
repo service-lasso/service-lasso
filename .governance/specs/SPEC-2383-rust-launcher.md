@@ -78,3 +78,12 @@ lease release; restart may start only after verified closure. No PID-based kill,
 unknown-owner adoption or unauthenticated reachability shortcut is permitted.
 Concurrent requests, stale bindings, role/confirmation refusal, port reuse and
 failed persistence require executable negative proof.
+
+Native shutdown admission retains a bounded window of the latest 128 accepted
+requests. Rollover may discard only older supervisor instances; the current
+instance admission remains a replay guard, and stale-instance requests cannot
+become authorized through rollover. Trim older records further when necessary
+for the byte budget. Before 202, fit both the admission checkpoint and the actual
+pending shutdown reconciliation documents with reserved headroom; refusal must
+leave the checkpoint unchanged. Malformed committed or pending instance metadata
+blocks opening before desired-state reconciliation, never becomes a fresh lane.
