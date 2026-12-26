@@ -266,6 +266,7 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    http_mcp: http_mcp::Mode,
     catalog_source: CatalogSource,
     registration_source: RegistrationSource,
     fetch_slots: std::sync::Arc<tokio::sync::Semaphore>,
@@ -287,6 +288,8 @@ struct App {
     updates_token: Option<[u8; 32]>,
     runtime_admin: Option<[u8; 32]>,
 }
+#[path = "../http_mcp.rs"]
+mod http_mcp;
 fn error(code: u16, message: &str) -> Response {
     (
         StatusCode::from_u16(code).unwrap(),
@@ -484,6 +487,11 @@ async fn handler(
             return error(401, "session_unavailable");
         }
     }
+    if uri.path() == "/api/mcp"
+        && let Some(reply) = app.http_mcp.early(&method)
+    {
+        return reply;
+    }
     let role = if viewer.is_some() {
         Role::Observer
     } else if uri.path() == "/api/mcp" {
@@ -535,6 +543,9 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
+    if uri.path() == "/api/mcp" && !app.http_mcp.permits(role) {
+        return error(403, "permission_denied");
+    }
     let security =
         method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security");
     let setup =
@@ -2237,6 +2248,7 @@ pub async fn serve(
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .layer(axum::middleware::from_fn(operator_no_store))
         .with_state(App {
+            http_mcp: http_mcp::Mode::configured(),
             registration_source,
             catalog_source,
             fetch_slots: std::sync::Arc::new(tokio::sync::Semaphore::new(4)),

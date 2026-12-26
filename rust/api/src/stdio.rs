@@ -52,8 +52,13 @@ pub(super) fn configured() -> Result<Option<Profile>> {
     };
     let guarded = match env::var("SERVICE_LASSO_MCP_MODE") {
         Err(env::VarError::NotPresent) => false,
-        Ok(s) if s.trim().eq_ignore_ascii_case("guarded") => true,
-        Ok(s) if s.trim().is_empty() || s.trim().eq_ignore_ascii_case("read-only") => false,
+        Ok(s) if super::http_mcp::normalized(&s).eq_ignore_ascii_case("guarded") => true,
+        Ok(s)
+            if super::http_mcp::normalized(&s).is_empty()
+                || super::http_mcp::normalized(&s).eq_ignore_ascii_case("read-only") =>
+        {
+            false
+        }
         _ => anyhow::bail!("stdio transport unavailable"),
     };
     let mut roles = vec![];
