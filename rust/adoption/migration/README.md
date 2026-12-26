@@ -109,3 +109,10 @@ binary. This does not prove an entire previous Core version can be restored.
 The report inventories catalog data path declarations. Only the
 echo-service events database is covered. Echo JSON files, echo-tui launch,
 OpenObserve, trust material and Broker stores require separate evidence.
+
+For #2339 on Linux, build the Core, process and migration binaries in a common
+target directory. Run `python3 -B rust/adoption/migration/echo_terminal.py "$CARGO_TARGET_DIR/debug"`.
+It uses a disposable private terminal and the pinned catalog executable. Only
+the stopped SQLite event store crosses the boundary. The original observation
+file remains retired. Rollback requires the previous executable to read the
+appended history from a separate returned copy.

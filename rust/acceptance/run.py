@@ -154,6 +154,7 @@ def main():
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
         check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
+        check("echo-terminal", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo_terminal.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:

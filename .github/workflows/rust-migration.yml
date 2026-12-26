@@ -64,3 +64,5 @@ jobs:
         run: |
           node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
           python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
+          cargo build --locked --manifest-path rust/core/Cargo.toml --bins
+          python3 -B rust/adoption/migration/echo_terminal.py "$CARGO_TARGET_DIR/debug"
