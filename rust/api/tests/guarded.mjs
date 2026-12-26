@@ -172,13 +172,14 @@ async function session(run, identity = operator) {
     }
   }
 }
-async function plan(call, action, ttl = 30, serviceId = "demo") {
-  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl });
+async function plan(call, action, ttl = 30, serviceId = "demo", extra = {}) {
+  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl, ...extra });
   assert.equal(data.status, "preflight");
   assert.equal(data.confirmation.status, "pending");
   assert.equal(data.safety.mutating, false);
   assert.deepEqual(data.preflight.targets, [serviceId]);
   const args = {
+    ...extra,
     execute: true,
     serviceId,
     confirmationId: data.confirmation.id,
@@ -530,8 +531,8 @@ try {
     );
     await completed(updates, "download_update", download);
     assert.equal((await state()).downloadedCandidate.tag, "v2");
-    applyUpdate = await plan(updates, "install_update", 30, "pinned");
-    await updates("install_update", { ...applyUpdate, force: true }, true);
+    applyUpdate = await plan(updates, "install_update", 30, "pinned", { force: true });
+    await updates("install_update", { ...applyUpdate, force: false }, true);
     assert.equal(
       (await updates("install_update", applyUpdate)).status,
       "succeeded",

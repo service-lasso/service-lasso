@@ -71,3 +71,27 @@ lands; repeat the integrated proof before closure. Record unsupported policy cas
 and keep full #2385 qualification open if any required contract remains unverified.
 
 Managed lifecycle/hook and live-force orchestration remains tracked in #2395.
+
+### Verified source and generated-local evidence
+
+The Core suite passes 71 tests (2 existing external-evidence tests ignored),
+including eight scoped policy/snapshot tests and actual child interruption at
+CandidateSynced, JournalSynced and Published. Strict Core/API Clippy and all 23
+API tests pass. The actual reference action function matches nine mode/force,
+IANA overnight and equal-time boundary cases; these intentionally stop at
+rollback-readiness refusal without attempting acquisition.
+
+The real HTTP and MCP SDK journeys pass, including force-bound confirmation and
+replay. The HTTP fixture uses only generated verified local receipts and checks
+actual persisted availability/download/install/failure Inbox facts. The exact
+prior gateway efcb2d46cd1350e2a6f922be3321a60fb5629375 opens restored state,
+reinstalls v2, then the current owner refuses the resulting stale snapshot without
+a state write. Linux CI builds that pinned prior gateway in a separate target.
+
+Failed fixture observations are retained under owned `/tmp/lasso-update-http-*`
+roots: stale expected failure count, an initializer argument-count assertion, and
+an assertion against nonexistent `update.installed` response data. These were
+test defects corrected before passing reruns; all child listeners were reaped.
+No hosted acquisition, Windows backend or managed orchestration claim follows.
+MCP retains its existing closed response schema and shared enforcement; the full
+five-check readiness report is exposed only by HTTP in this bounded slice.

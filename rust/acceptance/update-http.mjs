@@ -10,6 +10,8 @@ import {fileURLToPath} from 'node:url';
 
 const bin=process.argv[2];
 assert.ok(bin && isAbsolute(bin));
+const oldBin=process.argv[3];
+if(oldBin)assert.ok(isAbsolute(oldBin));
 const root=await mkdtemp(join(tmpdir(),'lasso-update-http-'));
 const catalog=join(root,'catalog');
 let work=join(root,'native');
@@ -184,6 +186,31 @@ try{
   if(proofReady){
     execFileSync(join(bin,'examples/update-http-fixture'),[work,'inspect'],{stdio:'inherit'});
     passed.push('persisted active selection, success/failure audit and Inbox');
+    if(oldBin){
+      const controller=operation=>execFileSync(join(bin,'examples/release-policy-fixture'),
+        [work,catalog,join(bin,'lasso-process-custodian'),operation],{stdio:'inherit'});
+      controller('restore');
+      const old=fixture(join(oldBin,'lasso-gateway'),
+        [work,catalog,join(oldBin,'lasso-process-custodian'),join(oldBin,'lasso-api')],
+        {PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
+      try{
+        const origin=await old.ready;
+        const headers={'content-type':'application/json','x-service-lasso-admin-token':admin};
+        let response=await fetch(origin+'/api/services/pinned/updates',{headers,signal:AbortSignal.timeout(5000)});
+        assert.equal(response.status,200);
+        const restored=await response.json();
+        assert.equal(restored.update.state,'downloadedCandidate');
+        assert.equal(restored.update.downloadedCandidate.tag,'v2');
+        response=await fetch(origin+'/api/services/pinned/update/install',{
+          method:'POST',headers,body:JSON.stringify({confirm:true}),signal:AbortSignal.timeout(5000)});
+        assert.equal(response.status,200);
+        assert.equal((await response.json()).update.state,'installed');
+      }finally{
+        assert.equal(await old.close(),true,'old reader shutdown');
+      }
+      controller('deny-stale');
+      passed.push('actual old reader opens restored state, changes selection, new reader refuses stale snapshot');
+    }
   }
   await rm(root,{recursive:true,force:true});
 }
