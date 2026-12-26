@@ -385,3 +385,10 @@ launches nothing; #2515 owns any future guarded reconciliation. No rewrite was
 added. This checkpoint does not replace distinct review, #2513 joint proof,
 required hosted gates or protected delivery. Wiring fixtures now target exact
 e976fb32 instead of the superseded 67268f13/3ace activation bases.
+
+The same full gate now also binds all seven candidate binaries before/after
+effects and pinned consumers (/tmp/sl-2440-range-full2.json, PASS). The exact
+e976fb32 TypeScript source was separately built into an owned dist using pinned
+Node22.23.2, without writing shared dependency/build links. Fresh-source HTTP
+reference and Broker reruns remain separately recorded; frozen earlier reference
+builds are not relabeled as this new build.

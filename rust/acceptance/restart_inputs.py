@@ -28,6 +28,17 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def candidate_identity(binary):
+    result = {}
+    for name in ("lasso-native", "lasso-gateway", "lasso-api", "lasso-process-custodian",
+                 "lasso-process-fixture", "examples/update-http-fixture", "examples/restart-broker"):
+        path = Path(binary) / name
+        if not path.is_file() or path.is_symlink():
+            raise ValueError("candidate binary unavailable")
+        result[name] = digest(path)
+    return result
+
+
 def extract(archive, directory):
     with tarfile.open(archive) as source:
         for member in source:
@@ -193,6 +204,7 @@ def execute(root, binary):
     if sys.platform != "linux" or platform.machine().lower() not in ("x86_64", "amd64"):
         raise RuntimeError("restart proof host unqualified")
     root, binary = Path(root).resolve(), Path(binary).resolve()
+    candidate = candidate_identity(binary)
     with tempfile.TemporaryDirectory(prefix="restart-consumers-") as directory:
         built = [build(root, directory, source) for source in SOURCES]
         identities = [identity for _, identity in built]
@@ -239,7 +251,9 @@ def execute(root, binary):
         for (path, identity) in built:
             if digest(path) != identity["sha256"]:
                 raise ValueError("pinned consumer changed during proof")
-        return {"ok": True, "host": "linux-x64", "sources": identities,
+        if candidate_identity(binary) != candidate:
+            raise ValueError("candidate changed during proof")
+        return {"ok": True, "host": "linux-x64", "candidate": candidate, "sources": identities,
                 "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True, "publicationCases": publication_count, "rangeCases": range_count, "offlineCases": offline_count,
                 "http": http, "broker": peer, "boundaries": boundaries,
                 "clientExecutionClaimed": False, "uiAdoptionClaimed": False, "liveMigrationAuthorized": False}
