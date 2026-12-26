@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.

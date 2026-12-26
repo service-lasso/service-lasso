@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
