@@ -1,0 +1,260 @@
+//! V2 selections carry a name only. Private input and program identity are
+//! resolved by the supervisor, never by the policy process or the caller.
+use super::*;
+use lasso_api::action_forms::{build, selection};
+use lasso_native::runtime::{CommandInput, CommandOrigin, commands::Outcome};
+
+fn input(params: &V) -> CommandInput<'_> {
+    CommandInput {
+        params,
+        inline: None,
+        reference_id: None,
+        confirmed: true,
+        origin: CommandOrigin::Manual,
+    }
+}
+fn scope(q: &Query, actor: &[u8; 32]) -> String {
+    format!(
+        "slrc_{:x}",
+        Sha256::digest([q.binding.as_bytes(), b"/selected/", actor].concat())
+    )
+}
+pub(super) fn check(rt: &Runtime, id: &str, name: &str, setup: bool) -> Result<String> {
+    if setup {
+        rt.setup_binding(id, name)
+    } else {
+        rt.command_action_binding(id, name, input(&json!({})))
+    }
+}
+fn grant(rt: &Runtime, id: &str, name: &str, setup: bool) -> V {
+    let action = &rt.inventory.services[id]["actions"][name];
+    if !setup && action["payload"]["required"] == true {
+        return json!({"supported":false,"available":false,"reasonCode":"unsupported_capability"});
+    }
+    if !setup
+        && action["permissions"]
+            .as_array()
+            .is_some_and(|a| !a.is_empty())
+    {
+        return json!({"supported":true,"available":false,"reasonCode":"permission_denied"});
+    }
+    if check(rt, id, name, setup).is_ok() {
+        available()
+    } else {
+        json!({"supported":true,"available":false,"reasonCode":"dependency_blocked"})
+    }
+}
+impl Operations {
+    pub fn selected_request(
+        &mut self,
+        rt: &mut Runtime,
+        q: &Query,
+        id: &str,
+        action: &str,
+        actor: &[u8; 32],
+        body: &V,
+    ) -> Result<Reply> {
+        let binding = scope(q, actor);
+        let selected = match action {
+            "action-form" | "setup-form" => true,
+            "preview" => matches!(
+                body["actionId"].as_str(),
+                Some("declared_action_run" | "setup_step_run")
+            ),
+            "execute" => body["planId"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("selected-")),
+            "read" | "cancel" => self
+                .records
+                .values()
+                .any(|r| r.binding == binding && r.operation["operationId"] == id),
+            _ => false,
+        };
+        if !selected {
+            if action == "preview" {
+                let mut local = q.clone();
+                local.body = body.clone();
+                return self.handle(rt, &local, id, action);
+            }
+            return self.handle(rt, q, id, action);
+        }
+        if q.role != lasso_api::Role::Admin {
+            return Ok(reject(403, "permission_denied"));
+        }
+        let mut scoped = q.clone();
+        scoped.binding = binding;
+        scoped.body = body.clone();
+        if matches!(action, "action-form" | "setup-form") {
+            let setup = action == "setup-form";
+            let Some(manifest) = rt.inventory.services.get(id) else {
+                return Ok(reject(404, "unknown_service"));
+            };
+            return Ok(
+                match build(manifest, &q.digest, setup, |name| {
+                    grant(rt, id, name, setup)
+                }) {
+                    Ok(data) => envelope(q, data),
+                    Err(code) => reject(if code == "limit_exceeded" { 400 } else { 503 }, code),
+                },
+            );
+        }
+        if action == "cancel" {
+            if *body != json!({}) {
+                return Ok(reject(400, "invalid_request"));
+            }
+            let Some((key, r)) = self
+                .records
+                .iter()
+                .find(|(_, r)| r.binding == scoped.binding && r.operation["operationId"] == id)
+            else {
+                return Ok(reject(404, "operation_not_found"));
+            };
+            if r.operation["actionId"] == "declared_action_run"
+                && r.operation["status"] == "running"
+                && rt.cancel_command(&r.binding[5..], key).is_ok()
+            {
+                return Ok(envelope(
+                    q,
+                    json!({"operationId":id,"actionId":"declared_action_run","status":"requested"}),
+                ));
+            }
+        }
+        if action != "preview" {
+            return self.handle(rt, &scoped, id, action);
+        }
+        self.plans.retain(|_, p| {
+            p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
+        });
+        if self.plans.len() >= 64 {
+            return Ok(reject(429, "preview_limit"));
+        }
+        if !body.as_object().is_some_and(|o| {
+            o.len() == 4
+                && o.contains_key("definitionRevision")
+                && o.contains_key("expectedRevision")
+        }) {
+            return Ok(reject(400, "invalid_request"));
+        }
+        let kind = body["actionId"].as_str().unwrap();
+        let Some(name) = selection(kind, &body["input"]) else {
+            return Ok(reject(400, "invalid_request"));
+        };
+        let setup = kind == "setup_step_run";
+        let Some(m) = rt.inventory.services.get(id) else {
+            return Ok(reject(404, "unknown_service"));
+        };
+        let items = if setup {
+            &m["setup"]["steps"]
+        } else {
+            &m["actions"]
+        };
+        if items.get(&name).is_none() {
+            return Ok(reject(404, "not_found"));
+        }
+        if body["definitionRevision"] != q.digest || body["expectedRevision"] != q.digest {
+            return Ok(reject(409, "revision_conflict"));
+        }
+        let roster = build(m, &q.digest, setup, |n| {
+            if n == name {
+                grant(rt, id, n, setup)
+            } else {
+                V::Null
+            }
+        });
+        let Ok(roster) = roster else {
+            return Ok(reject(409, "source_unavailable"));
+        };
+        let rows = if setup {
+            &roster["steps"]
+        } else {
+            &roster["actions"]
+        };
+        if !rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["availability"]["available"] == true)
+        {
+            return Ok(reject(409, "dependency_blocked"));
+        }
+        let Ok(bound) = check(rt, id, &name, setup) else {
+            return Ok(reject(409, "dependency_blocked"));
+        };
+        let plan = format!("selected-{}", nonce()?);
+        let expires = stamp(120);
+        let effect = if setup {
+            "run_setup"
+        } else {
+            "run_declared_action"
+        };
+        let preview = json!({"serviceId":id,"actionId":kind,"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"planId":plan,"targets":[id],"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm {} {}",kind.replace('_',"-"),nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let pair = (name, bound);
+        self.plans.insert(
+            plan,
+            Plan {
+                setup: setup.then(|| pair.clone()),
+                command: (!setup).then_some(pair),
+                deadline: Instant::now() + Duration::from_secs(120),
+                binding: scoped.binding,
+                revision: q.revision,
+                epoch: q.epoch,
+                preview: preview.clone(),
+            },
+        );
+        Ok(envelope(q, preview))
+    }
+    pub fn reconcile_selected(&mut self, rt: &mut Runtime) -> Result<()> {
+        let mut changed = false;
+        for (key, r) in &mut self.records {
+            if r.operation["actionId"] != "declared_action_run"
+                || r.operation["status"] != "running"
+            {
+                continue;
+            }
+            let status = match rt.command_run(&r.binding[5..], key) {
+                Some(run) => match run.outcome {
+                    Outcome::Claimed => continue,
+                    Outcome::Exited if run.exit_code == Some(0) => "succeeded",
+                    Outcome::Cancelled => "cancelled",
+                    Outcome::TimedOut | Outcome::Exited => "failed",
+                    Outcome::Uncertain => "unknown_after_crash",
+                },
+                None => "unknown_after_crash",
+            };
+            finish(&mut r.operation, status);
+            changed = true;
+        }
+        if changed {
+            self.save(rt)?
+        }
+        Ok(())
+    }
+    pub(super) fn dispatch_selected(
+        &mut self,
+        rt: &mut Runtime,
+        q: &Query,
+        id: &str,
+        key: &str,
+        name: &str,
+        approved: &str,
+    ) -> Result<Reply> {
+        if rt
+            .claim_verified_command(
+                &q.binding[5..],
+                key,
+                id,
+                name,
+                input(&json!({})),
+                Some(approved),
+            )
+            .is_err()
+        {
+            finish(&mut self.records.get_mut(key).unwrap().operation, "failed");
+            self.save(rt)?;
+        }
+        Ok(envelope(
+            q,
+            json!({"kind":"accepted","operation":self.records[key].operation}),
+        ))
+    }
+}
