@@ -50,8 +50,10 @@ fn receipt_commitment(receipt: &lasso_catalog::Receipt) -> Result<String> {
     ))
 }
 pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot>> {
-    let rows: BTreeMap<String, Snapshot> = ws
-        .read(SNAPSHOTS)?
+    decode_snapshots(ws.read(SNAPSHOTS)?)
+}
+fn decode_snapshots(document: Option<V>) -> Result<BTreeMap<String, Snapshot>> {
+    let rows: BTreeMap<String, Snapshot> = document
         .map(serde_json::from_value)
         .transpose()?
         .unwrap_or_default();
@@ -82,6 +84,48 @@ pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot
     Ok(rows)
 }
 impl Runtime {
+    pub(super) fn managed_current_identity(&self, id: &str) -> Result<String> {
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&self.verified_current(id)?)?)
+        ))
+    }
+    pub(super) fn managed_release_content(
+        &self,
+        id: &str,
+        force: bool,
+    ) -> Result<(String, String)> {
+        self.validate_current()?;
+        let manifest = self.inventory.services.get(id).context("unknown service")?;
+        update_policy::install_allowed(manifest, force, Utc::now())?;
+        let row = self.releases.get(id).context("staged release required")?;
+        ensure!(
+            row.staged && row.manifest == identity(manifest),
+            "staged release required"
+        );
+        let candidate = row.pending.as_ref().context("candidate required")?;
+        let selection =
+            catalog(candidate.selection(&catalog(resolve(manifest, &Host::current()))?))?;
+        let receipt = catalog(Installer::verify_cached(
+            &self.base.join("artifacts"),
+            &selection,
+        ))?;
+        if self.release_snapshots.contains_key(id) {
+            self.verified_snapshot(id)?;
+        } else {
+            ensure!(self.release_snapshots.len() < 256, "snapshot capacity");
+        }
+        Ok((
+            self.managed_current_identity(id)?,
+            format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&(
+                    candidate,
+                    receipt_commitment(&receipt)?
+                ))?)
+            ),
+        ))
+    }
     pub(super) fn reconcile_releases(&mut self) -> Result<()> {
         let mut releases: BTreeMap<String, Release> = self
             .workspace
@@ -131,6 +175,39 @@ impl Runtime {
             return catalog(active.selection(&base));
         }
         Ok(base)
+    }
+    /// Read the installed selection, never the available or staged candidate.
+    pub fn installed_release_tag(&self, id: &str) -> Option<String> {
+        let installed = self.saved.installed.get(id)?;
+        let active = self.active_selection(id).ok()?;
+        if active
+            .sha256
+            .as_ref()
+            .is_some_and(|sha| !sha.eq_ignore_ascii_case(installed))
+        {
+            return None;
+        }
+        Some(active.tag)
+    }
+    /// Revalidate the exact staged payload without attempting acquisition.
+    pub fn staged_release_valid(&self, id: &str) -> Result<()> {
+        self.release_plan(id, ReleaseAction::Install)?;
+        let candidate = self.releases[id]
+            .pending
+            .as_ref()
+            .context("verified candidate required")?;
+        let manifest = &self.inventory.services[id];
+        let selection =
+            catalog(candidate.selection(&catalog(resolve(manifest, &Host::current()))?))?;
+        let receipt = catalog(Installer::verify_cached(
+            &self.base.join("artifacts"),
+            &selection,
+        ))?;
+        ensure!(
+            receipt.sha256.eq_ignore_ascii_case(&candidate.sha256),
+            "candidate digest changed"
+        );
+        Ok(())
     }
     pub fn release_status(&self, id: &str) -> Option<V> {
         let r = self.releases.get(id)?;
@@ -259,6 +336,7 @@ impl Runtime {
     }
     /// Trusted orchestration only: no remote rollback route or filesystem input.
     pub fn restore_release(&mut self, revision: u64, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release restoration"
@@ -366,6 +444,7 @@ impl Runtime {
         offline: bool,
         force: bool,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release approval"
@@ -489,4 +568,71 @@ impl Runtime {
         }
         self.persist("release_recorded", Some(id))
     }
+}
+
+/// Structural evidence only. Does not resolve a catalog, acquire assets or approve rollback.
+pub fn inspect_settled_updates(snapshot: &lasso_state::Snapshot) -> Result<()> {
+    let docs = &snapshot.documents;
+    managed_update::inspect(docs.get(managed_update::KEY).cloned())?;
+    let saved: Saved = docs
+        .get(super::KEY)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let rows: BTreeMap<String, Release> = docs
+        .get(RELEASES)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let snapshots = decode_snapshots(docs.get(SNAPSHOTS).cloned())?;
+    ensure!(rows.len() <= 1000, "release limit");
+    for (id, row) in &rows {
+        part(id)?;
+        ensure!(
+            row.manifest.len() == 64 && row.manifest.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid manifest binding"
+        );
+        DateTime::parse_from_rfc3339(&row.checked)?;
+        DateTime::parse_from_rfc3339(&row.changed)?;
+        ensure!(
+            !row.staged || row.pending.is_some(),
+            "missing staged release"
+        );
+        for c in row.active.iter().chain(row.pending.iter()) {
+            catalog(c.validate_record())?;
+        }
+        if let Some(active) = &row.active {
+            ensure!(
+                saved.installed.get(id) == Some(&active.sha256) && snapshots.contains_key(id),
+                "missing active binding"
+            );
+        }
+    }
+    for (id, pair) in &snapshots {
+        let release = rows.get(id).context("orphan release snapshot")?;
+        for endpoint in [&pair.current, &pair.previous] {
+            if endpoint.baseline {
+                // The snapshot decoder checked length, controls and pin. Catalog
+                // baselines allow literal slash tags and "pinned", unlike updates.
+                ensure!(
+                    !matches!(endpoint.candidate.tag.as_str(), "latest" | "stable"),
+                    "moving baseline"
+                );
+            } else {
+                catalog(endpoint.candidate.validate_record())?;
+            }
+        }
+        ensure!(
+            pair.manifest == release.manifest
+                && pair.current.candidate != pair.previous.candidate
+                && !(pair.current.baseline && pair.previous.baseline)
+                && saved.installed.get(id) == Some(&pair.current.candidate.sha256)
+                && release.active.as_ref()
+                    == (!pair.current.baseline).then_some(&pair.current.candidate),
+            "inconsistent release snapshot"
+        );
+    }
+    Ok(())
 }

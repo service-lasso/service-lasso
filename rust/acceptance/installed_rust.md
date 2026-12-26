@@ -1,0 +1,80 @@
+# Source archive rehearsal
+
+Run on Linux x64 with Python 3.11 or newer, tmux, a trusted native process fixture
+and a private working directory. Use the release controller's independent
+candidate pins. Never build a trusted pin list from a download being verified.
+
+    python3 -B rust/acceptance/installed_rust.py --pins "$PINS" --fixture "$FIXTURE" --tui "$TUI" --tui-sha256 "$TUI_SHA256"
+
+The input JSON has exactly two keys, `prior` and `current`. Each contains
+`core` and `cli` objects. Each of those contains `path` (the local tar.gz),
+`sha256` (trusted lower-case archive digest), `version` and `revision` (full
+source commit). The trusted fixture is the Rust lasso-process-fixture binary
+from the process crate. Use the independently pinned development Rust TUI binary for the live recovery check. The controller verifies both pairs before executing
+anything. The installed launcher, gateway, API and CLI come from the archives. All product processes run with an empty PATH.
+
+The same isolated workspace visits prior, current, then prior. Each visit
+proves REST reads and observer denial, MCP initialization, tool read and
+denial, CLI list and refusal, real service startup and stop, and normal
+owner exit. Replaying earlier start receipts must return the original result
+while the service stays stopped. A failed visit exits nonzero and retains
+the isolated workspace for investigation. Treat any retained state as private.
+
+A zero exit only covers this rehearsal. The receipt always has `qualified=false`.
+Catalog installation of both clients, other native targets, the
+installed release gate and migration evidence remain separate requirements.
+
+On each visit the controller opens a private tmux session. It verifies the
+live Stack inspector, Linux process ancestry and executable hashes before
+signalling the specific worker via pidfd. The recovered epoch and worker
+must change while service and terminal PIDs stay unchanged. Two additional
+uptime readings and fresh API, CLI and MCP reads confirm recovery. The TUI
+is a source build. It cannot satisfy the installed catalog client gate.
+
+Before crediting a visit, the controller waits for the held Linux pidfds
+of the gateway, both API workers, service custodian, demonstrated service
+and TUI to report exit. A clean launcher status alone is insufficient.
+
+## Signed worker trial with Rust candidates
+
+Run `python3 -B rust/acceptance/rust_channel_refusals.py "$PINS"` then
+`python3 -B rust/acceptance/rust_channel.py "$PINS"` on Linux x64 with tmux,
+Python cryptography and the checkout's SDK dependencies. Supply a trusted
+local JSON object with these three fields.
+
+* `archives` is one verified Core and Rust CLI pair in the format above.
+* `tui` identifies an independently trusted Rust TUI build by `path` and
+  `sha256`. A hash establishes identity against the supplied pin. It cannot
+  establish the implementation language of an arbitrary executable.
+* `fixtures` maps `lasso-process-fixture`, `examples/unstable` and
+  `examples/channel-candidate` to separate Rust build pins of the same form.
+
+Source pins must come from trusted builds. The gateway, API, custodian,
+CLI and TUI run with an empty PATH. Node runs the external SDK assertions.
+A transient signing key tests worker replacement and rollback in isolation.
+This receipt stays separate from the installed catalog and multi-host gates.
+
+## Single-executable TUI archive trial
+
+Run `python3 -B rust/acceptance/installed_suite_refusals.py "$PINS"` then
+`python3 -B rust/acceptance/installed_suite.py "$PINS"` with the Linux x64
+prerequisites above. The externally trusted JSON input has three fields.
+
+* `releases` is the prior/current archive pair used in the returning rehearsal.
+* `fixtures` is the signed channel fixture map.
+* `tui` contains path, sha256, binarySha256, version and revision from an
+  independently trusted #380 Linux development build. Do not derive these
+  pins from the archive being tested.
+
+The controller verifies the single canonical USTAR member, executes its
+identity check with an empty PATH, then passes the same digest to both
+existing trials. Receipts remain development evidence only. The current
+release path and catalog, other hosts and complete TUI functionality are
+independent gates.
+
+Run `python3 -B rust/acceptance/installed_routes.py "$PINS"` separately
+using the same pins for offline routing. It copies catalog manifests into
+a disposable root and seeds the verified-cache layout with the exact
+candidate archives. The packaged launcher must verify the cached artifacts
+before running either client. Missing entries, swapped executables and
+changed source archives must fail. No cold download is credited.

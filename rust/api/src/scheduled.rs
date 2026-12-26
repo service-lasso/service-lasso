@@ -53,11 +53,7 @@ fn view(run: &Run) -> V {
 }
 fn check_tree(plan: &PlannedAction, service: &V) -> lasso_workflows::Result<()> {
     let action = &service["manifest"]["actions"][&plan.action_id];
-    if action["permissions"]
-        .as_array()
-        .is_some_and(|p| !p.is_empty())
-        || (action.get("permissions").is_some() && !action["permissions"].is_array())
-    {
+    if !lasso_native::runtime::supported_run_permissions(action.get("permissions")) {
         return Err(denied("unsupported_permission"));
     }
     if action["manualOnly"] == true && service["source"] != "manual" {
@@ -111,7 +107,7 @@ fn declared_schedule(
     action: &str,
     body: &V,
 ) -> lasso_workflows::Result<(Schedule, u64, Option<Policy>)> {
-    if service["source"] == "manual" {
+    if service["source"] == "manual" || service["source"] == "dagu" {
         return Ok((Schedule::Once, 0, None));
     }
     let id = body["scheduleId"]
@@ -207,17 +203,24 @@ fn declared_schedule(
     Ok((schedule, due, policy))
 }
 
+mod cooperative;
 pub struct Scheduled {
+    cursor: usize,
     engine: Engine,
 }
 impl Scheduled {
     pub fn open(rt: &Runtime) -> Result<Self> {
-        let engine = Engine::open(
+        let engine = Engine::open_checked(
             &rt.workspace_root()
                 .join(".service-lasso/native-state/workflows"),
+            |engine| {
+                Self::coverage_for(engine)
+                    .and_then(|c| rt.verify_coverage(&c))
+                    .map_err(|_| denied("workflow coverage mismatch"))
+            },
         )
         .map_err(|e| anyhow::anyhow!("{}", e.code))?;
-        Ok(Self { engine })
+        Ok(Self { engine, cursor: 0 })
     }
     pub fn handle(&mut self, rt: &Runtime, q: &Query, key: Option<&str>) -> (u16, V) {
         if q.role != Role::Admin {
@@ -234,12 +237,9 @@ impl Scheduled {
             if q.body != json!({"confirm":true}) {
                 return failure("confirmation_required");
             }
-            if !self
-                .engine
-                .runs()
-                .iter()
-                .any(|r| r.id == p[4] && r.service["ownerBinding"] == q.binding)
-            {
+            if !self.engine.runs().iter().any(|r| {
+                r.binding().is_none() && r.id == p[4] && r.service["ownerBinding"] == q.binding
+            }) {
                 return (404, json!({"error":"unknown_run"}));
             }
             return match self.engine.cancel(p[4]) {
@@ -255,11 +255,14 @@ impl Scheduled {
         if q.method == "GET" {
             return (
                 200,
-                json!({"serviceId":id,"actionId":action,"runs":self.engine.runs().iter().filter(|r|r.service["manifest"]["id"]==id && r.service["ownerBinding"]==q.binding && action.is_none_or(|a|a==r.action_id)).map(view).collect::<Vec<_>>()}),
+                json!({"serviceId":id,"actionId":action,"runs":self.engine.runs().iter().filter(|r|r.binding().is_none() && r.service["manifest"]["id"]==id && r.service["ownerBinding"]==q.binding && action.is_none_or(|a|a==r.action_id)).map(view).collect::<Vec<_>>()}),
             );
         }
         if q.method != "POST" || action.is_none() {
             return (405, json!({"error":"method_not_allowed"}));
+        }
+        if rt.broker_effect_allowed().is_err() {
+            return failure("authority_changed");
         }
         let action = action.unwrap();
         if !identifier(action) || !manifest["actions"][action].is_object() {
@@ -287,10 +290,15 @@ impl Scheduled {
             return failure("unsupported_request");
         }
         let source = q.body["source"].as_str().unwrap_or("manual");
-        if !matches!(source, "manual" | "scheduler")
+        if !matches!(source, "manual" | "scheduler" | "dagu")
             || (q.body.get("source").is_some() && !q.body["source"].is_string())
         {
             return failure("unsupported_source");
+        }
+        if source == "dagu"
+            && let Err((status, code)) = crate::dagu::admit(&manifest["actions"][action], &q.body)
+        {
+            return (status, json!({"ok":false,"error":code,"code":code}));
         }
         if ["workflowId", "scheduleId"].iter().any(|k| {
             q.body
@@ -361,12 +369,13 @@ impl Scheduled {
     pub fn tick(
         &mut self,
         rt: &mut Runtime,
-        binding: &str,
+        current: &dyn Fn(&str) -> bool,
         decide: impl FnMut(&Query) -> Result<Decision>,
     ) -> Result<()> {
+        cooperative::tick(self, rt, current)?;
         let mut executor = Native {
             rt,
-            binding,
+            current,
             decide,
         };
         self.engine
@@ -377,17 +386,20 @@ impl Scheduled {
 }
 struct Native<'a, F> {
     rt: &'a mut Runtime,
-    binding: &'a str,
+    current: &'a dyn Fn(&str) -> bool,
     decide: F,
 }
 impl<F: FnMut(&Query) -> Result<Decision>> ActionExecutor for Native<'_, F> {
     fn authorize(&mut self, service: &V, action: &str, params: &V) -> lasso_workflows::Result<()> {
+        self.rt
+            .broker_effect_allowed()
+            .map_err(|_| denied("authority_changed"))?;
         let id = service["manifest"]["id"]
             .as_str()
             .ok_or_else(|| denied("unknown_service"))?;
         let current = Inventory::load(&self.rt.inventory.root)
             .map_err(|_| denied("definition_unavailable"))?;
-        if service["ownerBinding"] != self.binding
+        if !service["ownerBinding"].as_str().is_some_and(self.current)
             || current.services.get(id) != Some(&service["manifest"])
             || self.rt.inventory.services.get(id) != Some(&service["manifest"])
         {
@@ -437,7 +449,10 @@ impl<F: FnMut(&Query) -> Result<Decision>> ActionExecutor for Native<'_, F> {
             services: vec![json!({"id":id})],
             audit: vec![],
             digest: self.rt.inventory.digest.clone(),
-            binding: self.binding.into(),
+            binding: service["ownerBinding"]
+                .as_str()
+                .ok_or_else(|| denied("workflow_authority_changed"))?
+                .into(),
         };
         let decision = (self.decide)(&q).map_err(|_| denied("policy_unavailable"))?;
         if decision.status != 200 || decision.effect != q.effect() || decision.effect.is_none() {

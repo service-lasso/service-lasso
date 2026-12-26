@@ -25,13 +25,21 @@ class Trials(unittest.TestCase):
                          checks=evidence.COMMON + [evidence.SUPPORTED],
                          supportedSchemas=evidence.SCHEMAS, remainingCases=[evidence.LIVE])
         refusal = copy.deepcopy(self.good)
-        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL, evidence.REFUSAL_METADATA])
+        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL, evidence.REFUSAL_METADATA, evidence.REFERENCE_METADATA])
         self.good["unmappedTrial"] = refusal
 
     def test_live_adoption_is_separate(self):
         report = evidence.assess(self.good, 0, self.directory)
         self.assertTrue(report["ok"] and report["liveHandoverReserved"])
         self.assertFalse(evidence.assess(self.good, 1, self.directory)["ok"])
+
+    def test_both_metadata_witnesses_required(self):
+        for witness in (evidence.REFERENCE_METADATA, evidence.REFUSAL_METADATA):
+            row = copy.deepcopy(self.good)
+            row["unmappedTrial"]["checks"].remove(witness)
+            row["checks"].append(witness)
+            with self.assertRaises(ValueError):
+                evidence.assess(row, 0, self.directory)
 
     def test_independent_gap_is_counted_without_leaking_text(self):
         for key in ("supported", "refusal-only"):

@@ -9,6 +9,8 @@ mod observe;
 #[cfg(target_os = "linux")]
 mod localcert;
 
+#[cfg(target_os = "linux")]
+mod config_return;
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -178,15 +180,31 @@ fn run() -> Result<()> {
     }
     #[cfg(target_os = "linux")]
     if matches!(args[2].as_str(), "echo-import" | "echo-return") {
-        return echo::transfer(&root, args[2] == "echo-return");
+        return echo::transfer(&root, args[2] == "echo-return", false);
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "echo-tui-import" | "echo-tui-return") {
+        ensure!(args.len() == 3, "invalid terminal store arguments");
+        return echo::transfer(&root, args[2] == "echo-tui-return", true);
     }
     #[cfg(target_os = "linux")]
     if matches!(
         args[2].as_str(),
-        "archive-echo-legacy" | "archive-echo-native"
+        "archive-echo-legacy"
+            | "archive-echo-native"
+            | "archive-echo-tui-legacy"
+            | "archive-echo-tui-native"
     ) {
         ensure!(args.len() == 3, "unexpected snapshot arguments");
-        return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
+        return echo_snapshot::archive(
+            &root,
+            args[2].ends_with("-native"),
+            args[2].starts_with("archive-echo-tui-"),
+        );
+    }
+    #[cfg(target_os = "linux")]
+    if args[2] == "config-return" {
+        return config_return::execute(&root, &args);
     }
     let legacy = root.join("legacy");
     let native = root.join("native");

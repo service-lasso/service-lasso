@@ -1,4 +1,5 @@
 // External test controller; accepts trusted binaries, never a source workspace.
+import {fixture} from '../../acceptance/http-fixtures.mjs';
 import assert from 'node:assert/strict';
 import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -56,7 +57,7 @@ const report={schemaVersion:'service-lasso.migration-evidence.v1',host:process.p
   supportedSchemas:['.state/meta.json: favorite:boolean, dependencyGraphPosition:null|{x,y} bounded integers',
     'five reference lifecycle envelopes: validated read-only archive, no PID adoption'],
   remainingCases:['service databases and arbitrary service data','secrets and operator ledgers',
-    'native API metadata mutation parity','translation of arbitrary native lifecycle writes','live handover and release'],checks:[],binaries:{}};
+    'translation of arbitrary native lifecycle writes','live handover and release'],checks:[],binaries:{}};
 const binary=exe('lasso-migration-rehearsal');
 const nativeEnv={...baseEnv,SERVICE_LASSO_API_TOKEN:randomBytes(32).toString('hex'),LASSO_OBSERVER_TOKEN:randomBytes(32).toString('hex')};
 function run(command,expected=0,extra=[]){
@@ -104,8 +105,8 @@ async function gateway(reopened=false){
     const id='migration-demo', after={favorite:false,dependencyGraphPosition:{x:19,y:-31}};
     const before={favorite:true,dependencyGraphPosition:{x:87,y:-19}};
     const {createServicesMetaResponse,createServiceMetaResponse}=await import('../../../dist/server/routes/service-meta.js');
-    async function metaCall(method,token,status,body,key){
-      const url=api+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
+    async function metaCall(method,token,status,body,key,origin=api){
+      const url=origin+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
       const response=await fetch(url,{method,headers:{'content-type':'application/json',
         ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})},
         body:body&&JSON.stringify(body),signal:AbortSignal.timeout(8000)});
@@ -116,6 +117,34 @@ async function gateway(reopened=false){
     }
     const observer=nativeEnv.LASSO_OBSERVER_TOKEN,admin=nativeEnv.SERVICE_LASSO_API_TOKEN;
     const patch={...after,actor:'untrusted-actor',reason:'private-reason'};
+    if(!reopened) {
+      // The reference can mutate only its own generated catalog. It never opens
+      // either the accepted workspace or the return copy.
+      const catalog=join(root,'reference-meta'),folder=join(catalog,id);
+      const work=join(root,'reference-work');
+      await mkdir(folder,{recursive:true,mode:0o700});
+      await mkdir(work,{mode:0o700});
+      await writeFile(join(folder,'service.json'),await readFile(join(root,'catalog',id,'service.json')));
+      await writeServiceMeta(folder,before);
+      const reference=fixture(process.execPath,[fileURLToPath(new URL('../../acceptance/http-reference.mjs',import.meta.url)),work,catalog],
+        {...process.env,SERVICE_LASSO_WORKSPACE_ROOT:work,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin,
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH:join(work,'instances.json'),
+          SERVICE_LASSO_HOST_PORT_REGISTRY_PATH:join(work,'ports.json')});
+      try{
+        const endpoint=await reference.ready;
+        const read=()=>metaCall('GET',admin,200,undefined,undefined,endpoint);
+        const initial=await read();
+        assert.deepEqual(initial,await metaCall('GET',observer,200));
+        await metaCall('PATCH',admin,400,{favorite:'yes'},undefined,endpoint);
+        await metaCall('PATCH',admin,400,{dependencyGraphPosition:{x:1}},undefined,endpoint);
+        assert.deepEqual(await read(),initial);
+        const valid=await metaCall('PATCH',admin,200,patch,'metadata-replay',endpoint);
+        assert.deepEqual(valid,createServiceMetaResponse(id,{id,...after}));
+        assert.deepEqual(await read(),createServicesMetaResponse([{id,...after}]));
+      }finally{assert.equal(await reference.close(),true);}
+      assert.deepEqual((await readServiceMetaRevision(folder)).meta,after);
+      report.checks.push('reference HTTP metadata patch and invalid fields compared against native API and persisted service state');
+    }
     await metaCall('GET',null,401);
     assert.deepEqual(await metaCall('GET',observer,200),createServicesMetaResponse([{id,...(reopened?after:before)}]));
     await metaCall('PATCH',observer,403,patch);

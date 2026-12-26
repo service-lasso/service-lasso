@@ -96,4 +96,4 @@ try {
   if(complete)await rm(root,{recursive:true,force:true});
   else console.error('Retained failed cursor proof',root);
 }
-console.log(JSON.stringify({ok:true,pages:3,abandoned:13,workerRecovered:true,logoutRevoked:true,priorRunExpired:true}));
+console.log(JSON.stringify({ok:true,trial:process.argv[3],pages:3,abandoned:13,workerRecovered:true,logoutRevoked:true,priorRunExpired:true}));

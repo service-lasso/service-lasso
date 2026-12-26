@@ -55,35 +55,24 @@ impl Client {
         })
         .await
     }
-    pub async fn materialize(
+    /// Read-only required-input validation before native dependency effects.
+    pub async fn preflight_inputs(
         &self,
         policy: &Policy,
         issuer: &mut impl LeaseIssuer,
-    ) -> Result<LaunchValues, Error> {
+    ) -> Result<(), Error> {
+        let decisions = self.lookup(policy, issuer).await?;
+        validate_required(policy, &decisions)
+    }
+    async fn resolve_values(
+        &self,
+        policy: &Policy,
+        issuer: &mut impl LeaseIssuer,
+        startup: bool,
+    ) -> Result<BTreeMap<String, Secret>, Error> {
         let mut decisions = self.lookup(policy, issuer).await?;
-        // A missing required input may be satisfied only by a declared producer.
-        // Reject all other required failures before any producer mutation.
-        for import in policy.imports.iter().filter(|i| i.required) {
-            let full_ref = format!("{}/{}", import.namespace, import.reference);
-            match decisions.iter().find(|d| match d {
-                Decision::Resolved { reference, .. } | Decision::Unavailable { reference, .. } => {
-                    reference == &full_ref
-                }
-            }) {
-                Some(Decision::Resolved { .. }) => (),
-                Some(Decision::Unavailable { outcome, .. })
-                    if matches!(outcome.as_str(), "missing" | "missing_ref")
-                        && policy.writeback.as_ref().is_some_and(|w| {
-                            w.generated_secrets.iter().any(|g| {
-                                g.reference == import.reference
-                                    && policy.exports.iter().any(|e| {
-                                        e.reference == g.reference
-                                            && e.namespace == import.namespace
-                                    })
-                            })
-                        }) => {}
-                _ => return Err(Error::Denied),
-            }
+        if startup {
+            validate_required(policy, &decisions)?;
         }
         let mut generated = false;
         if let Some(writeback) = &policy.writeback {
@@ -101,7 +90,7 @@ impl Client {
                     Some(Decision::Resolved { .. }) => continue,
                     Some(Decision::Unavailable { outcome, .. })
                         if matches!(outcome.as_str(), "missing" | "missing_ref") => {}
-                    _ if !capture.required && !export.required => continue,
+                    _ if startup && !capture.required && !export.required => continue,
                     _ => return Err(Error::Denied),
                 }
                 let issued = issuer.issue(policy)?;
@@ -138,6 +127,36 @@ impl Client {
                 full_values.insert(reference, value);
             }
         }
+        Ok(full_values)
+    }
+
+    /// Bootstrap confirms each generated export even when it is never imported.
+    pub async fn provision_declared(
+        &self,
+        policy: &Policy,
+        issuer: &mut impl LeaseIssuer,
+    ) -> Result<usize, Error> {
+        let write = policy.writeback().ok_or(Error::InvalidConfiguration)?;
+        let values = self.resolve_values(policy, issuer, false).await?;
+        for item in &write.generated_secrets {
+            let export = policy
+                .exports()
+                .iter()
+                .find(|e| e.reference == item.reference)
+                .ok_or(Error::InvalidConfiguration)?;
+            if !values.contains_key(&format!("{}/{}", export.namespace, item.reference)) {
+                return Err(Error::Denied);
+            }
+        }
+        Ok(write.generated_secrets.len())
+    }
+
+    pub async fn materialize(
+        &self,
+        policy: &Policy,
+        issuer: &mut impl LeaseIssuer,
+    ) -> Result<LaunchValues, Error> {
+        let mut full_values = self.resolve_values(policy, issuer, true).await?;
         for export in policy.exports.iter().filter(|e| e.required) {
             if !full_values.contains_key(&format!("{}/{}", export.namespace, export.reference)) {
                 return Err(Error::Denied);
@@ -157,4 +176,31 @@ impl Client {
         // process. They remain Broker-owned and may be resolved only by grants.
         Ok(LaunchValues { values })
     }
+}
+
+fn validate_required(policy: &Policy, decisions: &[Decision]) -> Result<(), Error> {
+    // A missing required input may be satisfied only by a declared producer.
+    // Reject all other required failures before any producer mutation.
+    for import in policy.imports.iter().filter(|i| i.required) {
+        let full_ref = format!("{}/{}", import.namespace, import.reference);
+        match decisions.iter().find(|d| match d {
+            Decision::Resolved { reference, .. } | Decision::Unavailable { reference, .. } => {
+                reference == &full_ref
+            }
+        }) {
+            Some(Decision::Resolved { .. }) => (),
+            Some(Decision::Unavailable { outcome, .. })
+                if matches!(outcome.as_str(), "missing" | "missing_ref")
+                    && policy.writeback.as_ref().is_some_and(|w| {
+                        w.generated_secrets.iter().any(|g| {
+                            g.reference == import.reference
+                                && policy.exports.iter().any(|e| {
+                                    e.reference == g.reference && e.namespace == import.namespace
+                                })
+                        })
+                    }) => {}
+            _ => return Err(Error::Denied),
+        }
+    }
+    Ok(())
 }

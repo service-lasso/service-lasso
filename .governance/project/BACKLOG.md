@@ -1,5 +1,54 @@
 # Backlog
 
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+Development #2544 under #2268 covers native isolation policy in SPEC-2544 I1-I2.
+
+Development #2542 under #2384 covers installed TUI recovery in SPEC-2542 C1-C2.
+
+Development #2540 under #2272 covers supervised diagnostics bundles in SPEC-2540 C1-C2.
+
+Development #2534 under #2379 covers managed HTTP health diagnostics in SPEC-2534 C1-C2.
+
+Development #2536 under #2379 covers offline history validation in SPEC-2536 C1-C2.
+
+Development #2535 under #2379 covers stopped metrics and queue validation in SPEC-2535 C1-C2.
+
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
+
+Development #2530 under #2379 covers stopped enrollment evidence in SPEC-2530 B1-B2.
+
+Development #2527 under #2379 covers cold acceptance order in SPEC-2527 C1-C2.
+
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
+
+Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
+
+Development #2528 under #2379 covers offline release settlement in SPEC-2528 U1-U2.
+
+Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.
+
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
+
+Development #2521 under #2379 covers Broker test cache in SPEC-2521 A1-A2.
+
+Development #2269 under #2379 covers first-run parity in SPEC-2269 F1-F2.
+
+Development #2516 under #2379 covers client evidence in SPEC-2516 C1-C2.
+
+Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R3.
+
+Development #2513 under #2379 covers returning Core packages in SPEC-2513 L1-L2.
+
+Development #2517 under #2379 covers prepared checkout in SPEC-2517 P1-P3.
+
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
+Development #2519 under #2379 covers snapshot decoding in SPEC-2519 S1-S2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
@@ -24,6 +73,8 @@
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
+
+- #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
@@ -2168,6 +2219,7 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2424 maps SPEC-2424 M1-M2 to narrow metadata authority during native client qualification.
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
+- [ ] #2267 / SPEC-2267 G3-G5: private export compiler, selected-alias binding and generated HTTP/CLI proof; general environments and released provider/server adoption remain unqualified.
 
 Core #2406 maps SPEC-2406 sections 1–3 to isolated archive catalog verification.
 
@@ -2199,5 +2251,22 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+#2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I4.
+
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
+- #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
+
+#2513 SPEC-2513 L3 covers MCP mode and protected profile continuity in the launcher.
+
+#2512 SPEC-2512 P1-P2 covers ordered process checks and provider readiness.
+
+- #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Exact restart grant, minimum reader and offline/range proof; no implicit generated rewrite, cross-target effects or live adoption.
+
+- #2467 · SPEC-2467-combined-v6 C1–C3 · Exact lifetime/reader archive composition and qualification for #2379; keep production, host and adoption gates distinct.
+
+Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 
 - [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G10; dependency #2440/#2507, no implicit rewrite or launch authority.

@@ -4,9 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/**
-      - services/@cli/service.json
-      - services/@tui/service.json
-      - services/echo-service/service.json
+      - services/**
       - src/**
       - packages/core/**
       - scripts/publish-package-lib.mjs
@@ -37,7 +35,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           python3 rust/acceptance/test_controller.py
+          python3 -B rust/acceptance/test_broker_trial.py
+          python3 rust/acceptance/test_continuity.py
+          python3 rust/acceptance/test_embedding_evidence.py
           python3 rust/acceptance/test_migration_evidence.py
+          python3 -B rust/acceptance/test_store_binding.py
+          python3 -B rust/acceptance/test_store_evidence.py
           python3 rust/acceptance/run.py --scope contracts
           node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"
       - if: runner.os == 'Windows'

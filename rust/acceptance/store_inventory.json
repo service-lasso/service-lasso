@@ -1,0 +1,70 @@
+{
+  "@archive": [
+    "no-declared-store",
+    "aefb94d5bd95bcde0b4d243be626e4353b4cc519a53c2fda2fe4a72523ded867"
+  ],
+  "@caddy": [
+    "no-declared-store",
+    "73ab7eec5114dd481562ca48c8b859be8f648d47f20b9e0ce8ee8dbf599dd238"
+  ],
+  "@cli": [
+    "operator-client",
+    "89c905baef5d9c9a70134d30b7602757873eefab668cc2c4224ed981229a0001"
+  ],
+  "@java": [
+    "no-declared-store",
+    "d2e2b0844825f4d4233e3f94b3ef4b04fd976ef6c57cd2b7c12fce1ef5b631b6"
+  ],
+  "@localcert": [
+    "localcert-store",
+    "010996740f5a8705df1ac4c1aa44076a5a625439313714e526b03a62b667d113"
+  ],
+  "@nginx": [
+    "no-declared-store",
+    "1b76cb5c445f13e92e4a6fe954839d20ab7e8be1fe9a8bcb12521a99058472c5"
+  ],
+  "@node": [
+    "no-declared-store",
+    "dde25f4d2c3754302dca201e4759a07faaf6016f28ebb10921212fb9421804ec"
+  ],
+  "@python": [
+    "no-declared-store",
+    "31ce60cb9b0bf71ce20cc024bc4dda7577c3681775087d71a0d9c839d2f7e5e8"
+  ],
+  "@secretsbroker": [
+    "protected-operator",
+    "43c8d1a104729b0abe20fc425eca024204d956e4507dc19115fd7e18aed10b7f"
+  ],
+  "@serviceadmin": [
+    "operator-client",
+    "6f6276bef67a77676c16b9a4c8913a19f5cccf72745e434fe22d383993981943"
+  ],
+  "@traefik": [
+    "no-declared-store",
+    "99b61b0b51e52a64eee4bc8d87e89f30b5fef47ef59d3116d6819a4ae0f43f78"
+  ],
+  "@tui": [
+    "operator-client",
+    "5ea9b443e85faff4de61ea3c3ea646e008b6befecb38073aa292974717c86a37"
+  ],
+  "echo-service": [
+    "echo-database",
+    "958f1896bf4137668bf00e0c2a599a3886f699c30ea3963b765cad5be1f0345a"
+  ],
+  "echo-tui": [
+    "echo-terminal",
+    "d21afa21bc3a3a977c941f659e4df6fb298d6c5b934e9f8653b985ff8b44b431"
+  ],
+  "node-sample-service": [
+    "no-declared-store",
+    "1a8939f6dbeafb73562511bcef8376947d9758ae61a724af0aeb86fea1fa4409"
+  ],
+  "openobserve": [
+    "openobserve-store",
+    "af6db07335580aa1917c0cf980ae5a45a666a590d5876931b9114f57afcd8316"
+  ],
+  "php": [
+    "no-declared-store",
+    "e48149b7c72f023b4b6fceb866b1eb070b8cbecb64d298d5e00ca40bde907527"
+  ]
+}

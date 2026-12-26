@@ -78,7 +78,34 @@ fn publish_once(path: &Path, bytes: &[u8]) -> Result<()> {
     ensure!(read(path)? == bytes, "database copy mismatch");
     Ok(())
 }
-pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
+fn inventory(folder: &Path, allowed: &[&str]) -> Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        ensure!(
+            allowed.iter().any(|name| entry.file_name() == *name),
+            "unmapped Echo member"
+        );
+        safe(&entry.path(), false)?;
+    }
+    Ok(())
+}
+
+fn retired(owner: &Path, backup: &Path, native: bool, terminal: bool) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let archived = backup.join(if native {
+        "echo-observation-native.json"
+    } else {
+        "echo-observation-legacy.json"
+    });
+    let expected = echo_snapshot::checked_snapshot(&owner.join("state.json"), native, terminal)?;
+    ensure!(
+        read(&archived)? == expected && fs::metadata(&archived)?.mode() & 0o077 == 0,
+        "retired Echo snapshot drift"
+    );
+    Ok(())
+}
+
+pub(super) fn transfer(root: &Path, returning: bool, terminal: bool) -> Result<()> {
     let native = root.join("native");
     safe(&native, true)?;
     let ws = Workspace::open(&native)?;
@@ -89,7 +116,8 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
             && state["owners"] == json!({}),
         "active native service"
     );
-    let key = state["data_paths"]["echo-service"]
+    let service = if terminal { "echo-tui" } else { "echo-service" };
+    let key = state["data_paths"][service]
         .as_str()
         .context("no configured Echo")?;
     ensure!(
@@ -102,7 +130,7 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         "native-state",
         "services",
         "run",
-        "echo-service",
+        service,
         key,
         "runtime",
     ] {
@@ -110,13 +138,51 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         safe(&dir, true)?;
     }
     let db = dir.join("echo.sqlite");
-    let legacy = root.join("legacy");
-    let old = root.join("return");
-    for p in [&legacy, &old, &root.join("backup")] {
-        safe(p, true)?;
+    let store = |name: &str| -> Result<PathBuf> {
+        let mut path = root.join(name);
+        safe(&path, true)?;
+        if terminal {
+            path.push(service);
+            safe(&path, true)?;
+        }
+        Ok(path)
+    };
+    let legacy = store("legacy")?;
+    let old = store("return")?;
+    let archive = store("backup")?;
+    let backup = archive.join("echo.sqlite");
+    for folder in [&legacy, &dir, &archive, &old] {
+        no_sidecars(&folder.join("echo.sqlite"))?;
+    }
+    const OWNER: &[&str] = &["echo.sqlite", "state.json", "echo.log"];
+    inventory(&legacy, OWNER)?;
+    // The HTTP catalog also materializes two setup files. Neither crosses owners.
+    let mut runtime = vec!["echo.sqlite"];
+    if returning {
+        runtime.extend(["state.json", "echo.log"]);
+    }
+    if !terminal {
+        runtime.extend(["install.txt", "config.json"]);
+    }
+    inventory(&dir, &runtime)?;
+    inventory(&old, if returning { &["echo.sqlite"] } else { &[] })?;
+    inventory(
+        &archive,
+        if returning {
+            &[
+                "echo.sqlite",
+                "echo-observation-legacy.json",
+                "echo-observation-native.json",
+            ]
+        } else {
+            &["echo.sqlite", "echo-observation-legacy.json"]
+        },
+    )?;
+    retired(&legacy, &archive, false, terminal)?;
+    if returning {
+        retired(&dir, &archive, true, terminal)?;
     }
     let source = snapshot(&legacy.join("echo.sqlite"))?;
-    let backup = root.join("backup/echo.sqlite");
     if returning {
         ensure!(read(&backup)? == source.bytes, "source or backup drift");
         let current = snapshot(&db)?;
@@ -130,6 +196,9 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
             json!({"restored":current.rows.len(),"digest":hash(&current.bytes)})
         );
     } else {
+        if db.try_exists()? {
+            ensure!(read(&db)? == source.bytes, "divergent database destination");
+        }
         publish_once(&backup, &source.bytes)?;
         publish_once(&db, &source.bytes)?;
         println!(

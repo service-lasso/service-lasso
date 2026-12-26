@@ -2,6 +2,7 @@ use lasso_api::Query;
 use lasso_api::wire::{self, read_frame, write_frame};
 use std::io::Write;
 fn main() -> anyhow::Result<()> {
+    let artifact = lasso_state::ArtifactGuard::from_env()?;
     let epoch = std::env::args()
         .nth(1)
         .ok_or_else(|| anyhow::anyhow!("private API epoch required"))?
@@ -10,6 +11,9 @@ fn main() -> anyhow::Result<()> {
     let mut output = std::io::stdout().lock();
     let extended = std::env::var(wire::NEGOTIATE).as_deref() == Ok("1");
     let mut ready = serde_json::json!({"protocol":1,"epoch":epoch,"pid":std::process::id()});
+    if let Some(guard) = &artifact {
+        ready["artifactCustody"] = guard.tag()?.into();
+    }
     let limit = if extended {
         ready["maxFrame"] = wire::MAX.into();
         ready["auditReader"] = true.into();
