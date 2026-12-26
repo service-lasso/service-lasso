@@ -202,16 +202,21 @@ pub struct Operations {
     records: BTreeMap<String, Record>,
 }
 impl Operations {
-    pub fn open(rt: &mut Runtime) -> Result<Self> {
-        let mut ops = Self {
+    pub fn load(rt: &Runtime) -> Result<Self> {
+        let ops = Self {
             reserved: None,
             plans: BTreeMap::new(),
-            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))?,
+            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
+                .map_err(|_| anyhow::anyhow!("invalid operator ledger"))?,
         };
         ensure!(
             ops.records.len() <= 128 && ops.records.iter().all(|(k, r)| hex(k, 64) && r.valid()),
             "invalid operator ledger"
         );
+        Ok(ops)
+    }
+    pub fn open(rt: &mut Runtime) -> Result<Self> {
+        let mut ops = Self::load(rt)?;
         // Never reissue an ambiguous invocation after loss of the supervisor.
         let mut changed = false;
         for r in ops.records.values_mut() {
