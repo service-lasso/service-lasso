@@ -34,6 +34,7 @@ mod audit_history;
 mod editor;
 mod login;
 mod metadata;
+mod queue;
 mod retention;
 pub use editor::prepare_catalog;
 const KEY: &str = "lifecycle-v1";
@@ -42,6 +43,7 @@ const KEY: &str = "lifecycle-v1";
 struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     login_audit: Option<login::Journal>,
+    queue: Option<queue::Queue>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired_segments: Vec<String>,
@@ -202,6 +204,10 @@ impl Runtime {
         if let Some(auth) = &saved.login_audit {
             auth.validate()?;
         }
+        ensure!(
+            saved.queue.as_ref().is_none_or(queue::Queue::valid),
+            "invalid operator queue"
+        );
         ensure!(
             saved.root == inventory.root,
             "workspace bound to different catalog"
@@ -888,7 +894,21 @@ impl Runtime {
     }
     fn stop(&mut self, id: &str) -> Result<()> {
         let targets = self.stop_targets(id)?;
+        // An exited dependency may no longer have a live process in the release
+        // set. Retain its suspension only while another desired root needs it.
+        let released = self.inventory.order(id)?;
+        let mut retained = BTreeSet::new();
+        for root in &self.saved.desired {
+            if root != id {
+                retained.extend(self.inventory.order(root)?);
+            }
+        }
         self.saved.desired.remove(id);
+        for key in released {
+            if !retained.contains(&key) {
+                self.saved.suspended.remove(&key);
+            }
+        }
         self.persist("stopping", Some(id))?;
         for key in targets {
             self.terminate(&key)?;

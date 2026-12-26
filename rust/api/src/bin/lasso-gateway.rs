@@ -455,11 +455,19 @@ async fn handler(
                 None => error(503, "broker_unavailable"),
             }
         }
-        Ok((status, value)) => (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(value),
-        )
-            .into_response(),
+        Ok((status, value)) => {
+            let mut response = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(value),
+            )
+                .into_response();
+            if uri.path().starts_with("/api/operator/v2/") {
+                response
+                    .headers_mut()
+                    .insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }
         Err(_) => error(503, "unavailable"),
     }
 }
@@ -663,7 +671,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        body: if lasso_api::queue_http::private(&call.target, &call.body) {
+            json!({"queueExecution":true})
+        } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -1036,6 +1046,23 @@ fn actor(
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
                             }
                         }
+                    } else if lasso_api::queue_http::private(&call.target, &call.body) {
+                        if lasso_api::queue_http::permitted(&q)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"queueReview":q.method})
+                        {
+                            q.body = call.body.clone();
+                            q.binding = format!(
+                                "slrc_{:x}",
+                                Sha256::digest(
+                                    [q.binding.as_bytes(), b":queue:", &call.actor].concat()
+                                )
+                            );
+                            operations.queue(&mut rt, &q)?
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {
                         if d.effect.is_some()
                             || d.status != 200
@@ -1322,6 +1349,18 @@ mod editor_projection_tests {
         assert!(
             !serialized.contains("fixture-private-credential")
                 && !serialized.contains("private-reason")
+        );
+        let review = Call {
+            method: "POST".into(),
+            target: "/api/operator/actions/record".into(),
+            ..call
+        };
+        let redacted = query(&mut rt, 1, &review, "binding").unwrap();
+        assert_eq!(redacted.body, json!({"queueExecution":true}));
+        assert!(
+            !serde_json::to_string(&redacted)
+                .unwrap()
+                .contains("private-reason")
         );
         rt.shutdown().unwrap();
     }
