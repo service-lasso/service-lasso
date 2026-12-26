@@ -9,3 +9,13 @@ Exercise the approved #2447 index and real release selectors on all entries with
 ## P2 · Boundaries
 
 No live customer workspace, mutation of existing releases, promotion, or GA declaration. Preserve previous readers and record exact candidate identity, host, source and unresolved prerequisites.
+
+## P3 · Dependency qualification
+
+The source in `rust/acceptance/audits/catalog-readiness.rs` consumes #2447.
+For isolated development proof, use a temporary archive of d57c31e7 containing
+the rust directory and copy this source to rust/core/examples/catalog-readiness.rs.
+Run locked Cargo test, strict Clippy and build for the catalog-readiness example.
+Run its executable with an empty PATH. Treat any unresolved entry as failure
+and preserve its report. Wire the example into the normal build and test
+workflow after the prerequisite lands, then rerun on the integrated revision.
