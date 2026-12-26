@@ -177,20 +177,25 @@ impl Workspace {
         inspect: impl FnOnce(&Snapshot) -> T,
     ) -> Result<T> {
         let ws = Self::acquire(path.as_ref(), false, None)?;
-        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
-            if io::read(&ws.state, name)?.is_some() {
-                return Err(Error::Corrupt);
-            }
-        }
-        let head = decode_snapshot(&io::read(&ws.state, "state.json")?.ok_or(Error::Corrupt)?)?;
-        let accepted =
-            decode_snapshot(&io::read(&ws.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
-        if head != accepted {
-            return Err(Error::Corrupt);
-        }
+        let head = ws.committed_snapshot()?;
         let result = inspect(&head);
         ws.verify()?;
         Ok(result)
+    }
+
+    fn committed_snapshot(&self) -> Result<Snapshot> {
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&self.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&self.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&self.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        Ok(head)
     }
 
     fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {

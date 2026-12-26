@@ -2238,6 +2238,23 @@ pub async fn serve(
     catalog_source: CatalogSource,
 ) -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    #[cfg(target_os = "linux")]
+    if args
+        .first()
+        .is_some_and(|p| p == "--inspect-enrolled-operator")
+    {
+        ensure!(
+            args.len() == 2 && args[1].is_absolute(),
+            "expected absolute workspace"
+        );
+        let generation = lasso_state::Workspace::inspect_enrolled_operator(&args[1])
+            .map_err(|_| anyhow::anyhow!("operator enrollment refused"))?;
+        println!(
+            "{}",
+            json!({"scope":"enrolled-operator-v1","generation":generation,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     let updates = args
         .first()
         .is_some_and(|p| p == "--inspect-settled-updates");
