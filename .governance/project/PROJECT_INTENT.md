@@ -1934,4 +1934,4 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
-Development #2267 / SPEC-2267 G3-G5 resumes bounded private provider export compilation and actual reference proof; consumer/Runtime wiring waits for reviewed #2465 interfaces, with no generated write or global injection authority.
+Development #2267 / SPEC-2267 G3-G5 resumes bounded private provider export compilation and actual reference proof. G4-A may bind existing selected execservice aliases through the existing trusted receipt contract; new receipt/persistence interfaces remain sequenced with #2465, with no generated write or general injection authority.

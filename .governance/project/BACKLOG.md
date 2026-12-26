@@ -2200,4 +2200,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
-- [ ] #2267 / SPEC-2267 G3-G5: private export compiler and unchanged-reference differential; verified consumer/server integration remains open and sequenced with #2465.
+- [ ] #2267 / SPEC-2267 G3-G5: private export compiler and unchanged-reference differential; G4-A existing selected-alias binding is authorized, while general consumer/server integration and new receipt contracts remain open and sequenced with #2465.
