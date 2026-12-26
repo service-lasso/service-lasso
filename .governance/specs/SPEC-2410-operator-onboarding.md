@@ -44,3 +44,17 @@ reveal, resumed initialization or acknowledgement. Repeated startup must
 not recreate an acknowledged envelope. Commit acknowledgement before
 removing plaintext, recover interrupted cleanup without re-exposure, and
 retain ambiguous or foreign files without overwriting them.
+
+## O5 · Explicit supervisor profile and login
+
+Limit the owned-peer trial to a selected generated profile, with a private
+cache and a trusted catalog. Hold the workspace lease during activation.
+Keep external Broker probes and the token-only profile separate. Admit
+initialization only at the direct loopback gateway under its existing strict
+host and origin checks, rejecting forwarded provenance. An absent or
+unsupported profile cannot enable setup. Use create-only #2409 provisioning,
+confirm live authority before reporting setup, and retain an incomplete
+identity for explicit recovery without recreating it. Pass private login
+and first-run requests only to the supervisor, never to the policy worker.
+Verify credentials and enforce acknowledged state, private response caching,
+session lifetime, logout and authority drift. No automatic production rollout.
