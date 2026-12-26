@@ -100,3 +100,22 @@ assert unchanged manifest bytes/identities and no workspace/config writes. This
 uses reference discovery to prepare the native snapshot; it does not prove or
 admit native discovery, parser integration, installed command or host execution.
 The workflow retains this distinction in its receipt.
+
+## T2 · Dormant template command adapter qualification
+
+Compose reviewed T1 pure comparison and N3-D generated Linux read-only discovery
+through a separate qualification executable. Stage canonical `template
+check-upgrade` argument parsing and JSON/text formatting as a dormant module;
+no production main/help route, live catalog, Runtime/Inventory, install, state
+writer or default change. Keep qualification markers and all earlier native
+metadata/filesystem safety refusals. This is not installed-command admission.
+
+Compare actual unchanged TypeScript CLI invocations over the same generated core
+and target catalogs: command/action/positional shape, supported relevant and
+ignored global flags, duplicate/empty/option-looking values, unknown/stale input,
+relative and explicit roots, exit status, JSON and text. Defaults follow the
+canonical template action rather than unrelated runtime environment preferences.
+Bind source, compiled CLI/native identities and all input files; require unchanged
+file bytes/metadata and no workspace/config creation. Preserve explicit finite
+native safety differences. Cross-host filesystem and actual installed routing
+remain separate requirements before eventual production wiring.

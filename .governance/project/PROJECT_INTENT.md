@@ -1940,3 +1940,5 @@ Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 - #2466 N3-D stages generated read-only discovery/provenance comparison; preserve closed production admission and explicit native safety refusals.
 #2466 · SPEC-2466 C1–C3 maps canonical native command adapters to exact existing owners; T1 begins a pure template upgrade projection with no launcher flag or runtime adoption admission.
+
+- #2466 T2 stages a dormant canonical template command contract and generated CLI comparison; live/installed command admission remains closed.
