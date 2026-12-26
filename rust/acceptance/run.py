@@ -227,6 +227,7 @@ def main():
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
         if sys.platform.startswith("linux"):
+            check("echo-listener-readiness", lambda: command(sys.executable, "-B", "rust/adoption/migration/test_echo_listener.py"))
             check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
             check("managed-update", lambda: command("node", HERE / "managed-update.mjs", BIN))
             check("managed-update-broker", lambda: command("node", HERE / "managed-update-broker.mjs", BIN))
