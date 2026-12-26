@@ -282,3 +282,20 @@ timeouts, enum whitespace, unknown phases and every real catalog manifest.
 Reuse private helpers without exporting execution or ambient environment access.
 Retain all earlier proofs and state-decoder contrast. Successful metadata remains
 partial and cannot authorize commands, Doctor mutations or Runtime discovery.
+
+## N2-K · Isolation declaration metadata
+
+Normalize optional isolation object with exact direct/compose-scripts mode and
+none/limits/dedicated-user/hardened requirement, optional nonblank string workspace
+array with host lexical relative-path checks, and optional limits object. Reject
+unknown isolation/limit fields. CPU is whole1..100; memoryMb and pids are whole
+minimum1 with JavaScript large-number interpretation/serialization. Preserve
+absent and empty arrays/objects as canonical.
+
+This metadata cannot evaluate, promise or establish OS isolation, capabilities,
+limits, user identity, execution or filesystem access. Pair unchanged validator
+with every enum, unknown/case/whitespace fields, array/path bounds, wrong/null
+shapes, boolean/fraction/large/raw numeric limits and real catalog manifests.
+Reuse existing private lexical path/numeric helpers without changing their
+behavior, keep host differences and native physical admission separate, retain
+all earlier domain proofs and strict state-decoder contrast.
