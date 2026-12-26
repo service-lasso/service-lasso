@@ -430,3 +430,33 @@ material stays on bounded local fixture pipes and is omitted from receipts.
 This advances the earlier handle-release proof; physical non-Linux management,
 unknown/interrupted recovery, full reader qualification, selection and production
 admission remain separate outstanding gates. Distinct source review passed.
+
+## Reader/activation preparation · W2 scope remains partial
+
+Independent Linux W2 rerun used the coordinator's immutable source-built candidate
+0855394271ff935d79d6c508534607931c461738, archive SHA256
+c034145c5e9b778cdac3e3ee8e2b35d8efdd312616250020aad4df8d9976fd94,
+with the reviewed #2479 d8d3c720 writer and 645e20cc closed archive verifier.
+Frozen script digests and receipt live under
+`/home/maxbarrass/projects/service-lasso/_verification/core2467/reader-preparation-08553942/`.
+Actual guarded configuration writes, durable readback/replay, stale hash/revision
+and unconditional-write refusals passed. Stopped inspection returned only the
+explicit operator-workflow-command-v2 scope at generations 5 and 10, with unchanged
+workspace/catalog bytes and identities. Three controlled canonical sessions exited
+normally; the generated trial was removed after confirmed cleanup.
+
+| Observed evidence | Remaining boundary |
+| --- | --- |
+| Exact six-member packaged candidate and closed pins | This separate archive does not qualify the fixed 5892 installer bundles |
+| Actual configuration writer/reopen/replay | Other state writers and populated cross-ledger profiles remain unproved |
+| Read-only scoped v2 journal inspection | No complete reader contract or selection grant follows from that scope |
+| Controlled standalone canonical lifecycle | Installed bundle lifetime/activation and prior-slot rollback remain separate |
+
+The current installer-qualified fixed bundles expose only the earlier scoped
+operator-workflow-v1 inspection. Neither scope alone proves all lifecycle,
+operation/workflow/command, Broker, metrics, queue, stdin, store and minimum-reader
+requirements. Reuse the coordinator's #2425/#2479 contracts and wait for the exact
+complete admitted profile before introducing runtime selection/activation authority.
+Keep rollback freshness/floor, captured physical lane, current trust, original
+archives, materialization and lifetime checks outstanding. No new reader-admission
+API, persistence, trust override or production adoption was added by this proof.
