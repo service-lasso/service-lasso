@@ -96,11 +96,29 @@ fn paired_hooks() -> Result<()> {
         assert_eq!(effects, fs::read(reference.join("effects"))?);
         assert!(rt.hook_binding("demo", "unknown").is_err());
         if phase == "preRestart" {
+            let reference_program = reference.join("otherfixture");
+            fs::copy(&exe, &reference_program)?;
+            manifest["hooks"]["rollback"][1]["command"] = json!(reference_program);
+            fs::write(
+                reference.join("service.json"),
+                serde_json::to_vec(&manifest)?,
+            )?;
+            let refusal = Command::new("node")
+                .arg(&node)
+                .arg(&reference)
+                .arg("rollback")
+                .output()?;
+            assert!(!refusal.status.success());
+            assert!(
+                String::from_utf8_lossy(&refusal.stderr)
+                    .contains("rollback:1\" executable inputs changed after guarded preflight")
+            );
             let old = rt.hook_binding("demo", "rollback")?;
             assert!(rt.trial_phase("demo", "rollback", &old).is_err());
             let mut expected = effects.clone();
             expected.extend_from_slice(b"rollback:drift\n");
             assert_eq!(fs::read(service.join("effects"))?, expected);
+            assert_eq!(fs::read(reference.join("effects"))?, expected);
             assert_ne!(old, rt.hook_binding("demo", "rollback")?);
         }
         if phase == "onFailure" {
