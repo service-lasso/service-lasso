@@ -23,7 +23,12 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 fn probe(root: &Path, generation: Option<u64>) {
+    check_with_owner(root, generation, || ());
+}
+fn check_with_owner<T>(root: &Path, generation: Option<u64>, acquire: impl FnOnce() -> T) {
+    // Windows denies reads through a second handle while the range is locked.
     let before = tree(root);
+    let owner = acquire();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
     cmd.env_clear().env("PATH", "");
     for name in ["SystemRoot", "WINDIR", "TEMP", "TMP"] {
@@ -32,6 +37,7 @@ fn probe(root: &Path, generation: Option<u64>) {
         }
     }
     let output = cmd.arg("--inspect-journals").arg(root).output().unwrap();
+    drop(owner);
     assert_eq!(tree(root), before);
     assert_eq!(output.status.success(), generation.is_some(), "{output:?}");
     if let Some(n) = generation {
@@ -66,12 +72,10 @@ fn refuses_incomplete_or_owned_journals_without_recovery() {
     let wf = state.join("workflows");
     drop(ws);
     probe(&root, None);
-    let owner = Engine::open(&wf).unwrap();
-    probe(&root, None);
-    drop(owner);
-    let lease = Workspace::open(&root).unwrap();
-    probe(&root, None);
-    drop(lease);
+    // Create the initial workflow files before either byte-for-byte check.
+    drop(Engine::open(&wf).unwrap());
+    check_with_owner(&root, None, || Engine::open(&wf).unwrap());
+    check_with_owner(&root, None, || Workspace::open(&root).unwrap());
     probe(&root, Some(n));
     for p in [
         state.join("lease"),
