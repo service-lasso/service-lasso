@@ -1,4 +1,5 @@
 // No source-workspace argument: generates every protected fixture itself.
+import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
@@ -79,6 +80,8 @@ try{
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
   });report.checks.push('actual reference cross-process ledger lock contention');
+  await exerciseReturn({root,source:root,members,digest,generated,build});
+  report.checks.push('previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   const credential=path.join(generated.workspace,'.service-lasso/secretsbroker/runtime-credentials.json');
   const original=await readFile(credential);
   try{
