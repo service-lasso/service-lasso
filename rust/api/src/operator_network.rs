@@ -201,16 +201,16 @@ pub(crate) fn normalize(manifest: &V) -> Option<Vec<Endpoint>> {
                 return None;
             }
             let raw = raw.trim();
-            if let Some(selector) = raw.strip_prefix("${").and_then(|s| s.strip_suffix('}')) {
-                if ports.keys().any(|id| {
+            if let Some(selector) = raw.strip_prefix("${").and_then(|s| s.strip_suffix('}'))
+                && ports.keys().any(|id| {
                     selector.trim()
                         == format!(
                             "{}_PORT",
                             SEPARATOR.replace_all(id.trim(), "_").to_ascii_uppercase()
                         )
-                }) {
-                    continue;
-                }
+                })
+            {
+                continue;
             }
             let id = label(name);
             if !seen.contains(&id) && !raw.is_empty() && raw.bytes().all(|c| c.is_ascii_digit()) {
@@ -392,7 +392,7 @@ pub fn project(
                 proto = Some(url.scheme().into());
             }
             if p.is_none() {
-                p = url.port().or_else(|| match proto.as_deref() {
+                p = url.port().or(match proto.as_deref() {
                     Some("https") => Some(443),
                     Some("http") => Some(80),
                     _ => None,

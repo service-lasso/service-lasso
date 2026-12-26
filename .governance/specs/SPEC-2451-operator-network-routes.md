@@ -112,3 +112,10 @@ extractor errors; its evidence remains limited to exercised handler responses.
 Current proof /tmp/sl-2451-middleware-proof.log uses middleware patch SHA256
 8885b0e14146115facc64420b9c84ba05daab53ceee0349bb210847f4713caf0.
 No malformed wire-protocol or every-parser rejection claim is made.
+
+Strict standalone API all-target Clippy passes after two equivalent style fixes
+(collapsed selector condition and eager constant Option fallback). The four
+producer/native-owner tests and all26 actual TypeScript controlled-source cases
+pass again. Logs /tmp/sl-2451-clippy-final.log, /tmp/sl-2451-lint-regression.log and
+/tmp/sl-2451-projection-final.log. Prior first lint failure remains retained in
+/tmp/sl-2451-clippy.log; no suppression or assertion change was used.
