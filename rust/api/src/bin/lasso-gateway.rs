@@ -423,13 +423,15 @@ async fn handler(
     }
     match rx.await {
         Ok((200, value))
-            if role == Role::Admin
-                && method == Method::GET
-                && lasso_api::management_read(&uri.to_string()) == Some("broker")
-                && value == json!({"managementRead":"broker"}) =>
+            if method == Method::GET
+                && lasso_api::management_read(&uri.to_string()).is_some_and(|read| {
+                    matches!(read, "broker" | "telemetry")
+                        && lasso_api::management_allowed(role, read)
+                        && value == json!({"managementRead":read})
+                }) =>
         {
             match &app.broker {
-                Some(b) => b.read().await,
+                Some(b) => b.read(value["managementRead"] == "telemetry").await,
                 None => error(503, "broker_unavailable"),
             }
         }
@@ -1056,7 +1058,7 @@ fn actor(
                     {
                         resource_samples::read(&mut rt, &q, &d)
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
-                        if q.role != Role::Admin
+                        if !lasso_api::management_allowed(q.role, read)
                             || q.method != "GET"
                             || d.status != 200
                             || d.effect.is_some()
