@@ -110,3 +110,14 @@ source metadata is owned by providers2252; API projection integration by rest224
   Invalid/no-op requests and oversized first-write capacity failures preserve
   source state. A controlled trusted callback proves writer ordering only, without
   claiming automatic security-event pipeline coverage.
+
+### PROOF-3 integration checkpoint
+
+The staged adapter and metrics-live harness require the process terminal
+snapshot from #2309, protected setup and fixture from #2300, and owner contracts
+from #2340/#2348. Wire them only with the corresponding runtime fields and
+commit paths in place. Exercise actual output and final EOF, clean exit, explicit
+restart, dependency and worker crashes, then interrupt only the owned fixture
+gateway. Require the original epoch and an unavailable interrupted row following
+reopen. Include #2402 so an explicitly stopped one-shot cannot suppress later
+autostart. Coverage in a composed build is not installed-client qualification.
