@@ -2,8 +2,31 @@
 use super::*;
 use crate::Policy;
 use lasso_state::{Change, Workspace};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 const KEY: &str = "core-bundle-install-v1";
+const ENROLLED: &str = "core-bundle-enrollment-v1";
+fn fresh_root(workspace: &Workspace, root: &Path) -> Result<()> {
+    ensure!(
+        !workspace
+            .snapshot()?
+            .documents
+            .keys()
+            .any(|key| key.starts_with("core-bundle-")),
+        "bundle authority evidence without sequence journal"
+    );
+    for entry in std::fs::read_dir(root)? {
+        let name = entry?.file_name();
+        let name = name.to_string_lossy();
+        ensure!(
+            !name.starts_with(".bundle-") && name != "native-bundles" && name != "bundles",
+            "bundle files without sequence journal"
+        );
+    }
+    Ok(())
+}
+fn marker(authority: &str) -> serde_json::Value {
+    serde_json::json!({"schemaVersion":1,"authority":authority})
+}
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -24,6 +47,7 @@ struct Journal {
 /// A caller must provide the existing trusted installation root and explicit
 /// owner-enrolled bundle policy. This library does not discover/enroll trust.
 pub struct Store {
+    root: PathBuf,
     workspace: Workspace,
     trust: Trust,
     enrollment: Enrollment,
@@ -60,21 +84,34 @@ impl Store {
             &enrollment.product,
             enrollment.bundle_enabled,
         ))?);
-        let journal: Journal = match workspace.read(KEY)? {
+        let persisted = workspace.read(KEY)?;
+        let prior = persisted.is_some();
+        let journal: Journal = match persisted {
             Some(value) => serde_json::from_value(value)?,
-            None => Journal {
-                schema_version: 1,
-                authority: authority.clone(),
-                highest: 0,
-                observed: None,
-            },
+            None => {
+                fresh_root(&workspace, root)?;
+                Journal {
+                    schema_version: 1,
+                    authority: authority.clone(),
+                    highest: 0,
+                    observed: None,
+                }
+            }
         };
+        ensure!(
+            prior == journal.observed.is_some(),
+            "incomplete bundle sequence evidence"
+        );
         ensure!(
             journal.schema_version == 1 && journal.authority == authority,
             "bundle enrollment authority changed"
         );
         match &journal.observed {
             Some(envelope) => {
+                ensure!(
+                    workspace.read(ENROLLED)? == Some(marker(&authority)),
+                    "bundle enrollment evidence missing or changed"
+                );
                 let release = verify(&trust, envelope, false)?;
                 ensure!(
                     journal.highest == release.release().sequence,
@@ -84,6 +121,7 @@ impl Store {
             None => ensure!(journal.highest == 0, "missing bundle sequence evidence"),
         }
         Ok(Self {
+            root: root.into(),
             workspace,
             trust,
             enrollment,
@@ -99,7 +137,8 @@ impl Store {
         );
         if let Some(value) = self.workspace.read(KEY)? {
             ensure!(
-                value == serde_json::to_value(&self.journal)?,
+                value == serde_json::to_value(&self.journal)?
+                    && self.workspace.read(ENROLLED)? == Some(marker(&self.journal.authority)),
                 "bundle authority record changed"
             );
         } else {
@@ -107,6 +146,7 @@ impl Store {
                 self.journal.highest == 0 && self.journal.observed.is_none(),
                 "bundle authority record missing"
             );
+            fresh_root(&self.workspace, &self.root)?;
         }
         Ok(())
     }
@@ -136,7 +176,10 @@ impl Store {
             self.blocked = true;
             self.revision = self.workspace.commit(
                 self.revision,
-                vec![Change::put(KEY, serde_json::to_value(&self.journal)?)],
+                vec![
+                    Change::put(KEY, serde_json::to_value(&self.journal)?),
+                    Change::put(ENROLLED, marker(&self.journal.authority)),
+                ],
             )?;
             self.blocked = false;
         }

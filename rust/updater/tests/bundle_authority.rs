@@ -255,3 +255,52 @@ fn inconsistent_bundle_sequence_evidence_refuses_reopen() {
     assert!(bundle::Store::open_pre_enrolled(&missing, f.trust, enrollment()).is_err());
     assert!(!missing.exists());
 }
+#[test]
+fn missing_sequence_never_resets_a_previously_used_bundle_installation() {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("install");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let fresh = bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).unwrap();
+    assert_eq!(fresh.highest_sequence().unwrap(), 0);
+    drop(fresh);
+    let mut used = bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).unwrap();
+    used.observe(&f.sign(&f.offer)).unwrap();
+    drop(used);
+    let mut owner = lasso_state::Workspace::open(&root).unwrap();
+    let revision = owner.generation().unwrap();
+    owner
+        .commit(
+            revision,
+            vec![lasso_state::Change::delete("core-bundle-install-v1")],
+        )
+        .unwrap();
+    drop(owner);
+    let snapshot = root.join(".service-lasso/native-state/state.json");
+    let before = std::fs::read(&snapshot).unwrap();
+    assert!(bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).is_err());
+    assert_eq!(std::fs::read(&snapshot).unwrap(), before);
+    let selected = dir.path().join("selected");
+    let mut owner = lasso_state::create_private_workspace(&selected).unwrap();
+    let revision = owner.generation().unwrap();
+    owner
+        .commit(
+            revision,
+            vec![lasso_state::Change::put(
+                "core-bundle-selection-v1",
+                json!({"unknown":true}),
+            )],
+        )
+        .unwrap();
+    drop(owner);
+    assert!(bundle::Store::open_pre_enrolled(&selected, f.trust.clone(), enrollment()).is_err());
+    let installed = dir.path().join("installed");
+    drop(lasso_state::create_private_workspace(&installed).unwrap());
+    let file = installed.join(".bundle-foreign");
+    std::fs::write(&file, b"foreign installation evidence").unwrap();
+    assert!(bundle::Store::open_pre_enrolled(&installed, f.trust, enrollment()).is_err());
+    assert_eq!(
+        std::fs::read(file).unwrap(),
+        b"foreign installation evidence"
+    );
+}
