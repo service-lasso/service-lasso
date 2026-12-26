@@ -71,3 +71,10 @@ identity check with an empty PATH, then passes the same digest to both
 existing trials. Receipts remain development evidence only. The current
 release path and catalog, other hosts and complete TUI functionality are
 independent gates.
+
+Run `python3 -B rust/acceptance/installed_routes.py "$PINS"` separately
+using the same pins for offline routing. It copies catalog manifests into
+a disposable root and seeds the verified-cache layout with the exact
+candidate archives. The packaged launcher must verify the cached artifacts
+before running either client. Missing entries, swapped executables and
+changed source archives must fail. No cold download is credited.
