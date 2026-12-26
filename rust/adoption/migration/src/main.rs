@@ -1,4 +1,12 @@
 //! Closed-format development rehearsal, never a live-workspace migrator.
+#[cfg(target_os = "linux")]
+mod echo;
+#[cfg(target_os = "linux")]
+mod echo_snapshot;
+#[cfg(target_os = "linux")]
+mod observe;
+
+mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
 use serde_json::{Value, json};
@@ -15,6 +23,26 @@ fn safe(path: &Path, directory: bool) -> Result<()> {
         !m.file_type().is_symlink() && m.is_dir() == directory && (directory || m.is_file()),
         "redirected member"
     );
+    #[cfg(windows)]
+    {
+        use std::os::windows::{fs::MetadataExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_REPARSE_POINT, GetFileInformationByHandle,
+        };
+        ensure!(
+            m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
+            "redirected member"
+        );
+        if !directory {
+            let file = fs::File::open(path)?;
+            let mut info = BY_HANDLE_FILE_INFORMATION::default();
+            // The handle and output buffer are live for the duration of this call.
+            if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            ensure!(info.nNumberOfLinks == 1, "linked member");
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
@@ -115,14 +143,43 @@ fn run() -> Result<()> {
         "generated rehearsal root required"
     );
     safe(&root, true)?;
+    #[cfg(windows)]
+    let expected = {
+        // Windows canonicalization adds the verbatim prefix to local drive paths.
+        use std::path::{Component, Prefix};
+        ensure!(
+            matches!(root.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))),
+            "local generated root required"
+        );
+        PathBuf::from(format!(r"\\?\{}", root.display()))
+    };
+    #[cfg(unix)]
+    let expected = root.clone();
     ensure!(
-        fs::canonicalize(&root)? == root,
+        fs::canonicalize(&root)? == expected,
         "redirected rehearsal ancestry"
     );
     ensure!(
         read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
         "rehearsal marker required"
     );
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "observe-import" | "observe-return") {
+        ensure!(args.len() == 3, "invalid store arguments");
+        return observe::transfer(&root, args[2] == "observe-return");
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "echo-import" | "echo-return") {
+        return echo::transfer(&root, args[2] == "echo-return");
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(
+        args[2].as_str(),
+        "archive-echo-legacy" | "archive-echo-native"
+    ) {
+        ensure!(args.len() == 3, "unexpected snapshot arguments");
+        return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
+    }
     let legacy = root.join("legacy");
     let native = root.join("native");
     for path in [
@@ -139,6 +196,10 @@ fn run() -> Result<()> {
     let generation = target.generation()?;
     let pause = args.get(4).map(String::as_str);
     match args[2].as_str() {
+        "startup-plan" | "startup-import" | "startup-disable" | "startup-export" => {
+            startup::execute(&root, &mut target, &args)?;
+            return Ok(());
+        }
         "import" => {
             let mut envelopes = serde_json::Map::new();
             for policy in WORKSPACE_POLICIES {
@@ -192,6 +253,32 @@ fn run() -> Result<()> {
                 )],
                 |p| phase(pause, &format!("{p:?}")),
             )?;
+        }
+        "export-meta" => {
+            let previous = root.join("previous-reader");
+            safe(&previous, true)?;
+            safe(&previous.join(".state"), true)?;
+            let lifecycle = target
+                .read("lifecycle-v1")?
+                .ok_or_else(|| anyhow::anyhow!("no lifecycle"))?;
+            ensure!(
+                lifecycle["phase"] == "stopped"
+                    && lifecycle["desired"] == json!([])
+                    && lifecycle["owners"] == json!({}),
+                "active owner"
+            );
+            let ledger = target
+                .read("service-metadata-v1")?
+                .ok_or_else(|| anyhow::anyhow!("missing metadata"))?;
+            let value = &ledger["services"]["migration-demo"];
+            let bytes = serde_json::to_vec(value)?;
+            meta(&bytes)?;
+            let output = previous.join(".state/meta.json");
+            ensure!(
+                matches!(fs::symlink_metadata(&output),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+                "existing output"
+            );
+            publish(&output, &bytes, None)?;
         }
         "restore" => {
             let snapshot = target.snapshot()?;
