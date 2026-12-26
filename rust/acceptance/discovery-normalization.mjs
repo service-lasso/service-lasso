@@ -47,7 +47,7 @@ try{
  await trial('invalid-known-tail',p=>{service(p,'a');service(p,'z',{id:'z',name:'Bad',terminal:{enabled:'yes'}});});
  await trial('hidden-directory',p=>service(p,'.hidden',{id:'.hidden',name:'Bad'}));
  await trial('fifo-manifest',p=>{mkdirSync(join(p,'fifo'));execFileSync('/usr/bin/mkfifo',[join(p,'fifo/service.json')]);},'native-only');
- await trial('manifest-alias',p=>{writeFileSync(join(p,'original'),JSON.stringify({id:'alias',name:'Alias'}));mkdirSync(join(p,'alias'));symlinkSync('../original',join(p,'alias/service.json'));},true);
+ await trial('manifest-alias',p=>{writeFileSync(join(p,'original'),JSON.stringify({id:'alias',name:'Alias',description:'Generated alias fixture'}));mkdirSync(join(p,'alias'));symlinkSync('../original',join(p,'alias/service.json'));},true);
  await trial('directory-alias',p=>{service(p,'original');symlinkSync('original',join(p,'alias'));},true);
  await trial('hardlinked-manifest',p=>{service(p,'linked');linkSync(join(p,'linked/service.json'),join(p,'second-link'));},true);
  await trial('case-alias',p=>{service(p,'same');service(p,'Same');},true);
