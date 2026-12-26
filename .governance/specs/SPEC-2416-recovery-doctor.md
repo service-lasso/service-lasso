@@ -166,3 +166,16 @@ still launches nothing. This complements the separate actual malformed operator/
 workflow journal gateway tests, rather than claiming the controlled callback is
 a real journal parser. Broker and fleet integration remain disposable until their
 own protected landings; implicit lifecycle doctor authority remains #2440.
+
+The actual consuming Doctor Client is now exercised from signed public TUI
+source e0305ec529a06b8e885da06928d4dcb6ffc88ac9, immutable binary SHA256
+`a1a1ecd9934da411f2f63d1e81648c701e7f7bc5c01a860e09c866d8891639d6`.
+The default generated proof requires this client separately from the recovery
+reader and binds a dedicated successful program case. It consumes exact preview/
+execute and rereads the original receipt root; the controller independently sees
+one program invocation and its committed doctor claim. The Client still reports
+its effects as independently unverified and history as uncorrelated; neither is
+rewritten into an invented history-operation relation. Default cancellation is
+false and no frontend UI or implicit restart adoption is claimed. This passes
+against the retained immutable af487f27 dependency composition; final protected
+branch integration remains pending.
