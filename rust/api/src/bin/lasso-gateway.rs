@@ -651,7 +651,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         target: call.target.clone(),
         body: if lasso_api::queue_http::private(&call.target, &call.body) {
             json!({"queueExecution":true})
-        } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        } else if lasso_api::service_config::route(&call.method, &call.target).is_some()
+            || call
+                .target
+                .split('?')
+                .next()
+                .is_some_and(|p| p.ends_with("/config-preview"))
+        {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -1075,7 +1081,14 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            operations.operator_request(
+                                &mut rt,
+                                &q,
+                                &id,
+                                action,
+                                &call.actor,
+                                &call.body,
+                            )?
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }

@@ -340,6 +340,7 @@ impl Operations {
             self.plans.insert(
                 plan,
                 Plan {
+                    patch: None,
                     queue: Some(Intent { row, action }),
                     force: false,
                     setup: None,

@@ -405,6 +405,37 @@ impl Runtime {
             graph,
         })
     }
+    /// Same authority and launch restrictions as the explicit native editor.
+    pub fn scalar_editable(&self, selector: &str) -> bool {
+        matches!(
+            selector.split('.').next(),
+            Some("enabled" | "autostart" | "monitoring" | "restartPolicy")
+        )
+    }
+    pub fn patch_source(&self, id: &str) -> Result<String> {
+        ensure!(
+            self.live.is_empty()
+                && self.retry.is_empty()
+                && self.saved.desired.is_empty()
+                && self.saved.owners.is_empty(),
+            "not stopped"
+        );
+        let editor = self.editor.as_ref().context("immutable catalog")?;
+        ensure!(
+            editor.state.pending.is_none()
+                && editor.state.backups.len() < 128
+                && editor.state.receipts.len() < 128,
+            "editor unavailable"
+        );
+        let source = self.config_document(id)?;
+        Ok(source["hash"].as_str().context("hash")?.to_owned())
+    }
+    pub fn validate_patch(&self, id: &str, next: &V) -> Result<()> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
+        let bytes = format!("{}\n", serde_json::to_string_pretty(next)?);
+        self.edited_inventory(id, document(bytes.as_bytes())?)?;
+        Ok(())
+    }
     pub fn config_document(&self, id: &str) -> Result<V> {
         ensure!(!self.blocked, "reopen required");
         let editor = self.editor.as_ref().context("immutable catalog")?;

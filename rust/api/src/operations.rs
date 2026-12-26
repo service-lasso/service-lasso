@@ -49,6 +49,8 @@ use std::{
 mod guarded;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_config.rs"]
+mod operator_config;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -75,6 +77,7 @@ struct Reservation {
 #[path = "queue_pages.rs"]
 mod queue_pages;
 struct Plan {
+    patch: Option<operator_config::Patch>,
     queue: Option<queue_pages::Intent>,
     force: bool,
     setup: Option<(String, String)>,
@@ -151,6 +154,7 @@ impl Record {
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
             && (v["actionId"] == "queue_plan_execute"
+                || v["actionId"] == "config_patch"
                 || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
@@ -332,6 +336,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "config-form" | "config-preview" => self.config_plan(rt, q, id, action),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
             "preview" => self.preview(rt, q, id),
@@ -448,6 +453,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                patch: None,
                 queue: None,
                 force,
                 setup: None,
@@ -529,7 +535,17 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let queue = p.queue.clone();
-        let action = if let Some(intent) = &queue {
+        let patch = p.patch.clone();
+        let action = if patch.is_some() {
+            if q.role != lasso_api::Role::Admin
+                || v["actionId"] != "config_patch"
+                || v["expectedRevision"] != q.digest
+                || rt.patch_source(id).ok().as_ref() != patch.as_ref().map(|p| p.source_hash())
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            "config_patch".to_owned()
+        } else if let Some(intent) = &queue {
             if !intent.validate(&self.pages, rt, q) {
                 return Ok(reject(409, "revision_conflict"));
             }
@@ -608,7 +624,9 @@ impl Operations {
             release_action(&action)
                 .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if let Some(patch) = patch {
+            patch.publish(rt, id, &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {
