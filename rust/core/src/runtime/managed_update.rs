@@ -204,6 +204,8 @@ impl Runtime {
         self.saved.suspended.insert(id.into());
         self.persist("managed_prepared", Some(id))?;
         // stop_targets can release unrelated orphans: use the one owned handle.
+        self.broker_effect_allowed()?;
+        self.validate_current()?;
         if self.terminate(id).is_err() {
             return self.finish_managed(key, id, binding, Phase::Uncertain, "managed_uncertain");
         }
@@ -220,24 +222,19 @@ impl Runtime {
             let restored = self
                 .managed_restart_prior(id, &record.prior, restart)
                 .is_ok();
-            return self.finish_managed(
-                key,
-                id,
-                binding,
-                if restored {
-                    Phase::Restored
-                } else {
-                    Phase::Uncertain
-                },
-                "managed_install_refused",
-            );
+            let phase = if restored {
+                Phase::Restored
+            } else {
+                self.managed_failure_phase(id)
+            };
+
+            return self.finish_managed(key, id, binding, phase, "managed_install_refused");
         }
         self.managed_phase(key, Phase::Installed, "managed_installed")?;
         if restart {
             self.managed_phase(key, Phase::Restarting, "managed_restarting")?;
             if self.start(id).is_err() {
-                if self.terminate(id).is_err() || reconcile(&self.base, &self.saved.owners).is_err()
-                {
+                if self.terminate(id).is_err() || self.managed_custody_released(id).is_err() {
                     return self.finish_managed(
                         key,
                         id,
@@ -251,20 +248,50 @@ impl Runtime {
                     .restore_release(self.revision, id)
                     .and_then(|_| self.managed_restart_prior(id, &record.prior, true))
                     .is_ok();
-                return self.finish_managed(
-                    key,
-                    id,
-                    binding,
-                    if restored {
-                        Phase::Restored
-                    } else {
-                        Phase::Uncertain
-                    },
-                    "managed_restored",
-                );
+                let phase = if restored {
+                    Phase::Restored
+                } else {
+                    self.managed_failure_phase(id)
+                };
+
+                return self.finish_managed(key, id, binding, phase, "managed_restored");
             }
         }
         self.finish_managed(key, id, binding, Phase::Succeeded, "managed_succeeded")
+    }
+    fn managed_custody_released(&self, id: &str) -> Result<()> {
+        part(id)?;
+        let run = self.base.join("run");
+        plain(&run, true)?;
+        let service = run.join(id);
+        plain(&service, true)?;
+        let lock = service.join("custody.lock");
+        plain(&lock, false)?;
+        let file = fs::OpenOptions::new().read(true).write(true).open(lock)?;
+        let deadline = Instant::now() + Duration::from_secs(6);
+        loop {
+            match file.try_lock() {
+                Ok(()) => break,
+                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                    thread::sleep(Duration::from_millis(20))
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        ensure!(
+            file.metadata()?.len() == 0,
+            "unconfirmed managed target teardown"
+        );
+        Ok(())
+    }
+    fn managed_failure_phase(&mut self, id: &str) -> Phase {
+        self.saved.desired.remove(id);
+        self.saved.suspended.insert(id.into());
+        if self.terminate(id).is_err() || self.managed_custody_released(id).is_err() {
+            Phase::Uncertain
+        } else {
+            Phase::Failed
+        }
     }
     fn managed_restart_prior(&mut self, id: &str, prior: &str, restart: bool) -> Result<()> {
         self.broker_effect_allowed()?;
@@ -276,7 +303,7 @@ impl Runtime {
             !self.live.contains_key(id) && !self.saved.owners.contains_key(id),
             "ambiguous managed prior owner"
         );
-        reconcile(&self.base, &self.saved.owners)?;
+        self.managed_custody_released(id)?;
         if restart {
             self.start(id)?;
         }

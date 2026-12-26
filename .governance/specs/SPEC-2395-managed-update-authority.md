@@ -83,4 +83,18 @@ audit and notification growth, in addition to four Inbox facts. Initial staging
 tests caught and corrected an impossible whole-quota reservation and a filler
 fixture that violated native string bounds. These failures are not passing
 evidence. Real HTTP role/confirmation and integrated dependency proofs remain
-pending. No PR or completion claim is recorded at this staging head.
+pending at that initial stage. No PR or completion claim is recorded at this staging head.
+
+The next staged controller revision uses only the target's existing custody lock
+when confirming teardown; it must not wait on or touch unrelated live services.
+Nine native composition tests now pass, including unchanged unrelated live PID
+during rollback, known stopped failure persisted as `failed`, six interrupted
+phases persisted as `uncertain`, explicit no-restart after mode override, both
+process identities and changed-receipt/near-quota refusals. Strict API Clippy
+passes. Actual generated HTTP preview/execute/replay/reopen, role refusal,
+ordinary live-force refusal and credential-rotation denial pass. HTTP fixture
+setup failures (disabled target, wrong expected status for MCP credentials on
+HTTP) were retained and corrected before the passing run.
+
+All of these remain disposable composition evidence, not integrated candidate
+proof. Own-branch modules remain unexported until the two dependencies land.
