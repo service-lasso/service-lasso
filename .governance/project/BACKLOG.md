@@ -23,6 +23,7 @@
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
+- #2436 / SPEC-2436 A1-A3. Record closed login validation outcomes before releasing native browser sessions.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.

@@ -9,6 +9,7 @@ Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory sou
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+- #2436 / SPEC-2436 A1-A3. Record closed login validation outcomes before releasing native browser sessions.
 
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
