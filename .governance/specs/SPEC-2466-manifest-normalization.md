@@ -324,3 +324,19 @@ selection/order, IDs, selectors, aliases, boundaries and raw decimal/fractional
 HTTP status, readiness values and all catalog manifests. No health execution,
 network/file access, readiness projection or Runtime grammar adoption follows.
 Retain previous domain proofs and persisted decoder contrast.
+
+## N3-R · Explicit native input refusal envelope
+
+Document and exercise deliberate input limits separately from canonical domain
+comparisons. Preserve strict duplicate-key refusal, finite-only number decoding,
+Unicode scalar strings, and existing byte/depth/object/array/string quotas.
+Actual JavaScript may accept inputs outside that envelope, including duplicate
+keys with last-write semantics, unpaired surrogate strings and ignored fields
+containing overflowing numbers or excessive nesting/size. Report these as
+reference-accepted native refusals, never exact whole-manifest parity.
+
+Use real unchanged validator and native processes to prove those disagreements
+and unchanged generic non-echoing refusal. This test must not weaken decoding,
+change limits, reconstruct malformed text or grant any discovery/path/effect
+authority. Keep finite bounded domain comparisons independent and all remaining
+known unvalidated domains explicit before future admission/integration.
