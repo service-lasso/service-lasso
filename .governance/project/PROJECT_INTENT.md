@@ -1887,6 +1887,9 @@ Development #2066 / TUI #190 adds authenticated real Security, MCP, Network,
 Installed and Routes read projections under SPEC-2066-admin-read-projections
 AP-1 through AP-8. Existing runtime sources and permission boundaries govern
 each closed page. Core #1973 owns telemetry.
+Core #2451 maps SPEC-2451 NET1–NET2/ROUTE1/PAGE1/PROOF1 to native network
+and route collections, preserving allocation versus listening and proxy intent
+versus health; #2157 and #2267 retain broader observed/source requirements.
 
 Core #1869 adds read-only operator/v2 managed terminal leases with explicit
 confirmed short-lived input authority, bounded output and real native proof.
