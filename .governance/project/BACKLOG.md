@@ -38,6 +38,8 @@
 - #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
+
+#2485 · SPEC-2485 P1–P2 · Private protected copy preservation and interrupted readback.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
