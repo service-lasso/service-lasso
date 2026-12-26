@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2528 under #2379 covers offline release settlement in SPEC-2528 U1-U2.
+
 Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.
 
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
