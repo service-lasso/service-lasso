@@ -21,9 +21,9 @@ def require(value, reason):
         raise ValueError(reason)
 
 
-def run(cwd, *cmd, timeout=1800):
+def run(cwd, *cmd, timeout=1800, umask=-1):
     return subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, check=True,
-                          text=True, timeout=timeout).stdout.strip()
+                          text=True, timeout=timeout, umask=umask).stdout.strip()
 
 
 def check_sources(root):
@@ -97,7 +97,7 @@ def exercise(sources, output, expected):
     pins = output / "pins.json"
     pins.write_text(json.dumps(dict(releases=releases, tui=tui, fixtures=fixtures)))
     check_sources(sources)
-    run(trial, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
+    run(trial, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", umask=0o022)
     receipt = output / "receipt.json"
     receipt.write_text(run(trial, sys.executable, "-B", "rust/acceptance/installed_controller.py",
                            pins, sources / "tui"))
@@ -106,6 +106,7 @@ def exercise(sources, output, expected):
     report = json.loads(receipt.read_text())
     require(report["scope"] == host + "-installed-development" and report["qualified"] is False
             and report["pinSetSha256"] == pin(pins)["sha256"], "receipt binding")
+    check_sources(sources)
     return dict(qualified=False, target=host, sources=REVISIONS, installed=report, controls=26)
 
 
