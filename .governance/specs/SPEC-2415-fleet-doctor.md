@@ -48,3 +48,19 @@ tests. Use an isolated build target and no writes through shared dist or
 node_modules. No live migration, privileged host operation, release or deployment.
 
 No implementation or passing qualification is claimed at the spec-first head.
+
+## Implementation checkpoint
+
+The dedicated fleet modules now compile with five focused contract tests and
+strict API all-target Clippy. They retain the old/extended availability shapes,
+redact recovery summaries and bind bounded frozen pages to actor/service/source.
+Runtime HTTP delegates to the existing durable operation owner without changing
+its persisted schema; public reload targets use shutdown order while native
+approval retains its start order. Request bodies remain in the supervisor;
+the policy child receives only validated action shape and bounded public source.
+
+Native missing startup state remains opt-in false; reference missing state is
+true. This slice reports actual native policy and does not change the default.
+Differential proof must compare explicitly prepared settings and retain that
+existing default difference. Actual HTTP, unchanged reference and Rust client
+proof remain pending; no completion or client adoption is claimed here.

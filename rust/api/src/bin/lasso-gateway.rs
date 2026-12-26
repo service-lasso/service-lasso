@@ -784,6 +784,7 @@ fn actor(
     let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut fleet_pages = lasso_api::fleet::Pages::default();
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
@@ -885,6 +886,9 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if lasso_api::fleet::route(&q).is_some() {
+            q.body = json!({"fleetSource":lasso_api::fleet::capture(&rt,&q,&mut fleet_pages,&call.actor),"requestShape":lasso_api::fleet::request_shape(&call.body,matches!(lasso_api::fleet::route(&q),Some(Ok(lasso_api::fleet::Route::Execute))))});
+        }
         if call.method == "GET"
             && let Some(kind) =
                 lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
@@ -1024,12 +1028,29 @@ fn actor(
                         } else {
                             (200, d.result)
                         }
+                    } else if let Some(expected) = lasso_api::fleet::decide(&q) {
+                        if expected.status != d.status
+                            || expected.result != d.result
+                            || d.effect.is_some()
+                        {
+                            (503, json!({"error":"fleet_policy_unavailable"}))
+                        } else if expected.status == 200
+                            && matches!(
+                                lasso_api::fleet::route(&q),
+                                Some(Ok(lasso_api::fleet::Route::Preview
+                                    | lasso_api::fleet::Route::Execute))
+                            )
+                        {
+                            operations.fleet_handle(&mut rt, &q, &call.body, &call.actor)?
+                        } else {
+                            (expected.status, expected.result)
+                        }
                     } else if let Some((id, action)) = lasso_api::operator::route(&q) {
                         if d.status == 200
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            operations.http_handle(&mut rt, &q, &id, action, &call.actor)?
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }

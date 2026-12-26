@@ -7,6 +7,7 @@ mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod fleet;
 mod history;
 mod mcp;
 pub mod mcp_logs;
@@ -181,6 +182,9 @@ impl Query {
             return Ok(self.reject(403, "permission_denied"));
         }
         if let Some(response) = update_http::authorize(self) {
+            return Ok(response);
+        }
+        if let Some(response) = fleet::decide(self) {
             return Ok(response);
         }
         if let Some((id, action)) = operator::route(self) {
