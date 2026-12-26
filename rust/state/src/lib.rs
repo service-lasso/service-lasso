@@ -12,6 +12,7 @@ pub use operator_profile::OperatorHashes;
 #[cfg(target_os = "linux")]
 mod broker_bootstrap;
 mod io;
+pub use io::service_file_present;
 mod json;
 mod legacy;
 pub use broker::BrokerRuntimePresence;
