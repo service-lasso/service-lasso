@@ -178,3 +178,13 @@ the custodian alone after the policy worker exits; only custodian cleanup and ex
 allow retirement. The external service records that the private custody profile
 was not propagated into its sanitized environment. This is Linux generated
 qualification; installed selection and physical Windows/macOS proof remain open.
+
+B3b preparation creates a fresh private per-runtime directory from the retained
+original archive only after current enrolled-key verification and protocol
+qualification. Persist a nonce intent before directory creation, then directory
+profile and each file identity before declaring preparation complete. Bind the
+profile fingerprint independently to the signed release payload. Hold installation
+lease, shared lifetime guard and extracted file handles; recheck all bytes and
+names before use. Preparation is not selection or launch authority. Interrupted
+or unknown materializations remain retained and block automatic reuse; do not
+clean them on ordinary guard drop or infer ownership from a reused file identity.
