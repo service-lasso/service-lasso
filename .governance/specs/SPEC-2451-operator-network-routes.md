@@ -46,3 +46,15 @@ resolver expansion, implicit host discovery, live workload, release or deploymen
 Issue branch feature/2451-operator-network starts at develop
 5668cd225725cb884e755beb0d41793b3624970b; isolated target /tmp/sl-2451-target.
 Spec-first checkpoint makes no implementation or passing acceptance claim.
+
+## Producer checkpoint
+
+The isolated producers now match 26 calls to the actual unchanged TypeScript
+network/route builder and public projection functions, including two-port inputs,
+URL targets, automatic pending ports, public Traefik intent, unsupported transport,
+mount/device metadata, health URL selectors and private/malformed URL inputs.
+Three focused tests exercise identity-bound allocation, no allocation while
+stopped, intent without proxy/liveness claims and malformed/private source refusal.
+These are controlled-source projections. The approved Core getter compiles, but
+real owned-port evidence, HTTP/shared-cache integration, actual client readers and
+host qualification remain pending. Both producer files remain outside dispatch.

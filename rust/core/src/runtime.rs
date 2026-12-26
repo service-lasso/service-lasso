@@ -6,6 +6,7 @@ pub mod metrics;
 mod orchestration;
 mod setup;
 
+mod network;
 mod releases;
 mod update_policy;
 use crate::{
