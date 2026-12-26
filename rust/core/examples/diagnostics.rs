@@ -13,7 +13,7 @@ fn main() -> Result<()> {
     ensure!(buf.len() <= 1048576, "input too large");
     let input: Input =
         serde_json::from_slice(&buf).map_err(|_| anyhow::anyhow!("invalid diagnostics input"))?;
-    let value = redact(input.value)?;
+    let value = redact(&input.value)?;
     let log = excerpt(&input.log)?;
     serde_json::to_writer(
         std::io::stdout(),

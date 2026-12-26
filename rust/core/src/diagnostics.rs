@@ -80,18 +80,65 @@ fn visit(input: &mut Value, key: &str, depth: usize) -> Result<()> {
     }
     Ok(())
 }
-/// Project an owned, size-limited diagnostics field.
-pub fn redact(mut input: Value) -> Result<Value> {
-    ensure!(
-        serde_json::to_vec(&input)?.len() <= LIMIT,
-        "diagnostics input"
-    );
-    visit(&mut input, "", 0)?;
-    ensure!(
-        serde_json::to_vec(&input)?.len() <= LIMIT,
-        "diagnostics output"
-    );
-    Ok(input)
+struct Budget(usize);
+impl std::io::Write for Budget {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(buf.len())
+            .ok_or_else(|| std::io::Error::other("diagnostics limit"))?;
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// Bound traversal before serialization, even for fields masked as a whole.
+// One iterator per level avoids a stack proportional to container width.
+fn preflight(input: &Value) -> Result<()> {
+    let mut stack: Vec<Box<dyn Iterator<Item = &Value> + '_>> =
+        vec![Box::new(std::iter::once(input))];
+    let mut remaining = LIMIT;
+    while let Some(iter) = stack.last_mut() {
+        let Some(value) = iter.next() else {
+            stack.pop();
+            continue;
+        };
+        ensure!(stack.len() <= 65, "diagnostics depth");
+        ensure!(remaining > 0, "diagnostics input");
+        remaining -= 1;
+        match value {
+            Value::Array(a) => {
+                ensure!(a.len() <= remaining, "diagnostics input");
+                stack.push(Box::new(a.iter()));
+            }
+            Value::Object(o) => {
+                ensure!(o.len() <= remaining, "diagnostics input");
+                for k in o.keys() {
+                    ensure!(k.len() <= remaining, "diagnostics input");
+                    remaining -= k.len();
+                }
+                stack.push(Box::new(o.values()));
+            }
+            Value::String(s) => {
+                ensure!(s.len() <= remaining, "diagnostics input");
+                remaining -= s.len();
+            }
+            _ => {}
+        }
+    }
+    serde_json::to_writer(Budget(LIMIT), input)?;
+    Ok(())
+}
+
+/// Borrow the source so rejection never recursively drops a deep input.
+pub fn redact(input: &Value) -> Result<Value> {
+    preflight(input)?;
+    let mut output = input.clone();
+    visit(&mut output, "", 0)?;
+    serde_json::to_writer(Budget(LIMIT), &output)?;
+    Ok(output)
 }
 
 #[derive(Serialize, Debug)]
@@ -148,11 +195,14 @@ mod tests {
     #[test]
     fn refuse_limits() {
         assert!(excerpt(&"x".repeat(LIMIT + 1)).is_err());
-        assert!(redact(Value::String("x".repeat(LIMIT))).is_err());
+        assert!(redact(&Value::String("x".repeat(LIMIT))).is_err());
+        let boundary = (0..64).fold(Value::Null, |v, _| Value::Array(vec![v]));
+        assert!(redact(&boundary).is_ok());
+        assert!(redact(&serde_json::json!({"token":boundary})).is_err());
         let nested = (0..65).fold(Value::Null, |v, _| Value::Array(vec![v]));
-        assert!(redact(nested).is_err());
+        assert!(redact(&nested).is_err());
         let large = serde_json::json!({"token":vec![false;95000]});
-        assert!(redact(large).is_err());
+        assert!(redact(&large).is_err());
     }
     #[test]
     fn private_tail() {
