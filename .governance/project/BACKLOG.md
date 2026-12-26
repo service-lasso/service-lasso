@@ -2180,6 +2180,8 @@ Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and au
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
+
+Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
@@ -2197,3 +2199,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+
+#2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
