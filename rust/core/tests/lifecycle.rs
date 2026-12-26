@@ -1359,6 +1359,35 @@ fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
 }
 
 #[test]
+fn owned_slow_http_rolls_back_on_exit_and_trickle() {
+    for (mode, timeout, retries) in [("exit-http", 5000, 3), ("trickle-http", 650, 1)] {
+        let stack = Stack::new();
+        let marker = stack._dir.path().join("requested");
+        put(
+            &stack.services,
+            "web",
+            json!({
+                "executable":tool("fixture"),"args":[mode,stack.port.to_string(),marker],
+                "ports":{"service":stack.port},"depend_on":["db"],
+                "healthchecks":[{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health",
+                    "timeout":timeout,"start_period":350,"interval":3000,"retries":retries}]
+            }),
+        );
+        let mut rt = stack.open().unwrap();
+        let start = Instant::now();
+        assert!(call(&mut rt, "start", "web").is_err());
+        let elapsed = start.elapsed();
+        assert_eq!(fs::read(marker).unwrap(), b"requested");
+        assert!(elapsed < Duration::from_secs(3), "{mode}: {elapsed:?}");
+        if mode == "trickle-http" {
+            assert!(elapsed >= Duration::from_millis(990));
+        }
+        assert!(!rt.running("web") && !rt.running("db"));
+        rt.shutdown().unwrap();
+    }
+}
+
+#[test]
 fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     let stack = Stack::new();
     let target = |args: &str, checks: Value| {
