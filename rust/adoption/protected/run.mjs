@@ -1,3 +1,4 @@
+import {checkClaims} from './claims.mjs';
 // No source-workspace argument: generates every protected fixture itself.
 import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
@@ -24,8 +25,8 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const report={schemaVersion:'service-lasso.protected-handover-evidence.v1',host:process.platform,arch:process.arch,focused,qualification:false,checks:[],binaries:{},referenceModules:{},remainingGroups:['native protected reference workspace adoption/enrollment','native local auth and revocation translation','native active/completed receipt and replay translation','protected restoration and interrupted restore recovery','Windows protected handover execution']};
 let generated,success=false;
 async function bounded(promise,milliseconds,message){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),milliseconds);})]);}finally{clearTimeout(timer);}}
-function native(command='preflight',status=0){
-  const r=spawnSync(companion,[root,command],{env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:1048576});
+function native(command='preflight',status=0,input){
+  const r=spawnSync(companion,[root,command],{input,env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:1048576});
   assert.equal(r.error,undefined);
   for(const value of generated?.secrets??[])assert.ok(!(r.stdout+r.stderr).includes(value),'raw generated credential in native projection');
   assert.equal(r.status,status,r.stderr);
@@ -61,6 +62,8 @@ try{
   }
   await writeFile(path.join(root,'INVENTORY.json'),JSON.stringify({version:1,members}),{mode:0o600,flag:'wx'});
   report.preflight=native();report.checks.push('closed protected schemas and original byte hashes, read-only native preflight');
+  const recheckClaims=await checkClaims({root,native,members,digest});
+  report.checks.push('native replay binds unique claims and receipts, denies conflicts and never dispatches');
   const inventory=path.join(root,'INVENTORY.json'),inventoryBytes=await readFile(inventory);
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
@@ -84,6 +87,7 @@ try{
     await verifySnapshot({root,companion,native,generated,members,build,digest});
     report.checks.push("interrupted member prefix and staged publication restart, exact protected readback, revocation and ledger continuity");
   });report.checks.push('actual reference cross-process ledger lock contention');
+  recheckClaims();
   await exerciseReturn({root,source:path.join(root,'return-protected'),members,digest,generated,build});
   await withCrossProcessFileLock(lock,async()=>{native('verify-return');});
   report.checks.push('previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');

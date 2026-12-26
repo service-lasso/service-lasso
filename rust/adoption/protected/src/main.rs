@@ -1,4 +1,5 @@
 //! Generated-only protected preflight and private snapshot, never adoption authority.
+mod claims;
 #[cfg(target_os = "linux")]
 mod snapshot;
 use anyhow::{Result, bail, ensure};
@@ -188,6 +189,7 @@ fn run() -> Result<()> {
         matches!(
             args[2].as_str(),
             "preflight"
+                | "lookup"
                 | "snapshot"
                 | "resume-snapshot"
                 | "pause-snapshot"
@@ -199,7 +201,7 @@ fn run() -> Result<()> {
         "unknown protected operation"
     );
     #[cfg(target_os = "linux")]
-    let guard = (args[2] != "preflight")
+    let guard = (!matches!(args[2].as_str(), "preflight" | "lookup"))
         .then(|| snapshot::guard(&root))
         .transpose()?;
     let original = read(&root, "INVENTORY.json")?;
@@ -264,6 +266,8 @@ fn run() -> Result<()> {
             == expected,
         "incomplete protected member inventory"
     );
+    let mut claims = Vec::new();
+    let mut receipt = None;
     let mut active = 0;
     let mut completed = 0;
     let mut idempotency = 0;
@@ -345,6 +349,7 @@ fn run() -> Result<()> {
                 .as_array()
                 .ok_or_else(|| anyhow::anyhow!("operation ledger required"))?
             {
+                claims.push(record.clone());
                 match record["status"].as_str() {
                     Some("running") => active += 1,
                     Some("succeeded") => completed += 1,
@@ -357,6 +362,7 @@ fn run() -> Result<()> {
                 p["status"] == "succeeded" && p["response"].is_object(),
                 "unsupported irreversible receipt"
             );
+            receipt = Some((name, p.clone()));
             idempotency += 1;
         } else if name.ends_with("mcp/guarded-actions.json") {
             let p = private_payload(&value)?;
@@ -384,6 +390,19 @@ fn run() -> Result<()> {
         runtime && auth && store && history && active == 1 && completed == 1 && idempotency == 1,
         "incomplete protected inventory"
     );
+    let (name, value) = receipt.ok_or_else(|| anyhow::anyhow!("missing protected receipt"))?;
+    claims::validate(&claims, name, &value)?;
+    if args[2] == "lookup" {
+        let mut bytes = Vec::new();
+        std::io::stdin().take(8193).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= 8192, "oversized lookup");
+        let query = lasso_state::decode_bounded_json(&bytes)?;
+        println!(
+            "{}",
+            json!({"state":claims::lookup(&claims,&query),"dispatch":false})
+        );
+        return Ok(());
+    }
     #[cfg(target_os = "linux")]
     if let Some(guard) = guard {
         return snapshot::capture(&root, &args[2], entries, &original, &guard);

@@ -18,6 +18,7 @@ CHECKS = ['real protected runtime writer/reader',
  'actual reference recovery history',
  'real durable active claim interrupted before dispatch',
  'closed protected schemas and original byte hashes, read-only native preflight',
+ 'native replay binds unique claims and receipts, denies conflicts and never dispatches',
  'every required protected member omission refuses, including effects and both receipt/history '
  'families',
  'native OS lease contention and reopen after abrupt owner death',

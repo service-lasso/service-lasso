@@ -67,3 +67,11 @@ returns the same identity after another restart. The interrupted restart claim
 stays detached until the previous operation owner's injected clock reaches
 expiry. That owner records interruption without dispatch. This does not grant
 native adoption, promise indefinite retention or start a live Broker on a copy.
+
+#2545 adds a generated-record lookup under the native lease. Exact private
+requests are supplied over bounded stdin. A matching completed or interrupted
+claim and a conflict all return dispatch=false. The rehearsal compares claims
+before and after the snapshot, exercises sixteen rehashed contradictions and
+checks the original once-only effect. It grants no runtime credential, import,
+dispatch or production rollback authority. The two fingerprints in the durable
+claim and the guarded receipt describe different reference request shapes.
