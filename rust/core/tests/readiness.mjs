@@ -11,7 +11,12 @@ import {waitForServiceReadiness} from '../../../dist/runtime/health/waitForReadi
 
 const binary=resolve(process.argv[2]),bin=dirname(binary);
 const tool=name=>join(bin,name+(process.platform==='win32'?'.exe':''));
-for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
+const sentinel='private-variable-2493';
+for (const [required,retries,attempts,selector,ready=false] of [
+  [true,3,3],[false,3,1,null,true],[true,0,1],
+  [true,3,1,' ${ HEALTH_VALUE } ',true],[true,3,1,'SERVICE_ID',true],
+  [true,2,2,'BLANK'],[true,2,2,'AMBIENT_ONLY'],[false,3,1,'ABSENT',true],
+]) {
   const root=await mkdtemp(join(tmpdir(),'native-readiness-'));
   let success=false;
   try {
@@ -24,15 +29,16 @@ for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
     const {port}=peer.address();
     await new Promise(done=>peer.close(done));
     const manifest={id:'demo',name:'Test',executable:tool('lasso-process-fixture'),args:['sleep'],
-      ports:{service:port},healthchecks:[{id:'loopback',type:'tcp',host:'127.0.0.1',port,
+      env:{HEALTH_VALUE:sentinel,BLANK:' \t '},ports:{service:port},
+      healthchecks:[{...(selector?{type:'variable',variable:selector}:{id:'loopback',type:'tcp',host:'127.0.0.1',port}),
         interval:70,start_period:40,retries,required,timeout:100}]};
     const manifestPath=join(serviceRoot,'service.json');
     await writeFile(manifestPath,JSON.stringify(manifest));
     const reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath});
     assert.equal(reference.attempts,attempts);
-    assert.equal(reference.ready,!required);
+    assert.equal(reference.ready,ready);
     const child=spawn(binary,['supervise',workspace,catalog,tool('lasso-process-custodian')],
-      {env:{PATH:''},stdio:['pipe','pipe','inherit']});
+      {env:{PATH:'',AMBIENT_ONLY:sentinel},stdio:['pipe','pipe','inherit']});
     const exit=once(child,'exit'),lines=createInterface({input:child.stdout});
     const timer=setTimeout(()=>child.kill('SIGKILL'),15000);
     try {
@@ -42,6 +48,7 @@ for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
       const reply=receive();
       child.stdin.write(JSON.stringify({action:'start',generation,serviceId:'demo'})+'\n');
       const result=await reply;
+      assert.ok(!JSON.stringify(result).includes(sentinel),'raw variable exposed');
       assert.equal(result.ok,reference.ready);
       if(result.ok)assert.equal(result.result.healthy,true);
       else assert.match(result.error,/required health check failed/);
@@ -59,4 +66,4 @@ for (const [required,retries,attempts] of [[true,3,3],[false,3,1],[true,0,1]]) {
     else console.error('Retained private readiness fixture',root);
   }
 }
-console.log('PASS ordered TCP readiness, optional failure and bounded retry parity');
+console.log('PASS ordered TCP and local variable readiness, optional failure and bounded retry parity');

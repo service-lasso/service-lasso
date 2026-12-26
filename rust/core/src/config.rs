@@ -43,6 +43,7 @@ fn local(addr: &str) -> Result<SocketAddr> {
 mod readiness;
 use readiness::Check;
 pub enum Health {
+    Variable(bool),
     Tcp(SocketAddr),
     Http(SocketAddr, String, u16),
 }
@@ -58,6 +59,11 @@ impl Health {
                 .context("health deadline")
         };
         let addr = match self {
+            Self::Variable(present) => {
+                remaining()?;
+                ensure!(*present, "variable unavailable");
+                return Ok(());
+            }
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
         let mut conn = TcpStream::connect_timeout(addr, remaining()?)?;
@@ -188,6 +194,7 @@ impl Config {
             for check in items {
                 let probe = match check["type"].as_str() {
                     Some("process") => None,
+                    Some("variable") => Some(readiness::variable(check, &env, &v["env"])?),
                     Some("http") => {
                         let url =
                             expand(check["url"].as_str().context("missing health URL")?, &env)?;
