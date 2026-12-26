@@ -389,7 +389,10 @@ pub fn run_resolved(
     ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
         .map_err(|_| "native command nonce unavailable")?;
     let nonce = nonce.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    let _custody = lasso_state::CommandCustody::create(&workspace, &nonce)?;
+    let _custody = crate::runtime_commands::launch_at(
+        "command-custody",
+        lasso_state::CommandCustody::create(&workspace, &nonce).map_err(Into::into),
+    )?;
     let mut command = Command::new(components.gateway());
     command
         .arg(&workspace)
@@ -414,8 +417,9 @@ pub fn run_resolved(
         command.creation_flags(0x00000200);
     }
     let _signals = Signals::install()?;
-    components.check()?;
-    let mut child = command.spawn()?;
+    crate::runtime_commands::launch_at("component-identity", components.check())?;
+    let mut child =
+        crate::runtime_commands::launch_at("gateway-spawn", command.spawn().map_err(Into::into))?;
     let output = child.stdout.take().ok_or("native output missing")?;
     let (send, receive) = mpsc::sync_channel(16);
     std::thread::spawn(move || {
@@ -479,7 +483,10 @@ pub fn run_resolved(
                 )?;
             }
             if let Some(record) = &running.binding {
-                prior_admission(&workspace, &services, record)?;
+                crate::runtime_commands::launch_at(
+                    "prior-retirement",
+                    prior_admission(&workspace, &services, record),
+                )?;
             }
 
             running.components.as_mut().unwrap().check()?;

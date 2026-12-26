@@ -18,3 +18,10 @@ exact generated paths to regular, single-link, non-redirected file identity,
 expected length, timestamps and continued lock contention. Require full
 hashes for every other file and the stopped checkpoint. Refuse missing,
 unlocked, changed or unexpected participants. No change to product locking.
+
+## M4 · Independent failures
+Run both mandatory packaged trials after a successful build, even if the
+first trial fails. Preserve the first failure, skip on cancellation and
+do not promote partial evidence. For a failed command stop capture only
+bounded generated owner outcome facts before teardown and controlled
+shutdown categories after cleanup. Do not emit environments or credentials.

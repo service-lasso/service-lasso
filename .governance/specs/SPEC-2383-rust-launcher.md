@@ -213,3 +213,37 @@ retain job containment, positive capture EOF and nonzero-exit refusal. Qualifier
 failures identify the attempted EOF, signal or command visit. Actual native console
 break and full archive proof remain required; cross-compilation is insufficient.
 EOF must continue to revoke private child custody when the parent disappears.
+
+Confirmed shutdown must tolerate its own verified wrapper retiring the exact
+locator after the accepted 202 response. Validate each observed locator once;
+absence requires the captured physical workspace/catalog and actual stopped
+checkpoint. Poll the bound stopped checkpoint under its exclusive lease, waiting
+only for typed lease contention within the existing shutdown budget. A free-lease
+observation cannot substitute for acquisition. Foreign records, changed physical
+roots, malformed state and uncertain checkpoints remain refusals; never resend
+shutdown, reconnect with credentials, delete a foreign command lock or infer
+success from disappearance alone. Prove legitimate retirement and lease contention
+without weakening stopped/lifecycle/listener checks.
+
+Unconfirmed native launch diagnostics may name only a closed internal phase on
+stderr. Never print underlying error text, credentials, service data or paths;
+JSON lifecycle output and refusal semantics remain unchanged. Diagnose exact
+archive restart repetitions before qualifying a cleanup-race correction.
+
+A handed-off wrapper no longer owns the command record and must not create the
+legacy recovery sentinel during Drop. Verify ownership before any sentinel write,
+then retain the existing serialized recheck before exact-name removal. An owned
+retirement still uses the sentinel; a foreign/replaced/handed-off record remains
+untouched. Prove the previous wrapper's Drop leaves the active owner namespace
+unchanged and preserves the successor record under late cleanup.
+
+Command-custody acquisition can observe the verified retirement sentinel after
+its old command name disappears. Within the existing three-second start budget,
+retry only typed Busy/AlreadyExists errors from that pre-spawn acquisition; no
+new retry is allowed after a child launch or uncertain service effect. Foreign
+sentinels remain blockers and are never removed by the successor.
+
+The command-name-present shortcut is not retry authority: a later launch failure
+may already have effects. Remove that shortcut entirely. All start retries must
+satisfy the typed pre-spawn acquisition predicate, pre-output gate and original
+three-second budget; unrelated phases refuse even if the command name exists.

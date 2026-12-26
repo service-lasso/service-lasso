@@ -8,6 +8,70 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
+struct LaunchFailure {
+    phase: &'static str,
+    source: Box<dyn std::error::Error + Send + Sync>,
+}
+impl std::fmt::Display for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "native launch failed at {}", self.phase)
+    }
+}
+impl std::fmt::Debug for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+impl std::error::Error for LaunchFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+pub(super) fn launch_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
+    result.map_err(|source| Box::new(LaunchFailure { phase, source }) as _)
+}
+fn command_custody_contention(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut next = Some(error);
+    let (mut acquisition, mut contended) = (false, false);
+    while let Some(error) = next {
+        acquisition |= error
+            .downcast_ref::<LaunchFailure>()
+            .is_some_and(|e| e.phase == "command-custody");
+        contended |= error
+            .downcast_ref::<lasso_state::Error>()
+            .is_some_and(|e| match e {
+                lasso_state::Error::Busy => true,
+                lasso_state::Error::Io(io) => io.kind() == std::io::ErrorKind::AlreadyExists,
+                _ => false,
+            });
+        next = error.source();
+    }
+    acquisition && contended
+}
+fn retry_start(
+    error: &(dyn std::error::Error + 'static),
+    emitted: bool,
+    now: Instant,
+    deadline: Instant,
+) -> bool {
+    !emitted && now < deadline && command_custody_contention(error)
+}
+fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
+    let mut next = Some(error);
+    let mut phase = "other";
+    while let Some(error) = next {
+        if let Some(failure) = error.downcast_ref::<LaunchFailure>() {
+            phase = match failure.phase {
+                "credential" | "owner-selection" | "active-services" | "components"
+                | "owner-launch" | "ready-selection" | "ready-services" | "command-custody"
+                | "gateway-spawn" | "component-identity" | "prior-retirement" => failure.phase,
+                _ => "other",
+            };
+        }
+        next = error.source();
+    }
+    phase
+}
 struct Options {
     workspace: PathBuf,
     services: PathBuf,
@@ -246,23 +310,15 @@ fn stop(options: &Options) -> Result<Value> {
                     );
                 }
             }
-            channel.shutdown()?;
+            channel.request_shutdown()?;
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
-                if lasso_state::read_native_instance(&options.workspace)?
-                    .as_ref()
-                    .is_some_and(|current| current != &record)
-                {
-                    return Err("native instance changed during shutdown".into());
-                }
-                if lasso_state::native_lease_available(&options.workspace)?
-                    && lasso_native::runtime::native_bound_stopped(
-                        &options.workspace,
-                        &options.services,
-                        &record,
-                    )?
-                {
+                if crate::native_socket::shutdown_progress(
+                    &options.workspace,
+                    &options.services,
+                    &record,
+                )? {
                     let address = record.api.strip_prefix("http://").unwrap().parse().unwrap();
                     if std::net::TcpStream::connect_timeout(&address, Duration::from_millis(200))
                         .is_err()
@@ -337,14 +393,14 @@ fn start_once(
     components: Option<crate::components::Components>,
     stop_mode: &str,
 ) -> Result<ExitCode> {
-    credential(true)?;
-    match probe(options, true)? {
+    launch_at("credential", credential(true))?;
+    match launch_at("owner-selection", probe(options, true))? {
         Selection::Active {
             record,
             view,
             mut channel,
         } => {
-            let rows = channel.get("/api/services")?;
+            let rows = launch_at("active-services", channel.get("/api/services"))?;
             let mut value = live_result(
                 options,
                 action,
@@ -366,32 +422,35 @@ fn start_once(
     }
     let components = match components {
         Some(value) => value,
-        None => crate::components::Components::load()?,
+        None => launch_at("components", crate::components::Components::load())?,
     };
-    crate::runtime_launch::run_resolved(resolved.clone(), components, true, &mut |expected| {
-        let Selection::Active {
-            record,
-            view,
-            mut channel,
-        } = probe(options, true)?
-        else {
-            return Err("native ready owner unavailable".into());
-        };
-        if &record != expected {
-            return Err("native ready owner changed".into());
-        }
-        let rows = channel.get("/api/services")?;
-        let outcome = if action == "restart" {
-            "restarted"
-        } else {
-            "started"
-        };
-        let mut value = live_result(options, action, outcome, &record, &view, &rows, stopped)?;
-        value["stopMode"] = json!(stop_mode);
-        print_lifecycle(options, &value)?;
-        *emitted = true;
-        Ok(())
-    })
+    launch_at(
+        "owner-launch",
+        crate::runtime_launch::run_resolved(resolved.clone(), components, true, &mut |expected| {
+            let Selection::Active {
+                record,
+                view,
+                mut channel,
+            } = launch_at("ready-selection", probe(options, true))?
+            else {
+                return Err("native ready owner unavailable".into());
+            };
+            if &record != expected {
+                return Err("native ready owner changed".into());
+            }
+            let rows = launch_at("ready-services", channel.get("/api/services"))?;
+            let outcome = if action == "restart" {
+                "restarted"
+            } else {
+                "started"
+            };
+            let mut value = live_result(options, action, outcome, &record, &view, &rows, stopped)?;
+            value["stopMode"] = json!(stop_mode);
+            print_lifecycle(options, &value)?;
+            *emitted = true;
+            Ok(())
+        }),
+    )
 }
 fn blocked(
     options: &Options,
@@ -429,18 +488,15 @@ fn start(
             stop_mode,
         ) {
             Ok(status) => return Ok(status),
-            Err(_)
-                if !emitted
-                    && Instant::now() < deadline
-                    && options
-                        .workspace
-                        .join(".service-lasso/workspace-command.lock")
-                        .exists() =>
-            {
+            Err(error) if retry_start(error.as_ref(), emitted, Instant::now(), deadline) => {
                 std::thread::sleep(Duration::from_millis(50))
             }
             Err(error) if emitted => return Err(error),
-            Err(_) => {
+            Err(error) => {
+                eprintln!(
+                    "[service-lasso] native launch unconfirmed at {}",
+                    launch_phase(error.as_ref())
+                );
                 return blocked(
                     options,
                     action,
@@ -573,6 +629,73 @@ mod tests {
     use super::*;
     fn words(values: &[&str]) -> Vec<String> {
         values.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn launch_diagnostics_never_format_private_source_errors() {
+        let error =
+            launch_at::<()>("owner-selection", Err("PRIVATE-CREDENTIAL-PATH".into())).unwrap_err();
+        assert_eq!(launch_phase(error.as_ref()), "owner-selection");
+        assert!(!format!("{error} {error:?}").contains("PRIVATE"));
+        let error = launch_at::<()>("owner-launch", Err(error)).unwrap_err();
+        assert_eq!(launch_phase(error.as_ref()), "owner-selection");
+    }
+    #[test]
+    fn only_typed_pre_spawn_custody_contention_is_newly_retryable() {
+        for phase in [
+            "command-custody",
+            "owner-selection",
+            "gateway-spawn",
+            "prior-retirement",
+        ] {
+            for contended in [true, false] {
+                let source: Box<dyn std::error::Error + Send + Sync> = if contended {
+                    lasso_state::Error::Busy.into()
+                } else {
+                    lasso_state::Error::UnsafePath.into()
+                };
+                let error = launch_at::<()>(phase, Err(source)).unwrap_err();
+                assert_eq!(
+                    command_custody_contention(error.as_ref()),
+                    phase == "command-custody" && contended
+                );
+            }
+        }
+        let error = launch_at::<()>(
+            "command-custody",
+            Err(
+                lasso_state::Error::Io(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+                    .into(),
+            ),
+        )
+        .unwrap_err();
+        assert!(command_custody_contention(error.as_ref()));
+        let error = launch_at::<()>("command-custody", Err("Busy AlreadyExists PRIVATE".into()))
+            .unwrap_err();
+        assert!(!command_custody_contention(error.as_ref()));
+    }
+    #[test]
+    fn command_name_cannot_authorize_later_phase_retry_or_extend_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let name = root.path().join("workspace-command.lock");
+        std::fs::write(&name, b"foreign command evidence").unwrap();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(3);
+        for phase in [
+            "owner-launch",
+            "gateway-spawn",
+            "ready-selection",
+            "ready-services",
+            "prior-retirement",
+        ] {
+            let error = launch_at::<()>(phase, Err(lasso_state::Error::Busy.into())).unwrap_err();
+            assert!(!retry_start(error.as_ref(), false, now, deadline));
+        }
+        let error =
+            launch_at::<()>("command-custody", Err(lasso_state::Error::Busy.into())).unwrap_err();
+        assert!(retry_start(error.as_ref(), false, now, deadline));
+        assert!(!retry_start(error.as_ref(), true, now, deadline));
+        assert!(!retry_start(error.as_ref(), false, deadline, deadline));
+        assert_eq!(std::fs::read(name).unwrap(), b"foreign command evidence");
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {
