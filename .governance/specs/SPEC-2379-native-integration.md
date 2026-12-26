@@ -49,3 +49,12 @@ The protected native trial must continue to refuse unmapped lifecycle return.
 A missing reference comparison, substituted binary or skipped refusal trial
 must fail the aggregate. Preserve independent store, operator custody and
 lifecycle translation blockers. No live migration.
+
+## I4 · Certificate generation under custody
+
+For #2566 the Linux x64 controller must independently run both isolated
+generation masks after building the localcert example. Require its exact
+development receipt, checked permissions, certificate and key linkage,
+pinned service tool and zero repeat effects. Reject missing, partial,
+changed or substituted evidence. Keep the store migration proof separate.
+This does not grant service, UI or MCP execution rights or close #2261.
