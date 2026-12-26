@@ -6,6 +6,7 @@ use lasso_state::Workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+pub(crate) const DETAILS: &str = "operator-inbox-details-v1";
 pub const KEY: &str = "operator-inbox-v1";
 const SCHEMA: &str = "service-lasso.native-inbox.v1";
 pub(crate) const EPOCH: &str = "service-lasso.native-inbox.lifecycle.v1";
@@ -193,6 +194,75 @@ impl Source {
                 .filter(Ledger::valid),
         }
     }
+    // Older gateways strictly deny unknown fields on each observation.
+    // Merge the optional detail index only when every referenced row still
+    // has the same immutable identity. Never infer time from the journal.
+    pub(crate) fn open(workspace: &Workspace) -> Result<Self> {
+        let mut source = Self::load(workspace.read(KEY)?);
+        let details = workspace.read(DETAILS)?;
+        let Some(ledger) = source.ledger.as_mut() else {
+            return Ok(source);
+        };
+        if ledger
+            .items
+            .iter()
+            .flat_map(|bucket| bucket.values())
+            .any(|i| i.created.is_some() || i.service.is_some())
+        {
+            return Ok(Self::load(None));
+        }
+        if let Some(raw) = details {
+            let Ok(mut data) = serde_json::from_value::<
+                BTreeMap<String, (i64, Option<String>, Kind, Severity, Origin)>,
+            >(raw) else {
+                return Ok(Self::load(None));
+            };
+            if data.is_empty() {
+                return Ok(Self::load(None));
+            }
+            for (id, item) in ledger.items.iter_mut().flatten() {
+                if let Some((stamp, service, kind, severity, origin)) = data.remove(id) {
+                    if (kind, severity, origin) != (item.kind, item.severity, item.source) {
+                        return Ok(Self::load(None));
+                    }
+                    item.created = Some(stamp);
+                    item.service = service;
+                }
+            }
+            if !data.is_empty() || !ledger.valid() {
+                return Ok(Self::load(None));
+            }
+        }
+        Ok(source)
+    }
+    pub(crate) fn records(&self) -> Result<(Option<Value>, Option<Value>)> {
+        let Some(mut ledger) = self.ledger.clone() else {
+            return Ok((None, None));
+        };
+        let mut data = BTreeMap::new();
+        for (id, item) in ledger.items.iter_mut().flatten() {
+            if let Some(stamp) = item.created.take() {
+                data.insert(
+                    id.clone(),
+                    (
+                        stamp,
+                        item.service.take(),
+                        item.kind,
+                        item.severity,
+                        item.source,
+                    ),
+                );
+            }
+        }
+        Ok((
+            Some(serde_json::to_value(ledger)?),
+            if data.is_empty() {
+                None
+            } else {
+                Some(serde_json::to_value(data)?)
+            },
+        ))
+    }
     pub(crate) fn pristine(&self) -> bool {
         self.ledger
             .as_ref()
@@ -357,6 +427,50 @@ mod tests {
     use super::*;
     fn source() -> Source {
         Source::load(Some(serde_json::to_value(Ledger::fresh()).unwrap()))
+    }
+    #[test]
+    fn rollback_keeps_count_shape_and_rejects_orphaned_details() {
+        use lasso_state::Change;
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = lasso_state::create_private_workspace(dir.path().join("workspace")).unwrap();
+        let mut current = source();
+        let id = "b".repeat(64);
+        current.record(&id, Fact::LifecycleFailed).unwrap();
+        let (counts, details) = current.records().unwrap();
+        let counts = counts.unwrap();
+        let row = counts["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|bucket| bucket.get(&id))
+            .unwrap();
+        assert_eq!(row.as_object().unwrap().len(), 5);
+        assert!(row.get("s").is_none() && row.get("t").is_none());
+        w.commit(
+            0,
+            vec![
+                Change::put(KEY, counts.clone()),
+                Change::put(DETAILS, details.unwrap()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            Source::open(&w).unwrap().rows().unwrap(),
+            current.rows().unwrap()
+        );
+        let mut old = Source::load(Some(counts));
+        old.record(&"c".repeat(64), Fact::UpdateInstalled).unwrap();
+        w.commit(1, vec![Change::put(KEY, old.records().unwrap().0.unwrap())])
+            .unwrap();
+        let reopened = Source::open(&w).unwrap();
+        assert!(reopened.counts().is_ok());
+        assert!(reopened.rows().is_err());
+        w.commit(
+            2,
+            vec![Change::put(KEY, source().document().unwrap().unwrap())],
+        )
+        .unwrap();
+        assert!(Source::open(&w).unwrap().counts().is_err());
     }
     #[test]
     fn explicit_fresh_factory_and_invalid_sources() {

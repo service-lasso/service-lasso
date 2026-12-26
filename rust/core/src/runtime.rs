@@ -216,7 +216,7 @@ impl Runtime {
         for key in saved.data_paths.values() {
             part(key)?;
         }
-        let mut inbox = inbox::Source::load(workspace.read(inbox::KEY)?);
+        let mut inbox = inbox::Source::open(&workspace)?;
         if saved.inbox_epoch.as_deref() != Some(inbox::EPOCH) {
             if !had_lifecycle && inbox.pristine() {
                 saved.inbox_epoch = Some(inbox::EPOCH.into());
@@ -351,7 +351,11 @@ impl Runtime {
         self.saved.pending = id.map(str::to_owned);
 
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
-        if let Some(value) = self.inbox.document()? {
+        let (counts, details) = self.inbox.records()?;
+        if let Some(value) = details {
+            changes.push(Change::put(inbox::DETAILS, value));
+        }
+        if let Some(value) = counts {
             changes.push(Change::put(inbox::KEY, value));
         }
         if !self.history.is_empty() {
@@ -583,7 +587,10 @@ impl Runtime {
         ensure!(!self.blocked, "Inbox source unavailable");
         ensure!(
             self.workspace.generation()? == self.revision
-                && self.workspace.read(inbox::KEY)? == self.inbox.document()?,
+                && (
+                    self.workspace.read(inbox::KEY)?,
+                    self.workspace.read(inbox::DETAILS)?
+                ) == self.inbox.records()?,
             "Inbox committed source changed"
         );
         self.inbox.counts()
