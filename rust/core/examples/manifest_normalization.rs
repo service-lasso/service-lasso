@@ -20,12 +20,18 @@ fn run() -> Result<()> {
             || args == ["ingress"]
             || args == ["endpoints"]
             || args == ["policies"]
-            || args == ["hooks"],
+            || args == ["hooks"]
+            || args == ["isolation"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["isolation"] {
+        println!(
+            "{}",
+            serde_json::to_string(&lasso_native::manifest_normalization::isolation(&value)?)?
+        );
     } else if args == ["hooks"] {
         println!(
             "{}",

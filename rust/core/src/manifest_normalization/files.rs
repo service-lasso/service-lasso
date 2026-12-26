@@ -31,7 +31,7 @@ fn boolean(v: Option<&Value>) -> Result<Option<bool>> {
     v.map(|v| v.as_bool().context("boolean required"))
         .transpose()
 }
-fn relative(v: &Value) -> Result<String> {
+pub(super) fn relative(v: &Value) -> Result<String> {
     let text = required(v)?;
     let bytes = text.as_bytes();
     // Match Node's host lexical rule, not std::path's fully-qualified rule.
