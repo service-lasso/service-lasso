@@ -236,3 +236,9 @@ then retain the existing serialized recheck before exact-name removal. An owned
 retirement still uses the sentinel; a foreign/replaced/handed-off record remains
 untouched. Prove the previous wrapper's Drop leaves the active owner namespace
 unchanged and preserves the successor record under late cleanup.
+
+Command-custody acquisition can observe the verified retirement sentinel after
+its old command name disappears. Within the existing three-second start budget,
+retry only typed Busy/AlreadyExists errors from that pre-spawn acquisition; no
+new retry is allowed after a child launch or uncertain service effect. Foreign
+sentinels remain blockers and are never removed by the successor.
