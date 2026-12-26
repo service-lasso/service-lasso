@@ -67,6 +67,7 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub mod event_page;
 pub fn management_allowed(role: Role, read: &str) -> bool {
     role == Role::Admin || (role == Role::Observer && read == "telemetry")
 }
@@ -166,6 +167,15 @@ impl Query {
             } else {
                 self.reject(403, "permission_denied")
             });
+        }
+        if event_page::route(&self.target) {
+            if !event_page::allowed(self.role) || self.method != "GET" {
+                return Ok(self.reject(403, "permission_denied"));
+            }
+            if !self.body.is_null() || event_page::parse(&self.target).is_none() {
+                return Ok(self.reject(400, "invalid_request"));
+            }
+            return Ok(self.response(200, json!({"managementRead":"events"})));
         }
         if let Some(read) = management_read(&self.target) {
             if !management_allowed(self.role, read) || self.method != "GET" {

@@ -5,22 +5,24 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
-pub(crate) enum Operation {
+pub(crate) enum Operation<'a> {
+    Events(&'a super::EventPage),
     Status,
     Telemetry,
     Resolve,
     Writeback,
     Provision,
 }
-impl Operation {
+impl<'a> Operation<'a> {
     pub(crate) fn method(self) -> &'static str {
         match self {
-            Self::Status | Self::Telemetry => "GET",
+            Self::Status | Self::Events(_) | Self::Telemetry => "GET",
             _ => "POST",
         }
     }
-    pub(crate) fn path(self) -> &'static str {
+    pub(crate) fn path(self) -> &'a str {
         match self {
+            Self::Events(page) => page.endpoint(),
             Self::Status => "/v1/management/lifecycle/status",
             Self::Telemetry => "/v1/telemetry",
             Self::Resolve => "/v1/resolve",
@@ -204,7 +206,11 @@ pub struct ProvisionRequest {
     pub reason: String,
 }
 impl Client {
-    async fn operation(&self, operation: Operation, body: &impl Serialize) -> Result<Value, Error> {
+    async fn operation(
+        &self,
+        operation: Operation<'_>,
+        body: &impl Serialize,
+    ) -> Result<Value, Error> {
         let payload = serde_json::to_vec(body).map_err(|_| Error::InvalidConfiguration)?;
         if payload.len() > 1_048_576 {
             return Err(Error::TooLarge);

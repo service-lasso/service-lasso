@@ -45,6 +45,31 @@ impl Broker {
             slots: tokio::sync::Semaphore::new(4),
         })))
     }
+    pub async fn events(&self, page: &lasso_broker::EventPage) -> Response {
+        use axum::response::IntoResponse;
+        let Ok(_guard) = self.slots.try_acquire() else {
+            return error(503, "broker_busy");
+        };
+        let Ok(value) = self.client.events(page).await else {
+            return error(503, "broker_unavailable");
+        };
+        let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+        let (start, end) = page.time_range();
+        let valid = |row: &V| {
+            row["ts"].as_str().and_then(parse).is_some_and(|t| {
+                start.is_none_or(|s| parse(s).is_some_and(|v| t >= v))
+                    && end.is_none_or(|s| parse(s).is_some_and(|v| t <= v))
+            })
+        };
+        if value["generatedAt"].as_str().and_then(parse).is_none()
+            || !value["events"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(valid))
+        {
+            return error(503, "broker_unavailable");
+        }
+        ([("cache-control", "no-store")], Json(value)).into_response()
+    }
     pub async fn read(&self, telemetry: bool) -> Response {
         use axum::response::IntoResponse;
         let Ok(_guard) = self.slots.try_acquire() else {
