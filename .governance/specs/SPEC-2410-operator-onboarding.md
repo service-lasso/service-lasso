@@ -31,3 +31,16 @@ responses, real catalog Broker cold and warm flows, competing creation,
 interruption, acknowledgement, correct and incorrect login, observer denial,
 rotation, restart and revocation. Require installed Admin automation under
 #2317. Keep partial platform, browser and live migration gates open.
+
+## O4 · Generated owner-only projections
+
+After live enrolled Broker confirmation, publish the version-1 operator hash
+file with independent salts and the reference scrypt parameters. Restrict
+the one-time envelope to the same owner until explicit acknowledgement.
+Never accept either file on a fresh or ordinary native root. Missing
+acknowledgement on legacy data cannot imply a new reveal. For a generated
+record verify the credential pair against the actual Broker before first
+reveal, resumed initialization or acknowledgement. Repeated startup must
+not recreate an acknowledged envelope. Commit acknowledgement before
+removing plaintext, recover interrupted cleanup without re-exposure, and
+retain ambiguous or foreign files without overwriting them.
