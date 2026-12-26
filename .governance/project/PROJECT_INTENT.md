@@ -10,6 +10,8 @@ Development #2517 under #2379 covers prepared checkout in SPEC-2517 P1-P3.
 
 Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
 
+Development #2519 under #2379 covers snapshot decoding in SPEC-2519 S1-S2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
