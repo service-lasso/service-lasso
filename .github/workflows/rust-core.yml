@@ -5,6 +5,11 @@ on:
     paths: &inputs
       - rust/acceptance/providers.mjs
       - rust/acceptance/provider-inventory.json
+      - rust/acceptance/template-compatibility.mjs
+      - src/runtime/template/**
+      - src/runtime/updates/check.ts
+      - package-lock.json
+      - tsconfig.json
       - rust/core/**
       - rust/audit/**
       - rust/process/**
@@ -58,6 +63,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
+          node rust/acceptance/template-compatibility.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/runtime/template/upgrade-compatibility.js"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"

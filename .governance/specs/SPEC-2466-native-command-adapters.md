@@ -85,3 +85,10 @@ no discovery, launcher parser/text output, installed command or host adoption is
 admitted. The initial harness compared JavaScript undefined-valued object fields
 before serialization; it now compares the actual JSON representation, where
 those fields are omitted. Native output preserves reference insertion ordering.
+
+The Linux/Windows native lifecycle workflow runs the paired pure projection
+against the pinned unchanged TypeScript sources and locked compiler inputs.
+Canonical source digests normalize checkout CRLF to LF; each host's exact built
+JavaScript and native bytes remain separately recorded and unchanged throughout
+the comparison. No cross-host byte identity is inferred from normalized source
+pins. Hosted execution remains outstanding until actual checks finish.
