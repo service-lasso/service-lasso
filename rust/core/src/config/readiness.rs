@@ -134,13 +134,31 @@ impl Check {
             attempts: if required { retries } else { 1 },
             delay: Duration::from_millis(number("start_period", 0, 60000)?),
             interval: Duration::from_millis(number("interval", 1000, 60000)?),
-            timeout: Duration::from_millis(timeout.min(400)),
+            timeout: Duration::from_millis(timeout),
         })
     }
-    fn probe(&self, end: Instant) -> bool {
-        self.probe
-            .as_ref()
-            .is_none_or(|p| p.check_until(end.min(Instant::now() + self.timeout)))
+    fn probe(&self, end: Instant, running: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
+        let end = end.min(Instant::now() + self.timeout);
+        let Some(probe) = &self.probe else {
+            return Ok(true);
+        };
+        if !matches!(probe, Health::Http(..)) {
+            return Ok(probe.check_until(end));
+        }
+        // Ownership errors are fatal even on optional or retryable probes.
+        let mut owner = Ok(true);
+        let healthy = probe
+            .test(
+                end,
+                &mut None,
+                Some(&mut || {
+                    owner = running();
+                    matches!(owner, Ok(true))
+                }),
+            )
+            .is_ok();
+        ensure!(owner?, "early service exit");
+        Ok(healthy)
     }
 }
 impl Config {
@@ -150,14 +168,19 @@ impl Config {
     pub(crate) fn observe_health(&self, observed: &mut Option<(u16, u16)>) -> bool {
         self.checks.iter().all(|c| {
             !c.required
-                || c.probe
-                    .as_ref()
-                    .is_none_or(|p| p.test(Instant::now() + c.timeout, observed).is_ok())
+                || c.probe.as_ref().is_none_or(|p| {
+                    p.test(
+                        Instant::now() + c.timeout.min(Duration::from_millis(400)),
+                        observed,
+                        None,
+                    )
+                    .is_ok()
+                })
         })
     }
     pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {
         let end = Instant::now() + Duration::from_secs(6);
-        let mut wait = |delay: Duration| -> Result<()> {
+        let wait = |delay: Duration, running: &mut dyn FnMut() -> Result<bool>| -> Result<()> {
             let until = Instant::now() + delay;
             loop {
                 ensure!(running()?, "early service exit");
@@ -170,16 +193,16 @@ impl Config {
             }
         };
         for check in &self.checks {
-            wait(check.delay)?;
+            wait(check.delay, &mut running)?;
             for attempt in 1..=check.attempts {
-                if check.probe(end) || !check.required {
+                if check.probe(end, &mut running)? || !check.required {
                     break;
                 }
                 ensure!(attempt < check.attempts, "required health check failed");
-                wait(check.interval)?;
+                wait(check.interval, &mut running)?;
             }
         }
-        wait(Duration::ZERO)
+        wait(Duration::ZERO, &mut running)
     }
 }
 
@@ -187,6 +210,55 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn slow_optional_http_cannot_mask_lost_ownership() {
+        for status_error in [false, true] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let cfg = Config::parse(&json!({
+                "id":"demo","ports":{"service":port},
+                "healthchecks":[{"type":"http","url":format!("http://127.0.0.1:{port}/health"),
+                    "required":false,"timeout":5000}]
+            }))
+            .unwrap();
+            let mut ticks = 0;
+            let start = Instant::now();
+            let error = cfg
+                .wait_ready(|| {
+                    ticks += 1;
+                    if ticks == 3 && status_error {
+                        bail!("status unavailable");
+                    }
+                    Ok(ticks != 3)
+                })
+                .unwrap_err();
+            assert_eq!(ticks, 3);
+            assert_eq!(
+                error.to_string(),
+                if status_error {
+                    "status unavailable"
+                } else {
+                    "early service exit"
+                }
+            );
+            assert!(start.elapsed() < Duration::from_secs(2));
+        }
+    }
+
+    #[test]
+    fn response_budget_never_extends_service_deadline() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let http = Health::Http(listener.local_addr().unwrap(), "/".into(), 200);
+        let check = Check::parse(&json!({"timeout":5000}), Some(http)).unwrap();
+        let start = Instant::now();
+        assert!(
+            !check
+                .probe(start + Duration::from_millis(175), &mut || Ok(true))
+                .unwrap()
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+    }
 
     #[test]
     fn variable_scope_and_presence() {
