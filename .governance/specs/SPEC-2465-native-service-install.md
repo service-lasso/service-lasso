@@ -94,3 +94,10 @@ interrupted transition remains fenced and refuses startup before reconciliation;
 never overwrite or delete unknown bytes. Failure compensation must prove exact
 preimages and named identity before restoring files. Additional transaction and
 statePaths projection semantics require coordinator review before implementation.
+
+
+Preparation isolates the existing can_install/install implementation in
+runtime/install.rs without changing its artifact-only admission, effects, receipt
+or persistence. I6 and output authority remain held for the owner decision; no
+additional install fields, file effects or command flags are admitted by this
+refactor. Existing callers retain the same owner method.
