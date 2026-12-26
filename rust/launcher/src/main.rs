@@ -1,0 +1,199 @@
+mod client_env;
+use lasso_catalog::{Installer, Result};
+use std::{
+    env, fs,
+    io::Read,
+    path::{Path, PathBuf},
+    process::{Command, ExitCode},
+};
+
+fn root(key: &str, default: &str) -> Result<PathBuf> {
+    let value = env::var_os(key).unwrap_or_else(|| default.into());
+    if value.is_empty() {
+        return Err("empty root".into());
+    }
+    let path = std::path::absolute(value)?;
+    if path
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("ambiguous root".into());
+    }
+    for p in path.ancestors() {
+        match fs::symlink_metadata(p) {
+            Ok(m) if !m.is_dir() || m.file_type().is_symlink() => {
+                return Err("redirected path".into());
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => (),
+        }
+    }
+    Ok(path)
+}
+fn configured(key: &str) -> bool {
+    env::var_os(key).is_some_and(|s| !s.is_empty())
+}
+fn flags(args: &[String], names: &[&str]) -> bool {
+    args.iter()
+        .any(|arg| names.contains(&arg.split_once('=').map_or(arg.as_str(), |x| x.0)))
+}
+fn informational(args: &[String]) -> bool {
+    flags(args, &["--help", "-help", "-h", "--version", "-V", "-v"])
+        || matches!(
+            args.iter()
+                .find(|s| !s.starts_with('-'))
+                .map(String::as_str),
+            Some("help" | "version")
+        )
+}
+fn explicit(client: &str, args: &[String]) -> bool {
+    flags(args, &["--connections", "--profile"])
+        || configured("SERVICE_LASSO_API_PROFILE")
+        || configured("SERVICE_LASSO_CONNECTIONS_CONFIG")
+        || match client {
+            "cli" => {
+                flags(args, &["--core-url", "--connection"])
+                    || configured("SERVICE_LASSO_CORE_URL")
+                    || configured("SERVICE_LASSO_CONNECTION")
+            }
+            "tui" => {
+                flags(
+                    args,
+                    &[
+                        "--api",
+                        "-api",
+                        "-connections",
+                        "-profile",
+                        "--connect",
+                        "-connect",
+                        "--demo",
+                        "--setup",
+                    ],
+                ) || configured("SERVICE_LASSO_API_URL")
+            }
+            _ => false,
+        }
+}
+fn manifest(services: &Path, id: &str) -> Result<Vec<u8>> {
+    let dir = services.join(id);
+    if !dir.symlink_metadata()?.is_dir() {
+        return Err("invalid provider root".into());
+    }
+    let file = dir.join("service.json");
+    let m = file.symlink_metadata()?;
+    if !m.is_file() || m.len() > 1_048_576 {
+        return Err("invalid provider metadata".into());
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(file)?
+        .take(1_048_577)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != m.len() {
+        return Err("provider changed".into());
+    }
+    Ok(bytes)
+}
+fn run() -> Result<ExitCode> {
+    let mut words = env::args_os()
+        .skip(1)
+        .map(|s| s.into_string().map_err(|_| "invalid argument"))
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter();
+    let client = words.next().ok_or("command required")?;
+    let id = match client.as_str() {
+        "cli" => "@cli",
+        "tui" => "@tui",
+        _ => return Err("unsupported command".into()),
+    };
+    let args = words.collect::<Vec<_>>();
+    let offline = informational(&args);
+    if !offline && !explicit(&client, &args) {
+        return Err("explicit connection required".into());
+    }
+    let services = root("SERVICE_LASSO_SERVICES_ROOT", "services")?;
+    let bytes = manifest(&services, id)?;
+    let definition = lasso_state::decode_bounded_json(&bytes)?;
+    let workspace = root("SERVICE_LASSO_WORKSPACE_ROOT", "workspace")?;
+    let cache = workspace.join(".service-lasso-operators");
+    if offline && !cache.is_dir() {
+        return Err("client not prepared".into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        if !cache.try_exists()? {
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&cache)?;
+        }
+        let m = cache.symlink_metadata()?;
+        if !m.is_dir() || m.mode() & 0o077 != 0 || m.uid() != unsafe { libc::geteuid() } {
+            return Err("private client cache required".into());
+        }
+    }
+    let installer = Installer::new(&cache)?;
+    let program = installer.operator_command(&definition, id, offline)?;
+    if manifest(&services, id)? != bytes {
+        return Err("provider changed".into());
+    }
+    // The original Rust companion supports help but has no version subcommand.
+    if id == "@tui"
+        && definition["version"] == "2026.12.25-378f5e4"
+        && args.len() == 1
+        && matches!(args[0].as_str(), "--version" | "-V" | "version")
+    {
+        println!("2026.12.25-378f5e4");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut child = Command::new(program);
+    child.args(&args).env_clear();
+    client_env::credentials(&mut child, &args, &client);
+    for (key, value) in env::vars_os() {
+        let Some(name) = key.to_str() else {
+            continue;
+        };
+        if matches!(
+            name,
+            "HOME"
+                | "USER"
+                | "USERNAME"
+                | "USERPROFILE"
+                | "APPDATA"
+                | "LOCALAPPDATA"
+                | "SystemRoot"
+                | "SYSTEMROOT"
+                | "TEMP"
+                | "TMP"
+                | "TMPDIR"
+                | "PATH"
+                | "TERM"
+                | "COLORTERM"
+                | "NO_COLOR"
+                | "LANG"
+                | "TZ"
+                | "XDG_CONFIG_HOME"
+                | "XDG_CACHE_HOME"
+                | "XDG_STATE_HOME"
+                | "SSL_CERT_FILE"
+                | "SSL_CERT_DIR"
+                | "SERVICE_LASSO_API_URL"
+                | "SERVICE_LASSO_CORE_URL"
+                | "SERVICE_LASSO_CONNECTION"
+                | "SERVICE_LASSO_CONNECTIONS_CONFIG"
+                | "SERVICE_LASSO_API_PROFILE"
+        ) || name.starts_with("LC_")
+        {
+            child.env(key, value);
+        }
+    }
+    let code = child
+        .status()?
+        .code()
+        .and_then(|v| u8::try_from(v).ok())
+        .unwrap_or(1);
+    Ok(ExitCode::from(code))
+}
+fn main() -> ExitCode {
+    run().unwrap_or_else(|_|{eprintln!("Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release.");ExitCode::FAILURE})
+}

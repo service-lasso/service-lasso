@@ -4,12 +4,14 @@ on:
     branches: [develop]
     paths:
       - rust/catalog/**
+      - rust/launcher/**
       - services/**/service.json
       - .github/workflows/rust-catalog.yml
   push:
     branches: [develop]
     paths:
       - rust/catalog/**
+      - rust/launcher/**
       - services/**/service.json
       - .github/workflows/rust-catalog.yml
 permissions:
@@ -35,5 +37,13 @@ jobs:
         run: cargo fmt --manifest-path rust/catalog/Cargo.toml -- --check
       - name: Prove catalog selection and failure behavior
         run: cargo test --locked --manifest-path rust/catalog/Cargo.toml
+      - name: Build and check native operator entrypoint
+        run: |
+          cargo fmt --manifest-path rust/launcher/Cargo.toml --check
+          cargo clippy --locked --manifest-path rust/launcher/Cargo.toml --all-targets -- -D warnings
+          cargo build --locked --manifest-path rust/launcher/Cargo.toml
+      - name: Verify generated native clients without PATH
+        if: runner.os == 'Linux'
+        run: python3 -B rust/launcher/tests/clients.py "$GITHUB_WORKSPACE/rust/launcher/target/debug/service-lasso"
       - name: Prove real pinned native download and offline reuse
         run: cargo test --locked --manifest-path rust/catalog/Cargo.toml --test catalog real_echo -- --ignored --nocapture

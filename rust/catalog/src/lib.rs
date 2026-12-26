@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod operator;
 mod transport;
 mod update;
 use fs2::FileExt;
@@ -305,6 +306,15 @@ impl Installer {
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
+        self.acquire_inner(s, approved, offline, false)
+    }
+    fn acquire_inner(
+        &self,
+        s: &Selection,
+        approved: bool,
+        offline: bool,
+        operator: bool,
+    ) -> Result<Receipt> {
         if !approved {
             return Err(invalid("artifact not approved"));
         }
@@ -353,7 +363,12 @@ impl Installer {
             }
         }
         if active.exists() {
-            match read_receipt(&active, s) {
+            match read_receipt(&active, s).and_then(|r| {
+                if operator {
+                    operator::verify_archive(&active, &r)?;
+                }
+                Ok(r)
+            }) {
                 Ok(mut r) => {
                     r.reused = true;
                     if old.exists() {
@@ -470,6 +485,11 @@ impl Installer {
             reused: false,
             files,
         };
+        if operator {
+            let mut archive = File::create_new(staging.path().join("source.archive"))?;
+            archive.write_all(&bytes)?;
+            archive.sync_all()?;
+        }
         let mut f = File::create(staging.path().join("receipt.json"))?;
         f.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
         f.sync_all()?;
