@@ -6,6 +6,7 @@ on:
       - rust/acceptance/operations.mjs
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
+      - rust/acceptance/queue-reviews.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
@@ -116,6 +117,7 @@ jobs:
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
