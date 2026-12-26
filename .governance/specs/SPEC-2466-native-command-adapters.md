@@ -72,3 +72,16 @@ unexecuted evidence separately, obtain exact independent review, complete requir
 checks and normal develop merge/postmerge/clean closure for each bounded slice.
 The issue stays open until its full command/flag/effect map is qualified. No
 release, publication, deployment, live migration or default transition authority.
+
+
+T1 preparation includes a bounded pure Rust projection and a separate example
+process. The paired driver pins the unchanged compiled template reference and
+its timestamp comparator, checks exact serialized JSON (including omission and
+ordering), and retains source/binary hashes. Coverage includes 104 actual
+reference comparisons, missing/required/setup providers, compound drift, locale
+ordering, JavaScript BOM/NEL trimming, Date.UTC overflow/year normalization and
+seven malformed/bounded input refusals. This is pure projection evidence only;
+no discovery, launcher parser/text output, installed command or host adoption is
+admitted. The initial harness compared JavaScript undefined-valued object fields
+before serialization; it now compares the actual JSON representation, where
+those fields are omitted. Native output preserves reference insertion ordering.

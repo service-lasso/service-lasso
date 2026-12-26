@@ -7,3 +7,4 @@ mod history;
 pub mod manifest;
 mod provider;
 pub mod runtime;
+pub mod template;
