@@ -48,6 +48,31 @@ impl NativeInstance {
         Ok(())
     }
 }
+/// Fixed-domain bytes for possession of an existing API credential hash.
+/// All fields are closed ASCII identities; no separate key is introduced.
+pub fn native_possession_message(
+    record: &NativeInstance,
+    role: &str,
+    nonce: &str,
+) -> Result<Vec<u8>> {
+    record.validate()?;
+    if !matches!(role, "admin" | "observer") || !hex(nonce) {
+        return Err(Error::Corrupt);
+    }
+    let mut message = b"service-lasso.native-possession.v1\0".to_vec();
+    for value in [
+        role,
+        &record.instance_id,
+        &record.workspace_id,
+        &record.services_id,
+        &record.api,
+        nonce,
+    ] {
+        message.extend_from_slice(value.as_bytes());
+        message.push(0);
+    }
+    Ok(message)
+}
 fn root_identity(root: &cap_std::fs::Dir) -> Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"service-lasso.native-workspace.v1\0");

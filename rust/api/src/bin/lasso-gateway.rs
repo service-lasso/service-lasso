@@ -8,6 +8,8 @@ mod gateway_startup;
 mod ingress;
 #[path = "../management.rs"]
 mod management;
+#[path = "../native_proof.rs"]
+mod native_proof;
 #[path = "../observability_source.rs"]
 mod observability_source;
 #[path = "../operations.rs"]
@@ -166,6 +168,7 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    native: native_proof::Slot,
     ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
@@ -206,6 +209,24 @@ async fn handler(
     }
     if uri.to_string().len() > 4096 || bytes.len() > 65536 {
         return error(413, "request_limit");
+    }
+    if uri.path() == native_proof::PATH {
+        let current = app.native.lock().ok().and_then(|value| value.clone());
+        let (status, value) = native_proof::reply(
+            method.as_str(),
+            &uri.to_string(),
+            &bytes,
+            headers.contains_key("authorization")
+                || headers.contains_key("x-service-lasso-admin-token"),
+            current,
+            &app.admin,
+            &app.observer,
+        );
+        let mut response = (StatusCode::from_u16(status).unwrap(), Json(value)).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
     }
     let mut tokens = headers.get_all("x-service-lasso-admin-token").iter();
     let mut bearer = headers.get_all("authorization").iter();
@@ -1213,6 +1234,8 @@ async fn main() -> Result<()> {
     };
     let origin = host.clone();
     let mut session = observability_source::Session::new(format!("http://{host}"))?;
+    let native: native_proof::Slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let native_owner = native.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
         let mut rt = if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
@@ -1220,7 +1243,11 @@ async fn main() -> Result<()> {
             Runtime::open(&args[0], &args[1], &args[2])?
         };
         let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
-        session.bind(instance)?;
+        session.bind(instance.clone())?;
+        *native_owner
+            .lock()
+            .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
+            Some(instance);
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1250,6 +1277,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            native,
             ingress,
             broker,
             sender,

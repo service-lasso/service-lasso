@@ -9,7 +9,8 @@ mod legacy;
 mod native_instance;
 pub use broker::BrokerRuntimePresence;
 pub use native_instance::{
-    NativeInstance, native_catalog_id, native_lease_available, read_native_instance,
+    NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
+    read_native_instance,
 };
 #[cfg(windows)]
 mod windows;
