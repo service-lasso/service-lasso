@@ -14,6 +14,8 @@ mod operations;
 mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
+#[path = "../stdio.rs"]
+mod stdio;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
@@ -150,6 +152,7 @@ fn credential(name: &str) -> Result<[u8; 32]> {
     Ok(hash(text.as_bytes()))
 }
 struct Call {
+    stdio: bool,
     method: String,
     target: String,
     body: V,
@@ -405,6 +408,7 @@ async fn handler(
     if app
         .sender
         .try_send(Call {
+            stdio: false,
             role,
             method: method.to_string(),
             target: uri.to_string(),
@@ -649,6 +653,8 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             && call.body["actionId"] == "service_remove_retain_data"
         {
             json!({"actionId":"service_remove_retain_data"})
+        } else if lasso_api::queue_http::private(&call.target, &call.body) {
+            json!({"queueExecution":true})
         } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
@@ -670,7 +676,12 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: if matches!(
+        binding: if call.stdio {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest([binding.as_bytes(), b"stdio-v1", &call.actor].concat())
+            )
+        } else if matches!(
             call.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) {
@@ -845,7 +856,9 @@ fn actor(
             fenced = true;
             let _ = engine.child.kill();
             let _ = engine.child.wait();
-            println!("{}", json!({"event":"update_recovery_required"}));
+            if !stdio::enabled() {
+                println!("{}", json!({"event":"update_recovery_required"}));
+            }
         }
         if engine.child.try_wait()?.is_some() {
             while restarts
@@ -864,10 +877,12 @@ fn actor(
                 retry_at = Instant::now() + Duration::from_millis(200 * restarts.len() as u64);
                 if let Ok(new) = Engine::new(&path, epoch) {
                     engine = new;
-                    println!(
-                        "{}",
-                        json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
-                    );
+                    if !stdio::enabled() {
+                        println!(
+                            "{}",
+                            json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
+                        );
+                    }
                 }
             }
         }
@@ -1008,6 +1023,23 @@ fn actor(
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
                             }
                         }
+                    } else if lasso_api::queue_http::private(&call.target, &call.body) {
+                        if lasso_api::queue_http::permitted(&q)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"queueReview":q.method})
+                        {
+                            q.body = call.body.clone();
+                            q.binding = format!(
+                                "slrc_{:x}",
+                                Sha256::digest(
+                                    [q.binding.as_bytes(), b":queue:", &call.actor].concat()
+                                )
+                            );
+                            operations.queue(&mut rt, &q)?
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {
                         if d.effect.is_some()
                             || d.status != 200
@@ -1102,6 +1134,8 @@ async fn main() -> Result<()> {
         (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
         "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
     );
+    let profile = stdio::configured()?;
+    let stdio_enabled = profile.is_some();
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
     let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
@@ -1139,6 +1173,7 @@ async fn main() -> Result<()> {
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
     let reserved: Vec<_> = [
+        profile.as_ref().map(|v| v.credential_digest),
         Some(admin),
         Some(observer),
         audit,
@@ -1178,8 +1213,13 @@ async fn main() -> Result<()> {
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
+    let input_sender = sender.clone();
     thread::spawn(move || {
-        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
+        if let Some(profile) = profile {
+            let _ = profile.serve(input_sender);
+        } else {
+            let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
+        }
         let _ = shutdown.send(());
     });
     let binding = format!(
@@ -1221,7 +1261,9 @@ async fn main() -> Result<()> {
         if let Some(value) = challenge {
             ready["viewerChallenge"] = json!(value);
         }
-        println!("{ready}");
+        if !stdio_enabled {
+            println!("{ready}");
+        }
         actor(
             rt,
             path,
@@ -1280,6 +1322,7 @@ mod editor_projection_tests {
         let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
         let (reply, _) = oneshot::channel();
         let call = Call {
+            stdio: false,
             role: Role::Admin,
             method: "PUT".into(),
             target: "/api/services/demo/config".into(),
@@ -1294,6 +1337,18 @@ mod editor_projection_tests {
         assert!(
             !serialized.contains("fixture-private-credential")
                 && !serialized.contains("private-reason")
+        );
+        let review = Call {
+            method: "POST".into(),
+            target: "/api/operator/actions/record".into(),
+            ..call
+        };
+        let redacted = query(&mut rt, 1, &review, "binding").unwrap();
+        assert_eq!(redacted.body, json!({"queueExecution":true}));
+        assert!(
+            !serde_json::to_string(&redacted)
+                .unwrap()
+                .contains("private-reason")
         );
         rt.shutdown().unwrap();
     }

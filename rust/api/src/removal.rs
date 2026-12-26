@@ -120,6 +120,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                queue: None,
                 force: false,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
