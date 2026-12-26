@@ -1,0 +1,6 @@
+{
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
+  "services": [],
+  "platform": "linux",
+  "arch": "x64"
+}

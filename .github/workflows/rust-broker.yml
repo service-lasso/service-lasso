@@ -1,0 +1,65 @@
+name: Rust Broker status
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/broker/**
+      - .github/workflows/rust-broker.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/broker/**
+      - .github/workflows/rust-broker.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-broker:
+    name: Native Broker (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Record toolchains
+        run: |
+          rustc --version
+          cargo --version
+          node --version
+      - name: Check formatting
+        run: cargo fmt --manifest-path rust/broker/Cargo.toml --check
+      - name: Native bounded status transport
+        run: cargo test --locked --manifest-path rust/broker/Cargo.toml -- --nocapture
+      - name: Build reference selector
+        run: |
+          npm ci
+          npm run build
+      - name: Compare transport precedence
+        shell: bash
+        run: |
+          cargo build --locked --manifest-path rust/broker/Cargo.toml --example selection
+          binary=rust/broker/target/debug/examples/selection
+          if [ "$RUNNER_OS" = Windows ]; then binary="$binary.exe"; fi
+          node rust/broker/tests/reference.mjs "$binary"
+      - name: Acquire exact reference peer and prove native lifecycle
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP ('native-broker-' + [guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $root | Out-Null
+          $receipt = python rust/broker/tests/acquire-reference.py $root | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned Broker acquisition failed' }
+          cargo build --locked --manifest-path rust/broker/Cargo.toml --example lifecycle
+          if ($LASTEXITCODE -ne 0) { throw 'Native lifecycle example build failed' }
+          $native = Join-Path $env:GITHUB_WORKSPACE 'rust/broker/target/debug/examples/lifecycle'
+          if ($env:RUNNER_OS -eq 'Windows') { $native += '.exe' }
+          node rust/broker/tests/reference-lifecycle.mjs $receipt.binary $native
+          if ($LASTEXITCODE -ne 0) { throw 'Native reference lifecycle failed' }
+          Remove-Item -LiteralPath $root -Recurse -Force

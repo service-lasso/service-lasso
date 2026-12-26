@@ -1,0 +1,139 @@
+{
+  "schemaVersion": 1,
+  "declarationsSha256": "79a4ac9aab5b24de1a3bd52feb6b8cec30132e351eb2c3dfd013e25319348949",
+  "fields": [
+    "role",
+    "execservice",
+    "execconfig",
+    "requires",
+    "isolation",
+    "hooks",
+    "healthcheck",
+    "healthchecks",
+    "setup",
+    "broker",
+    "terminal",
+    "stdin",
+    "commandline",
+    "outputvarregex",
+    "globalenv",
+    "install",
+    "config",
+    "artifact"
+  ],
+  "services": {
+    "@archive": [
+      "artifact",
+      "globalenv",
+      "role"
+    ],
+    "@caddy": [
+      "artifact",
+      "commandline",
+      "config",
+      "globalenv",
+      "healthchecks",
+      "install"
+    ],
+    "@cli": [
+      "artifact",
+      "role"
+    ],
+    "@java": [
+      "artifact",
+      "globalenv",
+      "role"
+    ],
+    "@localcert": [
+      "artifact",
+      "globalenv",
+      "role",
+      "setup"
+    ],
+    "@nginx": [
+      "artifact",
+      "commandline",
+      "config",
+      "globalenv",
+      "healthchecks",
+      "install"
+    ],
+    "@node": [
+      "artifact",
+      "globalenv",
+      "healthchecks",
+      "role"
+    ],
+    "@python": [
+      "artifact",
+      "globalenv",
+      "role"
+    ],
+    "@secretsbroker": [
+      "artifact",
+      "healthchecks"
+    ],
+    "@serviceadmin": [
+      "artifact",
+      "healthchecks"
+    ],
+    "@traefik": [
+      "artifact",
+      "commandline",
+      "config",
+      "globalenv",
+      "healthchecks",
+      "install"
+    ],
+    "@tui": [
+      "artifact",
+      "role"
+    ],
+    "echo-service": [
+      "artifact",
+      "config",
+      "healthchecks",
+      "install"
+    ],
+    "echo-tui": [
+      "artifact",
+      "healthchecks",
+      "terminal"
+    ],
+    "node-sample-service": [
+      "broker",
+      "config",
+      "execservice",
+      "healthchecks",
+      "stdin"
+    ],
+    "openobserve": [
+      "artifact",
+      "globalenv",
+      "healthchecks",
+      "install"
+    ],
+    "php": [
+      "artifact",
+      "globalenv",
+      "healthchecks",
+      "role"
+    ]
+  },
+  "behaviorEvidence": {
+    "2265": [
+      "explicit @node/@python/@java selection",
+      "configured provider readiness",
+      "real consumer argv and environment",
+      "unknown provider and not-ready denial",
+      "provider daemon absence",
+      "owned consumer shutdown"
+    ]
+  },
+  "requiredRemainingIssues": {
+    "2266": "Broker materialization, generation, access policy, writeback and rotation",
+    "2267": "endpoint selectors, globalenv, commandline and actual server declarations",
+    "2268": "health types/timing, hooks, isolation and interactive semantics",
+    "2261": "declared setup and localcert safe effects"
+  }
+}

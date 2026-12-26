@@ -1,0 +1,371 @@
+//! SPEC-2202 R1: actual filesystem, OS lease, process death and reopen evidence.
+use lasso_state::{Change, Classification, Error, WORKSPACE_POLICIES, Workspace};
+use serde_json::json;
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+};
+use tempfile::TempDir;
+struct Root {
+    _parent: TempDir,
+    path: std::path::PathBuf,
+}
+impl Root {
+    fn path(&self) -> &std::path::Path {
+        &self.path
+    }
+}
+fn temp() -> Root {
+    let parent = TempDir::new().unwrap();
+    let path = parent.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&path).unwrap());
+    Root {
+        _parent: parent,
+        path,
+    }
+}
+fn write(path: impl AsRef<std::path::Path>, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
+    fs::write(&path, bytes)?;
+    #[cfg(windows)]
+    {
+        let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
+            "$ErrorActionPreference='Stop'; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $file=[System.IO.FileInfo]::new($env:LASSO_FIXTURE_FILE); $acl=$file.GetAccessControl(); $acl.SetOwner($sid); $file.SetAccessControl($acl)"])
+            .env("LASSO_FIXTURE_FILE",path.as_ref()).output()?;
+        if !setup.status.success() {
+            return Err(std::io::Error::other(
+                String::from_utf8_lossy(&setup.stderr).into_owned(),
+            ));
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+fn native(root: &Root, name: &str) -> std::path::PathBuf {
+    root.path().join(".service-lasso/native-state").join(name)
+}
+fn child(root: &Root, command: &str, phase: &str) -> Child {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_state-fixture"))
+        .args([root.path().to_str().unwrap(), command, phase])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut ready)
+        .unwrap();
+    assert_eq!(ready.trim(), "READY");
+    child
+}
+fn kill(child: &mut Child) {
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+}
+
+#[test]
+fn os_lease_contends_and_releases_after_abrupt_death_with_stale_metadata() {
+    let root = temp();
+    {
+        let _ = Workspace::open(root.path()).unwrap();
+    }
+    write(
+        native(&root, "lease"),
+        r#"{"pid":1,"createdAt":"never-expire"}"#,
+    )
+    .unwrap();
+    let mut owner = child(&root, "hold", "");
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+    kill(&mut owner);
+    assert_eq!(
+        Workspace::open(root.path()).unwrap().generation().unwrap(),
+        0
+    );
+}
+
+#[test]
+fn cas_reopen_and_atomic_document_set() {
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    assert_eq!(
+        state
+            .commit(
+                0,
+                vec![Change::put("a", json!(1)), Change::put("b", json!([1, 2]))]
+            )
+            .unwrap(),
+        1
+    );
+    assert!(matches!(
+        state.commit(0, vec![Change::delete("a")]),
+        Err(Error::Conflict { actual: 1, .. })
+    ));
+    assert_eq!(state.read("a").unwrap(), Some(json!(1)));
+    drop(state);
+    let mut state = Workspace::open(root.path()).unwrap();
+    assert_eq!(state.snapshot().unwrap().documents.len(), 2);
+    assert_eq!(state.commit(1, vec![Change::delete("a")]).unwrap(), 2);
+    assert_eq!(state.read("a").unwrap(), None);
+}
+
+#[test]
+fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
+    for (phase, generation, expected) in [
+        ("CandidateSynced", 1, "old"),
+        ("JournalSynced", 1, "old"),
+        ("Published", 2, "new"),
+        ("Accepted", 2, "new"),
+        ("Cleaned", 2, "new"),
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state
+            .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit", phase);
+        assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+        kill(&mut writer);
+        let mut reopened = Workspace::open(root.path()).unwrap();
+        assert_eq!(reopened.generation().unwrap(), generation, "{phase}");
+        assert_eq!(
+            reopened.read("service").unwrap(),
+            Some(json!({"value":expected})),
+            "{phase}"
+        );
+        assert_eq!(
+            reopened
+                .commit(generation, vec![Change::put("next", json!(true))])
+                .unwrap(),
+            generation + 1
+        );
+        assert!(!native(&root, "journal.json").exists());
+    }
+}
+
+#[test]
+fn missing_corrupt_new_schema_and_duplicate_native_state_block_without_rewind() {
+    for mutation in ["missing", "corrupt", "new", "duplicate", "missing-receipt"] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state.commit(0, vec![Change::put("a", json!(42))]).unwrap();
+        drop(state);
+        let before = fs::read(native(&root, "accepted.json")).unwrap();
+        match mutation {
+            "missing" => fs::remove_file(native(&root,"state.json")).unwrap(),
+            "missing-receipt" => fs::remove_file(native(&root,"accepted.json")).unwrap(),
+            "corrupt" => write(native(&root,"state.json"), b"{broken").unwrap(),
+            "new" => write(native(&root,"state.json"), r#"{"schemaVersion":"service-lasso.native-state.v99","generation":1,"documents":{}}"#).unwrap(),
+            _ => write(native(&root,"state.json"), r#"{"schemaVersion":"service-lasso.native-state.v1","generation":1,"generation":0,"documents":{}}"#).unwrap(),
+        }
+        assert!(Workspace::open(root.path()).is_err(), "{mutation}");
+        if mutation != "missing-receipt" {
+            assert_eq!(fs::read(native(&root, "accepted.json")).unwrap(), before);
+        }
+    }
+}
+
+#[test]
+fn corrupt_journal_blocks_and_preserves_original_bytes() {
+    let root = temp();
+    {
+        let _ = Workspace::open(root.path()).unwrap();
+    }
+    let bytes = b"{incomplete";
+    write(native(&root, "journal.json"), bytes).unwrap();
+    assert!(Workspace::open(root.path()).is_err());
+    assert_eq!(fs::read(native(&root, "journal.json")).unwrap(), bytes);
+}
+
+#[test]
+fn quotas_and_invalid_keys_fail_before_publication() {
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    assert!(
+        state
+            .commit(0, vec![Change::put("../outside", json!(1))])
+            .is_err()
+    );
+    assert!(
+        state
+            .commit(
+                0,
+                vec![Change::put("a", json!(1)), Change::put("a", json!(2))]
+            )
+            .is_err()
+    );
+    assert!(
+        state
+            .commit(0, vec![Change::put("a", json!("x".repeat(4097)))])
+            .is_err()
+    );
+    assert_eq!(
+        state.commit(0, vec![Change::put("a", json!([]))]).unwrap(),
+        1
+    );
+    assert!(
+        state
+            .commit(1, vec![Change::put("large", json!(vec![0; 257]))])
+            .is_err()
+    );
+    let mut deep = json!(true);
+    for _ in 0..10 {
+        deep = json!({"x":deep});
+    }
+    assert!(state.commit(1, vec![Change::put("deep", deep)]).is_err());
+    assert_eq!(state.generation().unwrap(), 1);
+}
+
+#[test]
+fn hardlinks_are_rejected_without_mutating_foreign_data() {
+    let root = temp();
+    let foreign = temp();
+    {
+        let _ = Workspace::open(root.path()).unwrap();
+    }
+    write(foreign.path().join("file"), b"foreign").unwrap();
+    fs::hard_link(foreign.path().join("file"), native(&root, "state.json")).unwrap();
+    assert!(Workspace::open(root.path()).is_err());
+    assert_eq!(fs::read(foreign.path().join("file")).unwrap(), b"foreign");
+}
+
+#[test]
+fn actual_legacy_envelopes_classify_and_preserve_custom_root() {
+    let root = temp();
+    let workspace = Workspace::open(root.path()).unwrap();
+    assert_eq!(
+        workspace.inspect(&WORKSPACE_POLICIES[0]).classification,
+        Classification::Missing
+    );
+    let path = root.path().join(".service-lasso/processes.json");
+    let bytes = br#"{"version":1,"entries":[],"updatedAt":"2026-12-23T00:00:00Z"}"#;
+    write(&path, bytes).unwrap();
+    assert_eq!(
+        workspace.inspect(&WORKSPACE_POLICIES[0]).classification,
+        Classification::Legacy
+    );
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    write(&path, br#"{"version":99,"entries":[]}"#).unwrap();
+    assert_eq!(
+        workspace.inspect(&WORKSPACE_POLICIES[0]).classification,
+        Classification::UnsupportedNew
+    );
+    write(&path, br#"{"version":1,"entries":[],"entries":[]}"#).unwrap();
+    assert_eq!(
+        workspace.inspect(&WORKSPACE_POLICIES[0]).classification,
+        Classification::Corrupt
+    );
+    write(&path, vec![b' '; lasso_state::MAX_BYTES + 1]).unwrap();
+    assert_eq!(
+        workspace.inspect(&WORKSPACE_POLICIES[0]).classification,
+        Classification::Oversized
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn rejects_symlink_ancestors_leaf_fifo_and_untrusted_modes() {
+    use std::os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    };
+    let root = temp();
+    let foreign = temp();
+    symlink(foreign.path(), root.path().join("linked")).unwrap();
+    assert!(Workspace::open(root.path().join("linked")).is_err());
+    {
+        let _ = Workspace::open(root.path()).unwrap();
+    }
+    symlink(foreign.path().join("file"), native(&root, "state.json")).unwrap();
+    assert!(Workspace::open(root.path()).is_err());
+    fs::remove_file(native(&root, "state.json")).unwrap();
+    let name = std::ffi::CString::new(native(&root, "state.json").as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+    assert!(Workspace::open(root.path()).is_err());
+    fs::remove_file(native(&root, "state.json")).unwrap();
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o777)).unwrap();
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
+    fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn rejects_native_windows_junction_ancestor() {
+    let root = temp();
+    let foreign = temp();
+    let link = root.path().join("junction");
+    assert!(
+        Command::new("cmd")
+            .args(["/c", "mklink", "/J"])
+            .arg(&link)
+            .arg(foreign.path())
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(Workspace::open(&link).is_err());
+    fs::remove_dir(link).unwrap();
+}
+
+#[test]
+fn manifest_decoder_rejects_duplicates_and_separates_manifest_state_quotas() {
+    use lasso_state::decode_bounded_json;
+    assert!(decode_bounded_json(br#"{"nested":{"a":1,"a":2}}"#).is_err());
+    let large = serde_json::to_vec(&json!({"inline": "x".repeat(100_000)})).unwrap();
+    assert!(decode_bounded_json(&large).is_ok());
+    assert!(decode_bounded_json(&vec![b' '; lasso_state::MAX_BYTES + 1]).is_err());
+    let mut deep = json!(true);
+    for _ in 0..32 {
+        deep = json!([deep]);
+    }
+    assert!(decode_bounded_json(&serde_json::to_vec(&deep).unwrap()).is_ok());
+    deep = json!([deep]);
+    assert!(decode_bounded_json(&serde_json::to_vec(&deep).unwrap()).is_err());
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    assert!(
+        state
+            .commit(
+                0,
+                vec![Change::put(
+                    "manifest",
+                    serde_json::from_slice(&large).unwrap()
+                )]
+            )
+            .is_err()
+    );
+    assert_eq!(state.generation().unwrap(), 0);
+}
+
+#[test]
+fn private_creation_is_exclusive_and_never_adopts_existing_roots() {
+    let parent = TempDir::new().unwrap();
+    let path = parent.path().join("owned");
+    drop(lasso_state::create_private_workspace(&path).unwrap());
+    let before = fs::read(path.join(".service-lasso/native-state/lease")).unwrap();
+    assert!(lasso_state::create_private_workspace(&path).is_err());
+    assert_eq!(
+        fs::read(path.join(".service-lasso/native-state/lease")).unwrap(),
+        before
+    );
+    assert!(lasso_state::create_private_workspace(std::path::Path::new("relative")).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
+    let root = temp();
+    let setup=Command::new("powershell").args(["-NoProfile","-NonInteractive","-Command",
+        "$ErrorActionPreference='Stop'; $dir=[System.IO.DirectoryInfo]::new($env:LASSO_FIXTURE_ROOT); $acl=$dir.GetAccessControl(); $everyone=[System.Security.Principal.SecurityIdentifier]::new('S-1-1-0'); $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($everyone,'FullControl','Allow'); $acl.AddAccessRule($rule); $dir.SetAccessControl($acl)"])
+        .env("LASSO_FIXTURE_ROOT",root.path()).output().unwrap();
+    assert!(
+        setup.status.success(),
+        "{}",
+        String::from_utf8_lossy(&setup.stderr)
+    );
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
+}

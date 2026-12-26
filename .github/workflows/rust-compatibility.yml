@@ -1,0 +1,52 @@
+name: Rust snapshot compatibility
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - 'rust/**'
+      - 'src/runtime/**'
+      - 'services/*/service.json'
+      - 'package*.json'
+      - 'tsconfig*.json'
+      - '.github/workflows/rust-compatibility.yml'
+  push:
+    branches: [develop]
+    paths:
+      - 'rust/**'
+      - 'src/runtime/**'
+      - 'services/*/service.json'
+      - 'package*.json'
+      - 'tsconfig*.json'
+      - '.github/workflows/rust-compatibility.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      LANG: en_US.UTF-8
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/engine/target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Build the reference and test the comparison controls
+        run: |
+          npm ci
+          npm run build
+          node --test rust/compat/compat.test.mjs
+      - name: Compare the native planner with TypeScript
+        run: |
+          cargo build --locked --manifest-path rust/engine/Cargo.toml
+          engine="$CARGO_TARGET_DIR/debug/lasso-engine-prototype"
+          node rust/compat/runner.mjs -- "$engine" plan
+          # Refresh only in this disposable checkout, after testing the frozen corpus.
+          node rust/compat/capture-catalog.mjs
+          node rust/compat/runner.mjs rust/compat/fixtures/catalog.json -- "$engine" plan

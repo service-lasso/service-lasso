@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "service-lasso-rust-snapshot.v1",
+  "services": [
+    {
+      "id": "a",
+      "name": "a",
+      "provides": {
+        "db": "2"
+      }
+    },
+    {
+      "id": "b",
+      "name": "b",
+      "provides": {
+        "db": "3"
+      }
+    },
+    {
+      "id": "consumer",
+      "name": "consumer",
+      "requires": {
+        "db": ">=2"
+      },
+      "depend_on": [
+        "b"
+      ]
+    }
+  ],
+  "platform": "linux",
+  "arch": "x64",
+  "serviceId": "consumer"
+}

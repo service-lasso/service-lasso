@@ -1,0 +1,66 @@
+name: Rust production-format migration
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/adoption/migration/**
+      - services/**/service.json
+      - rust/state/**
+      - rust/api/**
+      - rust/core/**
+      - rust/process/**
+      - src/runtime/**
+      - src/server/**
+      - package-lock.json
+      - .github/workflows/rust-migration.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  migration:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    name: Production-format migration rehearsal (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/migration-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22.23.2'
+          cache: npm
+      - name: Build the real reference and native owners
+        run: |
+          npm ci
+          npm run build
+          cargo fmt --manifest-path rust/adoption/migration/Cargo.toml --check
+          cargo clippy --locked --manifest-path rust/adoption/migration/Cargo.toml --all-targets -- -D warnings
+          cargo build --locked --manifest-path rust/adoption/migration/Cargo.toml
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins
+      - name: Exercise real gateway and unattended production-format migration
+        shell: bash
+        run: |
+          cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # Regress aliased temporary ancestry even on hosts without 8.3 names.
+            ln -s "$RUNNER_TEMP" "$GITHUB_WORKSPACE/.tmp/migration-temp-alias"
+            export TMPDIR="$GITHUB_WORKSPACE/.tmp/migration-temp-alias"
+          fi
+          node rust/adoption/migration/run.mjs "$(node -p "require('node:path').resolve(process.env.CARGO_TARGET_DIR, 'debug')")"
+      - name: Rehearse Linux startup and Echo database handover
+        if: runner.os == 'Linux'
+        run: |
+          node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
+          python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
