@@ -8,6 +8,7 @@ use std::collections::BTreeSet;
 pub(crate) enum Operation<'a> {
     Events(&'a super::EventPage),
     Status,
+    Telemetry,
     Resolve,
     Writeback,
     Provision,
@@ -15,7 +16,7 @@ pub(crate) enum Operation<'a> {
 impl<'a> Operation<'a> {
     pub(crate) fn method(self) -> &'static str {
         match self {
-            Self::Status | Self::Events(_) => "GET",
+            Self::Status | Self::Events(_) | Self::Telemetry => "GET",
             _ => "POST",
         }
     }
@@ -23,6 +24,7 @@ impl<'a> Operation<'a> {
         match self {
             Self::Events(page) => page.endpoint(),
             Self::Status => "/v1/management/lifecycle/status",
+            Self::Telemetry => "/v1/telemetry",
             Self::Resolve => "/v1/resolve",
             Self::Writeback => "/v1/writeback",
             Self::Provision => "/v1/provisioning/operations/apply",

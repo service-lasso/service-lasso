@@ -3,6 +3,7 @@ mod events;
 mod lifecycle;
 pub use events::EventPage;
 mod materialize;
+mod telemetry;
 pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
 pub mod policy;
 use http_body_util::{BodyExt, Full};
