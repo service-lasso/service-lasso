@@ -1,5 +1,7 @@
 #[path = "../browser.rs"]
 mod browser;
+#[path = "../capacity.rs"]
+mod capacity;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../ingress.rs"]
@@ -1256,7 +1258,7 @@ async fn main() -> Result<()> {
             updates_token,
             host,
         });
-    tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+    tokio::select! {v=&mut worker=>v?, r=axum::serve(capacity::Bounded::new(listener),app).into_future()=>{r?;worker.await?}}
 }
 
 #[cfg(test)]
