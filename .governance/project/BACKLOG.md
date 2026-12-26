@@ -2216,3 +2216,5 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 #2513 SPEC-2513 L3 covers MCP mode and protected profile continuity in the launcher.
 
 #2512 SPEC-2512 P1-P2 covers ordered process checks and provider readiness.
+
+- #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Exact restart grant, minimum reader and offline/range proof; no implicit generated rewrite, cross-target effects or live adoption.

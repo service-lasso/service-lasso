@@ -1,0 +1,169 @@
+use lasso_state::{Change, CommitPhase, Error, Snapshot, Workspace, create_private_workspace};
+use serde_json::{Value, json};
+use std::{fs, path::Path};
+fn image(root: &Path) -> Vec<Option<Vec<u8>>> {
+    [
+        "state.json",
+        "accepted.json",
+        "candidate.json",
+        "journal.json",
+        "accepted.tmp",
+    ]
+    .iter()
+    .map(|n| fs::read(root.join(".service-lasso/native-state").join(n)).ok())
+    .collect()
+}
+#[test]
+fn v1_bytes_remain_default_and_fenced_unrelated_commits_cannot_downgrade() {
+    assert_eq!(
+        serde_json::to_string(&Snapshot::default()).unwrap(),
+        r#"{"schemaVersion":"service-lasso.native-state.v1","generation":0,"documents":{}}"#
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let mut ws = create_private_workspace(&root).unwrap();
+    ws.commit(0, vec![Change::put("ordinary", json!(1))])
+        .unwrap();
+    assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 1);
+    assert!(
+        serde_json::to_value(ws.snapshot().unwrap())
+            .unwrap()
+            .get("minimumReaderVersion")
+            .is_none()
+    );
+    ws.commit_observed_with_minimum_reader(1, vec![Change::put("fenced", json!(true))], 2, |_| {})
+        .unwrap();
+    ws.commit(2, vec![Change::put("unrelated", json!("later"))])
+        .unwrap();
+    assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 2);
+    for minimum in [0, 1, 3, u32::MAX] {
+        let before = image(&root);
+        assert!(matches!(
+            ws.commit_observed_with_minimum_reader(3, vec![], minimum, |_| {}),
+            Err(Error::Unsupported)
+        ));
+        assert!(image(&root) == before);
+    }
+    drop(ws);
+    assert_eq!(
+        Workspace::open(&root)
+            .unwrap()
+            .snapshot()
+            .unwrap()
+            .minimum_reader_version(),
+        2
+    );
+}
+#[test]
+fn cross_reader_publication_phases_follow_actual_commit_point() {
+    for phase in [
+        CommitPhase::CandidateSynced,
+        CommitPhase::JournalSynced,
+        CommitPhase::Published,
+        CommitPhase::Accepted,
+        CommitPhase::Cleaned,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        let mut ws = create_private_workspace(&root).unwrap();
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ws
+                .commit_observed_with_minimum_reader(
+                    0,
+                    vec![Change::put("fenced", json!(true))],
+                    2,
+                    |seen| assert_ne!(seen, phase, "controlled persistence seam")
+                )))
+            .is_err()
+        );
+        drop(ws);
+        let mut ws = Workspace::open(&root).unwrap();
+        let adopted = matches!(
+            phase,
+            CommitPhase::Published | CommitPhase::Accepted | CommitPhase::Cleaned
+        );
+        assert_eq!(
+            ws.snapshot().unwrap().minimum_reader_version(),
+            if adopted { 2 } else { 1 }
+        );
+        assert_eq!(ws.read("fenced").unwrap().is_some(), adopted);
+        let generation = ws.generation().unwrap();
+        ws.commit(generation, vec![Change::put("unrelated", json!(3))])
+            .unwrap();
+        assert_eq!(
+            ws.snapshot().unwrap().minimum_reader_version(),
+            if adopted { 2 } else { 1 }
+        );
+    }
+}
+#[test]
+fn malformed_or_future_headers_refuse_before_native_recovery_writes() {
+    for bad in [
+        json!(null),
+        json!(false),
+        json!(0),
+        json!(1),
+        json!(3),
+        json!(-1),
+        json!(2.5),
+        json!("2"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        let mut ws = create_private_workspace(&root).unwrap();
+        ws.commit(0, vec![]).unwrap();
+        drop(ws);
+        let state = root.join(".service-lasso/native-state");
+        let mut value: Value =
+            serde_json::from_slice(&fs::read(state.join("state.json")).unwrap()).unwrap();
+        value["minimumReaderVersion"] = bad;
+        let bytes = serde_json::to_vec(&value).unwrap();
+        for name in ["state.json", "accepted.json"] {
+            fs::write(state.join(name), &bytes).unwrap();
+        }
+        let before = image(&root);
+        assert!(Workspace::open(&root).is_err());
+        assert!(image(&root) == before);
+    }
+}
+#[test]
+fn decreasing_or_unknown_journal_requirement_refuses_before_cleanup() {
+    for next in [None, Some(3)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        let mut ws = create_private_workspace(&root).unwrap();
+        ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})
+            .unwrap();
+        drop(ws);
+        let state = root.join(".service-lasso/native-state");
+        let before: Value =
+            serde_json::from_slice(&fs::read(state.join("state.json")).unwrap()).unwrap();
+        let mut after = before.clone();
+        after["generation"] = json!(2);
+        match next {
+            Some(v) => after["minimumReaderVersion"] = json!(v),
+            None => {
+                after
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("minimumReaderVersion");
+            }
+        }
+        fs::write(
+            state.join("candidate.json"),
+            serde_json::to_vec(&after).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            state.join("journal.json"),
+            serde_json::to_vec(
+                &json!({"schema":"service-lasso.native-journal.v1","before":before,"after":after}),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let before = image(&root);
+        assert!(Workspace::open(&root).is_err());
+        assert!(image(&root) == before);
+    }
+}

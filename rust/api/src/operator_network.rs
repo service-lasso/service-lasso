@@ -422,6 +422,42 @@ pub fn project(
     }
     bounded(result)
 }
+// Native Config stores network endpoints in declaration order, before legacy
+// ports. Preserve that identity; matching by numeric port is ambiguous.
+fn selected_manifest(manifest: &V, owned: &[SocketAddr]) -> Option<V> {
+    let mut projected = manifest.clone();
+    let Some(endpoints) = projected.get_mut("endpoints") else {
+        return Some(projected);
+    };
+    for (index, endpoint) in endpoints
+        .as_array_mut()?
+        .iter_mut()
+        .filter(|e| e["kind"] == "network")
+        .enumerate()
+    {
+        let selected = owned.get(index)?;
+        let bind: std::net::IpAddr = endpoint["bind"].as_str()?.parse().ok()?;
+        if selected.ip() != bind || selected.port() == 0 {
+            return None;
+        }
+        let preferred = port(&endpoint["port"]["default"])?;
+        if let Some(range) = endpoint["port"].get("range") {
+            let values = range.as_object()?;
+            let (start, end) = (port(&range["start"])?, port(&range["end"])?);
+            if values.len() != 2
+                || start == 0
+                || !(start..=end).contains(&preferred)
+                || !(start..=end).contains(&selected.port())
+            {
+                return None;
+            }
+        } else if selected.port() != preferred {
+            return None;
+        }
+        endpoint["port"]["default"] = selected.port().into();
+    }
+    Some(projected)
+}
 pub fn rows(rt: &Runtime, services: &[V]) -> Option<Vec<V>> {
     let mut result = Vec::new();
     if services.len() != rt.inventory.services.len() {
@@ -434,7 +470,14 @@ pub fn rows(rt: &Runtime, services: &[V]) -> Option<Vec<V>> {
             return None;
         }
         let running = service["lifecycle"]["running"].as_bool()?;
-        let endpoints = normalize(manifest)?;
+        // Reject conflicting original declarations before projecting a live choice.
+        normalize(manifest)?;
+        let projected = if running {
+            selected_manifest(manifest, rt.owned_network_ports(id)?)?
+        } else {
+            manifest.clone()
+        };
+        let endpoints = normalize(&projected)?;
         let mut allocated = BTreeMap::new();
         if running {
             let owned = rt.owned_network_ports(id)?;
@@ -461,10 +504,42 @@ pub fn rows(rt: &Runtime, services: &[V]) -> Option<Vec<V>> {
                 }
             }
         }
-        result.extend(project(id, manifest, running, &allocated, ordinal)?);
+        result.extend(project(id, &projected, running, &allocated, ordinal)?);
         if result.len() > MAX_ROWS {
             return None;
         }
     }
     bounded(result)
+}
+
+#[cfg(test)]
+mod selected_tests {
+    use super::*;
+    #[test]
+    fn ordered_range_selection_preserves_identity_and_rejects_foreign_choices() {
+        let manifest = json!({"endpoints":[
+            {"id":"first","kind":"network","bind":"127.0.0.1","port":{"default":8010,"range":{"start":8009,"end":8010}}},
+            {"id":"second","kind":"network","bind":"127.0.0.1","port":{"default":8020,"range":{"start":8019,"end":8020}}}
+        ]});
+        let addresses = |a, b| {
+            [
+                SocketAddr::from(([127, 0, 0, 1], a)),
+                SocketAddr::from(([127, 0, 0, 1], b)),
+            ]
+        };
+        let selected = selected_manifest(&manifest, &addresses(8009, 8019)).unwrap();
+        assert_eq!(selected["endpoints"][0]["port"]["default"], 8009);
+        assert_eq!(selected["endpoints"][1]["port"]["default"], 8019);
+        assert_eq!(manifest["endpoints"][0]["port"]["default"], 8010);
+        assert!(selected_manifest(&manifest, &addresses(8019, 8009)).is_none());
+        assert!(selected_manifest(&manifest, &addresses(8008, 8019)).is_none());
+        assert!(selected_manifest(&manifest, &addresses(8009, 8019)[..1]).is_none());
+        let mut fixed = manifest.clone();
+        fixed["endpoints"][0]["port"]
+            .as_object_mut()
+            .unwrap()
+            .remove("range");
+        assert!(selected_manifest(&fixed, &addresses(8009, 8019)).is_none());
+        assert!(selected_manifest(&fixed, &addresses(8010, 8019)).is_some());
+    }
 }

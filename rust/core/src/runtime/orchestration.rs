@@ -136,6 +136,7 @@ impl Runtime {
         action: RuntimeAction,
         approved: &[String],
     ) -> Result<()> {
+        ensure!(!self.restart_doctor_busy(), "restart operation busy");
         self.broker_runtime_effect_allowed(action)?;
         ensure!(
             revision == self.revision && self.runtime_targets(action)? == approved,

@@ -46,6 +46,7 @@ pub enum CatalogPhase {
     Staged,
 }
 const SCHEMA: &str = "service-lasso.native-state.v1";
+const FENCED_READER_VERSION: u32 = 2;
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -77,6 +78,13 @@ pub enum Error {
 pub struct Snapshot {
     #[serde(rename = "schemaVersion")]
     schema_version: String,
+    #[serde(
+        default,
+        rename = "minimumReaderVersion",
+        deserialize_with = "deserialize_reader_requirement",
+        skip_serializing_if = "Option::is_none"
+    )]
+    minimum_reader_version: Option<u32>,
     pub generation: u64,
     pub documents: BTreeMap<String, Value>,
 }
@@ -84,9 +92,23 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA.into(),
+            minimum_reader_version: None,
             generation: 0,
             documents: BTreeMap::new(),
         }
+    }
+}
+
+fn deserialize_reader_requirement<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<u32>, D::Error> {
+    u32::deserialize(deserializer).map(Some)
+}
+
+impl Snapshot {
+    /// Compatibility admission only; this never grants a document or process effect.
+    pub fn minimum_reader_version(&self) -> u32 {
+        self.minimum_reader_version.unwrap_or(1)
     }
 }
 
@@ -253,6 +275,7 @@ impl Workspace {
             let journal: Journal = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
             validate_snapshot(&journal.before)?;
             validate_snapshot(&journal.after)?;
+            validate_reader_transition(&journal.before, &journal.after)?;
             if journal.schema != "service-lasso.native-journal.v1"
                 || journal.before.generation.checked_add(1) != Some(journal.after.generation)
             {
@@ -316,6 +339,31 @@ impl Workspace {
         &mut self,
         expected_generation: u64,
         changes: Vec<Change>,
+        observe: impl FnMut(CommitPhase),
+    ) -> Result<u64> {
+        self.commit_with_reader(expected_generation, changes, None, observe)
+    }
+
+    /// Explicitly adopts the closed reader fence. Ordinary writes preserve it;
+    /// no default workspace or default commit silently opts in.
+    pub fn commit_observed_with_minimum_reader(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        minimum_reader: u32,
+        observe: impl FnMut(CommitPhase),
+    ) -> Result<u64> {
+        if minimum_reader != FENCED_READER_VERSION {
+            return Err(Error::Unsupported);
+        }
+        self.commit_with_reader(expected_generation, changes, Some(minimum_reader), observe)
+    }
+
+    fn commit_with_reader(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        minimum_reader: Option<u32>,
         mut observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
         self.recover()?;
@@ -327,6 +375,9 @@ impl Workspace {
             });
         }
         let mut after = before.clone();
+        if let Some(minimum) = minimum_reader {
+            after.minimum_reader_version = Some(minimum);
+        }
         after.generation = before.generation.checked_add(1).ok_or(Error::Exhausted)?;
         let mut seen = std::collections::BTreeSet::new();
         for change in changes {
@@ -343,6 +394,7 @@ impl Workspace {
             }
         }
         validate_snapshot(&after)?;
+        validate_reader_transition(&before, &after)?;
         let candidate = serde_json::to_vec(&after).map_err(|_| Error::Corrupt)?;
         let journal = Journal {
             schema: "service-lasso.native-journal.v1".into(),
@@ -397,6 +449,12 @@ fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot> {
     Ok(snapshot)
 }
 fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
+    if snapshot
+        .minimum_reader_version
+        .is_some_and(|v| v != FENCED_READER_VERSION)
+    {
+        return Err(Error::Unsupported);
+    }
     if snapshot.schema_version != SCHEMA {
         return Err(Error::Unsupported);
     }
@@ -405,6 +463,13 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
     }
     let bytes = serde_json::to_vec(snapshot).map_err(|_| Error::Corrupt)?;
     json::parse(&bytes, MAX_NATIVE_BYTES, 256)?;
+    Ok(())
+}
+
+fn validate_reader_transition(before: &Snapshot, after: &Snapshot) -> Result<()> {
+    if after.minimum_reader_version() < before.minimum_reader_version() {
+        return Err(Error::Corrupt);
+    }
     Ok(())
 }
 

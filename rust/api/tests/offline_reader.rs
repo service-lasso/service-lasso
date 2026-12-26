@@ -79,10 +79,12 @@ fn refuses_incomplete_or_owned_journals_without_recovery() {
         state.join("state.json"),
         wf.join("owner.lock"),
     ] {
-        let saved = fs::read(&p).unwrap();
-        fs::remove_file(&p).unwrap();
+        // Preserve the original file identity and ACL for the next refusal.
+        let saved = dir.path().join("held");
+        fs::rename(&p, &saved).unwrap();
         probe(&root, None);
-        private(&p, &saved);
+        fs::rename(&saved, &p).unwrap();
+        probe(&root, Some(n));
     }
     for p in [
         state.join("journal.json"),

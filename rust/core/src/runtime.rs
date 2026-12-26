@@ -1,6 +1,8 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod accounting;
 mod doctor;
+mod restart_doctor;
+pub use restart_doctor::{RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun};
 mod managed_update;
 pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 pub use managed_update::ManagedUpdateOptions;
@@ -66,6 +68,8 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    restart_doctor_epoch: Option<u8>,
     #[serde(
         default,
         rename = "metricsEpoch",
@@ -140,6 +144,7 @@ pub struct Runtime {
     releases: BTreeMap<String, releases::Release>,
     release_snapshots: BTreeMap<String, releases::Snapshot>,
     managed_updates: BTreeMap<String, managed_update::Record>,
+    restart_doctors: restart_doctor::Ledger,
     saved: Saved,
     history: History,
     revision: u64,
@@ -489,6 +494,7 @@ impl Runtime {
             releases: BTreeMap::new(),
             release_snapshots: releases::load_snapshots(&workspace)?,
             managed_updates: managed_update::load(&workspace)?,
+            restart_doctors: restart_doctor::load(&workspace, saved.restart_doctor_epoch)?,
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
@@ -525,6 +531,7 @@ impl Runtime {
         if let Some(custody) = custody {
             custody.admitted(root)?;
         }
+        runtime.validate_restart_doctor_links()?;
         let (readers, coverage) = admit(&runtime)?;
         runtime.verify_coverage(&coverage)?;
         if let Some(custody) = custody {
@@ -533,7 +540,12 @@ impl Runtime {
         if let Some(proof) = continuation {
             proof.recheck(&runtime.workspace, services)?;
         }
+        let unresolved_restart = runtime.recover_restart_doctors()?;
         let unresolved_doctor = runtime.recover_doctors()?;
+        if unresolved_restart {
+            runtime.blocked = true;
+            bail!("restart Doctor recovery remains unresolved");
+        }
         runtime.recover_commands()?;
         runtime.recover_managed_updates();
         runtime.reconcile_releases()?;
@@ -711,6 +723,12 @@ impl Runtime {
                 serde_json::to_value(&self.release_snapshots)?,
             ));
         }
+        if self.saved.restart_doctor_epoch.is_some() {
+            changes.push(Change::put(
+                restart_doctor::KEY,
+                serde_json::to_value(&self.restart_doctors)?,
+            ));
+        }
         let observer = self.observer;
         if !self.managed_updates.is_empty() || self.workspace.read(managed_update::KEY)?.is_some() {
             changes.push(Change::put(
@@ -718,11 +736,18 @@ impl Runtime {
                 serde_json::to_value(&self.managed_updates)?,
             ));
         }
-        let next = self
-            .workspace
-            .commit_observed(self.revision, changes, |phase| {
-                observer(&format!("persistence:{phase:?}"));
-            });
+        let observe = |phase| observer(&format!("persistence:{phase:?}"));
+        let next = if self.saved.restart_doctor_epoch.is_some() {
+            self.workspace.commit_observed_with_minimum_reader(
+                self.revision,
+                changes,
+                restart_doctor::READER_VERSION,
+                observe,
+            )
+        } else {
+            self.workspace
+                .commit_observed(self.revision, changes, observe)
+        };
         if next.is_err() {
             self.blocked = true
         }
@@ -1094,7 +1119,12 @@ impl Runtime {
             "explicit installation required"
         );
         self.validate_current()?;
-        validate_service_policy(&self.inventory.services[id])?;
+        if self.inventory.services[id].get("doctor").is_some() {
+            self.doctor_binding(id)?;
+            validate_service_policy_with_doctor(&self.inventory.services[id])?;
+        } else {
+            validate_service_policy(&self.inventory.services[id])?;
+        }
         let cfg = self.config_for_run(id)?;
         if self.inventory.services[id]["role"] == "provider" {
             self.command(id)
@@ -1118,12 +1148,25 @@ impl Runtime {
         outcome
     }
     fn try_launch(&mut self, id: &str, restart: bool) -> Result<()> {
+        self.try_launch_with_doctor(id, restart, None)
+    }
+    fn try_launch_with_doctor(
+        &mut self,
+        id: &str,
+        restart: bool,
+        admission: Option<&restart_doctor::LaunchAdmission<'_>>,
+    ) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
         self.persist("preflight_reconciliation", Some(id))?;
         let mut cfg = self.config_for_ports(id, None)?;
-        validate_service_policy(&self.inventory.services[id])?;
+        if let Some(admission) = admission {
+            self.verify_restart_launch(id, admission, None)?;
+            validate_service_policy_with_doctor(&self.inventory.services[id])?;
+        } else {
+            validate_service_policy(&self.inventory.services[id])?;
+        }
         let held = crate::endpoints::reserve(&self.inventory.services[id], &cfg.ports)?;
         let selected = held
             .iter()
@@ -1169,6 +1212,9 @@ impl Runtime {
             false
         };
         self.persist("configuration_materialized", Some(id))?;
+        if let Some(admission) = admission {
+            self.verify_restart_launch(id, admission, Some(&cfg))?;
+        }
         drop(held);
         let started = Instant::now();
         let mut process =
@@ -1543,6 +1589,7 @@ impl Runtime {
             }
             _ => (),
         }
+        ensure!(!self.restart_doctor_busy(), "restart operation busy");
         self.broker_effect_allowed()?;
         self.audit_ready()?;
         ensure!(
@@ -1584,6 +1631,9 @@ impl Runtime {
     pub fn tick(&mut self) -> Result<()> {
         ensure!(!self.blocked, "lost custody");
         for id in self.order.clone() {
+            if self.restart_doctor_holds(&id) {
+                continue;
+            }
             if let Some(r) = self.live.get_mut(&id) {
                 let s = match r.process.status() {
                     Ok(s) => s,
@@ -1726,6 +1776,12 @@ fn validate_policy(v: &V) -> Result<()> {
     validate_service_policy(v)
 }
 fn validate_service_policy(v: &V) -> Result<()> {
+    validate_service_policy_inner(v, false)
+}
+fn validate_service_policy_with_doctor(v: &V) -> Result<()> {
+    validate_service_policy_inner(v, true)
+}
+fn validate_service_policy_inner(v: &V, admitted_doctor: bool) -> Result<()> {
     terminal::validate(v)?;
     direct::validate(v)?;
     crate::provider::aliases(v)?;
@@ -1741,6 +1797,9 @@ fn validate_service_policy(v: &V) -> Result<()> {
         "outputvarregex",
         "healthcheck",
     ] {
+        if field == "doctor" && admitted_doctor {
+            continue;
+        }
         ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
     }
     ensure!(

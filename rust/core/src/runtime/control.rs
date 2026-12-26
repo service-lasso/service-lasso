@@ -100,7 +100,9 @@ fn quiescent_locked(workspace: &Workspace, path: &Path, services: &Path) -> Resu
         "native catalog lane mismatch"
     );
     saved.history.verified(workspace)?;
-    Ok(saved.phase == "stopped"
+    let restart_settled = restart_doctor::settled(workspace, saved.restart_doctor_epoch)?;
+    Ok(restart_settled
+        && saved.phase == "stopped"
         && saved.desired.is_empty()
         && saved.owners.is_empty()
         && saved.pending.is_none())

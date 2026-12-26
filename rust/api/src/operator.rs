@@ -185,7 +185,12 @@ pub fn availability(q: &Query, id: &str) -> V {
     let mut bindings = vec![];
     for action in ACTIONS {
         let configuring = action == "service_configure";
-        let enabled = verb(action).is_some() && (!configuring || can_configure(q, id));
+        let enabled = verb(action).is_some()
+            && (!configuring || can_configure(q, id))
+            && (action != "service_restart"
+                || q.body.get("restartDoctorAvailability").is_none()
+                || (q.body["restartDoctorAvailability"]["id"] == id
+                    && q.body["restartDoctorAvailability"]["available"] == true));
         let state = if enabled {
             available()
         } else if configuring {

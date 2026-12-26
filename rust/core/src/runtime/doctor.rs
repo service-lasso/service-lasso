@@ -355,6 +355,10 @@ impl Runtime {
             !self.blocked && revision == self.revision && hex(key) && hex(scope),
             "stale doctor request"
         );
+        ensure!(
+            self.restart_doctor_child_admitted(key, scope, claim.as_ref())?,
+            "restart custody occupied"
+        );
         let mut ledger = self.doctor_ledger()?;
         ensure!(
             !ledger.contains_key(key)
