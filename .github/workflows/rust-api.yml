@@ -106,6 +106,7 @@ jobs:
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
           node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
+          node rust/acceptance/http-capacity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/contracts.mjs
           node --test rust/acceptance/operation-evidence.test.mjs
           node rust/acceptance/operations.mjs "$CARGO_TARGET_DIR/debug"
