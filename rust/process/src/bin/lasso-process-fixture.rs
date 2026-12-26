@@ -126,6 +126,10 @@ fn main() {
                 .open("data/effects")
                 .unwrap();
             f.write_all(b"x").unwrap();
+            if args.get(2).is_some_and(|s| s == "hold-after-sync") {
+                f.sync_all().unwrap();
+                sleep();
+            }
         }
         Some("metrics-lines") => {
             for _ in 0..1001 {

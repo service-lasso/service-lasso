@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   mkdtemp,
   mkdir,
@@ -12,7 +12,10 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { fixture } from "./http-fixtures.mjs";
+import { once } from "node:events";
+import { createInterface } from "node:readline";
+import { request as post } from "node:http";
+import { fixture, bounded } from "./http-fixtures.mjs";
 const bin = resolve(process.argv[2]),
   tool = (name) =>
     join(bin, name + (process.platform === "win32" ? ".exe" : ""));
@@ -48,6 +51,7 @@ const demo = {
   executable,
   actions: {
     write: command,
+    record: { ...command, args: ["task-next", "hold-after-sync"] },
     hold: { ...command, args: ["sleep"] },
     fail: { ...command, args: ["exit"] },
     revoked: { ...command, nativeSubcommandsSha256: "0".repeat(64) },
@@ -176,14 +180,14 @@ try {
   await call(base + "action-form", 401, undefined, null);
   const form = await call(base + "action-form", 200);
   const stepForm = await call(services + "setup/setup-form", 200);
-  assert.equal(form.actions.length, 6);
+  assert.equal(form.actions.length, 7);
   assert.ok(
     stepForm.steps.find((x) => x.stepId === "finish").availability.available,
   );
   for (const action of form.actions)
     assert.equal(
       action.availability.available,
-      ["write", "hold", "fail"].includes(action.actionId),
+      ["write", "hold", "fail", "record"].includes(action.actionId),
       action.actionId,
     );
   const input = request(form, "write");
@@ -200,6 +204,32 @@ try {
     ...step,
     input: { ...step.input, force: true },
   });
+  for (const [model, manifest, name] of [
+    [form, demo, "write"],
+    [stepForm, setup, "finish"],
+  ]) {
+    const file = join(catalog, manifest.id, "service.json");
+    const before = await readFile(file);
+    const stale = await preview(model, name);
+    await writeFile(file, JSON.stringify({ ...manifest, name: "Changed" }));
+    await call(services + manifest.id + "/execute", 409, stale);
+    await writeFile(file, before);
+    const runs = join(
+      work,
+      ".service-lasso/native-state/services/run",
+      manifest.id,
+    );
+    const entries = await readdir(runs).catch((e) => {
+      if (e.code !== "ENOENT") throw e;
+      return [];
+    });
+    for (const entry of entries)
+      for (const filename of ["first", "effects"]) {
+        await assert.rejects(readFile(join(runs, entry, "data", filename)), {
+          code: "ENOENT",
+        });
+      }
+  }
   const approval = await preview(form, "write");
   await call(execute, 409, { ...approval, confirmationResponse: "wrong" });
   const login = await fetch(api + "/api/runtime/auth/local", {
@@ -236,6 +266,7 @@ try {
   assert.equal(await data("setup", "effects"), "x");
   assert.equal(await child.close(), true);
   child = null;
+  await lostReply();
   done = true;
 } finally {
   if (child) await child.close();
@@ -249,6 +280,85 @@ console.log(
     setup: true,
     cancelled: true,
     restart: true,
+    drift: true,
+    lostReply: true,
+    ownerLoss: true,
     qualified: false,
   }),
 );
+
+async function lostReply() {
+  let lost;
+  for (const crash of [true, false]) {
+    const owner = spawn(
+      tool("lasso-gateway"),
+      [work, catalog, tool("lasso-process-custodian"), tool("lasso-api")],
+      { env, stdio: "pipe" },
+    );
+    const closed = once(owner, "close");
+    let error = "";
+    owner.stderr.on("data", (b) => {
+      error = (error + b).slice(-4096);
+    });
+    const lines = createInterface({ input: owner.stdout });
+    try {
+      const [line] = await bounded(once(lines, "line"), 20000, []);
+      const url = new URL(JSON.parse(line).api);
+      assert.equal(url.hostname, "127.0.0.1");
+      assert.equal(url.protocol, "http:");
+      api = url.origin;
+      const path = services + "demo/execute";
+      if (crash) {
+        lost = await preview(
+          await call(services + "demo/action-form", 200),
+          "record",
+        );
+        const request = post(
+          api + path,
+          {
+            method: "POST",
+            headers: {
+              authorization: "Bearer " + admin,
+              "content-type": "application/json",
+            },
+          },
+          (response) => response.destroy(),
+        );
+        request.on("error", () => {});
+        request.end(JSON.stringify(lost));
+        try {
+          for (let i = 0; i < 200; i++) {
+            try {
+              if ((await data("demo", "effects")) === "x") break;
+            } catch (e) {
+              if (e.code !== "ENOENT") throw e;
+            }
+            await delay(30);
+          }
+          assert.equal(await data("demo", "effects"), "x");
+        } finally {
+          request.destroy();
+        }
+        assert.ok(owner.kill("SIGKILL"));
+        const result = await bounded(closed, 10000, null);
+        assert.ok(result && (result[1] === "SIGKILL" || result[0] > 0));
+      } else {
+        const op = (await call(path, 200, lost)).operation;
+        assert.equal(op.status, "unknown_after_crash");
+        assert.deepEqual(await terminal(op, "unknown_after_crash"), op);
+        assert.deepEqual((await call(path, 200, lost)).operation, op);
+        owner.stdin.end();
+        const [code, signal] = await bounded(closed, 20000, []);
+        assert.equal(signal, null);
+        assert.equal(code, 1);
+        assert.match(error, /command cleanup uncertain/);
+        assert.equal(await data("demo", "effects"), "x");
+      }
+    } finally {
+      lines.close();
+      if (owner.exitCode === null && owner.signalCode === null)
+        owner.kill("SIGKILL");
+      assert.ok(await bounded(closed, 10000, null));
+    }
+  }
+}
