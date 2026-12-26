@@ -1,5 +1,7 @@
 # Backlog
 
+- [ ] #2458 · SPEC-2458 Q1/W1/W2/P1: await actual supervision finalization before cleanup and independently qualify Windows restart/readiness, without weakening gates.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 

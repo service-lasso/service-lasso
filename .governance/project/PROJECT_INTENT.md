@@ -1,5 +1,7 @@
 # Project Intent
 
+- #2458: legacy supervision quiescence and independent Windows readiness/containment proof under SPEC-2458 Q1/W1/W2/P1; preserve existing assertions and budgets, coordinate #2226.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
