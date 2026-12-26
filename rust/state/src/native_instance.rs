@@ -71,6 +71,18 @@ fn verify_directories(
     }
     Ok(())
 }
+/// Physical catalog namespace binding; changing ordinary catalog members does
+/// not change the identity of the selected lane. This grants no execution.
+pub fn native_catalog_id(path: &Path) -> Result<String> {
+    let root = io::traverse(path)?;
+    let mut hash = Sha256::new();
+    hash.update(b"service-lasso.native-catalog.v1\0");
+    io::hash_identity(&mut hash, &root.dir_metadata()?);
+    if !io::same(&root.dir_metadata()?, &io::traverse(path)?.dir_metadata()?) {
+        return Err(Error::UnsafePath);
+    }
+    Ok(format!("{:x}", hash.finalize()))
+}
 /// Read only the fixed discovery record; never opens or recovers a journal.
 pub fn read_native_instance(path: &Path) -> Result<Option<NativeInstance>> {
     let root = io::root(path)?;
@@ -85,6 +97,14 @@ pub fn read_native_instance(path: &Path) -> Result<Option<NativeInstance>> {
             })
         })
         .transpose()?;
+    if let Some(raw) = io::read_private(&sl, PENDING)? {
+        let pending: NativeInstance = serde_json::from_value(crate::decode_bounded_json(&raw)?)
+            .map_err(|_| Error::Corrupt)?;
+        pending.validate()?;
+        if pending.workspace_id != root_identity(&root)? {
+            return Err(Error::UnsafePath);
+        }
+    }
     if let Some(value) = &value {
         value.validate()?;
         if value.workspace_id != root_identity(&root)? {

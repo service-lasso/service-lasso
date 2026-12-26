@@ -470,7 +470,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
+    if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
+        || lasso_api::runtime_control::route(&call.method, &call.target)
+    {
         // Health challenges depend only on the selected worker and generation.
     } else if call.role == Role::LogReader {
         let params = &call.body["params"];
@@ -900,6 +902,11 @@ fn actor(
                 V::Null
             };
         }
+        if lasso_api::runtime_control::route(&call.method, &call.target) {
+            q.body = lasso_api::runtime_control::project(call.role, &call.body, session.native());
+            q.services.clear();
+            q.audit.clear();
+        }
         if matches!(
             q.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
@@ -928,7 +935,39 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if matches!(
+                    let mut shutdown_requested = false;
+                    let reply = if lasso_api::runtime_control::route(&q.method, &q.target) {
+                        let expected = lasso_api::runtime_control::authorize(&q);
+                        if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else if d.status != 200
+                            || d.effect.is_some()
+                            || d.result != expected.result
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else {
+                            let instance =
+                                session.native().context("native binding unavailable")?;
+                            if rt
+                                .confirm_shutdown(
+                                    q.revision,
+                                    instance,
+                                    &call
+                                        .actor
+                                        .iter()
+                                        .map(|b| format!("{b:02x}"))
+                                        .collect::<String>(),
+                                    &q.request_id,
+                                )
+                                .is_err()
+                            {
+                                (503, json!({"error":"shutdown_unavailable"}))
+                            } else {
+                                shutdown_requested = true;
+                                (202, json!({"ok":true,"action":"shutdown","accepted":true}))
+                            }
+                        }
+                    } else if matches!(
                         q.role,
                         Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
                     ) && call.body["method"] == "tools/call"
@@ -1039,6 +1078,9 @@ fn actor(
                         execute(&mut rt, d, call.key.as_deref())?
                     };
                     let _ = call.reply.send(reply);
+                    if shutdown_requested {
+                        return rt.shutdown();
+                    }
                 }
             }
             Err(err) => {
@@ -1149,6 +1191,7 @@ async fn main() -> Result<()> {
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
     gateway_startup::signals(shutdown.clone())?;
+    let stop_owner = shutdown.clone();
     gateway_startup::stdin_eof(shutdown);
     let binding = format!(
         "{:x}",
@@ -1169,13 +1212,15 @@ async fn main() -> Result<()> {
         Err(e) => return Err(e.into()),
     };
     let origin = host.clone();
-    let session = observability_source::Session::new(format!("http://{host}"))?;
+    let mut session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
         let mut rt = if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
         } else {
             Runtime::open(&args[0], &args[1], &args[2])?
         };
+        let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
+        session.bind(instance)?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1220,7 +1265,27 @@ async fn main() -> Result<()> {
             updates_token,
             host,
         });
-    tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+    let (drain, drained) = oneshot::channel();
+    let serving = axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = drained.await;
+        })
+        .into_future();
+    tokio::pin!(serving);
+    tokio::select! {
+        value=&mut worker => {
+            let result=value?;
+            let _=drain.send(());
+            tokio::time::timeout(Duration::from_secs(5),&mut serving).await??;
+            result
+        },
+        result=&mut serving => {
+            let _=stop_owner.send(());
+            let owner=worker.await?;
+            result?;
+            owner
+        }
+    }
 }
 
 #[cfg(test)]

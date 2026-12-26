@@ -45,6 +45,9 @@ impl Drop for Owner {
     }
 }
 fn launch(skip: bool) -> (Owner, String) {
+    launch_options(skip, &[])
+}
+fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
     let root = tempfile::tempdir().unwrap();
     let services = root.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
@@ -76,6 +79,7 @@ fn launch(skip: bool) -> (Owner, String) {
     if skip {
         cmd.arg("--noautostart");
     }
+    cmd.args(extra);
     let child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -152,4 +156,92 @@ fn terminate_and_interrupt_complete_owned_teardown() {
         assert!(owner.wait());
         assert!(TcpStream::connect(&host).is_err());
     }
+}
+
+fn shutdown_body(owner: &Owner) -> Value {
+    let record =
+        lasso_state::read_native_instance(&owner.root.as_ref().unwrap().path().join("workspace"))
+            .unwrap()
+            .unwrap();
+    json!({"confirm":true,"instanceId":record.instance_id,"workspaceId":record.workspace_id,"servicesId":record.services_id})
+}
+fn post_shutdown(host: &str, token: &str, body: &Value) -> Option<u16> {
+    let mut socket = TcpStream::connect(host).ok()?;
+    socket
+        .set_read_timeout(Some(Duration::from_secs(6)))
+        .unwrap();
+    let body = body.to_string();
+    write!(socket,"POST /api/runtime/actions/shutdown HTTP/1.1\r\nHost: {host}\r\nx-service-lasso-admin-token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).ok()?;
+    let mut raw = String::new();
+    socket.read_to_string(&mut raw).ok()?;
+    raw.split_whitespace().nth(1)?.parse().ok()
+}
+#[test]
+fn shutdown_binds_instance_and_serializes_concurrent_admission() {
+    let (mut owner, host) = launch(false);
+    let body = shutdown_body(&owner);
+    let workspace = owner.root.as_ref().unwrap().path().join("workspace");
+    assert!(!lasso_state::native_lease_available(&workspace).unwrap());
+    assert_eq!(post_shutdown(&host, "unknown", &body), Some(401));
+    assert_eq!(post_shutdown(&host, OBSERVER, &body), Some(403));
+    for bad in [
+        json!({"confirm":true}),
+        json!({"confirm":false,"instanceId":body["instanceId"],"workspaceId":body["workspaceId"],"servicesId":body["servicesId"]}),
+        json!({"confirm":true,"instanceId":"native-owner-00000000000000000000000000000000","workspaceId":body["workspaceId"],"servicesId":body["servicesId"]}),
+    ] {
+        assert_eq!(post_shutdown(&host, ADMIN, &bad), Some(409));
+        assert_eq!(running(&host), 1);
+    }
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(3));
+    let requests: Vec<_> = (0..2)
+        .map(|_| {
+            let gate = gate.clone();
+            let host = host.clone();
+            let body = body.clone();
+            std::thread::spawn(move || {
+                gate.wait();
+                post_shutdown(&host, ADMIN, &body)
+            })
+        })
+        .collect();
+    gate.wait();
+    let statuses: Vec<_> = requests.into_iter().map(|r| r.join().unwrap()).collect();
+    assert_eq!(
+        statuses.iter().filter(|s| **s == Some(202)).count(),
+        1,
+        "{statuses:?}"
+    );
+    assert!(owner.wait());
+    assert!(lasso_state::native_lease_available(&workspace).unwrap());
+    let state = lasso_state::Workspace::open(&workspace).unwrap();
+    let ledger = state.read("runtime-control-v1").unwrap().unwrap();
+    assert_eq!(ledger["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(ledger["rows"][0]["instanceId"], body["instanceId"]);
+}
+#[test]
+fn reused_port_rejects_previous_instance_and_releases_both_leases() {
+    let (mut first, host) = launch(false);
+    let old = shutdown_body(&first);
+    let workspace = first.root.as_ref().unwrap().path().join("workspace");
+    drop(first.child.stdin.take());
+    assert!(first.wait());
+    assert!(lasso_state::native_lease_available(&workspace).unwrap());
+    let port = host.rsplit_once(':').unwrap().1.to_string();
+    let (mut second, reused) = launch_options(
+        false,
+        &[
+            "--port".into(),
+            port,
+            "--port-policy".into(),
+            "fixed".into(),
+        ],
+    );
+    assert_eq!(reused, host);
+    assert_eq!(post_shutdown(&reused, ADMIN, &old), Some(409));
+    assert_eq!(running(&reused), 1);
+    assert_eq!(
+        post_shutdown(&reused, ADMIN, &shutdown_body(&second)),
+        Some(202)
+    );
+    assert!(second.wait());
 }

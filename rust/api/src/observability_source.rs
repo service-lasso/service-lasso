@@ -380,6 +380,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
 }
 
 pub struct Session {
+    native: Option<lasso_state::NativeInstance>,
     id: String,
     api: String,
     started: String,
@@ -389,14 +390,29 @@ impl Session {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("session identity unavailable"))?;
         Ok(Self {
+            native: None,
             id: format!("native-owner-{:032x}", u128::from_be_bytes(bytes)),
             api,
             started: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         })
     }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn native(&self) -> Option<&lasso_state::NativeInstance> {
+        self.native.as_ref()
+    }
+    pub fn bind(&mut self, record: lasso_state::NativeInstance) -> Result<()> {
+        anyhow::ensure!(
+            record.instance_id == self.id && record.api == self.api,
+            "native session mismatch"
+        );
+        self.native = Some(record);
+        Ok(())
+    }
     fn view(&self, revision: u64) -> V {
         let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("CARGO_PKG_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
-        json!({"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
+        json!({"nativeBinding":self.native,"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
     }
 }
 const LIMIT: usize = 32768;

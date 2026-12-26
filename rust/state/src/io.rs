@@ -17,7 +17,7 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
-fn traverse(path: &Path) -> Result<Dir> {
+pub(crate) fn traverse(path: &Path) -> Result<Dir> {
     if !path.is_absolute() {
         return Err(Error::UnsafePath);
     }

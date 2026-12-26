@@ -1,5 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub use control::instance_catalog_id;
 mod actions;
+mod control;
 pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
 pub mod metrics;
@@ -181,6 +183,8 @@ impl Runtime {
             }
         }
         let mut workspace = Workspace::open(root)?;
+        control::validate(&workspace)?;
+        lasso_state::read_native_instance(root)?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {

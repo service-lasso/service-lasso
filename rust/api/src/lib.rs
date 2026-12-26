@@ -12,6 +12,7 @@ mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
@@ -125,6 +126,9 @@ impl Query {
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if runtime_control::route(&self.method, &self.target) {
+            return Ok(runtime_control::authorize(self));
         }
         if matches!(
             self.role,
