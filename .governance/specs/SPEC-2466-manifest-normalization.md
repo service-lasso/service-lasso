@@ -194,3 +194,30 @@ actual host Node reference, including drive-relative/absolute, slash/backslash
 rooted paths, exact versus similar parent segments, enums and boolean types,
 duplicate/trimmed/case-distinct IDs and real catalog manifests. Retain earlier
 primitive proofs and keep whole-manifest admission false.
+
+N2-F exact 04527b9817ca7cbbb127ee4691f5c81607edaeb9 passed 236 Linux paired
+comparisons (83 accepted, 153 refused), all previous proofs, strict Clippy and
+distinct bounded review. Actual Windows host semantics remain unqualified.
+
+## N2-G/H · Ingress and endpoint metadata packet
+
+Normalize optional ingress singleton-or-array declarations, optional nonblank
+trimmed unique case-sensitive domain, required proxy type http/fastcgi, optional
+nonblank endpoint/root and required root for fastcgi. Ignore unknown fields.
+Do not parse URLs/domains, connect, resolve endpoint selectors or serve proxies.
+
+Separately normalize optional endpoint arrays with unique ASCII selector IDs,
+required exact kind network/url/mount/device, canonical optional enums and
+booleans. Optional label/bind wrong types are omitted and strings trimmed.
+Nonblank optional target/url remain strings; URL endpoints require one and
+network endpoints require port object. Reject any env/globalenv/export/exports
+field even null. Port default 0..65535, optional strategy/policy enum and ordered
+nonempty range 1..65535 follow the canonical parser's bounded integer semantics.
+No port binding, network lookup, generated export, route or capability is granted.
+
+Use independent actual unchanged TypeScript differential processes for both
+domains with malformed shapes, trimmed collisions, case distinction, exact enums,
+optional omission, cross-field requirements, range bounds/order, null/wrong
+types and raw decimal/exponent numeric controls plus all real catalog manifests.
+Retain all prior primitive proofs and generic non-echoing refusal. Review this
+related packet together while preserving signed immediate pushes per commit.
