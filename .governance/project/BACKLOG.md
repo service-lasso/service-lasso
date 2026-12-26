@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2519 under #2379 covers snapshot decoding in SPEC-2519 S1-S2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
