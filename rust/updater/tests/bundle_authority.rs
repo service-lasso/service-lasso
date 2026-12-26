@@ -212,6 +212,14 @@ fn independent_bundle_sequence_never_adopts_or_resets_api_image_fence() {
     assert_eq!(reopened.highest_sequence().unwrap(), 2);
     assert!(reopened.observe(&f.sign(&f.offer)).is_err());
     drop(reopened);
+    let mut paused = enrollment();
+    paused.policy.paused = true;
+    let paused_store = bundle::Store::open_pre_enrolled(&root, f.trust.clone(), paused).unwrap();
+    let retained = paused_store.inspect(&offer).unwrap();
+    assert!(!paused_store.permits_activation(&retained, true).unwrap());
+    assert_eq!(paused_store.highest_sequence().unwrap(), 2);
+    assert_eq!(std::fs::read(&snapshot).unwrap(), after);
+    drop(paused_store);
     let api = Updater::open(&root, f.trust.clone()).unwrap();
     assert!(api.inspect(&api_offer).is_ok());
     assert!(api.inspect(&f.sign(&api_release(99))).is_err());

@@ -56,7 +56,9 @@ impl Store {
         let authority = crate::digest(&serde_json::to_vec(&(
             &trust.keys,
             &trust.channel,
-            &enrollment,
+            enrollment.schema_version,
+            &enrollment.product,
+            enrollment.bundle_enabled,
         ))?);
         let journal: Journal = match workspace.read(KEY)? {
             Some(value) => serde_json::from_value(value)?,
