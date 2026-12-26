@@ -100,8 +100,15 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
    (installed/('lasso-api'+suffix)).write_bytes(replacement)
    result=subprocess.run([str(executable),'serve','--services-root',str(services),'--workspace-root',str(home/'must-not-exist')],env=active,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode!=0 and not(home/'must-not-exist').exists();negatives+=1
   (installed/('lasso-api'+suffix)).write_bytes(original)
+  # Coherent public resealing cannot replace the digest embedded in the image.
+  manifest_path=installed/'core-components.json';manifest_raw=manifest_path.read_bytes();manifest=decode(manifest_raw)
+  changed=b'changed'+original[7:];(installed/('lasso-api'+suffix)).write_bytes(changed);manifest['components']['lasso-api']=digest(changed)
+  resealed=(json.dumps(manifest,separators=(',',':'),sort_keys=True)+'\n').encode();manifest_path.write_bytes(resealed)
+  result=subprocess.run([str(executable),'serve','--services-root',str(services),'--workspace-root',str(home/'cannot-self-admit')],env={**active,'SERVICE_LASSO_COMPONENT_MANIFEST_SHA256':digest(resealed)},cwd=home,capture_output=True,text=True,timeout=10)
+  assert result.returncode!=0 and not(home/'cannot-self-admit').exists();negatives+=1
+  (installed/('lasso-api'+suffix)).write_bytes(original);manifest_path.write_bytes(manifest_raw)
   bad=dict(active,SERVICE_LASSO_COMPONENT_MANIFEST_SHA256='0'*64)
   result=subprocess.run([str(executable),'--version'],env=bad,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode==0 and result.stdout.strip()==version
-  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':'stdin-eof-owned-exit','tamperedComponentRefusals':negatives,'rustCli':bool(cli),'remaining':['instance-discovery','stop-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
+  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':'stdin-eof-owned-exit','tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['instance-discovery','stop-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);p.add_argument('--cli',type=Path);a=p.parse_args();print(json.dumps(qualify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256,a.fixture,a.cli)))

@@ -10,6 +10,11 @@ on:
       - rust/state/**
       - rust/catalog/**
       - rust/updater/**
+      - rust/audit/**
+      - rust/broker/**
+      - rust/engine/**
+      - rust/operator-logs/**
+      - rust/workflows/**
       - .github/workflows/rust-launcher.yml
   push:
     branches: [develop]

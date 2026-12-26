@@ -1149,10 +1149,7 @@ async fn main() -> Result<()> {
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
     gateway_startup::signals(shutdown.clone())?;
-    thread::spawn(move || {
-        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
-        let _ = shutdown.send(());
-    });
+    gateway_startup::stdin_eof(shutdown);
     let binding = format!(
         "{:x}",
         Sha256::digest(

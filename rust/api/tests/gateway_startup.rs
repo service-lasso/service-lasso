@@ -122,6 +122,15 @@ fn startup_opt_out_is_launch_local_and_eof_closes_actual_owner() {
     for (skip, expected) in [(false, 1), (true, 0)] {
         let (mut owner, host) = launch(skip);
         assert_eq!(running(&host), expected);
+        owner
+            .child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"interactive input\n")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(running(&host), expected);
         drop(owner.child.stdin.take());
         assert!(owner.wait());
         assert!(TcpStream::connect(&host).is_err());

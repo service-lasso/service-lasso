@@ -108,6 +108,23 @@ impl Startup {
         bail!("port range exhausted")
     }
 }
+/// Interactive bytes carry no authority. Only EOF/read failure requests stop.
+pub fn stdin_eof(stop: mpsc::Sender<()>) {
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut input = std::io::stdin().lock();
+        let mut buffer = [0; 4096];
+        loop {
+            match input.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(_) => (),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => (),
+                Err(_) => break,
+            }
+        }
+        let _ = stop.send(());
+    });
+}
 /// Signals request the same owned teardown as stdin EOF. They never kill by PID.
 pub fn signals(stop: mpsc::Sender<()>) -> Result<()> {
     #[cfg(unix)]
