@@ -202,6 +202,24 @@ mod tests {
         assert!(!path.join(".service-lasso").join(RECOVERY).exists());
         assert!(crate::Workspace::open(&path).is_ok());
     }
+    #[cfg(unix)]
+    #[test]
+    fn handed_off_wrapper_drop_does_not_touch_active_owner_namespace() {
+        let (_root, path) = fixture();
+        let nonce = "a".repeat(32);
+        let parent = CommandCustody::create(&path, &nonce).unwrap();
+        let owner = CommandCustody::receive(&path, &nonce, std::process::id()).unwrap();
+        let directory = path.join(".service-lasso");
+        let before = std::fs::metadata(&directory).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(parent);
+        owner.verify().unwrap();
+        assert_eq!(
+            std::fs::metadata(&directory).unwrap().modified().unwrap(),
+            before,
+            "previous wrapper must not create a recovery sentinel after handoff"
+        );
+    }
     #[test]
     fn foreign_and_recovering_locks_are_preserved() {
         let (_root, path) = fixture();

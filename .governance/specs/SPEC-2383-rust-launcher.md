@@ -229,3 +229,10 @@ Unconfirmed native launch diagnostics may name only a closed internal phase on
 stderr. Never print underlying error text, credentials, service data or paths;
 JSON lifecycle output and refusal semantics remain unchanged. Diagnose exact
 archive restart repetitions before qualifying a cleanup-race correction.
+
+A handed-off wrapper no longer owns the command record and must not create the
+legacy recovery sentinel during Drop. Verify ownership before any sentinel write,
+then retain the existing serialized recheck before exact-name removal. An owned
+retirement still uses the sentinel; a foreign/replaced/handed-off record remains
+untouched. Prove the previous wrapper's Drop leaves the active owner namespace
+unchanged and preserves the successor record under late cleanup.
