@@ -205,3 +205,11 @@ Windows native EOF failures must retain fatal teardown/EOF requirements. Report
 only closed static failure phases for tree teardown, marker cleanup and captured
 pipe EOF; never expose service output, paths or arbitrary remote error text.
 Phase diagnostics are not a successful native qualification or an EOF repair.
+
+Windows gateway-directed console break must reach the gateway handler while its
+private API worker and process custodian remain under their original pipe/owner
+shutdown protocol. Spawn those private children in separate console process groups;
+retain job containment, positive capture EOF and nonzero-exit refusal. Qualifier
+failures identify the attempted EOF, signal or command visit. Actual native console
+break and full archive proof remain required; cross-compilation is insufficient.
+EOF must continue to revoke private child custody when the parent disappears.
