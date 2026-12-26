@@ -2110,6 +2110,8 @@ Full direct+actualforest tests cover constructor import in root/return/for/arrow
 
 Active SPEC-1921-OPERATOR-E2E-FIXTURE / E2E-FIXTURE-1..4 owns scripts/operator-e2e-fixture*.mjs and tests/operator-e2e-fixture.test.js. Exact selected Core source build or separately labeled hash-bound unqualified artifact, private actual token, loopback direct-server smoke and awaited teardown. Reuses shipped lifecycle peer initialization pattern. CLI/TUI ordinary E2E remain separate from #1681/native/package/release qualification; no API fabrication.
 
+Core #2422 maps SPEC-2422 H1-H3 to bounded recurring workflow history and preserved claims.
+
 
 ## Core #1923 ordinary source API lifecycle E2E
 
