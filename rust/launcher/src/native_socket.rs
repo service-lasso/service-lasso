@@ -267,7 +267,8 @@ impl Verified {
         self.locator(true)?;
         Ok(value)
     }
-    pub fn shutdown(&mut self) -> Result<()> {
+    /// Accept one bound request; caller must confirm stopped checkpoint/listener.
+    pub fn request_shutdown(&mut self) -> Result<()> {
         self.locator(true)?;
         let body = json!({"confirm":true,"instanceId":self.record.instance_id,"workspaceId":self.record.workspace_id,"servicesId":self.record.services_id});
         let (status, value, _) = exchange(
@@ -399,6 +400,69 @@ mod tests {
     fn response(reader: &mut BufReader<TcpStream>, value: &Value) {
         let body = value.to_string();
         write!(reader.get_mut(),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",body.len()).unwrap();
+    }
+    #[test]
+    fn bound_stop_waits_for_real_lease_and_rejects_foreign_or_empty_state() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let mut runtime = lasso_native::runtime::Runtime::open(
+            &workspace,
+            &services,
+            &std::env::current_exe().unwrap(),
+        )
+        .unwrap();
+        let record = runtime
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        runtime.shutdown().unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        drop(runtime);
+        assert!(bound_stopped(&workspace, &services, &record).unwrap());
+        let contender =
+            lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        drop(contender);
+        assert!(bound_stopped(&workspace, &services, &record).unwrap());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(bound_stopped(&workspace, &services, &foreign).is_err());
+        std::fs::rename(&workspace, root.path().join("original")).unwrap();
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        assert!(bound_stopped(&workspace, &services, &record).is_err());
+    }
+    #[test]
+    fn captured_ack_locator_survives_its_exact_retirement_without_a_second_read() {
+        let (_root, lease, workspace, services, record, listener) = fixture();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+        let selected = Verified {
+            reader: BufReader::new(stream),
+            record: record.clone(),
+            workspace: workspace.clone(),
+            services: services.clone(),
+            token: TOKEN.into(),
+            host: record.api.clone(),
+        };
+        let observed = lasso_state::read_native_instance(&workspace).unwrap();
+        lease.retire_native_instance(&record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert!(selected.shutdown_observation(observed).is_ok());
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        drop(lease);
+        assert!(bound_stopped(&workspace, &services, &record).is_err());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(selected.shutdown_observation(Some(foreign)).is_err());
     }
     #[test]
     fn valid_possession_and_credential_use_share_one_socket() {

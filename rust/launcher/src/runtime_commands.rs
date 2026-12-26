@@ -246,7 +246,7 @@ fn stop(options: &Options) -> Result<Value> {
                     );
                 }
             }
-            channel.shutdown()?;
+            channel.request_shutdown()?;
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
