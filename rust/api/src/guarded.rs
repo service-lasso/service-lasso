@@ -1,5 +1,6 @@
 //! The supervisor alone issues confirmations and consumes protected inputs.
 use super::*;
+use anyhow::Context;
 use lasso_api::Role;
 
 fn public_id(raw: &str) -> String {
@@ -39,16 +40,19 @@ fn public_operation(r: &Record) -> V {
         .unwrap()
         .strip_prefix("mcp-operation-")
         .unwrap();
-    let status = if v["status"] == "succeeded" {
-        "succeeded"
-    } else {
-        "failed"
+    let (status, summary) = match v["status"].as_str() {
+        Some("queued") => ("queued", "Awaiting dispatch."),
+        Some("cancelled") => ("cancelled", "Cancelled before dispatch."),
+        Some("succeeded") => ("succeeded", "Operation completed."),
+        Some("unknown_after_crash") => ("failed", "Outcome unknown after supervisor exit."),
+        _ => ("failed", "Operation failed."),
     };
+    let queued = status == "queued";
     json!({"operationId":format!("mcp-operation-{}",public_id(id)),"action":v["actionId"],"status":status,
-        "phase":v["phase"],"progress":100,"summary":if v["status"]=="unknown_after_crash"{"Outcome unknown after supervisor exit."}else if status=="succeeded"{"Operation completed."}else{"Operation failed."},
-        "createdAt":v["createdAt"],"startedAt":v["createdAt"],"updatedAt":v["updatedAt"],"completedAt":v["updatedAt"],"expiresAt":v["expiresAt"],
+        "phase":v["phase"],"progress":if queued{0}else{100},"summary":summary,
+        "createdAt":v["createdAt"],"startedAt":(!matches!(status,"queued"|"cancelled")).then_some(&v["createdAt"]),"updatedAt":v["updatedAt"],"completedAt":(!queued).then_some(&v["updatedAt"]),"expiresAt":v["expiresAt"],
         "targetIds":r.confirmed_targets,"correlationId":format!("mcp-operation-correlation-{}",public_id(v["correlationId"].as_str().unwrap())),
-        "cancellationSupported":false,"outcome":status,"ownership":"own"})
+        "cancellationSupported":queued,"outcome":(!queued).then_some(status),"ownership":"own"})
 }
 impl Operations {
     fn inspect_guarded(&self, q: &Query, tool: &str, args: &V) -> V {
@@ -135,7 +139,30 @@ impl Operations {
                 | "service_lasso_list_operations"
                 | "service_lasso_cancel_operation"
         ) {
-            self.inspect_guarded(q, tool, &args)
+            let mut response = self.inspect_guarded(q, tool, &args);
+            if tool == "service_lasso_cancel_operation"
+                && q.role == Role::Updates
+                && response["structuredContent"]["operation"]["status"] == "queued"
+            {
+                let reservation = self.reserved.as_ref().context("missing reservation")?;
+                let record = &mut self
+                    .records
+                    .get_mut(&reservation.key)
+                    .context("missing queued record")?;
+                ensure!(
+                    record.binding == q.binding
+                        && public_operation(record)["operationId"] == args["operationId"],
+                    "invalid queue binding"
+                );
+                finish(&mut record.operation, "cancelled");
+                self.save(rt)?;
+                self.reserved = None;
+                let mut data = self.inspect_guarded(q, tool, &args)["structuredContent"].take();
+                data["safety"]["mutating"] = json!(true);
+                data["cancellation"] = json!({"result":"requested","terminal":true});
+                response = success(data);
+            }
+            response
         } else {
             self.protected_action(rt, q, tool, &args)?
         };
@@ -146,9 +173,17 @@ impl Operations {
     }
     fn protected_action(&mut self, rt: &mut Runtime, q: &Query, tool: &str, args: &V) -> Result<V> {
         let action = match (q.role, tool) {
+            (Role::Updates, "service_lasso_check_updates") => "update_check",
+            (Role::Updates, "service_lasso_download_update") => "update_download",
+            (Role::Updates, "service_lasso_install_update") => "update_install",
+            (Role::RuntimeAdmin, "service_lasso_start_all") => "runtime_start_all",
+            (Role::RuntimeAdmin, "service_lasso_stop_all") => "runtime_stop_all",
+            (Role::Lifecycle, "service_lasso_reload_runtime") => "runtime_reload",
+            (Role::Configuration, "service_lasso_set_autostart") => "runtime_set_autostart",
             (Role::Lifecycle, "service_lasso_start_service") => "service_start",
             (Role::Lifecycle, "service_lasso_stop_service") => "service_stop",
             (Role::Lifecycle, "service_lasso_restart_service") => "service_restart",
+            (Role::Configuration, "service_lasso_run_setup_step") => "setup_step_run",
             (Role::Configuration, "service_lasso_install_service") => "service_install",
             (Role::Configuration, "service_lasso_configure_service") => "service_configure",
             _ => return Ok(reject_tool("unsupported_tool")),
@@ -156,22 +191,57 @@ impl Operations {
         let Some(o) = args.as_object() else {
             return Ok(reject_tool("invalid_request"));
         };
-        let Some(id) = args["serviceId"]
-            .as_str()
-            .filter(|id| rt.inventory.services.contains_key(*id))
-        else {
-            return Ok(reject_tool("unknown_service"));
+        let step = if action == "setup_step_run" {
+            let Some(name) = args["stepId"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 128)
+            else {
+                return Ok(reject_tool("invalid_request"));
+            };
+            Some(name)
+        } else {
+            None
+        };
+        let checking = action == "update_check";
+        if checking && (o.contains_key("confirmationId") || o.contains_key("confirmationPhrase")) {
+            return Ok(reject_tool("invalid_request"));
+        }
+        let runtime = action.starts_with("runtime_");
+        let startup = action == "runtime_set_autostart";
+        let id = if runtime {
+            if o.contains_key("serviceId") {
+                return Ok(reject_tool("invalid_request"));
+            }
+            if startup {
+                match args["autostart"].as_bool() {
+                    Some(true) => "startup-on",
+                    Some(false) => "startup-off",
+                    None => return Ok(reject_tool("invalid_request")),
+                }
+            } else {
+                "runtime"
+            }
+        } else {
+            let Some(id) = args["serviceId"]
+                .as_str()
+                .filter(|id| rt.inventory.services.contains_key(*id))
+            else {
+                return Ok(reject_tool("unknown_service"));
+            };
+            id
         };
         if o.keys().any(|k| {
-            !matches!(
-                k.as_str(),
-                "execute"
-                    | "confirmationId"
-                    | "confirmationPhrase"
-                    | "confirmationTtlSeconds"
-                    | "idempotencyKey"
-                    | "serviceId"
-            )
+            !(step.is_some() && k == "stepId")
+                && !(startup && k == "autostart")
+                && !matches!(
+                    k.as_str(),
+                    "execute"
+                        | "confirmationId"
+                        | "confirmationPhrase"
+                        | "confirmationTtlSeconds"
+                        | "idempotencyKey"
+                        | "serviceId"
+                )
         }) || o.get("execute").is_some_and(|v| !v.is_boolean())
             || o.get("idempotencyKey")
                 .is_some_and(|v| !v.as_str().is_some_and(key_allowed))
@@ -189,7 +259,9 @@ impl Operations {
         let mut data = json!({"contractVersion":"service-lasso-mcp-guarded-action.v1","generatedAt":stamp(0),"action":action,"correlationId":q.request_id,
             "status":"preflight","ok":true,"idempotency":{"keyId":null,"replayed":false},"summary":"Review and confirm the requested action.","result":null,
             "safety":{"mutating":false,"redacted":true,"omittedSensitiveFields":["secret values and credentials","configuration bodies and environment values","filesystem paths and raw command output","tokens, cookies, private keys, and protocol bodies"]}});
-        let profile = if q.role == Role::Lifecycle {
+        let profile = if q.role == Role::RuntimeAdmin {
+            "administrator"
+        } else if q.role == Role::Lifecycle {
             "operator"
         } else {
             "maintainer"
@@ -215,6 +287,15 @@ impl Operations {
             plan.deadline = Instant::now() + Duration::from_secs(ttl);
             plan.preview["expiresAt"] = json!(expires);
             plan.preview["confirmation"]["id"] = json!(confirmation);
+            if let Some(name) = step {
+                let Ok(binding) = rt.setup_binding(id, name) else {
+                    self.plans.remove(&plan_id);
+                    return Ok(reject_tool("preflight_failed"));
+                };
+                plan.setup = Some((name.to_owned(), binding));
+                plan.preview["confirmation"]["phraseKey"] =
+                    json!(digest(&json!([name, v["confirmation"]["phraseKey"]])));
+            }
             targets = v["targets"].clone();
             if targets.as_array().unwrap().len() > 100 {
                 self.plans.remove(&plan_id);
@@ -222,6 +303,35 @@ impl Operations {
             }
             data["confirmation"] = json!({"required":true,"id":confirmation,"status":"pending","expiresAt":expires,"confirmationPhrase":v["confirmation"]["phraseKey"]});
         } else {
+            let mut inputs = args.clone();
+            if checking {
+                let Some(key) = args["idempotencyKey"].as_str() else {
+                    return Ok(reject_tool("invalid_request"));
+                };
+                // No user confirmation for metadata checks. Create a request-local
+                // reservation for the common operation ledger, including retries.
+                let handle = digest(&json!([q.binding, id, action, key]))[..32].to_string();
+                let confirmation = format!("mcp-confirmation-{}", public_id(&handle));
+                let receipt = digest(&json!(["operator", q.binding, digest(&json!(key))]));
+                if !self.records.contains_key(&receipt) {
+                    local.body = json!({"actionId":action,"expectedRevision":q.digest,"definitionRevision":q.digest});
+                    let (status, body) = self.handle(rt, &local, id, "preview")?;
+                    if status != 200 {
+                        return Ok(reject_tool("preflight_failed"));
+                    }
+                    let mut entry = self
+                        .plans
+                        .remove(body["data"]["planId"].as_str().unwrap())
+                        .unwrap();
+                    entry.preview["planId"] = json!(handle);
+                    entry.preview["confirmation"]["id"] = json!(confirmation);
+                    entry.preview["confirmation"]["phraseKey"] = json!("metadata-check");
+                    self.plans.insert(handle, entry);
+                }
+                inputs["confirmationId"] = json!(confirmation);
+                inputs["confirmationPhrase"] = json!("metadata-check");
+            }
+            let args = &inputs;
             let (Some(confirmation), Some(phrase), Some(key)) = (
                 args["confirmationId"].as_str(),
                 args["confirmationPhrase"].as_str(),
@@ -251,6 +361,9 @@ impl Operations {
             }
             let replayed = replay.is_some();
             local.body = json!({"idempotencyKey":scoped,"confirmationId":confirmation,"confirmationResponse":phrase,"expectedRevision":q.digest,"planId":plan_id});
+            if let Some(name) = step {
+                local.body["confirmationResponse"] = json!(digest(&json!([name, phrase])));
+            }
             let (status, body) = self.handle(rt, &local, id, "execute")?;
             if status != 200 {
                 return Ok(reject_tool(
@@ -258,6 +371,22 @@ impl Operations {
                 ));
             }
             let record = &self.records[&receipt];
+            if cancellable(&record.operation) {
+                if !replayed {
+                    let mut query = q.clone();
+                    query.revision = rt.revision();
+                    self.reserved = Some(Reservation {
+                        key: receipt,
+                        query,
+                        dispatch_at: Instant::now() + Duration::from_millis(750),
+                    });
+                }
+                data["safety"]["mutating"] = json!(!replayed);
+                return Ok(success(
+                    json!({"contractVersion":"service-lasso-mcp-operation-accepted.v1",
+                    "generatedAt":stamp(0),"accepted":true,"operation":public_operation(record),"safety":data["safety"]}),
+                ));
+            }
             let ok = record.operation["status"] == "succeeded";
             targets = json!(record.confirmed_targets);
             data["ok"] = json!(ok);
@@ -278,13 +407,25 @@ impl Operations {
             data["confirmation"] =
                 json!({"required":true,"id":confirmation,"status":"consumed","expiresAt":null});
             data["idempotency"] = json!({"keyId":receipt,"replayed":replayed});
-            if ok {
+            if ok && (step.is_some() || runtime || release_action(action).is_some()) {
+                if !startup && record.flags.is_empty() && !replayed {
+                    data["status"] = json!("skipped");
+                    data["safety"]["mutating"] = json!(false);
+                }
+                data["result"] =
+                    json!({"targets":targets,"effects":[action],"resultingState":record.flags});
+            } else if ok {
                 let Some(state) = rt.recorded_flags(&receipt, id, verb(action).unwrap()) else {
                     return Ok(reject_tool("result_unavailable"));
                 };
                 data["result"] =
                     json!({"targets":targets,"effects":[action],"resultingState":[state]});
             }
+        }
+        if checking {
+            self.plans.remove(&plan_id);
+            data["confirmation"] =
+                json!({"required":false,"id":null,"status":"not_required","expiresAt":null});
         }
         data["preflight"] = json!({"planId":format!("mcp-plan-{plan_id}"),"targets":targets,"effects":[action],"executable":true,"skippedReason":null,"requiredProfile":profile});
         Ok(success(data))

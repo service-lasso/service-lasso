@@ -165,11 +165,20 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
 }
 
 pub(crate) fn read(dir: &Dir, name: &str) -> Result<Option<Vec<u8>>> {
+    read_checked(dir, name, false)
+}
+pub(crate) fn read_private(dir: &Dir, name: &str) -> Result<Option<Vec<u8>>> {
+    read_checked(dir, name, true)
+}
+fn read_checked(dir: &Dir, name: &str, private: bool) -> Result<Option<Vec<u8>>> {
     let mut file = match open(dir, name, false) {
         Ok(f) => f,
         Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
+    if private {
+        private_owner(&file.try_clone()?.into_std())?;
+    }
     if file.metadata()?.len() > MAX_BYTES as u64 {
         return Err(Error::Oversized);
     }
@@ -277,4 +286,24 @@ fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
             .follow(FollowSymlinks::No);
         Ok(dir.open_with(name, &options)?)
     }
+}
+
+fn private_owner(file: &std::fs::File) -> Result<()> {
+    owner(file)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if file.metadata()?.mode() & 0o077 != 0 {
+            return Err(Error::Owner);
+        }
+    }
+    #[cfg(windows)]
+    crate::windows::validate_private(file)?;
+    Ok(())
+}
+
+pub(crate) fn hash_identity(hash: &mut sha2::Sha256, meta: &Metadata) {
+    use sha2::Digest;
+    hash.update(meta.dev().to_le_bytes());
+    hash.update(meta.ino().to_le_bytes());
 }

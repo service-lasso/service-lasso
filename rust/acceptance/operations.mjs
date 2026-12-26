@@ -14,5 +14,5 @@ run('cargo','test','--locked','--manifest-path','rust/core/Cargo.toml','--test',
 run('cargo','test','--locked','--manifest-path','rust/api/Cargo.toml','--test','gateway');
 run(process.execPath,'rust/api/tests/client.mjs',bin);
 const focused=process.argv.includes('--audit-only');
-console.log(JSON.stringify({ok:focused,passed:['sealed-history','corruption-refusal','reopen','capacity','sdk-redaction','replay'],remaining:['pending-cancellation','operation-archival']}));
+console.log(JSON.stringify({suite:'operations',focused,ok:focused,passed:['sealed-history','corruption-refusal','reopen','capacity','sdk-redaction','replay'],remaining:['pending-cancellation','operation-archival']}));
 if(!focused)process.exitCode=1;
