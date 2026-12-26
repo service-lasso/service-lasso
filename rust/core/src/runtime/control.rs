@@ -333,6 +333,28 @@ mod tests {
         (root, workspace, services, custodian)
     }
     #[test]
+    fn supervised_publication_preserves_explicit_artifact_binding() {
+        for tag in [None, Some("a".repeat(64))] {
+            let (_root, workspace, services, custodian) = fixture();
+            let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+            let record = rt
+                .publish_supervised_artifact_instance(
+                    &[1; 32],
+                    &[2; 32],
+                    "http://127.0.0.1:12345",
+                    None,
+                    tag.clone(),
+                )
+                .unwrap();
+            assert_eq!(record.artifact_tag, tag);
+            assert_eq!(
+                lasso_state::read_native_instance(&workspace).unwrap(),
+                Some(record)
+            );
+            rt.shutdown().unwrap();
+        }
+    }
+    #[test]
     fn command_name_requires_explicit_live_custody_before_runtime_open() {
         let (_root, workspace, services, custodian) = fixture();
         let parent = lasso_state::CommandCustody::create(&workspace, &"a".repeat(32)).unwrap();

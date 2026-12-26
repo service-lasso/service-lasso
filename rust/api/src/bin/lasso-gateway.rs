@@ -2641,7 +2641,11 @@ pub async fn serve(
                 session.supervised_id(&record)?;
                 record
             } else {
-                rt.publish_artifact_instance(session.id(), &format!("http://{origin}"), artifact_tag.clone())?
+                rt.publish_artifact_instance(
+                    session.id(),
+                    &format!("http://{origin}"),
+                    artifact_tag.clone(),
+                )?
             };
             session.bind(instance.clone())?;
             if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
