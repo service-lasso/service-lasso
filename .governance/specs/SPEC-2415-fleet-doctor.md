@@ -116,3 +116,14 @@ validator. Implicit restart doctor events remain tracked under #2440.
 The Linux contract acceptance workflow now builds and exports the same pinned
 actual Rust probe before run.py; previously only the API workflow supplied it.
 No native-only fallback replaces the required typed-reader proof.
+
+The default actual-client lane now pins signed public TUI source
+21a83223dbbe294a5f7acc42b4e734b4903c233e and immutable probe SHA256
+`3e98dc193a66ea74585b171ee677d2b91097703244e1226966a7fa8e968d8422`.
+After the independent reference/history/replay checks, that real Rust Client
+executes start, reload, autostart on/off and stop with an empty PATH. It reads
+same-root receipts, refuses Observer selection and empty reload, and verifies
+observable running/startup scalars separately; reload's scalar postcondition is
+explicitly unverified. Actual unchanged Go previews still pass for all four.
+Both Linux CI workflows obtain the exact public source and build it separately.
+This is typed Client API execution evidence, not a frontend UI adoption claim.

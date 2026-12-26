@@ -61,7 +61,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: service-lasso/service-lasso-tui
-          ref: 25f7e699de516c08dd041f8439554858f649f8ef
+          ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
           path: .fleet-tui-reference
           persist-credentials: false
       - name: Prove native action scheduling, restart and denials

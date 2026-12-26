@@ -202,6 +202,16 @@ try{
   const replay=await request('/api/operator/v2/runtime/execute',started.args);assert.deepEqual(replay,started.submission);
   assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
   witnessed.push('durable replay after owner reopen does not restart');
+  if(process.env.FLEET_RUST_CLIENT_PROBE){
+    const client=process.env.FLEET_RUST_CLIENT_PROBE;
+    assert.equal(createHash('sha256').update(await readFile(client)).digest('hex'),process.env.FLEET_RUST_CLIENT_SHA256);
+    const consumed=spawnSync(client,['fleet-execute'],{env:{PATH:'',...Object.fromEntries(['SystemRoot','WINDIR','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),FLEET_TEST_ORIGIN:origin,FLEET_TEST_ADMIN_TOKEN:admin,FLEET_TEST_OBSERVER_TOKEN:observer},timeout:60000,maxBuffer:16384});
+    assert.equal(consumed.status,0,'actual Rust Client fleet execution');
+    for(const secret of [admin,observer,sentinel,root])assert.ok(!String(consumed.stdout).includes(secret)&&!String(consumed.stderr).includes(secret));
+    assert.deepEqual(JSON.parse(String(consumed.stdout)),{fleetExecute:true,actions:['runtime_start_all','runtime_reload','runtime_set_autostart','runtime_set_autostart','runtime_stop_all'],observerRefused:true,orderedTargets:true,scalarVerified:true,reloadScalarUnverified:true,emptyReloadUnavailable:true,receiptRead:true});
+    assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));assert.equal((await availability()).startup.autostart,false);
+    witnessed.push('actual Rust Client executes all four actions, reads same-root receipts and independently verifies observable scalars; reload scalar remains unverified');
+  }
   assert.equal(await owner.close(),true);owner=null;
   assert.equal(await reference.close(),true);reference=null;
   const manifestPath=join(catalog,'api/service.json');
