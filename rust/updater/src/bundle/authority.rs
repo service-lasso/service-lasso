@@ -16,7 +16,7 @@ fn fresh_root(workspace: &Workspace, root: &Path) -> Result<()> {
     );
     for entry in std::fs::read_dir(root)? {
         let name = entry?.file_name();
-        let name = name.to_string_lossy();
+        let name = name.to_string_lossy().to_ascii_lowercase();
         ensure!(
             !name.starts_with(".bundle-") && name != "native-bundles" && name != "bundles",
             "bundle files without sequence journal"

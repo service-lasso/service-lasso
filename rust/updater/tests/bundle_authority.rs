@@ -304,3 +304,22 @@ fn missing_sequence_never_resets_a_previously_used_bundle_installation() {
         b"foreign installation evidence"
     );
 }
+
+#[test]
+fn mixed_case_reserved_bundle_names_are_prior_custody_evidence() {
+    let f = Fixture::new();
+    let dir = tempfile::tempdir().unwrap();
+    for (index, name) in [".BUNDLE-FOREIGN", "Native-Bundles", "BUNDLES"]
+        .iter()
+        .enumerate()
+    {
+        let root = dir.path().join(format!("store-{index}"));
+        drop(lasso_state::create_private_workspace(&root).unwrap());
+        let foreign = root.join(name);
+        std::fs::create_dir(&foreign).unwrap();
+        assert!(bundle::Store::open_pre_enrolled(&root, f.trust.clone(), enrollment()).is_err());
+        assert!(foreign.is_dir());
+        let workspace = lasso_state::Workspace::open(&root).unwrap();
+        assert_eq!(workspace.generation().unwrap(), 0);
+    }
+}
