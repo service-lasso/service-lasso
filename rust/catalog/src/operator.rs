@@ -71,17 +71,75 @@ impl Installer {
         } else {
             receipt.command
         };
-        let mut magic = [0u8; 4];
-        File::open(&command)?.read_exact(&mut magic)?;
-        if !matches!(
-            (s.host.platform.as_str(), magic),
-            ("linux", [127, 69, 76, 70]) | ("win32", [77, 90, _, _])
-        ) {
-            return Err(invalid("unsupported native client format"));
-        }
-        verify_architecture(&command, &s.host)?;
+        native_client(&command, &s.host)?;
         #[cfg(unix)]
         prepare_command(&command)?;
         Ok(command)
+    }
+}
+
+fn native_client(command: &Path, host: &Host) -> Result<()> {
+    let mut header = [0u8; 64];
+    File::open(command)?.read_exact(&mut header)?;
+    match (host.platform.as_str(), &header[..4]) {
+        ("linux", b"\x7fELF") if header[4] == 2 && matches!(&header[16..18], [2 | 3, 0]) => {
+            verify_architecture(command, host)
+        }
+        ("win32", [b'M', b'Z', _, _]) => verify_architecture(command, host),
+        ("darwin", [0xcf, 0xfa, 0xed, 0xfe]) => {
+            let word = |at: usize| u32::from_le_bytes(header[at..at + 4].try_into().unwrap());
+            let cpu = word(4);
+            let commands = word(16);
+            let bytes = word(20);
+            if !matches!(
+                (host.arch.as_str(), cpu),
+                ("x64", 0x01000007) | ("arm64", 0x0100000c)
+            ) || word(12) != 2
+                || commands == 0
+                || commands > bytes / 8
+                || 32 + u64::from(bytes) > command.metadata()?.len()
+            {
+                return Err(invalid("invalid macOS client image"));
+            }
+            Ok(())
+        }
+        _ => Err(invalid("unsupported native client format")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn macos_clients_require_exact_thin_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("client");
+        for (arch, cpu) in [("arm64", 0x0100000cu32), ("x64", 0x01000007u32)] {
+            let host = Host {
+                platform: "darwin".into(),
+                arch: arch.into(),
+            };
+            let mut image = [0u8; 64];
+            for (at, word) in [(0, 0xfeedfacf), (4, cpu), (12, 2), (16, 1), (20, 32)] {
+                image[at..at + 4].copy_from_slice(&word.to_le_bytes());
+            }
+            fs::write(&path, image).unwrap();
+            native_client(&path, &host).unwrap();
+            for (at, word) in [
+                (0, 0xcafebabeu32),
+                (4, cpu ^ 11),
+                (12, 6),
+                (16, 0),
+                (16, 5),
+                (20, 33),
+            ] {
+                let mut bad = image;
+                bad[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                fs::write(&path, bad).unwrap();
+                assert!(native_client(&path, &host).is_err());
+            }
+            fs::write(&path, &image[..28]).unwrap();
+            assert!(native_client(&path, &host).is_err());
+        }
     }
 }
