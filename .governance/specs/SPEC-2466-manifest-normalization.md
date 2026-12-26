@@ -50,3 +50,13 @@ and negative tests, distinct exact review, relevant hosted gates and normal
 eligible develop delivery. No additional persistence, compatibility files,
 installation output contract, production trust/default, live migration or release
 authority is granted. #2465's owner-held persistence/output decision stays separate.
+
+N1 implementation exposes only a partial Header result with private fields and
+no whole-manifest constructor or Runtime/discovery callsite. The paired process
+driver exercises 146 header vectors plus every actual catalog manifest header,
+using the unchanged full TypeScript validator as reference. A separate bounded
+input refusal retains the native input limit. Canonical COM0/LPT0 metadata syntax
+is tested without changing stricter native filesystem admission; canonical wrong
+optional version/enabled/autostart types remain omitted. Generic fixture errors
+refuse without echoing input values. Linux/Windows workflow wiring builds the
+example before running this same proof; hosted outcomes remain outstanding.
