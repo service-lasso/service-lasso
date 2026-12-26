@@ -141,3 +141,14 @@ It uses a disposable private terminal and the pinned catalog executable. Only
 the stopped SQLite event store crosses the boundary. The original observation
 file remains retired. Rollback requires the previous executable to read the
 appended history from a separate returned copy.
+
+### Stopped action history (#2548)
+
+The generated refusal-only trial also exports the single confirmed start and
+stop to a new previous-reader runtime file. The native helper verifies the
+workspace lease, generation, catalog, stopped accounting and ordered successful
+actions. The previous reader and parser must recover both actions with no live
+PID or generation adoption. This partial file does not claim to reconstruct
+runtime timestamps, logs, data or installation settings. Reusing a destination,
+even with identical bytes, is refused. A failed write stays in the disposable
+trial. Full restoration must still refuse all unmapped native writes.

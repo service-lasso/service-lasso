@@ -11,6 +11,7 @@ mod localcert;
 
 #[cfg(target_os = "linux")]
 mod config_return;
+mod runtime_return;
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -279,6 +280,10 @@ fn run() -> Result<()> {
                 )],
                 |p| phase(pause, &format!("{p:?}")),
             )?;
+        }
+        "export-runtime" => {
+            ensure!(args.len() == 4, "expected generation required");
+            runtime_return::export(&root, &target, args[3].parse()?)?;
         }
         "export-meta" => {
             let previous = root.join("previous-reader");

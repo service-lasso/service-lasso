@@ -23,6 +23,7 @@ COMMON = ['actual reference server creates and stops production lifecycle state;
 SUPPORTED = 'actual old-owner strict reader sees native edits; stale CAS refused; current CAS accepted'
 REFERENCE_METADATA = ('reference HTTP metadata patch and invalid fields compared against native API '
                       'and persisted service state')
+RUNTIME_HISTORY = 'settled start and stop history read by previous lifecycle parser without owner adoption'
 REFUSAL_METADATA = ('native metadata authorization, patch, stale revision, key conflict, replay '
                     'across restart and exported previous-reader copy')
 REFUSAL = ('independent generated-root gateway/API/custodian start/stop with empty PATH; rollback '
@@ -62,7 +63,7 @@ def assess(value, code, directory):
     reserved = False
     counts = {}
     for scenario, trial, extra in (("supported", value, [SUPPORTED]),
-                                   ("refusal-only", value["unmappedTrial"], [REFUSAL, REFUSAL_METADATA, REFERENCE_METADATA])):
+                                   ("refusal-only", value["unmappedTrial"], [REFUSAL, REFUSAL_METADATA, REFERENCE_METADATA, RUNTIME_HISTORY])):
         require(isinstance(trial, dict) and trial["scenario"] == scenario)
         require(trial["schemaVersion"] == VERSION and trial["host"] == sys.platform)
         require(trial["arch"] == arch and trial["binaries"] == expected)

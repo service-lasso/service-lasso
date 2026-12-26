@@ -25,7 +25,7 @@ class Trials(unittest.TestCase):
                          checks=evidence.COMMON + [evidence.SUPPORTED],
                          supportedSchemas=evidence.SCHEMAS, remainingCases=[evidence.LIVE])
         refusal = copy.deepcopy(self.good)
-        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL, evidence.REFUSAL_METADATA, evidence.REFERENCE_METADATA])
+        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL, evidence.REFUSAL_METADATA, evidence.REFERENCE_METADATA, evidence.RUNTIME_HISTORY])
         self.good["unmappedTrial"] = refusal
 
     def test_live_adoption_is_separate(self):

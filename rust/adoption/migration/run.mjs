@@ -158,6 +158,7 @@ async function gateway(reopened=false){
     for(const verb of ['start','stop']){
       const response=await fetch(api+'/api/services/migration-demo/'+verb,{method:'POST',headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN,'content-type':'application/json'},body:'{"confirm":true}',signal:AbortSignal.timeout(10000)});
       assert.equal(response.status,200,await response.text());
+      if(verb==='start')assert.match(run('export-runtime',1,['0']),/workspace lease is already held/);
     }
   }finally{
     child.stdin.end();const timer=setTimeout(()=>child.kill('SIGKILL'),10000);
@@ -264,6 +265,32 @@ try{
     const previous=join(root,'previous-reader');
     await mkdir(join(previous,'.state'),{recursive:true,mode:0o700});
     run('export-meta');
+    const {readStoredState}=await import('../../../dist/runtime/state/readState.js');
+    const {parseLifecycleState}=await import('../../../dist/runtime/state/rehydrate.js');
+    const output=join(previous,'.state/runtime.json');
+    const revision=String(accepted.generation);
+    assert.match(run('export-runtime',1,[String(accepted.generation-1)]),/stale history generation/);
+    await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const declaration=join(root,'catalog/migration-demo/service.json');
+    const manifest=await readFile(declaration);
+    try{
+      await writeFile(declaration,JSON.stringify({...JSON.parse(manifest),name:'Changed service'}));
+      assert.match(run('export-runtime',1,[revision]),/foreign catalog/);
+    }finally{await writeFile(declaration,manifest);}
+    await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    assert.deepEqual(run('export-runtime',0,[revision]),accepted);
+    const bytes=await readFile(output);
+    const stored=await readStoredState(previous);
+    assert.deepEqual(stored.runtime,{schemaVersion:'service-lasso.runtime-state.v1',running:false,
+      pid:null,generationId:null,lastAction:'stop',actionHistory:['start','stop']});
+    const old=parseLifecycleState({serviceRoot:previous,manifest:{id:'migration-demo'}},stored);
+    assert.equal(old.running,false);assert.equal(old.runtime.pid,null);
+    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,['start','stop']);
+    run('export-runtime',1,[revision]);
+    assert.deepEqual(await readFile(output),bytes);
+    assert.deepEqual(await readers(),before);
+    assert.deepEqual(run('inspect'),accepted);
+    report.checks.push('settled start and stop history read by previous lifecycle parser without owner adoption');
     const readback=await readServiceMetaRevision(previous);
     assert.deepEqual(readback.meta,{favorite:false,dependencyGraphPosition:{x:19,y:-31}});
     report.checks.push('native metadata authorization, patch, stale revision, key conflict, replay across restart and exported previous-reader copy');
