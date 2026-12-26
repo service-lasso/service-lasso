@@ -99,6 +99,11 @@ class Receipts(unittest.TestCase):
         self.assertFalse(self.check(row)["ok"])
         self.assertTrue(self.check(dict(row, remaining=[]))["ok"])
 
+        complete = dict(row, remaining=[])
+        for field in [dict(focused=True), dict(remaining=["pending-cancellation"]),
+                      dict(passed=row["passed"][1:]), dict(passed=row["passed"] + row["passed"])]:
+            self.assertFalse(self.check(dict(complete, **field))["ok"])
+
     def test_unconfirmed_termination_has_no_unbounded_wait(self):
         with patch.object(subprocess, "Popen") as start:
             driver = start.return_value
