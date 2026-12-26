@@ -27,7 +27,7 @@ export async function run(bin,referenceCases){
     owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});const origin=await owner.ready;
     const request=async(path,body,status=200,credential=admin)=>{
       const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'content-type':'application/json',...(credential?{'x-service-lasso-admin-token':credential}:{})},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});
-      const raw=await response.text();assert.equal(response.status,status,path);if(!path.startsWith('/api/runtime/auth/'))for(const secret of [root,...secrets])assert.ok(!raw.includes(secret));
+      const raw=await response.text();assert.equal(response.status,status,path);if(path.startsWith('/api/operator/v2/'))assert.equal(response.headers.get('cache-control'),'no-store','operator errors and success must not cache');if(!path.startsWith('/api/runtime/auth/'))for(const secret of [root,...secrets])assert.ok(!raw.includes(secret));
       const value=JSON.parse(raw);if(status===200&&path.startsWith('/api/operator/v2/')){assert.equal(response.headers.get('cache-control'),'no-store');assert.equal(value.contractVersion,'service-lasso-operator.v2');return value.data;}return value;
     };
     const page=async(kind,credential=admin)=>{let cursor,scope,rows=[];do{
@@ -68,12 +68,12 @@ export async function run(bin,referenceCases){
     assert.equal(await owner.close(),true);owner=null;
     owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
     const restarted=await owner.ready;
-    const staleResponse=await fetch(restarted+'/api/operator/v2/network?limit=25&cursor='+encodeURIComponent(stale.nextCursor),{headers:{'x-service-lasso-admin-token':admin},signal:AbortSignal.timeout(15000)});assert.equal(staleResponse.status,409,'cursor cannot cross owner restart');
+    const staleResponse=await fetch(restarted+'/api/operator/v2/network?limit=25&cursor='+encodeURIComponent(stale.nextCursor),{headers:{'x-service-lasso-admin-token':admin},signal:AbortSignal.timeout(15000)});assert.equal(staleResponse.status,409,'cursor cannot cross owner restart');assert.equal(staleResponse.headers.get('cache-control'),'no-store');
     const fresh=await fetch(restarted+'/api/operator/v2/network?limit=25',{headers:{'x-service-lasso-admin-token':admin},signal:AbortSignal.timeout(15000)});assert.equal(fresh.status,200);assert.ok((await fresh.json()).data.rows.every(r=>!r.allocated));
     assert.equal(await owner.close(),true);owner=null;
     await writeFile(join(catalog,'api/service.json'),JSON.stringify({...manifest,urls:[{label:'Unresolved',url:'http://127.0.0.1:${UNRESOLVED}/'}]}));
     owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});const unsupported=await owner.ready;
-    const denied=await fetch(unsupported+'/api/operator/v2/network?limit=25',{headers:{'x-service-lasso-admin-token':admin},signal:AbortSignal.timeout(15000)});assert.equal(denied.status,503,'unresolved source must not become an empty successful collection');const denial=await denied.text();assert.ok(!denial.includes(root)&&!denial.includes('UNRESOLVED'));
+    const denied=await fetch(unsupported+'/api/operator/v2/network?limit=25',{headers:{'x-service-lasso-admin-token':admin},signal:AbortSignal.timeout(15000)});assert.equal(denied.status,503,'unresolved source must not become an empty successful collection');assert.equal(denied.headers.get('cache-control'),'no-store');const denial=await denied.text();assert.ok(!denial.includes(root)&&!denial.includes('UNRESOLVED'));
     assert.equal(await owner.close(),true);owner=null;
     await rm(join(catalog,'api'),{recursive:true});
     owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});const empty=await owner.ready;

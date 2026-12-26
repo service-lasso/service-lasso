@@ -96,3 +96,11 @@ returns two empty successful collections. Fresh snapshots after stop report no
 allocation while the prior frozen traversal preserves its original allocation.
 Evidence: /tmp/sl-2451-http-denials-proof.log. Common early-error no-store wiring
 is coordinated with #2450 and remains an explicit pending check.
+
+The #2450 common outer gateway no-store wrapper, staged only in the disposable
+composition, passes the same complete fixture with explicit no-store assertions
+on generated 200 and early 400/401/409/503 responses. Wrapper evidence is
+/tmp/sl-2451-no-store-proof.log; its focused shared patch remains owned by the
+coordinator, not adopted on this producer-only branch. Source SHA and patch
+receipt: _verification/core2450/operator-no-store.patch. Final integrated shared
+wiring and hosted qualification remain pending.
