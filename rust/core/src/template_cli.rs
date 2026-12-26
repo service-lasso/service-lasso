@@ -178,7 +178,7 @@ mod tests {
         ] {
             assert!(parse(&args).is_err());
         }
-        assert!(Command::parse(&vec!["x".repeat(16385)]).is_err());
+        assert!(Command::parse(&["x".repeat(16385)]).is_err());
     }
     #[test]
     fn checked_text_and_json_have_closed_output_and_display_refuses_controls() {
