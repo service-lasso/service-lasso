@@ -20,9 +20,10 @@ import { fixture } from "./http-fixtures.mjs";
 
 export async function runSetupAcceptance(
   bin,
-  { onInitialized, onRestart } = {},
+  { onCatalog, onInitialized, onRestart } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
+  assert.ok(onCatalog === undefined || typeof onCatalog === "function");
   assert.ok(onInitialized === undefined || typeof onInitialized === "function");
   assert.ok(onRestart === undefined || typeof onRestart === "function");
   const { writePrivateJson } = await import(
@@ -160,6 +161,7 @@ export async function runSetupAcceptance(
         args: ["sleep"],
       }),
     );
+    if (onCatalog) await onCatalog({ catalog: join(parent, "catalog"), root });
     const pristine = await readFile(
       join(root, ".service-lasso/native-state/state.json"),
       "utf8",
@@ -380,7 +382,22 @@ export async function runSetupAcceptance(
     assert.equal(initialized.body.setup.vault.ready, true);
     await security(api, true);
     stage = "initialized-trusted-hook";
-    if (onInitialized) await onInitialized({ api, observer, admin });
+    if (onInitialized) {
+      await onInitialized({
+        api, observer, admin,
+        async stopBroker() {
+          assert.ok(child);
+          child.kill("SIGTERM");
+          await bounded(done, 3000);
+          child = null;
+        },
+        async startBroker() {
+          assert.equal(child, null);
+          await startBroker();
+        },
+      });
+      assert.ok(child);
+    }
     assert.equal(
       (await read(api, "/api/setup/bootstrap", null, "POST", {})).status,
       409,

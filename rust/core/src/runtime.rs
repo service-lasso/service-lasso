@@ -11,6 +11,7 @@ mod releases;
 mod broker_setup;
 pub use broker_setup::BrokerProbe;
 
+mod update_policy;
 use crate::{
     config::Config,
     history::{self, History, Reason},
@@ -93,6 +94,7 @@ pub struct Runtime {
     pub inventory: Inventory,
     workspace: Workspace,
     releases: BTreeMap<String, releases::Release>,
+    release_snapshots: BTreeMap<String, releases::Snapshot>,
     saved: Saved,
     history: History,
     revision: u64,
@@ -261,6 +263,7 @@ impl Runtime {
             editor,
             retention,
             releases: BTreeMap::new(),
+            release_snapshots: releases::load_snapshots(&workspace)?,
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
@@ -401,7 +404,19 @@ impl Runtime {
                 serde_json::to_value(&self.releases)?,
             ));
         }
-        let next = self.workspace.commit(self.revision, changes);
+        if !self.release_snapshots.is_empty() || self.workspace.read(releases::SNAPSHOTS)?.is_some()
+        {
+            changes.push(Change::put(
+                releases::SNAPSHOTS,
+                serde_json::to_value(&self.release_snapshots)?,
+            ));
+        }
+        let observer = self.observer;
+        let next = self
+            .workspace
+            .commit_observed(self.revision, changes, |phase| {
+                observer(&format!("persistence:{phase:?}"));
+            });
         if next.is_err() {
             self.blocked = true
         }

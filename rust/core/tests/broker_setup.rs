@@ -1,4 +1,4 @@
-use lasso_native::runtime::{Request, Runtime, RuntimeAction, inbox, metrics};
+use lasso_native::runtime::{ReleaseAction, Request, Runtime, RuntimeAction, inbox, metrics};
 use lasso_state::{Change, Error};
 use serde_json::json;
 use std::{fs, path::Path};
@@ -38,6 +38,16 @@ fn generated_fresh_state_is_read_only_even_under_direct_core_calls() {
     let mut rt = Runtime::open_broker(&root, &services, &custodian, None).unwrap();
     rt.apply_startup().unwrap();
     let rev = rt.revision();
+    for result in [
+        rt.restore_release(rev, "demo"),
+        rt.apply_release_with_force(rev, "demo", ReleaseAction::Install, true, true),
+        rt.apply_release(rev, "demo", ReleaseAction::Check, true),
+    ] {
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "protected Broker initialization required"
+        );
+    }
     for action in ["configure", "install", "start", "restart", "update"] {
         let r = Request {
             action: action.into(),
