@@ -66,3 +66,26 @@ neither socket, demonstrated by independent successful binds, while its selected
 allocation remains truthful. The projection adds no listening field and does not
 rewrite the state file. Four focused producer/native-source tests pass. HTTP,
 shared cache and actual client collection proofs remain pending.
+
+## Disposable HTTP proof checkpoint
+
+The issue producer head 844035a0 combined with pending #2449 7ab9cac0 and
+two-file disposable dispatch wiring now passes actual HTTP proof: a generated
+30-port native owner, stopped/running TypeScript reference rows, complete frozen
+two-page traversal, no-store, strict invalid queries, anonymous refusal, Observer
+read and cross-role cursor refusal, peer Admin session refusal, revoked session
+refusal, and stale cursor refusal after owner restart. Reads preserve the recorded
+process launch count. The generated process does not establish listener health.
+
+The actual Rust Client.records Explorer probe is pinned to signed public TUI
+de74c86cf9784d27cfc64a269b63fae579daf10f, binary SHA256
+3ce1b6027e222586de6316cb79e38245ce8d716a44013ba51214a4d1215493cf.
+Actual unchanged Go OperatorNetwork and OperatorRoutes each consume both pages
+and validate the same 30 IDs and frozen source. Go internal/api remains identical
+to reference 0c19a154d592e235d432271ffa4e1c1203ffefa6; the overlay receipt
+is under _verification/rust-ga-2379/2451 and HTTP proof log is
+/tmp/sl-2451-http-go-restart-proof.log. This is collection consumption, not UI or
+effect adoption. Pure producers remain outside issue-branch dispatch until #2449
+lands. CI integration, source-denial HTTP cases, final integrated review and normal
+protected delivery remain outstanding. Broader public URL, listening/proxy health
+and general resolver gaps stay in #2157/#2267.

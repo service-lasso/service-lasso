@@ -6,7 +6,8 @@ import {buildServiceNetwork} from '../../dist/runtime/operator/network.js';
 import {buildEffectiveRouteMetadata} from '../../dist/runtime/operator/endpoints.js';
 import {projectAdminNetwork,projectAdminRoutes} from '../../dist/server/operator-v2-admin-projections.js';
 const bin=process.argv[2];assert.ok(isAbsolute(bin));
-assert.equal(process.argv[3],'--projections-only','real HTTP/client integration remains pending #2449; this flag scopes pure source proof');
+assert.ok(process.argv[3]===undefined||process.argv[3]==='--projections-only');
+const pureOnly=process.argv[3]==='--projections-only';
 const manifests=[
  {},{ports:{first:8123,second:8234}},
  {ports:{service:8123},portmapping:{Console:'${SERVICE_PORT}',Debug:' 8234 '}},
@@ -36,4 +37,6 @@ for(const [index,input] of inputs.entries()){
  assert.deepEqual(actual[index],expected,'actual reference case '+index);
  assert.ok(!JSON.stringify(actual[index]).includes('PRIVATE'));
 }
-console.log(JSON.stringify({ok:true,scope:'controlled-source-actual-TypeScript-network-routes',cases:inputs.length,qualified:false,pending:['native-owned allocation','real HTTP actor-bound paging','actual Go and Rust readers','#2449 integration'],limits:['pure functions, no process or listening observation']}));
+if(pureOnly)console.log(JSON.stringify({ok:true,scope:'controlled-source-actual-TypeScript-network-routes',cases:inputs.length,qualified:false,pending:['native-owned allocation','real HTTP actor-bound paging','actual Go and Rust readers','#2449 integration'],limits:['pure functions, no process or listening observation']}));
+
+else await (await import('./operator-network-http.mjs')).run(bin,inputs.length);
