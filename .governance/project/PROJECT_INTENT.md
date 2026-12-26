@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2557 under #2269 covers managed discovery in SPEC-2557 S1-S2.
+
 Development #2555 under #2285 covers Echo listener readiness in SPEC-2555 R1-R2.
 Development #2552 under #2268 covers owned hook phases in SPEC-2552 H1-H2.
 Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
