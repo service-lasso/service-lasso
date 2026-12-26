@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
