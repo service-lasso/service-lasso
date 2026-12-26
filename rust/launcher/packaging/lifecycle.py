@@ -1,6 +1,7 @@
 """Actual archive-bound canonical lifecycle qualification; never production admission."""
 import argparse,http.client,json,os,queue,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from qualify import verify
+from launch_failure import phase
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);a=p.parse_args()
 held=verify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256)
@@ -18,12 +19,13 @@ def launch(mode,extra=(),selected=None):
  while time.monotonic()<until:
   try:data+=lines.get(timeout=.2)
   except queue.Empty:
-   if child.poll()is not None:raise AssertionError((mode,child.returncode,data,child.stderr.read()))
+   if child.poll()is not None:raise AssertionError((mode,'early_exit',phase(child.stderr.buffer)))
    continue
   try:value=json.loads(data);break
   except json.JSONDecodeError:pass
- else:raise AssertionError(('readiness_timeout',mode,data))
- assert value['ok']is True and value['apiReachable']is True,value
+ else:raise AssertionError(('readiness_timeout',mode))
+ if value.get('ok') is not True or value.get('apiReachable') is not True:
+  raise AssertionError((mode,'launch_failed',phase(child.stderr.buffer)))
  return child,value,lines
 
 def request(api,path,body=None):
