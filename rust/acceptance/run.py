@@ -14,9 +14,8 @@ import tempfile
 import suite_receipts
 import client_coverage
 import continuity
-import migration_evidence
 import protected_snapshot
-import store_evidence
+import store_binding
 import history_receipts
 import prior_schedule_reader
 import client_inputs
@@ -257,23 +256,18 @@ def main():
             check("broker-cache", lambda: trial.finish(results))
             if not results["broker-cache"]["ok"]:
                 print("Retained generated Broker trial", trial.root, file=sys.stderr)
-        try:
-            results["migration"] = migration_evidence.execute(BIN, ROOT)
-        except (OSError, subprocess.SubprocessError) as exc:
-            results["migration"] = {"ok": False, "error": type(exc).__name__}
         check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
-        for name in store_evidence.EXPECTED:
-            try:
-                if name=="localcert-store" and not importlib.util.find_spec("cryptography"):
-                    with tempfile.TemporaryDirectory(prefix="lasso-localcert-") as directory:
-                        command(sys.executable, "-m", "venv", directory)
-                        python=Path(directory) / ("Scripts/python.exe" if os.name=="nt" else "bin/python")
-                        command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
-                        results[name]=store_evidence.execute(name,BIN,ROOT,python)
-                else:
-                    results[name]=store_evidence.execute(name,BIN,ROOT)
-            except (OSError, subprocess.SubprocessError) as exc:
-                results[name]={"ok":False,"error":type(exc).__name__}
+        try:
+            if not importlib.util.find_spec("cryptography"):
+                with tempfile.TemporaryDirectory(prefix="lasso-localcert-") as directory:
+                    command(sys.executable, "-m", "venv", directory)
+                    python = Path(directory) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+                    command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
+                    results.update(store_binding.execute(ROOT, BIN, python))
+            else:
+                results.update(store_binding.execute(ROOT, BIN))
+        except (OSError, subprocess.SubprocessError) as exc:
+            results["store-binding"] = {"ok": False, "error": type(exc).__name__}
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))
         for name in ["isolation", "scale"]:
