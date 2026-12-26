@@ -237,11 +237,22 @@ fn changed_native_program_and_unsupported_inputs_refuse_before_launch() {
         json!({"timeoutSeconds":0}),
         json!({"callerCommand":"injected"}),
         json!({"failurePolicy":"ignore"}),
+        json!({"timeoutSeconds":null}),
+        json!({"failurePolicy":null}),
     ] {
         manifest = original.clone();
         for (key, value) in unsupported.as_object().unwrap() {
             manifest["doctor"]["steps"][0][key] = value.clone();
         }
+        fs::write(&path, manifest.to_string()).unwrap();
+        let mut runtime = fixture.open();
+        assert!(runtime.doctor_binding("fixture").is_err());
+        assert_eq!(fixture.count(), 0);
+        runtime.shutdown().unwrap();
+    }
+    for field in ["enabled", "timeoutSeconds", "failurePolicy"] {
+        manifest = original.clone();
+        manifest["doctor"][field] = Value::Null;
         fs::write(&path, manifest.to_string()).unwrap();
         let mut runtime = fixture.open();
         assert!(runtime.doctor_binding("fixture").is_err());

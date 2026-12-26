@@ -504,8 +504,11 @@ pub enum DoctorFailurePolicy {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Declaration {
+    #[serde(default, deserialize_with = "present")]
     enabled: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
     timeout_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
     failure_policy: Option<DoctorFailurePolicy>,
     #[serde(default)]
     steps: Vec<Step>,
@@ -520,8 +523,18 @@ struct Step {
     cwd: Option<String>,
     #[serde(default)]
     env: BTreeMap<String, String>,
+    #[serde(default, deserialize_with = "present")]
     timeout_seconds: Option<u64>,
+    #[serde(default, deserialize_with = "present")]
     failure_policy: Option<DoctorFailurePolicy>,
+}
+// Omitted options use defaults; explicit null is an invalid declaration.
+fn present<'de, D, T>(deserializer: D) -> std::result::Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
 }
 pub(super) struct PreparedStep {
     pub spec: LaunchSpec,
