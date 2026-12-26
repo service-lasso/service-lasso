@@ -34,6 +34,8 @@ Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated
 
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
+Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
+
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.
 
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
