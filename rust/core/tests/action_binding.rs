@@ -20,7 +20,7 @@ fn command_admission_binds_real_native_bytes_inputs_and_current_declaration() {
     let folder = services.join("fixture");
     fs::create_dir_all(&folder).unwrap();
     let pin = format!("{:x}", Sha256::digest(fs::read(fixture()).unwrap()));
-    let mut manifest = json!({"id":"fixture","name":"Fixture","executable":fixture(),"actions":{"capture":{"mode":"command","args":["capture"],"requiresConfirmation":true,"nativeSubcommandsSha256":pin,"payload":{"inline":true}}}});
+    let mut manifest = json!({"id":"fixture","name":"Fixture","executable":fixture(),"actions":{"capture":{"mode":"command","args":["capture"],"permissions":["service.action.run"],"requiresConfirmation":true,"nativeSubcommandsSha256":pin,"payload":{"inline":true}}}});
     let file = folder.join("service.json");
     fs::write(&file, manifest.to_string()).unwrap();
     let custodian = fixture().with_file_name(format!(
@@ -177,5 +177,25 @@ fn command_input_expansion_and_unbound_capabilities_remain_denied() {
             .is_err(),
             "accepted unsupported {key}"
         );
+    }
+}
+
+#[test]
+fn declaration_is_not_a_grant() {
+    use lasso_native::runtime::supported_run_permissions as compatible;
+    assert!(compatible(None));
+    assert!(compatible(Some(&json!([]))));
+    assert!(compatible(Some(&json!(["service.action.run"]))));
+    for invalid in [
+        json!(null),
+        json!(false),
+        json!("service.action.run"),
+        json!(["*"]),
+        json!(["service.action.run "]),
+        json!([null]),
+        json!(["service.action.run", "service.action.run"]),
+        json!(["service.action.run", "service:configure"]),
+    ] {
+        assert!(!compatible(Some(&invalid)));
     }
 }

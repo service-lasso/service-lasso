@@ -1,0 +1,22 @@
+# Native run permission declarations (#2441)
+
+Active under SPEC-2202 R5–R7 and #2381 S2, #2248, #2413, #2348, #2379.
+
+## P1 · Declared capability
+
+Accept an omitted or empty permission list and the single exact
+`service.action.run` capability enforced on the reference HTTP route. Reject
+unknown, duplicated, mixed, wildcard, malformed and ambiguous declarations
+even for an owner. The declaration supplies no actor, role or consent.
+Retain the independent gateway owner checks, source and definition bindings,
+state, confirmation, command digest and nested checks at admission and use.
+Check every workflow container and leaf. Never trust request actor fields.
+
+## P2 · Evidence
+
+Compare trusted decisions against the unchanged reference permission code.
+Run real isolated native service effects and scheduled recurrence, denied
+observer, forged input, mixed declarations, drift, reopen and cancellation.
+Exercise the same classifier in manual and cooperative command preparation,
+v2 form and execution as those consumers integrate. Do not claim arbitrary
+grant, handler, payload or host parity. No production authorization change.
