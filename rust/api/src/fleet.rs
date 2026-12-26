@@ -166,7 +166,10 @@ pub fn runtime_source(rt: &Runtime, q: &Query) -> Result<V> {
             Ok(targets) if targets.len() > 256 => (unavailable("dependency_blocked"), vec![]),
             Ok(targets)
                 if targets.is_empty()
-                    && matches!(action, "runtime_start_all" | "runtime_stop_all") =>
+                    && matches!(
+                        action,
+                        "runtime_start_all" | "runtime_stop_all" | "runtime_reload"
+                    ) =>
             {
                 (unavailable("no_mutation_required"), targets)
             }

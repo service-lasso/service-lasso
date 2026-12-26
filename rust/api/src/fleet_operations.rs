@@ -61,6 +61,8 @@ impl Operations {
                 .get_mut(plan_id)
                 .context("native fleet plan missing")?;
             plan.preview["expectedRevision"] = source["runtimeRevision"].clone();
+            plan.preview["confirmation"]["phraseKey"] =
+                json!(format!("confirm {} {}", action.replace('_', "-"), nonce()?));
             plan.preview["fleet"] =
                 json!({"action":action,"startup":source["startup"]["autostart"]});
             let public = fleet::preview(

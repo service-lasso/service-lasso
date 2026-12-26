@@ -19,7 +19,7 @@ for(const key of ['HOME','USERPROFILE','XDG_CONFIG_HOME','XDG_STATE_HOME'])proce
 process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH=join(root,'instances.json');
 process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=join(root,'ports.json');
 let owner,origin,reference,referenceOrigin,passed=false;
-const witnessed=[];
+const witnessed=[],goPreviews=new Set();
 async function request(path,body,status=200,credential=admin,target=origin){
   const response=await fetch(target+path,{method:body===undefined?'GET':'POST',headers:{...(credential?{'x-service-lasso-admin-token':credential}:{}),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(40000)});
   const text=await response.text();assert.equal(response.status,status,path+' '+text);
@@ -42,10 +42,24 @@ function normalizedAvailability(data){
   for(const binding of result.mutationBindings){assert.ok(binding.expectedRevision===null || binding.expectedRevision===result.runtimeRevision);if(binding.expectedRevision)binding.expectedRevision='issued';}
   delete result.runtimeRevision;delete result.generation;delete result.modelEpoch;return result;
 }
-async function compareAvailability(){assert.deepEqual(normalizedAvailability(await availability()),normalizedAvailability(await ref('/api/operator/v2/runtime/availability?actions=extended')));}
+function phrase(plan){const prefix='confirm '+plan.actionId.replaceAll('_','-')+' ';assert.ok(plan.confirmation.phraseKey.startsWith(prefix));assert.match(plan.confirmation.phraseKey.slice(prefix.length),/^[a-f0-9]{32}$/);}
+async function compareAvailability(){
+  const native=normalizedAvailability(await availability()),reference=normalizedAvailability(await ref('/api/operator/v2/runtime/availability?actions=extended'));
+  const row=native.capabilities.find(c=>c.id==='runtime_reload');
+  if(row.availability.reasonCode==='no_mutation_required'){
+    const legacy=reference.capabilities.find(c=>c.id==='runtime_reload');assert.equal(legacy.availability.available,true);
+    const current=await ref('/api/operator/v2/runtime/availability?actions=extended');
+    const empty=await ref('/api/operator/v2/runtime/preview',{actionId:'runtime_reload',expectedRevision:current.runtimeRevision});assert.deepEqual(empty.targets,[]);phrase(empty);
+    legacy.availability=structuredClone(row.availability);
+    reference.mutationBindings[reference.mutationBindings.findIndex(b=>b.actionId==='runtime_reload')]=structuredClone(native.mutationBindings.find(b=>b.actionId==='runtime_reload'));
+    const note='reference advertises empty reload; native refuses a grant required to have nonempty targets by unchanged Go';if(!witnessed.includes(note))witnessed.push(note);
+  }
+  assert.deepEqual(native,reference);
+}
 async function referenceAction(actionId,extra={}){
   const current=await ref('/api/operator/v2/runtime/availability?actions=extended');
   const plan=await ref('/api/operator/v2/runtime/preview',{actionId,expectedRevision:current.runtimeRevision,...extra});
+  phrase(plan);
   const submitted=await ref('/api/operator/v2/runtime/execute',execution(plan));
   let operation=submitted.operation;const end=Date.now()+20000;
   while(['queued','running'].includes(operation.status)){
@@ -55,9 +69,20 @@ async function referenceAction(actionId,extra={}){
   assert.equal(operation.status,'succeeded');return plan;
 }
 const services=async()=>new Map((await request('/api/services')).services.map(s=>[s.id,s]));
+async function goPreview(actionId,extra){
+  const overlay=process.env.FLEET_GO_PREVIEW_OVERLAY;if(!overlay)return;
+  const source=process.env.FLEET_GO_PREVIEW_SOURCE,reference=process.env.FLEET_GO_REFERENCE_ROOT;
+  assert.ok(isAbsolute(overlay)&&isAbsolute(source)&&isAbsolute(reference));
+  assert.equal(createHash('sha256').update(await readFile(source)).digest('hex'),'e743657668fdf2068eee938a6166ee9240d97de0a91f79e0f2e3dc5e3728d38a');
+  const path=join(root,'go-preview-'+token()+'.json');
+  const proof=spawnSync(process.env.FLEET_GO_BINARY??'go',['test','-overlay',overlay,'./internal/api','-run','^TestReference374NativeFleetPreview$','-count=1'],{cwd:reference,env:{...process.env,...(process.env.FLEET_GO_CACHE?{GOCACHE:process.env.FLEET_GO_CACHE}:{}),SL_TUI374_ORIGIN:origin,SL_TUI374_ADMIN:admin,SL_TUI374_ACTION:actionId,SL_TUI374_AUTOSTART:String(extra.autostart),SL_TUI374_RESULT:path},timeout:90000,maxBuffer:16384});
+  assert.equal(proof.status,0,'actual unchanged Go preview admission');assert.deepEqual(JSON.parse(await readFile(path,'utf8')),{actionId,unchangedGoPreview:true});
+  goPreviews.add(actionId);
+  const note='actual unchanged Go previews admit all four canonical runtime actions';if(goPreviews.size===4&&!witnessed.includes(note))witnessed.push(note);
+}
 async function preview(actionId,extra={}){
   const source=await availability();
-  return request('/api/operator/v2/runtime/preview',{actionId,expectedRevision:source.runtimeRevision,...extra});
+  const plan=await request('/api/operator/v2/runtime/preview',{actionId,expectedRevision:source.runtimeRevision,...extra});phrase(plan);await goPreview(actionId,extra);return plan;
 }
 function execution(plan){return {actionId:plan.actionId,planId:plan.planId,expectedRevision:plan.expectedRevision,idempotencyKey:token(),confirmationId:plan.confirmation.id,confirmationResponse:plan.confirmation.phraseKey};}
 async function execute(plan){
@@ -92,6 +117,9 @@ try{
   const source=await availability();assert.equal(source.capabilities.length,4);assert.equal(source.startup.autostart,false);
   assert.deepEqual(normalizedAvailability(old),normalizedAvailability(await ref('/api/operator/v2/runtime/availability')));
   await compareAvailability();
+  assert.equal(source.mutationBindings.find(b=>b.actionId==='runtime_reload').expectedRevision,null);
+  await request('/api/operator/v2/runtime/preview',{actionId:'runtime_reload',expectedRevision:source.runtimeRevision},422);
+  assert.equal((await availability()).generation,source.generation);
   const initialRecovery=await request('/api/operator/v2/services/api/recovery?limit=25');
   const referenceRecovery=await ref('/api/operator/v2/services/api/recovery?limit=25');
   assert.deepEqual(initialRecovery.doctor,referenceRecovery.doctor);
@@ -135,7 +163,7 @@ try{
   assert.ok(nativeHistory.rows.every(row=>row.kind==='restart'));
   assert.deepEqual(normalizeRows(nativeHistory.rows),normalizeRows(referenceHistory.rows.filter(row=>row.kind==='restart')));
   assert.equal(nativeHistory.truncated,referenceHistory.truncated);
-  witnessed.push('actual restart history matches reference; its two additional doctor events remain absent pending #2416');
+  witnessed.push('actual restart history matches reference; its two additional implicit doctor events remain absent pending #2440');
   const next=await request('/api/operator/v2/services/api/recovery?limit=1&cursor='+encodeURIComponent(recovery.history.nextCursor));
   assert.equal(next.history.sourceRevision,recovery.history.sourceRevision);assert.equal(next.history.rows.length,1);assert.equal(next.history.nextCursor,null);
   await request('/api/operator/v2/services/db/recovery?limit=1&cursor='+encodeURIComponent(recovery.history.nextCursor),undefined,409);
@@ -154,7 +182,7 @@ try{
   }
   const stop=await preview('runtime_stop_all');assert.deepEqual(stop.targets,['api','db']);await execute(stop);
   assert.deepEqual((await referenceAction('runtime_stop_all')).targets,stop.targets);await compareAvailability();
-  witnessed.push('unchanged reference availability, startup and all four ordered runtime previews/effects');
+  witnessed.push('actual reference startup and all four ordered runtime previews/effects; empty reload disagreement retained');
   assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
   const sessionOne=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
   const sessionTwo=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
@@ -210,4 +238,4 @@ try{
   if(reference)assert.equal(await reference.close(),true,'reference owned-child shutdown');
   if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained generated fleet evidence at '+root);
 }
-console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-fleet-http':'native-fleet-http-and-client',witnessed,limits:['generated local native processes','doctor execution unavailable pending #2416','reference and backend qualification remain separate']}));
+console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-fleet-http':'native-fleet-http-and-client',witnessed,limits:['generated local native processes','doctor execution unavailable pending #2416','reference empty reload is refused under unchanged Go target contract','reference and backend qualification remain separate']}));

@@ -92,3 +92,27 @@ after independently validating timestamps; the two additional reference doctor
 rows are asserted as absent, never synthesized. Full recovery-history parity
 therefore remains dependent on #2416. Final integrated CI/review, broader degraded
 history, TUI controller adoption and backend qualification remain open.
+
+## Actual Go preview compatibility correction
+
+The initial proof exercised typed Rust reads and native/reference effects, not
+unchanged Go preview admission. An actual Go client then rejected inherited
+`confirm service-runtime_start_all` phrases. Fleet now stores and publishes the
+canonical `confirm <action with hyphens> <32 lowercase hex>` phrase; execute uses
+that same private plan. An immutable read-only Go overlay invokes the actual
+unchanged client for all four action previews; each passes, alongside real
+native effects/replay and the pinned Rust reader. The Go API source equals
+reference 0c19a154d592e235d432271ffa4e1c1203ffefa6; probe SHA256 is
+`e743657668fdf2068eee938a6166ee9240d97de0a91f79e0f2e3dc5e3728d38a`.
+This is preview admission, not Go or Rust frontend execution adoption.
+
+The unchanged Go contract also requires nonempty start/stop/reload preview
+ targets. Empty reload is therefore unavailable (`no_mutation_required`, null
+binding, preview refusal) without effects or generation writes. The actual
+TypeScript reference advertises an empty reload plan; acceptance preserves and
+reports this disagreement rather than inventing a target or changing the Go
+validator. Implicit restart doctor events remain tracked under #2440.
+
+The Linux contract acceptance workflow now builds and exports the same pinned
+actual Rust probe before run.py; previously only the API workflow supplied it.
+No native-only fallback replaces the required typed-reader proof.
