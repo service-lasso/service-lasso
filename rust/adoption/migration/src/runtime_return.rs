@@ -255,13 +255,13 @@ mod tests {
     #[test]
     fn identical_replacement_is_not_the_synced_member() -> Result<()> {
         let dir = std::env::temp_dir().join(format!("lasso-history-held-{}", std::process::id()));
-        let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            fs::DirBuilder::new().mode(0o700).create(&dir)?;
         }
-        builder.create(&dir)?;
+        #[cfg(not(unix))]
+        fs::create_dir(&dir)?;
         let path = dir.join("history");
         let original = dir.join("original");
         let write = || -> Result<()> {
