@@ -22,3 +22,129 @@ Caddy, Traefik and OpenObserve selector values with the real reference
 builder and exercise a held-port refusal and actual child health.
 Future dynamic allocation, cross-service exports and full provider
 launch readiness retain separate acceptance obligations.
+
+
+## G3: private declaration export compilation
+
+Resume the open #2267 remainder in a separate develop-based issue worktree.
+Own rust/core/src/provider_exports.rs and its bounded qualification example,
+negative tests and actual TypeScript differential controller. Compile only one
+service's explicit globalenv declarations against a caller-supplied finite
+selector frame. Read no ambient environment, paths, credentials or process state.
+Validate keys, strings, selector syntax and aggregate sizes before returning an
+opaque result with neither Debug nor Serialize. Return no execution grant.
+
+Compare valid exports with the unchanged collectServiceGlobalEnv implementation
+for the checked-in declarations and generated precedence/endpoint/path cases.
+Fixture selector frames and synthetic artifact observations are qualification
+inputs only; they do not prove native receipt validation or consumer adoption.
+Refuse unresolved, cyclic, unsupported Broker refs, malformed/oversized inputs
+and case-ambiguous output names. Retain reference disagreements explicitly.
+Keep values private: controller reports only case counts/digests and no raw
+environment or command body. Existing declarations remain unchanged.
+
+## G4: sequenced consumer and provider integration
+
+No Runtime, Config or shared module export edit is implied by G3. Coordinate
+those interfaces with the conductor and #2465's owner-held receipt/persistence
+contract; retain active_selection, verified Installer reuse and saved digest
+checks. Combine only in owned disposable trees until exact distinct review.
+Cross-service merge/precedence, live selected ports and provider readiness need
+verified native sources before launch. Do not infer global injection authority,
+install/setup effects or a new generated-file write grant. #2515 remains separate.
+
+## G5: completion and limits
+
+G3's actual reference proof is a prerequisite, not closure of #2267 or #2252.
+Require actual prepared provider/consumer and server declaration launch, argv/env
+readback, selected endpoint behavior, unsupported denials, drift/stale receipt
+refusal, no provider daemon, no PATH search and owned stop/recovery before full
+adoption. Retain existing Broker, Doctor, accounting and user-edit fences.
+Use exact signed source, independent review, required protected checks and
+postmerge closure. No live workspace, release or default transition authority.
+
+
+G3 development checkpoint: a private, unexported module and qualification-only
+example now compile finite owner-supplied frames without Debug/Serialize or any
+Runtime/Config wiring. Broker-bearing exporters are refused. Original selected
+provider receipt tests remain unchanged and pass alongside three new compiler
+tests; strict all-target Core Clippy passes. The actual reference differential
+passes 17 catalog plus5 generated cases, 77 exports and7 native refusals.
+
+The first full-frame fixture refused nginx because two reference variables not
+used by exports remained unresolved. The rendering-only proof now supplies only
+referenced variables from the actual reference builder and reports both omitted
+unresolved variables explicitly. It does not claim native context construction.
+Reference permits case-ambiguous names, which native portability guards refuse;
+that disagreement is reported, not relabeled parity. All output contains counts
+and digests, not values. Receipts, consumer wiring, managed launch and generated
+writes remain unqualified. CI registration, distinct review and G4's owner-held
+receipt interface are still pending; #2267/#2252 remain open.
+
+## G3 automated proof registration
+
+A dedicated provider-export workflow runs the finite-frame compiler and unchanged
+TypeScript differential on Linux and Windows. Build custody companions and the
+qualification example before tests, with an isolated runner-temporary Cargo
+target. Trigger on compiler, reference variable/endpoint/lifecycle inputs, catalog
+declarations and dependency manifests. Hosted results remain distinct from local
+Linux proof; this lane does not execute providers or close G4/G5.
+
+## G4-A: selected provider binding only
+
+Conductor authorization limits this continuation to the existing selected
+execservice aliases for @node, @python and @java. In a separate issue worktree,
+register the compiler privately and use it inside the existing provider binding
+function. Preserve the alias allowlist and exact declaration selectors, reused
+receipt identity, saved installed digest and configuration/render verification.
+Construct the finite frame solely from the existing verified receipt's absolute
+root/command paths. Validate the whole result and destination collisions before
+inserting any alias; errors must leave the destination unchanged.
+
+Prove the real custody-backed provider/consumer path with empty child PATH,
+consumer explicit override, no provider daemon, stop/reopen and modified receipt
+or payload refusal. Add bounded missing/wrong receipt, unsafe frame and collision
+negative tests. No new receipt persistence, general registry injection, Runtime
+or Config authority, install effect, endpoint source or generated-file rewrite.
+General exports and remaining server/provider adoption remain tracked G4/G5 gaps.
+Land G3 PR2532 first; keep subsequent binding delivery independently reviewed.
+
+G4-A local checkpoint: the unchanged custody-backed cache fixture passes all three
+selected runtimes across start/stop/reopen and payload-tamper refusal, including
+consumer environment override, absolute alias identity and absent child PATH.
+Four provider unit tests pass. The new collision case fails against the prior
+implementation by observing partial insertion, then passes with complete
+validation before insertion. Initial new unit fixture lacked a manifest version;
+that fixture error is retained separately and was corrected before proof.
+Strict all-target Core Clippy passes; hosted execution remains pending.
+Generated verified cache fixtures are not released provider distribution proof.
+
+## G4-B: generated public HTTP and consuming CLI proof
+
+Add an acceptance-only initializer requiring a new absolute workspace beneath an
+explicit fixture marker. Seed only generated payload bytes from the compiled
+process fixture through the existing verified catalog receipt/cache path, and
+initialize a fresh Inbox. Create selected @node/@python/@java provider/consumer
+fixtures with unchanged checked-in alias declarations. Never adopt an existing
+workspace or unverified provider command.
+
+Drive actual guarded service preview/execute/read/replay through the gateway and
+source-built Rust CLI d0837fbeb16937f30cf5c91d7b7fbc34755a592a where supported.
+Require independent child ready observations, no provider daemon, source/actor
+denials, stop/reopen, and changed payload/receipt refusal without another child.
+Pin candidate and CLI bytes before and after the same invocation. Run children
+with empty PATH, retain failure roots and require confirmed owner shutdown before
+removal. Record current-develop HTTP behavior separately from later composed
+transport; generated payloads prove neither released runtime distribution nor
+general exports. No HTTP product wiring or new authority is implied.
+
+G4-B local Linux / Node22.23.2 proof passes for all three selected providers:
+12 consuming CLI successes and three Observer refusals, 12 fixture admissions
+refused, six receipt/payload tamper operations failed without another launch,
+positive and failed receipts survive same-root read/replay/reopen. Fresh ready
+files independently verify alias identity and consumer overrides with no child
+PATH. Candidate and CLI bytes are pinned before/after. The exact CLI source was
+archived from d0837fbe and built in an isolated target. CI checks out that exact
+source for a Linux job; hosted and newer composed-transport outcomes remain open.
+The initializer refuses a missing marker, unsupported provider, dangling workspace
+symlink and existing initialized workspace before adoption.

@@ -2212,6 +2212,7 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2424 maps SPEC-2424 M1-M2 to narrow metadata authority during native client qualification.
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
+- [ ] #2267 / SPEC-2267 G3-G5: private export compiler, selected-alias binding and generated HTTP/CLI proof; general environments and released provider/server adoption remain unqualified.
 
 Core #2406 maps SPEC-2406 sections 1–3 to isolated archive catalog verification.
 

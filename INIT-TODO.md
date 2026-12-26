@@ -1441,3 +1441,5 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 
 - [ ] #2383 / SPEC-2383 L2383-1..6: staged launcher/distribution integration, explicit command matrix and native proof; coordinate gateway prerequisites before full parity claims.
 - [ ] #2454 / SPEC-2383 L2383-3/L2383-5: qualify explicit baseline bootstrap; actual native fresh-policy and legacy transactional effects differ, so preserve the disclosed parity limit.
+
+- [ ] #2267 / SPEC-2267 G3-G5: retain generated selected-provider proof and CI pins; finish general provider/server adoption separately without new persistence or generated writes.

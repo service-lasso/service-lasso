@@ -9,4 +9,5 @@ mod history;
 pub mod manifest;
 pub mod packages;
 mod provider;
+mod provider_exports;
 pub mod runtime;
