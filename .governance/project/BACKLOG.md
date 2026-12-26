@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
+
 Development #2573 under #2287 covers verified stopped history return in SPEC-2573 H1-H2.
 
 Development #2572 under #2268 covers HTTP startup response timing in SPEC-2572 G1-G2.
