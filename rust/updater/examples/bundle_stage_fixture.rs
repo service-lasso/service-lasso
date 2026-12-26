@@ -273,7 +273,17 @@ fn main() -> Result<()> {
                         fs::set_permissions(&path, fs::Permissions::from_mode(0o500))?;
                     }
                 }
+                let retirement_directory = prepared.directory().to_path_buf();
                 let result = store.retire_runtime_observed(&mut prepared, &captured, |phase| {
+                    if args[5] == "prepare-execute-retire-late"
+                        && phase == bundle::RetirePhase::PayloadRemoved
+                    {
+                        fs::write(
+                            retirement_directory.join("late-unknown"),
+                            b"retained late member",
+                        )
+                        .unwrap();
+                    }
                     if args[5] == format!("prepare-execute-retire:{phase:?}") {
                         println!("{}", serde_json::json!({"phase":format!("{phase:?}")}));
                         std::io::stdout().flush().unwrap();
@@ -285,6 +295,7 @@ fn main() -> Result<()> {
                 if collision.is_some()
                     || args[5].ends_with("-unknown")
                     || args[5].ends_with("-tamper")
+                    || args[5].ends_with("-late")
                 {
                     ensure!(result.is_err(), "unsafe retirement accepted");
                     retirement_refused = true;

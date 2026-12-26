@@ -197,6 +197,11 @@ impl Store {
         }
         fence.check_retired()?;
         observed(RetirePhase::PayloadRemoved);
+        fence.check_retired()?;
+        ensure!(
+            prepared.files.inventory()? == vec![".bundle-lifetime.json"],
+            "late retirement member retained"
+        );
         #[cfg(unix)]
         {
             fence.remove_retired_marker()?;

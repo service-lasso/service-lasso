@@ -23,11 +23,11 @@ try:
    assert json.loads((directory/'.bundle-lifetime.json').read_text())['retired'] is True;residual.append(str(directory))
   else:assert retired['residualDirectory'] is None and not directory.exists()
   assert run(p,'inspect-runtime')['runtimeCustody']['rows']=={}
- for kind in ['collision','unknown','tamper']:
+ for kind in ['collision','unknown','tamper','late']:
   p=home(kind);receipt=run(p,'prepare-execute-retire-'+kind);assert receipt['retirementRefused'] and receipt['retirement'] is None
-  directory=Path(receipt['directory']);before=payload(directory);assert len(before)>6
+  directory=Path(receipt['directory']);before=payload(directory);assert len(before)==2 if kind=='late' else len(before)>6
   run(p,'prepare-runtime-intent',False);assert payload(directory)==before
-  assert not json.loads((directory/'.bundle-lifetime.json').read_text())['retired']
+  assert json.loads((directory/'.bundle-lifetime.json').read_text())['retired'] is (kind=='late')
  for phase in ['Intent','Fenced','PayloadRemoved','Committed']:
   p=home(phase);child=subprocess.Popen(args(p,'prepare-execute-retire:'+phase),env=mini,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
   try:
@@ -44,7 +44,7 @@ try:
    before={str(d):payload(d) for d in p.glob('.bundle-runtime-*')};run(p,'prepare-runtime-intent',False)
    assert all(payload(Path(d))==v for d,v in before.items())
  assert hashlib.sha256(archive.read_bytes()).hexdigest()==identity['sha256']
- passed=True;print(json.dumps(dict(classification='generated-bound-runtime-retirement',archiveSha256=identity['sha256'],normalCycles=10,negativeCases=['held-lifetime-collision','unknown-payload','tampered-payload'],interruptionPhases=['Intent','Fenced','PayloadRemoved','Committed'],residualDirectories=residual,productionAdmission=False,selectionAuthorized=False)))
+ passed=True;print(json.dumps(dict(classification='generated-bound-runtime-retirement',archiveSha256=identity['sha256'],normalCycles=10,negativeCases=['held-lifetime-collision','unknown-payload','tampered-payload','late-member-after-payload-removal'],interruptionPhases=['Intent','Fenced','PayloadRemoved','Committed'],residualDirectories=residual,productionAdmission=False,selectionAuthorized=False)))
 finally:
  if passed:shutil.rmtree(root)
  else:print('Retained controlled retirement fixture',root,file=sys.stderr)
