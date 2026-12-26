@@ -255,6 +255,12 @@ try {
   };
   const active = await call(held + "execute", 200, hold);
   assert.equal(active.operation.status, "running");
+  assert.equal(active.operation.cancellationSupported, false);
+  assert.equal(
+    (await call(ops + active.operation.operationId + "/cancel", 200, {}))
+      .status,
+    "too_late",
+  );
   await lifecycle("stop", "waiting");
   const cancelled = await terminal(active.operation, "cancelled");
   assert.deepEqual(
