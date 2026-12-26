@@ -75,6 +75,20 @@ owner reopen returns the committed result without restarting a stopped target.
 The native response privacy assertions remain strict; the historical reference
 legacy lifecycle response is outside that privacy comparison.
 
-Unprepared/degraded/source-unavailable variants, expired-plan proof and final
-integrated CI coverage remain pending. Doctor execution (#2416), broader TUI
-controller adoption and backend qualification remain open.
+The actual expired-plan test refuses execution without changing startup,
+generation or committed operations. An uninstalled generated artifact makes
+fleet start unavailable with null binding and refuses preview without downloads
+or process effects. A malformed persisted startup source yields 503 without a
+grant or effect. A declared enabled doctor uses the real `steps` declaration;
+its metadata matches the reference while native availability remains explicitly
+source_unavailable/null (#2416), whereas the reference executor is available.
+Linux CI builds the actual client from the pinned signed TUI source in a separate
+target, hashes that owned executable, and runs the complete combined proof.
+
+The populated differential exposes a specific missing executor contract: each
+reference manual restart records an empty successful doctor event, while native
+history contains only the actual restart. The two actual restart rows compare
+after independently validating timestamps; the two additional reference doctor
+rows are asserted as absent, never synthesized. Full recovery-history parity
+therefore remains dependent on #2416. Final integrated CI/review, broader degraded
+history, TUI controller adoption and backend qualification remain open.

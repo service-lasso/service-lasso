@@ -415,7 +415,7 @@ pub fn capture(rt: &Runtime, q: &Query, pages: &mut Pages, actor: &[u8; 32]) -> 
                 }
             };
             let configured = manifest.get("doctor").is_some_and(|d| {
-                d["enabled"] != false && d["checks"].as_array().is_some_and(|a| !a.is_empty())
+                d["enabled"] == true && d["steps"].as_array().is_some_and(|a| !a.is_empty())
             });
             source["recovery"] = json!({"serviceId":id,"definitionRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"doctor":{"id":"service_recovery_doctor","availability":unavailable(if configured{"source_unavailable"}else{"not_configured"}),"requiredProfile":"operator","requiredScopes":["service-lasso:read","service-lasso:logs:read","service-lasso:lifecycle:write"],"confirmationPolicy":"required","bindingRequirements":["definition_revision","runtime_generation","artifact_revision"],"expectedRevision":null},"history":page});
         }

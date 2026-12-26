@@ -2,6 +2,49 @@ use lasso_api::{Role, fleet};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 #[test]
+fn malformed_actual_startup_source_never_emits_a_fleet_grant() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    let mut store = lasso_state::create_private_workspace(&workspace).unwrap();
+    store
+        .commit(
+            0,
+            vec![lasso_state::Change::put(
+                "runtime-startup-v1",
+                json!({"enabled":"invalid","digest":"private-source"}),
+            )],
+        )
+        .unwrap();
+    drop(store);
+    let catalog = root.path().join("catalog");
+    std::fs::create_dir(&catalog).unwrap();
+    let custodian = root.path().join("custodian");
+    std::fs::write(&custodian, b"never launched").unwrap();
+    let mut runtime =
+        lasso_native::runtime::Runtime::open(&workspace, &catalog, &custodian).unwrap();
+    let mut query = lasso_api::Query {
+        epoch: 1,
+        revision: runtime.revision(),
+        request_id: "unavailable-proof".into(),
+        role: Role::Admin,
+        method: "GET".into(),
+        target: "/api/operator/v2/runtime/availability?actions=extended".into(),
+        body: json!({}),
+        services: vec![],
+        audit: vec![],
+        digest: "a".repeat(64),
+        binding: "actor-context".into(),
+    };
+    query.body =
+        json!({"fleetSource":fleet::capture(&runtime,&query,&mut fleet::Pages::default(),&[1;32])});
+    let decision = query.decide().unwrap();
+    assert_eq!(decision.status, 503);
+    assert!(decision.effect.is_none());
+    let text = serde_json::to_string(&decision).unwrap();
+    assert!(!text.contains("private-source") && !text.contains("expectedRevision"));
+    runtime.shutdown().unwrap();
+}
+#[test]
 fn runtime_shape_retains_order_authority_and_null_denied_grants() {
     let mut plans = serde_json::Map::new();
     for action in fleet::ACTIONS {

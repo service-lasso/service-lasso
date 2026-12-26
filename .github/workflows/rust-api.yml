@@ -21,6 +21,7 @@ on:
       - rust/acceptance/dashboard-reads.mjs
       - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
+      - rust/acceptance/fleet*.mjs
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
   push:
@@ -53,6 +54,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Load actual typed fleet client proof source
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 25f7e699de516c08dd041f8439554858f649f8ef
+          path: .fleet-tui-reference
+          persist-credentials: false
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -88,6 +97,11 @@ jobs:
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
+          fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$fleet_client_target" cargo build --locked --manifest-path .fleet-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
+          export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"

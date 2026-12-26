@@ -10,7 +10,7 @@ import {resetLifecycleState} from '../../dist/runtime/lifecycle/store.js';
 const [workspaceRoot,servicesRoot]=process.argv.slice(2);
 assert.ok(isAbsolute(workspaceRoot)&&isAbsolute(servicesRoot));
 assert.equal(await readFile(join(dirname(workspaceRoot),'FLEET-REFERENCE'),'utf8'),'generated-fleet-reference-v1\n');
-await mkdir(workspaceRoot,{mode:0o700});
+await mkdir(workspaceRoot,{mode:0o700,recursive:true});
 await writeRuntimeStartupSettings(workspaceRoot,{autostart:false});
 const server=createApiServer({workspaceRoot,servicesRoot,host:'127.0.0.1',port:0,autostart:false,monitor:false,updateScheduler:false});
 await waitForApiServerInitialization(server);
