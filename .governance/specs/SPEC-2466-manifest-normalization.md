@@ -475,3 +475,19 @@ This example-only composition creates no public whole-manifest constructor,
 Runtime/Inventory/discovery callsite, supported command, persistence boundary or
 authority. Full admission remains closed until refusal differences are resolved
 or a bounded contract is explicitly approved and separately integrated.
+
+
+## N2-R-U · Unicode capture identifiers
+
+Resolve the observed literal astral identifier refusal without changing pattern
+body semantics or finite safety limits. Feed named capture identifiers and named
+references (only when a real named capture exists) to the syntax parser as
+Unicode code points; retain UTF-16 units everywhere else. Preserve escape/name
+uniqueness prechecks, original returned pattern text and no-u/no-v/no-opt flags.
+Ambiguous conversion must refuse; never execute a pattern.
+
+Pair raw and Unicode-escaped identifiers/references, references before captures,
+duplicate aliases, fake markers in classes/escapes and astral class-range
+refusal. The prior valid astral-name difference becomes a normal comparison;
+remaining fourteen composed input/resource refusals stay explicit. Complete
+Runtime/discovery admission remains closed.
