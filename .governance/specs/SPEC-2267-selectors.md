@@ -89,3 +89,22 @@ qualification example before tests, with an isolated runner-temporary Cargo
 target. Trigger on compiler, reference variable/endpoint/lifecycle inputs, catalog
 declarations and dependency manifests. Hosted results remain distinct from local
 Linux proof; this lane does not execute providers or close G4/G5.
+
+## G4-A: selected provider binding only
+
+Conductor authorization limits this continuation to the existing selected
+execservice aliases for @node, @python and @java. In a separate issue worktree,
+register the compiler privately and use it inside the existing provider binding
+function. Preserve the alias allowlist and exact declaration selectors, reused
+receipt identity, saved installed digest and configuration/render verification.
+Construct the finite frame solely from the existing verified receipt's absolute
+root/command paths. Validate the whole result and destination collisions before
+inserting any alias; errors must leave the destination unchanged.
+
+Prove the real custody-backed provider/consumer path with empty child PATH,
+consumer explicit override, no provider daemon, stop/reopen and modified receipt
+or payload refusal. Add bounded missing/wrong receipt, unsafe frame and collision
+negative tests. No new receipt persistence, general registry injection, Runtime
+or Config authority, install effect, endpoint source or generated-file rewrite.
+General exports and remaining server/provider adoption remain tracked G4/G5 gaps.
+Land G3 PR2532 first; keep subsequent binding delivery independently reviewed.
