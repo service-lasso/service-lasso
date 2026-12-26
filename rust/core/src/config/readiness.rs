@@ -1,6 +1,63 @@
 //! Ordered readiness for owned children. Scheduling never outlives the startup budget.
 use super::*;
 
+// ECMAScript trim includes the byte order mark and excludes NEXT LINE.
+fn trim(value: &str) -> &str {
+    value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
+// These inputs are immutable for the lifetime of the parsed launch config.
+// Keep only the decision, never a second copy of the value in probe state.
+pub(super) fn variable(
+    item: &Value,
+    env: &BTreeMap<String, String>,
+    declarations: &Value,
+) -> Result<Health> {
+    let raw = trim(
+        item["variable"]
+            .as_str()
+            .context("missing variable selector")?,
+    );
+    let key = match raw.strip_prefix("${") {
+        Some(inner) => trim(
+            inner
+                .strip_suffix('}')
+                .context("invalid variable selector")?,
+        ),
+        None => raw,
+    };
+    static LOCAL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]{0,255}$").unwrap());
+    ensure!(
+        LOCAL.is_match(key)
+            && !key.starts_with("SERVICE_ARTIFACT_")
+            && !matches!(key, "SERVICE_LASSO_SECRETS_DIR" | "SERVICE_EXECUTABLE_HOME"),
+        "unsupported variable selector"
+    );
+    // Windows process creation also needs SystemRoot. It is infrastructure,
+    // never readiness evidence, even through a chain of manifest aliases.
+    let mut pending = vec![key];
+    let mut seen = BTreeSet::new();
+    while let Some(name) = pending.pop() {
+        ensure!(
+            !name.eq_ignore_ascii_case("SystemRoot"),
+            "unsupported variable selector"
+        );
+        if seen.insert(name)
+            && let Some(value) = declarations[name].as_str()
+        {
+            pending.extend(
+                TOKEN
+                    .captures_iter(value)
+                    .map(|m| m.get(1).unwrap().as_str()),
+            );
+        }
+    }
+    Ok(Health::Variable(
+        env.get(key).is_some_and(|v| !trim(v).is_empty()),
+    ))
+}
+
 pub(super) struct Check {
     probe: Option<Health>,
     required: bool,
@@ -14,6 +71,7 @@ impl Check {
         let fields = item.as_object().context("invalid check")?;
         let allowed: &[&str] = match probe {
             None => &[],
+            Some(Health::Variable(_)) => &["variable"],
             Some(Health::Tcp(_)) => &["port", "host"],
             Some(Health::Http(..)) => &["url", "expected_status"],
         };
@@ -98,6 +156,60 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn variable_scope_and_presence() {
+        assert!(
+            variable(
+                &json!({"variable":"A"}),
+                &BTreeMap::new(),
+                &json!({"A":"${B}","B":"${SystemRoot}"})
+            )
+            .is_err()
+        );
+        for (selector, ready) in [
+            (" A ", true),
+            ("${ A }", true),
+            ("SERVICE_ID", true),
+            ("DB_PORT", true),
+            ("HOME", false),
+            ("BLANK", false),
+            ("NL", true),
+            ("a", false),
+        ] {
+            let cfg = Config::parse(&json!({"id":"demo","ports":{"db":4321},
+                "env":{"A":"${SERVICE_ID}","BLANK":" \u{feff}\t","NL":"\u{85}"},
+                "healthchecks":[{"type":"variable","variable":selector}]}))
+            .unwrap();
+            assert_eq!(cfg.healthy(), ready);
+        }
+        for selector in [
+            "",
+            "   ",
+            "${}",
+            "${A",
+            "A}",
+            "${broker.foo}",
+            "SystemRoot",
+            "SERVICE_LASSO_SECRETS_DIR",
+            "SERVICE_ARTIFACT_ROOT",
+            "SERVICE_EXECUTABLE_HOME",
+        ] {
+            assert!(
+                Config::parse(
+                    &json!({"id":"demo","healthchecks":[{"type":"variable","variable":selector}]})
+                )
+                .is_err()
+            );
+        }
+        for check in [
+            json!({"type":"variable"}),
+            json!({"type":"variable","variable":5}),
+            json!({"type":"variable","variable":"A","url":"extra"}),
+        ] {
+            assert!(Config::parse(&json!({"id":"demo","healthchecks":[check]})).is_err());
+        }
+    }
 
     #[test]
     fn invalid_or_unimplemented_options_cannot_be_silently_ignored() {
