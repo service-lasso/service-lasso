@@ -7,8 +7,11 @@ publish = false
 [dependencies]
 lasso-catalog = { path = "../catalog" }
 lasso-state = { path = "../state" }
+lasso-native = { path = "../core" }
 url = "2"
 sha2 = "0.10"
+serde_json = "1"
+ring = "0.17"
 tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]

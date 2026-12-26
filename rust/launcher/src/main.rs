@@ -1,6 +1,8 @@
 mod client_env;
 mod components;
 mod information;
+mod native_socket;
+mod runtime_commands;
 mod runtime_launch;
 use lasso_catalog::{Installer, Result};
 use std::{
@@ -109,6 +111,9 @@ fn run() -> Result<ExitCode> {
     }
     if args.is_empty() {
         return runtime_launch::run(&[]);
+    }
+    if matches!(args[0].as_str(), "instance" | "stop") {
+        return runtime_commands::run(&args[0], &args[1..]);
     }
     if args[0] == "serve" {
         return runtime_launch::run(&args[1..]);

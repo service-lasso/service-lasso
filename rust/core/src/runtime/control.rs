@@ -44,6 +44,28 @@ pub fn instance_catalog_id(inventory: &Inventory) -> Result<String> {
     Ok(lasso_state::native_catalog_id(&inventory.root)?)
 }
 
+/// Inspect a native terminal checkpoint under its exclusive lease. This performs
+/// ordinary journal recovery, never process reconciliation or adoption.
+pub fn native_quiescent(path: &Path, services: &Path) -> Result<bool> {
+    let workspace = Workspace::open(path)?;
+    validate(&workspace)?;
+    lasso_state::read_native_instance(path)?;
+    let Some(value) = workspace.read(super::KEY)? else {
+        let snapshot = workspace.snapshot()?;
+        return Ok(snapshot.generation == 0 && snapshot.documents.is_empty());
+    };
+    let saved: Saved = serde_json::from_value(value)?;
+    ensure!(
+        saved.root == services.canonicalize()?,
+        "native catalog lane mismatch"
+    );
+    saved.history.verified(&workspace)?;
+    Ok(saved.phase == "stopped"
+        && saved.desired.is_empty()
+        && saved.owners.is_empty()
+        && saved.pending.is_none())
+}
+
 impl Runtime {
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
@@ -170,6 +192,18 @@ mod tests {
         let custodian = root.path().join("custodian");
         std::fs::write(&custodian, b"metadata-only fixture, never executed").unwrap();
         (root, workspace, services, custodian)
+    }
+    #[test]
+    fn free_lease_without_terminal_checkpoint_is_not_quiescence() {
+        let (_root, workspace, services, custodian) = fixture();
+        let rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        drop(rt);
+        assert!(lasso_state::native_lease_available(&workspace).unwrap());
+        assert!(!native_quiescent(&workspace, &services).unwrap());
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        assert!(native_quiescent(&workspace, &services).unwrap());
     }
     #[test]
     fn admission_rolls_over_after_128_distinct_instances_and_keeps_current_guard() {
