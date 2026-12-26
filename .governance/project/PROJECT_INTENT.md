@@ -1988,9 +1988,6 @@ Explicit CLI baseline bootstrap compatibility remains separately tracked by #245
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
-<<<<<<< HEAD
-- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G10; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
-=======
 #2379 · Qualify Core, API, CLI, MCP and TUI together with unattended recovery, verified catalog acquisition and rollback.
 
 Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
@@ -2006,4 +2003,5 @@ Development #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Explicit single-target r
 Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A existing selected execservice aliases using the trusted receipt contract, with G4-B generated HTTP/CLI evidence. General exports, new persistence and released-provider adoption remain open; no generated rewrite authority.
 
 #2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
->>>>>>> 39d56b0ce69d55f990f21c55b897b2e1a456c723
+
+- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G10; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
