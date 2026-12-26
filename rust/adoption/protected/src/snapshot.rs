@@ -118,6 +118,20 @@ fn closed(dir: &Path, prefix: &Path, expected: &mut BTreeSet<PathBuf>) -> Result
     Ok(())
 }
 
+fn missing_members(dir: &Path, entries: &Members) -> Result<BTreeSet<PathBuf>> {
+    let mut expected = BTreeSet::new();
+    for name in entries.keys().map(String::as_str).chain(["INVENTORY.json"]) {
+        expected.extend(
+            Path::new(name)
+                .ancestors()
+                .filter(|p| !p.as_os_str().is_empty())
+                .map(Path::to_path_buf),
+        );
+    }
+    closed(dir, Path::new(""), &mut expected)?;
+    Ok(expected)
+}
+
 fn verify(
     root: &Path,
     dir: &Path,
@@ -137,16 +151,7 @@ fn verify(
         Ok(())
     };
     check_name()?;
-    let mut expected = BTreeSet::new();
-    for name in entries.keys().map(String::as_str).chain(["INVENTORY.json"]) {
-        expected.extend(
-            Path::new(name)
-                .ancestors()
-                .filter(|p| !p.as_os_str().is_empty())
-                .map(Path::to_path_buf),
-        );
-    }
-    closed(dir, Path::new(""), &mut expected)?;
+    let expected = missing_members(dir, entries)?;
     ensure!(expected.is_empty(), "snapshot incomplete");
     for (name, pin) in entries {
         let raw = read(root, name)?;
@@ -184,20 +189,59 @@ pub(super) fn capture(
         matches!(fs::symlink_metadata(root.join(other)),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
         "conflicting snapshot"
     );
-    let create = matches!(mode, "snapshot" | "pause-snapshot");
+    let create = matches!(mode, "snapshot" | "pause-snapshot" | "pause-prefix");
     let stage = child(&owner, name, create)?;
-    if create {
+    let resume = matches!(mode, "resume-prefix" | "pause-resumed");
+    if create || resume {
         let mut created = BTreeSet::new();
-        for (member, pin) in entries {
+        let mut copied = 0;
+        let mut ordered: Vec<_> = entries.iter().collect();
+        ordered.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        if create {
+            write_member(&stage, "INVENTORY.json", original, &mut created)?;
+        } else {
+            // Count only complete, contiguous members. verify() independently
+            // checks closure, all bytes, held directory, original inventory and lock.
+            let dir = root.join(STAGE);
+            let missing = missing_members(&dir, entries)?;
+            let mut prefix = Members::new();
+            for &(member, pin) in &ordered {
+                let path = Path::new(member);
+                if missing.contains(path) {
+                    break;
+                }
+                prefix.insert(member.clone(), pin.clone());
+                created.extend(
+                    path.ancestors()
+                        .skip(1)
+                        .filter(|p| !p.as_os_str().is_empty())
+                        .map(Path::to_path_buf),
+                );
+            }
+            ensure!(
+                !prefix.is_empty() && prefix.len() < entries.len(),
+                "partial snapshot required"
+            );
+            verify(root, &dir, &stage, &prefix, original, guard)?;
+            copied = prefix.len();
+        }
+        for (index, (member, pin)) in ordered.into_iter().enumerate().skip(copied) {
             let bytes = read(root, member)?;
             ensure!(hash(&bytes) == *pin, "source changed");
             write_member(&stage, member, &bytes, &mut created)?;
+            if mode == "pause-prefix" && index == 1 {
+                stage.sync_all()?;
+                println!("PREFIX");
+                std::io::stdout().flush()?;
+                loop {
+                    std::thread::park();
+                }
+            }
         }
-        write_member(&stage, "INVENTORY.json", original, &mut created)?;
         stage.sync_all()?;
     }
     verify(root, &root.join(name), &stage, entries, original, guard)?;
-    if mode == "pause-snapshot" {
+    if matches!(mode, "pause-snapshot" | "pause-resumed") {
         println!("STAGED");
         std::io::stdout().flush()?;
         loop {

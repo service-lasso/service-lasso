@@ -82,7 +82,7 @@ try{
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
     await verifySnapshot({root,companion,native,generated,members,build,digest});
-    report.checks.push("private snapshot restart, exact protected readback, revocation and ledger continuity");
+    report.checks.push("interrupted member prefix and staged publication restart, exact protected readback, revocation and ledger continuity");
   });report.checks.push('actual reference cross-process ledger lock contention');
   await exerciseReturn({root,source:path.join(root,'return-protected'),members,digest,generated,build});
   await withCrossProcessFileLock(lock,async()=>{native('verify-return');});
