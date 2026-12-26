@@ -1,3 +1,4 @@
+import { diagnoseStagingCase, stagingAssertion, stagingAssertionAsync, stagingStage } from "../scripts/staging-diagnostics.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -25,7 +26,7 @@ test("timestamp release versions follow yyyy.m.d-shortsha", () => {
   assert.equal(version, "2026.4.22-abcdef1");
 });
 
-test("staged artifact and package honor SERVICE_LASSO_RELEASE_VERSION overrides", async () => {
+test("staged artifact and package honor SERVICE_LASSO_RELEASE_VERSION overrides", async () => diagnoseStagingCase("version_override", async () => {
   const releaseMetadataToken = consumeReleaseMetadataToken();
   const releaseOutputRoot = await createTemporaryOutputRoot("service-lasso-release-version-");
   const packageOutputRoot = await createTemporaryOutputRoot("service-lasso-package-version-");
@@ -35,28 +36,28 @@ test("staged artifact and package honor SERVICE_LASSO_RELEASE_VERSION overrides"
   process.env[RELEASE_VERSION_ENV] = releaseVersion;
 
   try {
-    const stagedArtifact = await stageReleaseArtifact({
+    const stagedArtifact = await stagingStage("release_stage", () => stageReleaseArtifact({
       repoRoot,
       outputRoot: releaseOutputRoot,
       releaseMetadataToken,
-    });
-    const stagedPackage = await stagePublishedPackage({
+    }));
+    const stagedPackage = await stagingStage("package_stage", () => stagePublishedPackage({
       repoRoot,
       outputRoot: packageOutputRoot,
       releaseMetadataToken,
-    });
+    }));
     const stagedPackageJson = JSON.parse(
       await readFile(path.join(stagedPackage.artifactRoot, "package.json"), "utf8"),
     );
 
-    assert.equal(stagedArtifact.artifactName, `service-lasso-${releaseVersion}`);
-    assert.equal(stagedArtifact.manifest.version, releaseVersion);
-    assert.equal(stagedArtifact.manifest.versionSource, RELEASE_VERSION_ENV);
+    stagingAssertion("version_artifact_name", () => assert.equal(stagedArtifact.artifactName, `service-lasso-${releaseVersion}`));
+    stagingAssertion("version_artifact_version", () => assert.equal(stagedArtifact.manifest.version, releaseVersion));
+    stagingAssertion("version_artifact_source", () => assert.equal(stagedArtifact.manifest.versionSource, RELEASE_VERSION_ENV));
 
-    assert.equal(stagedPackage.artifactName, `service-lasso-package-${releaseVersion}`);
-    assert.equal(stagedPackage.manifest.version, releaseVersion);
-    assert.equal(stagedPackage.manifest.versionSource, RELEASE_VERSION_ENV);
-    assert.equal(stagedPackageJson.version, releaseVersion);
+    stagingAssertion("version_package_name", () => assert.equal(stagedPackage.artifactName, `service-lasso-package-${releaseVersion}`));
+    stagingAssertion("version_package_version", () => assert.equal(stagedPackage.manifest.version, releaseVersion));
+    stagingAssertion("version_package_source", () => assert.equal(stagedPackage.manifest.versionSource, RELEASE_VERSION_ENV));
+    stagingAssertion("version_package_json", () => assert.equal(stagedPackageJson.version, releaseVersion));
   } finally {
     if (originalVersion === undefined) {
       delete process.env[RELEASE_VERSION_ENV];
@@ -67,4 +68,4 @@ test("staged artifact and package honor SERVICE_LASSO_RELEASE_VERSION overrides"
     await rm(releaseOutputRoot, { recursive: true, force: true });
     await rm(packageOutputRoot, { recursive: true, force: true });
   }
-});
+}));

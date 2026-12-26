@@ -195,6 +195,9 @@ impl Runtime {
                 row.active = row.pending.take();
             }
         }
+        if action == ReleaseAction::Install {
+            self.inbox_fact("release_installed", id, inbox::Fact::UpdateInstalled)?;
+        }
         self.persist("release_recorded", Some(id))
     }
 }
