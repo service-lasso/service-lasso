@@ -2,7 +2,15 @@
 use super::*;
 use crate::Policy;
 use lasso_state::{Change, Workspace};
-use std::path::{Path, PathBuf};
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
+pub(super) struct Lease {
+    pub workspace: RefCell<Workspace>,
+    pub files: super::files::Files,
+}
 const KEY: &str = "core-bundle-install-v1";
 const ENROLLED: &str = "core-bundle-enrollment-v1";
 fn fresh_root(workspace: &Workspace, root: &Path) -> Result<()> {
@@ -48,8 +56,8 @@ struct Journal {
 /// owner-enrolled bundle policy. This library does not discover/enroll trust.
 pub struct Store {
     root: PathBuf,
-    workspace: Workspace,
-    trust: Trust,
+    pub(super) lease: Rc<Lease>,
+    pub(super) trust: Trust,
     enrollment: Enrollment,
     journal: Journal,
     revision: u64,
@@ -120,9 +128,14 @@ impl Store {
             }
             None => ensure!(journal.highest == 0, "missing bundle sequence evidence"),
         }
+        let files = super::files::Files::open(root)?;
+        workspace.generation()?;
         Ok(Self {
             root: root.into(),
-            workspace,
+            lease: Rc::new(Lease {
+                workspace: RefCell::new(workspace),
+                files,
+            }),
             trust,
             enrollment,
             journal,
@@ -130,15 +143,17 @@ impl Store {
             blocked: false,
         })
     }
-    fn current(&self) -> Result<()> {
+    pub(super) fn current(&self) -> Result<()> {
+        self.lease.files.check()?;
+        let workspace = self.lease.workspace.borrow();
         ensure!(
-            !self.blocked && self.workspace.generation()? == self.revision,
+            !self.blocked && workspace.generation()? == self.revision,
             "reopen bundle installation"
         );
-        if let Some(value) = self.workspace.read(KEY)? {
+        if let Some(value) = workspace.read(KEY)? {
             ensure!(
                 value == serde_json::to_value(&self.journal)?
-                    && self.workspace.read(ENROLLED)? == Some(marker(&self.journal.authority)),
+                    && workspace.read(ENROLLED)? == Some(marker(&self.journal.authority)),
                 "bundle authority record changed"
             );
         } else {
@@ -146,8 +161,23 @@ impl Store {
                 self.journal.highest == 0 && self.journal.observed.is_none(),
                 "bundle authority record missing"
             );
-            fresh_root(&self.workspace, &self.root)?;
+            fresh_root(&workspace, &self.root)?;
         }
+        Ok(())
+    }
+    pub(super) fn document(&self, key: &str) -> Result<Option<serde_json::Value>> {
+        self.current()?;
+        Ok(self.lease.workspace.borrow().read(key)?)
+    }
+    pub(super) fn persist_documents(&mut self, changes: Vec<Change>) -> Result<()> {
+        self.current()?;
+        self.blocked = true;
+        self.revision = self
+            .lease
+            .workspace
+            .borrow_mut()
+            .commit(self.revision, changes)?;
+        self.blocked = false;
         Ok(())
     }
     pub fn inspect(&self, envelope: &Envelope) -> Result<Verified> {
@@ -174,7 +204,7 @@ impl Store {
             self.journal.highest = verified.release().sequence;
             self.journal.observed = Some(envelope.clone());
             self.blocked = true;
-            self.revision = self.workspace.commit(
+            self.revision = self.lease.workspace.borrow_mut().commit(
                 self.revision,
                 vec![
                     Change::put(KEY, serde_json::to_value(&self.journal)?),

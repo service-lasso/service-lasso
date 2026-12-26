@@ -96,3 +96,18 @@ archive/header/link/padding/duplicate/inventory/digest, metadata relationship an
 foreign native-image refusals, including re-signed altered fixture identities.
 This proves archive admission only: no installed selection, rollback, live
 migration, host other than Linux x64 or production admission is inferred.
+
+## Generated archive custody observation
+
+The same exact c1206cb product archive passed descriptor-relative private original
+archive staging, mandatory post-copy admission and warm/offline reopen readback.
+Twelve generated Linux cases kill the actual Rust staging process at intent,
+creation, inode custody, verified copy, reservation, publication and unlink phases.
+Known byte publication recovers without runtime replay; creation without durable
+inode custody refuses and retains the unknown file. Replaced incoming/destination
+inodes and corrupted retained archives refuse with unchanged journal and foreign
+bytes preserved. This is archive custody only; runtime directory materialization,
+all-descendant lifetime, actual selection/rollback and other host execution remain
+required. No command adapter, production trust/default or runtime effect is admitted
+by these observations. Eight retained original archive slots bound this stage;
+capacity refusal cannot delete an unknown slot or a verified prior selection.

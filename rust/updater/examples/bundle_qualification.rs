@@ -12,7 +12,7 @@ use std::{
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     ensure!(
-        args.len() == 4,
+        args.len() == 4 || args.len() == 5 && args[4] == "stage",
         "release, archive, expected source and version required"
     );
     let bytes = fs::read(&args[0])?;
@@ -44,9 +44,39 @@ fn main() -> Result<()> {
     let verified = bundle::verify_offer(&trust, &envelope)?;
     let archive = fs::read(&args[1])?;
     let contents = bundle::inspect_archive(&verified, &archive)?;
+    if args.len() == 5 {
+        let directory = tempfile::tempdir()?;
+        let root = directory.path().join("installation");
+        drop(lasso_state::create_private_workspace(&root)?);
+        let enrollment = bundle::Enrollment {
+            schema_version: 1,
+            product: "service-lasso-core-bundle".into(),
+            bundle_enabled: true,
+            policy: lasso_updater::Policy::default(),
+        };
+        let mut store = bundle::Store::open_pre_enrolled(&root, trust.clone(), enrollment.clone())?;
+        let staged = store.stage_archive(&envelope, archive.as_slice())?;
+        ensure!(
+            store.inspect_staged(&staged)?.files().len() == 6,
+            "staged inventory refused"
+        );
+        drop(store);
+        let mut store = bundle::Store::open_pre_enrolled(&root, trust, enrollment)?;
+        let restored = store.stage_archive(&envelope, std::io::empty())?;
+        ensure!(
+            store.inspect_staged(&restored)?.files().len() == 6,
+            "offline archive reuse refused"
+        );
+        let (retained, contents) = store.retained_archive(&release.sha256)?;
+        ensure!(
+            retained.release() == &release && contents.files().len() == 6,
+            "retained archive changed"
+        );
+        drop(store);
+    }
     println!(
         "{}",
-        serde_json::json!({"classification":"generated-native-bundle-archive-admission","productionAdmission":false,"ephemeralVerifier":true,"sourceRevision":release.source_commit,"version":release.version,"target":release.target,"files":contents.files().len(),"archiveSha256":release.sha256,"installedEffectsVerified":false})
+        serde_json::json!({"classification":"generated-native-bundle-archive-admission","productionAdmission":false,"ephemeralVerifier":true,"sourceRevision":release.source_commit,"version":release.version,"target":release.target,"files":contents.files().len(),"archiveSha256":release.sha256,"installedEffectsVerified":false,"archiveCustodyVerified":args.len()==5})
     );
     Ok(())
 }
