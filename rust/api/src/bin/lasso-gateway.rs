@@ -227,15 +227,12 @@ fn error(code: u16, message: &str) -> Response {
     )
         .into_response()
 }
-async fn handler(
-    State(app): State<App>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    bytes: Bytes,
+async fn operator_no_store(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
 ) -> Response {
-    let operator = uri.path().starts_with("/api/operator/v2/");
-    let mut response = dispatch_handler(State(app), method, uri, headers, bytes).await;
+    let operator = request.uri().path().starts_with("/api/operator/v2/");
+    let mut response = next.run(request).await;
     if operator {
         response
             .headers_mut()
@@ -243,7 +240,7 @@ async fn handler(
     }
     response
 }
-async fn dispatch_handler(
+async fn handler(
     State(app): State<App>,
     method: Method,
     uri: Uri,
@@ -1319,6 +1316,7 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
+        .layer(axum::middleware::from_fn(operator_no_store))
         .with_state(App {
             ingress,
             broker,
