@@ -96,7 +96,7 @@ try{
   await get(telemetry+'?url=other',observer,404);
   assert.equal(calls,2);
   assert.deepEqual(await get(telemetry,observer,200),snapshot);
-  assert.deepEqual(await get(telemetry.replace('%40','@'),admin,200),snapshot);
+  assert.deepEqual(await get('/api/services/@secretsbroker/operations/telemetry',admin,200),snapshot);
   for(let i=0;i<6;i++)await get(telemetry,observer,503);
   assert.equal(telemetryCalls,8);
   assert.deepEqual(await get(telemetry,observer,200),snapshot);
