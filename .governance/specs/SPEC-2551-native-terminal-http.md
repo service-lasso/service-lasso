@@ -148,3 +148,12 @@ headers, proxy claims, unknown Service Lasso headers, idempotency and GET bodies
 Host/Origin and actual actor checks remain required at the HTTP boundary. Six
 codec/policy/transport tests and strict API library lint pass. This helper alone
 does not establish HTTP routing, authorization, issuance or client adoption.
+
+T4 private buffer foundation: native bytes are partitioned into3072-byte frames,
+retained within256KiB and erased on eviction/drop. Independent pages share the
+same byte sequence; <=16 frames remain below64KiB decoded and96KiB serialized.
+A native loss clears earlier continuity and reserves an explicit missing sequence,
+so clients receive a gap rather than fabricated content. Future cursors and
+sequence exhaustion refuse before mutation. Eight scoped terminal tests and
+strict API library lint pass. No native final-output drain or HTTP adoption is
+claimed by this in-memory component.

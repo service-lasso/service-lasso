@@ -4,6 +4,8 @@ use crate::{Decision, Query, Role};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value as V, json};
 pub const MAX_SEQUENCE: u64 = 9_007_199_254_740_991;
+mod output;
+pub use output::Output;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Metadata,
