@@ -164,6 +164,8 @@ try {
     JSON.stringify({
       id: "demo",
       name: "Demo",
+      description: "Disposable operator fixture",
+      version: "1",
       executable: tool("process-fixture"),
       args: ["sleep"],
     }),
