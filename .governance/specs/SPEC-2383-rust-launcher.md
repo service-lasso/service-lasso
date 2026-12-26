@@ -123,3 +123,11 @@ the current owner rather than bypassing the lifetime lock. Restart reacquires
 only after confirmed stopped owner exit and exact owned lock retirement. Prove
 actual legacy contention in both directions, creation/readiness and wrapper-loss
 windows, foreign replacement preservation and previous-reader continuity.
+
+The candidate build version must agree across launcher information and the API
+health, instance, discovery, MCP and diagnostic runtime projections. Bind it at
+build time through a validated candidate version input and Cargo rebuild trigger;
+default source builds retain the Cargo package version. Runtime environment
+changes cannot override the compiled identity. Cargo package versions, updater
+release authority and host admission remain unchanged. Product archive proof
+must compare actual API and instance versions with the qualified archive version.
