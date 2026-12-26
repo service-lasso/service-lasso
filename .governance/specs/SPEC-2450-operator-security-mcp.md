@@ -52,6 +52,13 @@ and malformed cursors, missing credentials, role denial, browser authentication
 and Host/Origin failures. Negative requests leave source state unchanged.
 Record supported and unavailable states separately. Source-only producer proof
 cannot substitute for the required real facade/client journey.
+CI builds the consuming Rust probe and unchanged Go API readers from exact TUI
+commit `de74c86cf9784d27cfc64a269b63fae579daf10f`, verifies its source HEAD and
+Go API tree `96591a739f81251272eaa02edd166d3527c0893a`, and builds the TypeScript
+reference from the exact checked-out Core candidate. The probe binary digest is
+computed after its locked source build and verified by the HTTP controller.
+These are generated Linux qualification fixtures; no installed or physical
+Windows metadata-client claim follows from that lane.
 
 ## Ownership and dependencies
 
