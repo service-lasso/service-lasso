@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2578 under #2287 covers atomic history publication in SPEC-2578 R1-R2.
+
 Development #2573 under #2287 covers verified stopped history return in SPEC-2573 H1-H2.
 
 Development #2572 under #2268 covers HTTP startup response timing in SPEC-2572 G1-G2.
