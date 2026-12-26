@@ -1298,7 +1298,7 @@ impl Runtime {
         }
         outcome
     }
-    fn start_plan(&mut self, id: &str, restart: bool) -> Result<()> {
+    fn preflight_start(&self, id: &str) -> Result<Vec<String>> {
         self.validate_current()?;
         let plan = self.inventory.order(id)?;
         // Check every target before any dependency gets a process or files.
@@ -1308,6 +1308,10 @@ impl Runtime {
             self.command(key)?;
         }
         self.broker_preflight(&plan)?;
+        Ok(plan)
+    }
+    fn start_plan(&mut self, id: &str, restart: bool) -> Result<()> {
+        let plan = self.preflight_start(id)?;
         let mut started = Vec::<String>::new();
         for key in plan {
             if self.inventory.services[&key]["role"] == "provider" {
@@ -1652,6 +1656,9 @@ impl Runtime {
                     self.saved.desired.contains(id),
                     "restart requires desired service"
                 );
+                // Validate the target and dependencies before disturbing a live
+                // owner. start_plan rechecks after termination before relaunch.
+                self.preflight_start(id)?;
                 self.persist("restarting", Some(id))?;
                 self.terminate(id)?;
                 self.saved.attempts.remove(id);

@@ -1550,3 +1550,38 @@ fn isolation_is_checked_before_dependency_launch() {
         }
     }
 }
+
+#[test]
+fn isolation_refusal_keeps_live_restart_target_and_dependency() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    let owners = ["web", "db"].map(|id| rt.private_output(id).unwrap().pid);
+    let before = rt.revision();
+    for blocked in ["web", "db"] {
+        for policy in [
+            json!({"require":"limits"}),
+            json!({"require":"dedicated-user"}),
+            json!({"require":"hardened"}),
+            json!({"mode":"unknown"}),
+        ] {
+            // Inject the policy at the admission boundary, independently of
+            // the on-disk drift guard, with real desired owners already live.
+            rt.inventory.services.get_mut(blocked).unwrap()["isolation"] = policy;
+            let err = call(&mut rt, "restart", "web").unwrap_err();
+            assert!(err.to_string().contains("isolation"), "{err}");
+            assert_eq!(rt.revision(), before);
+            assert_eq!(
+                ["web", "db"].map(|id| rt.private_output(id).unwrap().pid),
+                owners
+            );
+        }
+        rt.inventory
+            .services
+            .get_mut(blocked)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("isolation");
+    }
+}
