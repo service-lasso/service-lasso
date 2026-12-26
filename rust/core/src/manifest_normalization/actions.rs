@@ -48,11 +48,7 @@ fn strings(v: Option<&Value>) -> Result<Option<Value>> {
         v.as_array()
             .context("action string array required")?
             .iter()
-            .map(|v| {
-                Ok(Value::String(
-                    trim(v.as_str().context("action text required")?).into(),
-                ))
-            })
+            .map(|v| required(v).map(|s| Value::String(s.to_owned())))
             .collect::<Result<Vec<_>>>()
             .map(Value::Array)
     })
