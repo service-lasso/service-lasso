@@ -19,6 +19,8 @@ Development #2286 / SPEC-2286 qualifies protected credential and operator ledger
 
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
+
+#2425 · Verify stopped native journals with the exact candidate reader before rollback. A probe alone cannot authorize selection.
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.

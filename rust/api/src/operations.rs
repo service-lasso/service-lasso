@@ -220,11 +220,25 @@ pub struct Operations {
 }
 impl Operations {
     pub fn load(rt: &Runtime) -> Result<Self> {
+        Self::decode(rt.operations()?)
+    }
+    pub fn inspect_settled(doc: Option<V>) -> Result<()> {
+        let ops = Self::decode(doc)?;
+        ensure!(
+            ops.records.values().all(|r| matches!(
+                r.operation["status"].as_str(),
+                Some("succeeded" | "failed" | "cancelled")
+            )),
+            "unsettled operation"
+        );
+        Ok(())
+    }
+    fn decode(doc: Option<V>) -> Result<Self> {
         let ops = Self {
             pages: queue_pages::Pages::new()?,
             reserved: None,
             plans: BTreeMap::new(),
-            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
+            records: serde_json::from_value(doc.unwrap_or(json!({})))
                 .map_err(|_| anyhow::anyhow!("invalid operator ledger"))?,
         };
         ensure!(
