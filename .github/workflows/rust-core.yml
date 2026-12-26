@@ -15,6 +15,7 @@ on:
       - rust/acceptance/ingress-normalization.mjs
       - rust/acceptance/endpoint-normalization.mjs
       - rust/acceptance/composed-normalization.mjs
+      - rust/acceptance/discovery-normalization.mjs
       - rust/acceptance/capture-normalization.mjs
       - rust/acceptance/action-normalization.mjs
       - rust/acceptance/broker-normalization.mjs
@@ -93,6 +94,9 @@ jobs:
           node rust/acceptance/ingress-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/endpoint-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/composed-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          if [ "$RUNNER_OS" = Linux ]; then
+            node rust/acceptance/discovery-normalization.mjs "rust/core/target/debug/examples/manifest_discovery" "$GITHUB_WORKSPACE/dist/runtime/discovery/discoverServices.js"
+          fi
           node rust/acceptance/capture-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/action-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/broker-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
