@@ -74,6 +74,21 @@ fn main() -> Result<()> {
         policy: lasso_updater::Policy::default(),
     };
     let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
+    if matches!(args[5].as_str(), "inspect-runtime" | "remove-runtime") {
+        drop(store);
+        let mut workspace = lasso_state::Workspace::open(root)?;
+        let value = workspace.read("core-bundle-runtime-custody-v1")?;
+        if args[5] == "remove-runtime" {
+            workspace.commit(
+                workspace.generation()?,
+                vec![lasso_state::Change::delete(
+                    "core-bundle-runtime-custody-v1",
+                )],
+            )?;
+        }
+        println!("{}", serde_json::json!({"runtimeCustody":value}));
+        return Ok(());
+    }
     if matches!(
         args[5].as_str(),
         "status" | "rollback" | "execute-selected" | "remove-selection" | "select-retained"
@@ -101,7 +116,10 @@ fn main() -> Result<()> {
         };
         if args[5] == "execute-selected" {
             let mut prepared = store.materialize_selected()?;
-            execution::run(&mut prepared, root)?;
+            store.record_runtime_intent(&mut prepared)?;
+            execution::run(&mut prepared, root, |prepared, captured| {
+                store.record_runtime_capture(prepared, captured)
+            })?;
         }
         println!(
             "{}",
@@ -198,8 +216,28 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
+        if args[5] == "prepare-runtime-intent" {
+            store.record_runtime_intent(&mut prepared)?;
+            println!("{}", serde_json::json!({"phase":"RuntimeIntent"}));
+            std::io::stdout().flush()?;
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            return Ok(());
+        }
         let executed = if args[5] == "prepare-execute" {
-            execution::run(&mut prepared, root)?;
+            store.record_runtime_intent(&mut prepared)?;
+            ensure!(
+                store.record_runtime_intent(&mut prepared).is_err(),
+                "duplicate runtime intent accepted"
+            );
+            execution::run(&mut prepared, root, |prepared, captured| {
+                store.record_runtime_capture(prepared, captured)?;
+                ensure!(
+                    store.record_runtime_capture(prepared, captured).is_err(),
+                    "duplicate runtime capture accepted"
+                );
+                Ok(())
+            })?;
             true
         } else {
             false
@@ -225,7 +263,7 @@ fn main() -> Result<()> {
         }
         println!(
             "{}",
-            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases,"generatedCanonicalExecution":executed})
+            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases,"generatedCanonicalExecution":executed,"runtimeAccountingNegativeRefusals":if executed {2} else {0}})
         );
         return Ok(());
     }

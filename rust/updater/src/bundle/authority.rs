@@ -56,6 +56,8 @@ struct Journal {
     observed: Option<Envelope>,
     #[serde(default, skip_serializing_if = "is_false")]
     selection_observed: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    runtime_observed: bool,
 }
 /// A caller must provide the existing trusted installation root and explicit
 /// owner-enrolled bundle policy. This library does not discover/enroll trust.
@@ -109,6 +111,7 @@ impl Store {
                     highest: 0,
                     observed: None,
                     selection_observed: false,
+                    runtime_observed: false,
                 }
             }
         };
@@ -137,6 +140,10 @@ impl Store {
         ensure!(
             journal.selection_observed == workspace.read(super::selection::KEY)?.is_some(),
             "bundle selection evidence missing or foreign"
+        );
+        ensure!(
+            journal.runtime_observed == workspace.read(super::runtime_custody::KEY)?.is_some(),
+            "bundle runtime custody missing or foreign"
         );
         let files = super::files::Files::open(root)?;
         workspace.generation()?;
@@ -177,6 +184,24 @@ impl Store {
             self.journal.selection_observed == workspace.read(super::selection::KEY)?.is_some(),
             "bundle selection evidence missing or foreign"
         );
+        ensure!(
+            self.journal.runtime_observed == workspace.read(super::runtime_custody::KEY)?.is_some(),
+            "bundle runtime custody missing or foreign"
+        );
+        Ok(())
+    }
+    pub(super) fn runtime_write(&mut self, value: serde_json::Value) -> Result<()> {
+        self.current()?;
+        self.journal.runtime_observed = true;
+        self.blocked = true;
+        self.revision = self.lease.workspace.borrow_mut().commit(
+            self.revision,
+            vec![
+                Change::put(KEY, serde_json::to_value(&self.journal)?),
+                Change::put(super::runtime_custody::KEY, value),
+            ],
+        )?;
+        self.blocked = false;
         Ok(())
     }
     pub(super) fn selection_write(&mut self, value: serde_json::Value) -> Result<()> {

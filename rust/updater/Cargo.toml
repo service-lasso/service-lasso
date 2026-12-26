@@ -6,6 +6,7 @@ publish=false
 
 [dependencies]
 lasso-state={path="../state"}
+lasso-native={path="../core"}
 anyhow="1"
 serde={version="1",features=["derive"]}
 serde_json="1"
@@ -16,6 +17,3 @@ flate2="1"
 cap-std="3"
 cap-fs-ext="3"
 reqwest={version="0.12",default-features=false,features=["blocking","rustls-tls"]}
-
-[dev-dependencies]
-lasso-native={path="../core"}

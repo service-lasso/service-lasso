@@ -28,15 +28,15 @@ struct Record {
 /// Keeps prepared bytes and the original installation lease alive. Drop retains
 /// all durable files; it cannot prove runtime stop or grant automatic cleanup.
 pub struct Materialization {
-    envelope: Envelope,
-    profile: ArtifactProfile,
+    pub(super) envelope: Envelope,
+    pub(super) profile: ArtifactProfile,
     files: Files,
     identities: BTreeMap<String, Identity>,
     held: Vec<File>,
     release: Release,
     // Drop extracted handles before releasing lifetime and installation leases.
     guard: ArtifactGuard,
-    _installation: Rc<Lease>,
+    pub(super) _installation: Rc<Lease>,
 }
 impl Materialization {
     pub fn check(&mut self) -> Result<()> {

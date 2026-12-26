@@ -1033,6 +1033,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "flate2",
+ "lasso-native",
  "lasso-state",
  "reqwest",
  "ring",

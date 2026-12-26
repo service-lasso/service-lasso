@@ -10,7 +10,7 @@ try:
  assert hashlib.sha256(archive.read_bytes()).hexdigest()==identity['sha256']
  p=subprocess.run([fixture,release,archive,source,version,root,'prepare-execute'],env=mini,capture_output=True,timeout=60)
  receipt=json.loads(p.stdout) if p.returncode==0 else None
- assert receipt and receipt['generatedCanonicalExecution'] and receipt['selectionAuthorized'] is False,p.stderr[:160]
+ assert receipt and receipt['generatedCanonicalExecution'] and receipt['selectionAuthorized'] is False and receipt['runtimeAccountingNegativeRefusals']==2,p.stderr[:160]
  profile=root/'retirement-profile.json';profile.write_text(json.dumps(receipt['profile']));profile.chmod(0o600)
  retired=subprocess.run([guard,'retire',profile,root/'unused'],env=mini,capture_output=True,timeout=10);assert retired.returncode==0,retired.stderr[:128]
  assert hashlib.sha256(archive.read_bytes()).hexdigest()==identity['sha256']

@@ -9,6 +9,7 @@ mod archive;
 mod authority;
 mod files;
 mod materialize;
+mod runtime_custody;
 mod selection;
 mod staging;
 pub use archive::{Contents, inspect_archive};

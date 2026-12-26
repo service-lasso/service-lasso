@@ -33,7 +33,14 @@ fn readiness(mut reader: impl BufRead) -> Result<serde_json::Value> {
     );
     Ok(value)
 }
-pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
+pub fn run(
+    prepared: &mut Materialization,
+    root: &Path,
+    mut on_capture: impl FnMut(
+        &mut Materialization,
+        &lasso_native::native_socket::Captured,
+    ) -> Result<()>,
+) -> Result<lasso_native::native_socket::Captured> {
     let workspace = root.join("generated-runtime-workspace");
     let catalog = root.join("generated-runtime-catalog");
     let previous = root.join("generated-runtime-last-binding.json");
@@ -80,7 +87,7 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
         .args(["--noautostart", "--port-policy", "automatic"])
         .env_clear()
         .env("PATH", "")
-        .env("SERVICE_LASSO_API_TOKEN", admin)
+        .env("SERVICE_LASSO_API_TOKEN", &admin)
         .env("LASSO_OBSERVER_TOKEN", observer)
         .env(
             lasso_state::ARTIFACT_CUSTODY_ENV,
@@ -88,13 +95,24 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     for name in ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP"] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);
         }
     }
     let mut child = Owned(command.spawn()?);
+    let mut stderr = child
+        .0
+        .stderr
+        .take()
+        .ok_or_else(|| anyhow::anyhow!("controlled stderr absent"))?;
+    let (error_tx, error_rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let result = stderr.by_ref().take(4097).read_to_end(&mut bytes);
+        let _ = error_tx.send(result.map(|_| bytes));
+    });
     prepared.check()?;
     let stdout = child
         .0
@@ -105,7 +123,22 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
     thread::spawn(move || {
         let _ = tx.send(readiness(BufReader::new(stdout)));
     });
-    let ready = rx.recv_timeout(Duration::from_secs(20))??;
+    let ready = match rx.recv_timeout(Duration::from_secs(20))? {
+        Ok(ready) => ready,
+        Err(error) => {
+            // Controlled qualification fixture only, bounded diagnostics; no
+            // caller payload or credential is supplied through argument text.
+            let stderr = error_rx
+                .recv_timeout(Duration::from_secs(2))
+                .ok()
+                .and_then(Result::ok)
+                .unwrap_or_default();
+            anyhow::bail!(
+                "controlled readiness failed: {error}; {}",
+                String::from_utf8_lossy(&stderr)
+            );
+        }
+    };
     ensure!(
         child.0.try_wait()?.is_none(),
         "controlled runtime exited before live readiness"
@@ -121,6 +154,19 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
         "controlled runtime endpoint differs"
     );
     prepared.check()?;
+    let mut channel = lasso_native::native_socket::Verified::connect(
+        &workspace,
+        &catalog,
+        record.clone(),
+        admin,
+        "admin",
+    )
+    .map_err(|_| anyhow::anyhow!("controlled owner possession refused"))?;
+    let captured = channel
+        .capture(&prepared.profile().tag()?)
+        .map_err(|_| anyhow::anyhow!("controlled owner readback refused"))?;
+    on_capture(prepared, &captured)?;
+    drop(channel);
     drop(child.0.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
@@ -150,7 +196,7 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
     let mut output = options.open(previous)?;
     output.write_all(&serde_json::to_vec(&record)?)?;
     output.sync_all()?;
-    Ok(())
+    Ok(captured)
 }
 
 #[cfg(test)]

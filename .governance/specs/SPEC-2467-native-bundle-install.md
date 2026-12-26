@@ -336,3 +336,15 @@ refuse the new state. The bounded document covers at most eight materializations
 Current enrolled signatures, retained original bytes and exact prepared member
 custody are rechecked for each accounting transition. This accounting alone is
 neither selection, reader qualification nor retirement permission.
+
+
+B3d accounting proof exercised six cases against the pinned fixed 5892.a product:
+actual same-socket capture, duplicate intent/capture refusal, earlier bundle-owner
+refusal, deleted custody-document refusal, killed pre-child intent retention and
+refusal of a new intent while the previous one is uncertain. The generated
+canonical run stops under its captured physical binding and releases all lifetime
+leases. This is accounting evidence only; no automatic runtime adoption or
+retirement implementation is asserted. An initial controller run saw incomplete
+readiness and retained its private fixture; its cause remains unestablished.
+Subsequent actual accounting and standalone canonical proof passed; bounded
+controlled-child stderr diagnostics are now retained on readiness refusal.
