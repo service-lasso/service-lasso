@@ -90,3 +90,17 @@ Core and TUI. Each requires a live undeclared-action denial and a declared
 reload with empty-confirmation refusal, one submission, one append, the same
 service PID and confirmed shutdown. Failures retain the private trial.
 The result describes development packages only.
+
+## Catalog launch during worker recovery
+
+Run `python3 -B rust/acceptance/installed_catalog.py "$PINS"` on the same
+Linux x64 test host with the trusted installed-suite pins, a locked Rust
+toolchain and tmux. The current visit uses the actual product launcher
+and verified CLI and TUI payloads in a separate fresh client cache. Cargo
+is used by the controller only for the #2554 local archive transport.
+All deployed client processes receive an empty PATH. The two prior visits
+retain their direct launch contract. Verify the middle receipt contains
+both catalog archive hashes and check that the prior receipts match.
+
+This tests local candidate archives. It cannot qualify public downloads,
+release adoption, or the other native targets.

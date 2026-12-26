@@ -141,7 +141,7 @@ def ready(proc):
     return info["api"], url.port, info
 
 
-def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody):
+def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody, routes=None):
     admin, observer, mcp = credentials
     owner = subprocess.Popen(
         [installed / "service-lasso", "serve", "--noautostart", "--services-root",
@@ -182,15 +182,17 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
             rows = result["structuredContent"]["services"]
             require(len(rows) == 1 and rows[0]["id"] == "demo" and
                     rows[0]["lifecycle"]["running"] is running, "MCP service")
-            args = [installed / "service-lassoctl", "--core-url", api, "service", "list", "--json"]
+            command = [installed / "service-lassoctl"] if routes is None else [installed / "service-lasso", "cli"]
+            client_env = env if routes is None else routes["env"]
+            args = [*command, "--core-url", api, "service", "list", "--json"]
             output = subprocess.run(args, cwd=home, timeout=20, capture_output=True,
-                                    env=dict(env, SERVICE_LASSO_CORE_TOKEN=admin))
+                                    env=dict(client_env, SERVICE_LASSO_CORE_TOKEN=admin))
             require(output.returncode == 0 and b'"demo"' in output.stdout, "CLI read")
             require(admin.encode() not in output.stdout + output.stderr, "CLI redaction")
             decode(output.stdout)
             invalid = secrets.token_hex(32)
             refusal = subprocess.run(args, cwd=home, timeout=20, capture_output=True,
-                                     env=dict(env, SERVICE_LASSO_CORE_TOKEN=invalid))
+                                     env=dict(client_env, SERVICE_LASSO_CORE_TOKEN=invalid))
             require(refusal.returncode == 1 and not refusal.stdout and
                     invalid.encode() not in refusal.stderr, "CLI refusal")
 
@@ -222,8 +224,8 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
             require(current["lifecycle"]["pid"] == receipt["state"]["pid"], "service replaced")
 
         from installed_recovery import recover
-        recover(home, env, api, observer, owner, first, event, hashes, continuity,
-                custody, receipt["state"]["pid"])
+        recover(home, env if routes is None else routes["env"], api, observer, owner, first, event, hashes, continuity,
+                custody, receipt["state"]["pid"], routes=routes)
         request("/api/services/demo/stop", admin, {"confirm": True})
         check(False)
     finally:
@@ -242,7 +244,7 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
     return {k: {f: pin[f] for f in ("sha256", "version", "revision")} for k, pin in pair.items()}
 
 
-def rehearse(candidates, fixture, tui, tui_hash):
+def rehearse(candidates, fixture, tui, tui_hash, *, catalog_tui=None):
     require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
     require(candidates.keys() == {"prior", "current"}, "release set")
     for role in ("core", "cli"):
@@ -274,6 +276,16 @@ def rehearse(candidates, fixture, tui, tui_hash):
         credentials = tuple(secrets.token_hex(32) for _ in range(3))
         prior_replies = {}
         for name in ("prior", "current", "prior"):
+            routes = None
+            if name == "current" and catalog_tui is not None:
+                from installed_routes import provision
+                client = home / "installed-routes-catalog"
+                client.mkdir(mode=0o700)
+                provision(client, "@cli", candidates[name]["cli"], verified[name])
+                image = provision(client, "@tui", catalog_tui, {"service-lasso-tui": terminal})
+                routes = dict(image=image, launcher=home / name / "service-lasso",
+                              env=dict(env, SERVICE_LASSO_WORKSPACE_ROOT=str(client / "workspace"),
+                                       SERVICE_LASSO_SERVICES_ROOT=str(client / "services")))
             for file, data in verified[name].items():
                 require(read(home / name / file, LIMIT) == data, "changed executable")
             hashes = {key: digest(verified[name][key]) for key in COMPONENTS}
@@ -281,9 +293,13 @@ def rehearse(candidates, fixture, tui, tui_hash):
             try:
                 from installed_recovery import Custody
                 hashes.update(tui=tui_hash, fixture=digest(read(fixture, LIMIT)))
+                hashes["launcher"] = digest(verified[name]["service-lasso"])
                 with Custody() as custody:
                     result = exercise(home, home / name, candidates[name], env,
-                                      credentials, prior_replies, hashes, custody)
+                                      credentials, prior_replies, hashes, custody, routes=routes)
+                if routes is not None:
+                    result["catalogLaunch"] = {"cli": candidates[name]["cli"]["sha256"],
+                                               "tui": catalog_tui["sha256"]}
                 runs.append(result)
             except Exception as exc:
                 print(json.dumps(dict(qualified=False, completed=len(runs), failed=name,
