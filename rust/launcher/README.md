@@ -37,14 +37,24 @@ they do not claim resistance to hostile concurrent same-UID writes or renames.
 No runtime digest, component path or authority override exists.
 
 The existing gateway still owns API, MCP, updates, service custody and shutdown.
-Canonical instance discovery, stop/restart, reservation-ledger/range and remaining
-legacy command parity are staged obligations, not established by this foundation.
-The installed default and production catalog remain unchanged.
+Canonical instance/start/stop/restart use authenticated current-workspace binding,
+existing role credentials and the same verified socket. The gateway retains the
+legacy-visible command lock for its lifetime. Restart validates flags, environment
+and component identity before stopping, then waits for confirmed owner cleanup.
+A lost wrapper never authorizes foreign-state retirement. Native start preserves
+the durable autostart policy; explicit baseline bootstrap parity is tracked by
+#2454. Configured reservation-ledger/range and remaining legacy command parity are
+still unqualified. The installed default and production catalog remain unchanged.
 
 Product source archives are built with rust/launcher/packaging/build.py using an
 explicit matching host, exact clean source revision and candidate version. The
 qualify.py reader checks the exact archive digest and closed USTAR payload, then
 launches the actual gateway and custodian with an empty PATH, exercises a real
-service and verifies EOF teardown and tampered-component refusal. The shared
+service and verifies EOF/signal/confirmed-stop teardown, candidate API versions
+and tampered-component refusal. The separate archive-bound lifecycle controller
+exercises start/restart, preserved-owner preflight refusal, occupied destination
+readiness failure, role refusal and one-document output. Linux worker recovery
+uses retained pidfd identity; that specific check is separately classified on
+other hosts. The shared
 Native Core launcher distribution workflow invokes this same product path on
 Linux/Windows; generated results do not replace #2384 published qualification.

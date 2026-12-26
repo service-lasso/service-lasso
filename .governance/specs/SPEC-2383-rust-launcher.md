@@ -47,9 +47,9 @@ release publication, or live workspace migration.
 | Surface | Current native source | Foundation obligation |
 | --- | --- | --- |
 | cli/tui | #2405 catalog-only launcher | integrate reviewed source and exact CLI114 archive trial |
-| help/version | absent canonical global mode | deterministic no-workspace informational mode |
-| serve/start | lasso-gateway plus policy/custodian | bind distribution components; coordinate startup/listener controls |
-| stop/restart/instance | separate ownership/registry contracts | coordinate authenticated discovery and generation-bound ownership |
+| help/version | build-bound no-workspace global mode | exact archive/API candidate identity and default source rebuild proof |
+| serve/start | held verified gateway/policy/custodian plus native start | preserve durable policy; explicit baseline bootstrap remains #2454 |
+| stop/restart/instance | authenticated current-native-workspace binding and lifetime custody | preserve closure, stale/foreign refusal and prior-reader checkpoint admission; global registry parity unqualified |
 | diagnostics and other TS commands | existing native APIs/individual tools | record parity explicitly; refuse absent command binding |
 | Core updates | existing signed updater | preserve independent authority and verified rollback |
 
