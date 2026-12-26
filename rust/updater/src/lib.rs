@@ -12,6 +12,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+pub mod bundle;
 mod retention;
 const KEY: &str = "core-update-v1";
 const MAX: u64 = 256 * 1024 * 1024;

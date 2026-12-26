@@ -1,0 +1,135 @@
+//! Generated process-kill fixture only; never a product trust/installer entrypoint.
+use anyhow::{Result, ensure};
+use lasso_updater::{Envelope, Trust, bundle};
+use ring::{
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair},
+};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Write,
+    path::Path,
+};
+fn fixture_signer(root: &Path) -> Result<Ed25519KeyPair> {
+    let path = root.join(".qualification-signer.pkcs8");
+    let raw = if path.try_exists()? {
+        let meta = path.symlink_metadata()?;
+        ensure!(
+            meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= 4096,
+            "invalid fixture signer"
+        );
+        fs::read(path)?
+    } else {
+        let raw = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .map_err(|_| anyhow::anyhow!("fixture entropy unavailable"))?;
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(path)?;
+        file.write_all(raw.as_ref())?;
+        file.sync_all()?;
+        raw.as_ref().to_vec()
+    };
+    Ed25519KeyPair::from_pkcs8(&raw).map_err(|_| anyhow::anyhow!("fixture signer refused"))
+}
+fn main() -> Result<()> {
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    ensure!(
+        args.len() == 6,
+        "release, archive, source, version, existing root, mode required"
+    );
+    let root = Path::new(&args[4]);
+    ensure!(
+        root.is_absolute() && root.symlink_metadata()?.is_dir(),
+        "controlled fixture root required"
+    );
+    let data = fs::read(&args[0])?;
+    ensure!(data.len() <= 16384, "bounded fixture release required");
+    let release: bundle::Release =
+        serde_json::from_value(lasso_state::decode_bounded_json(&data)?)?;
+    ensure!(
+        release.source_commit == args[2] && release.version == args[3],
+        "fixture identity mismatch"
+    );
+    let signer = fixture_signer(root)?;
+    let trust = Trust {
+        keys: BTreeMap::from([(
+            "generated-qualification-only".into(),
+            signer.public_key().as_ref().try_into()?,
+        )]),
+        revoked: BTreeSet::new(),
+        channel: release.channel.clone(),
+    };
+    let enrollment = bundle::Enrollment {
+        schema_version: 1,
+        product: "service-lasso-core-bundle".into(),
+        bundle_enabled: true,
+        policy: lasso_updater::Policy::default(),
+    };
+    let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
+    if matches!(args[5].as_str(), "corrupt-owned" | "conflict-owned") {
+        drop(store);
+        let mut state = lasso_state::Workspace::open(root)?;
+        let revision = state.generation()?;
+        let value = if args[5] == "corrupt-owned" {
+            serde_json::json!({"unknown":true})
+        } else {
+            let incoming = state
+                .read("core-bundle-incoming-v1")?
+                .ok_or_else(|| anyhow::anyhow!("fixture incoming missing"))?;
+            serde_json::json!({(release.sha256.clone()):{"envelope":incoming["envelope"],"identity":incoming["identity"]}})
+        };
+        state.commit(
+            revision,
+            vec![lasso_state::Change::put("core-bundle-owned-v1", value)],
+        )?;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-corruption-only","productionAdmission":false})
+        );
+        return Ok(());
+    }
+    let payload = serde_json::to_string(&release)?;
+    let envelope = Envelope {
+        key: "generated-qualification-only".into(),
+        signature: signer.sign(payload.as_bytes()).as_ref().to_vec(),
+        payload,
+    };
+    if args[5] == "recover" {
+        store.recover_staging()?;
+        if store.retained_archive(&release.sha256).is_err() {
+            store.stage_archive(&envelope, fs::File::open(&args[1])?)?;
+        }
+    } else {
+        ensure!(
+            args[5] == "stage" || args[5].starts_with("checkpoint:"),
+            "invalid fixture mode"
+        );
+        store.stage_archive_observed(&envelope, fs::File::open(&args[1])?, |phase| {
+            if args[5] == format!("checkpoint:{phase:?}") {
+                println!("{}", serde_json::json!({"phase":format!("{phase:?}")}));
+                std::io::stdout().flush().unwrap();
+                let mut input = String::new();
+                let _ = std::io::stdin().read_line(&mut input);
+                std::process::exit(91);
+            }
+        })?;
+    }
+    let (retained, contents) = store.retained_archive(&release.sha256)?;
+    ensure!(
+        retained.release().source_commit == args[2]
+            && retained.release().version == args[3]
+            && contents.files().len() == 6,
+        "retained fixture identity changed"
+    );
+    println!(
+        "{}",
+        serde_json::json!({"classification":"generated-bundle-archive-custody","sourceRevision":release.source_commit,"version":release.version,"files":contents.files().len(),"highestSequence":store.highest_sequence()?,"productionAdmission":false,"runtimeEffectsVerified":false})
+    );
+    Ok(())
+}

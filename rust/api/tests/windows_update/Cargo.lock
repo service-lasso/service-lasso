@@ -1036,6 +1036,9 @@ name = "lasso-updater"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "cap-fs-ext",
+ "cap-std",
+ "flate2",
  "lasso-state",
  "reqwest",
  "ring",
