@@ -308,10 +308,16 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
-        if args[5] == "prepare-management-detach" {
+        if args[5] == "prepare-management-detach"
+            || args[5] == "prepare-management-detach-uncertain"
+        {
             store.record_runtime_intent(&mut prepared)?;
             execution::run_detached(&mut prepared, root, |prepared, captured| {
-                store.record_runtime_capture(prepared, captured)
+                if args[5] == "prepare-management-detach-uncertain" {
+                    Ok(())
+                } else {
+                    store.record_runtime_capture(prepared, captured)
+                }
             })?;
             anyhow::bail!("detached fixture unexpectedly returned");
         }
