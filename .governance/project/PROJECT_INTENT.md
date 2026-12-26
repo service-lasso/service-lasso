@@ -18,6 +18,8 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 
+Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
+
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
