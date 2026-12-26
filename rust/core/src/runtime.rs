@@ -9,6 +9,7 @@ mod orchestration;
 mod setup;
 
 mod releases;
+mod update_policy;
 use crate::{
     config::Config,
     history::{self, History, Reason},
@@ -89,6 +90,7 @@ pub struct Runtime {
     pub inventory: Inventory,
     workspace: Workspace,
     releases: BTreeMap<String, releases::Release>,
+    release_snapshots: BTreeMap<String, releases::Snapshot>,
     saved: Saved,
     history: History,
     revision: u64,
@@ -134,17 +136,20 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false)
+        Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true)
+        Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    fn open_profile(
+    /// Acquire and validate linked journal readers under the native lease
+    /// before any desired service is recovered. The caller keeps their leases.
+    pub fn open_checked<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
-    ) -> Result<Self> {
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -224,6 +229,7 @@ impl Runtime {
             editor,
             retention,
             releases: BTreeMap::new(),
+            release_snapshots: releases::load_snapshots(&workspace)?,
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
@@ -256,6 +262,7 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        let readers = admit(&runtime)?;
         let unresolved_doctor = runtime.recover_doctors()?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
@@ -276,7 +283,7 @@ impl Runtime {
         if unresolved_doctor {
             runtime.blocked = true;
         }
-        Ok(runtime)
+        Ok((runtime, readers))
     }
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {
@@ -364,7 +371,19 @@ impl Runtime {
                 serde_json::to_value(&self.releases)?,
             ));
         }
-        let next = self.workspace.commit(self.revision, changes);
+        if !self.release_snapshots.is_empty() || self.workspace.read(releases::SNAPSHOTS)?.is_some()
+        {
+            changes.push(Change::put(
+                releases::SNAPSHOTS,
+                serde_json::to_value(&self.release_snapshots)?,
+            ));
+        }
+        let observer = self.observer;
+        let next = self
+            .workspace
+            .commit_observed(self.revision, changes, |phase| {
+                observer(&format!("persistence:{phase:?}"));
+            });
         if next.is_err() {
             self.blocked = true
         }
