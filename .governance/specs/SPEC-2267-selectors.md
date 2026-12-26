@@ -80,3 +80,12 @@ that disagreement is reported, not relabeled parity. All output contains counts
 and digests, not values. Receipts, consumer wiring, managed launch and generated
 writes remain unqualified. CI registration, distinct review and G4's owner-held
 receipt interface are still pending; #2267/#2252 remain open.
+
+## G3 automated proof registration
+
+A dedicated provider-export workflow runs the finite-frame compiler and unchanged
+TypeScript differential on Linux and Windows. Build custody companions and the
+qualification example before tests, with an isolated runner-temporary Cargo
+target. Trigger on compiler, reference variable/endpoint/lifecycle inputs, catalog
+declarations and dependency manifests. Hosted results remain distinct from local
+Linux proof; this lane does not execute providers or close G4/G5.
