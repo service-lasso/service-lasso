@@ -116,3 +116,32 @@ receipts. The explicit private FinishTask operation requires the matching bundle
 custodian; it has no fallback to an incomplete status snapshot. Existing
 run_task and stop behavior remains supported. Reader drain has a bounded two
 second grace after tree teardown, inside the ordinary bounded custody request.
+
+`task::OwnedTask::start` validates a finite task and launches an owned controller.
+The supervisor retains that handle across HTTP disconnects. `poll` never blocks;
+`request_cancel` only requests cancellation. A terminal outcome becomes available
+once, after confirmed descendant cleanup, both output pipes reaching EOF and a
+successful custodian exit. `Completion::Exited` requires checking the observed
+exit code; a signal has no fabricated numeric code. Pre-launch cancellation or
+timeout has no PID. Launch/protocol/cleanup ambiguity remains a typed failure,
+never a confirmed timeout or permission to retry an effect.
+
+Terminal output remains bounded and private, without `Debug` or `Serialize`.
+Only an authorized redactor may consume its byte accessors; dropped-byte metadata
+and `output_complete` distinguish complete output from a retained tail.
+`OwnedService::stop_snapshot` similarly returns a final private snapshot once;
+`stop` remains the idempotent compatibility wrapper.
+
+Private `Window.counts` records cumulative source totals before eviction or text
+suppression. Per-stream `lines` counts nonempty LF-delimited rows, removing one CR
+immediately before LF; `records` counts every LF, including blank rows. Both count
+a final nonempty fragment once at confirmed EOF. Each total is bounded to the
+JavaScript safe integer range; overflow or read failure clears completeness.
+Consumers must check completeness, terminal EOF and any combined-sum bound.
+Missing counters and PTY counters remain unavailable. Counters contain no text.
+
+`TerminalOutcome::timing()` returns controller wall-clock observations and a
+monotonic elapsed duration recorded after cleanup, before publication. It excludes
+actor polling and thread scheduling delay, and includes launch/run/cleanup. Wall
+fields can be absent for an invalid host clock; ambiguity errors provide no
+terminal timestamps.
