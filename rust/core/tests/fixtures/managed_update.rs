@@ -897,3 +897,56 @@ fn occupied_doctor_or_command_custody_preserves_the_managed_prior_owner() {
         action(&mut rt, "stop");
     }
 }
+
+#[test]
+fn late_authority_refusal_precedes_terminate_and_install_without_restoration() {
+    for fail_at in [3, 5] {
+        let f = Fixture::new("install", true, false, false);
+        let mut rt = f.staged();
+        let old = action(&mut rt, "start")["pid"].clone();
+        let binding = rt.managed_update_binding("fixture", false, true).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let key = hash(format!("late authority {fail_at}"));
+        let result = rt
+            .apply_managed_update_checked(
+                rt.revision(),
+                &key,
+                "fixture",
+                &binding,
+                &hash("request"),
+                ManagedUpdateOptions {
+                    force: false,
+                    restart: true,
+                },
+                &|| {
+                    let n = calls.get() + 1;
+                    calls.set(n);
+                    n < fail_at
+                },
+            )
+            .unwrap();
+        assert_eq!(calls.get(), fail_at);
+        let state = action(&mut rt, "status");
+        if fail_at == 3 {
+            assert_eq!(result["status"], "refused");
+            assert_eq!(state["pid"], old);
+        } else {
+            assert_eq!(result["status"], "failed");
+            assert_eq!(state["running"], false);
+            assert!(state["pid"].is_null());
+        }
+        let snapshot: Value = serde_json::from_slice(
+            &fs::read(f.root.join(".service-lasso/native-state/state.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            snapshot["documents"]["lifecycle-v1"]["installed"]["fixture"],
+            f.prior
+        );
+        assert_eq!(
+            snapshot["documents"]["lifecycle-v1"]["launches"]["fixture"],
+            1
+        );
+        action(&mut rt, "stop");
+    }
+}

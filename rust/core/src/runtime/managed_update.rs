@@ -279,6 +279,7 @@ impl Runtime {
                 .broker_effect_allowed()
                 .and_then(|_| self.validate_current())
                 .is_err()
+            || !authorize()
         {
             return self.refuse_managed_before_stop(key, id, binding);
         }
@@ -299,6 +300,15 @@ impl Runtime {
         let unchanged = self
             .managed_release_content(id, force)
             .is_ok_and(|content| content == (record.prior.clone(), record.candidate.clone()));
+        if !authorize() {
+            return self.finish_managed(
+                key,
+                id,
+                binding,
+                Phase::Failed,
+                "managed_authority_refused",
+            );
+        }
         if !unchanged
             || self
                 .apply_release_with_force(self.revision, id, ReleaseAction::Install, true, force)

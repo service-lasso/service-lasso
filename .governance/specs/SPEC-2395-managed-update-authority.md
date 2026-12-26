@@ -176,3 +176,11 @@ loss after a managed lifecycle effect still needs its own composed proof; the
 phase-authority test is not that missing peer-loss proof. Hosted Windows and
 normal protected delivery remain outstanding. No implicit restart Doctor hook
 from #2440 is admitted by this update contract.
+
+Intermediate integration review required late checks after potentially expensive
+Broker/declaration validation and candidate receipt hashing. Authority is now
+rechecked immediately before terminating the prior owner and immediately before
+installing the compared candidate. A15th native test revokes precisely at these
+late checks: pre-stop refusal retains the original PID, and post-stop refusal
+keeps the prior selection installed with launch count1 and no restoration or
+replacement. Evidence: /tmp/sl-2395-integrated-native4.log, all15 passed.
