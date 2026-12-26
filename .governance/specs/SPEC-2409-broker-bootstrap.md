@@ -32,3 +32,15 @@ reader. Include duplicate, redirected, drifted, interrupted and unavailable
 cases, restart, cleanup, HTTP origin and authorization and absence of private
 output. Distinguish staged producer evidence from installed browser,
 cross-platform, rollback and overall qualification.
+
+## B4 · Restart and socket custody
+
+For the generated Linux profile, require the kernel peer PID on the actual
+Broker connection to match the supervised live launch before issuing any
+authenticated request. Bind the private socket to its observed device and
+inode and remove only that matching socket after confirmed stop. Never
+unlink an unknown endpoint. An enrolled restart must verify the unchanged
+protected envelope, owner and current lease before consuming the fixed
+identity. Do not expose a generic secret reader, import new identity or
+initialize a second key. Prove the previous reader, actual process restart,
+same identity, refusal before request on peer mismatch and cleanup.
