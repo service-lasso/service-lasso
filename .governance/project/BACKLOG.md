@@ -28,6 +28,7 @@
 - #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
+#2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
 - #2279 — In progress: SPEC-2279 CAL-1/POL-1/POL-2/INT-1/INT-1A/PROOF-1; engine delivered in #2296 (`2a097556`), canonical calendar gateway admission and real recovery proofs follow #2281.
@@ -2160,6 +2161,8 @@ Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5�
 Core #2405 maps SPEC-2405 sections 1–3 to native operator launch and verified reuse under #2383 and #2379.
 
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
+
+Core #2424 maps SPEC-2424 M1-M2 to narrow metadata authority during native client qualification.
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
 

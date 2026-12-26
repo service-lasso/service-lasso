@@ -8,6 +8,9 @@ import {tmpdir} from 'node:os';
 import {basename, dirname, isAbsolute, join, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
+const tokenName='SERVICE_LASSO_QUALIFICATION_METADATA_TOKEN';
+const metadataToken=process.env[tokenName];
+delete process.env[tokenName];
 const bin=process.argv[2];
 assert.ok(bin && isAbsolute(bin) && basename(bin)==='debug');
 assert.equal(process.platform,'linux','Linux client driver required');
@@ -18,7 +21,7 @@ try {
   execFileSync('cargo',['build','--locked','--manifest-path','rust/catalog/Cargo.toml','--example','acceptance_clients'],
     {...options,env:{...process.env,CARGO_TARGET_DIR:dirname(bin)},timeout:480000});
   const cache=join(root,'cache');
-  const operators=JSON.parse(execFileSync(join(bin,'examples/acceptance_clients'),[cache],options));
+  const operators=JSON.parse(execFileSync(join(bin,'examples/acceptance_clients'),[cache],{...options,env:metadataToken?{...process.env,[tokenName]:metadataToken}:process.env}));
   for(const id of ['@cli','@tui']){
     const row=operators[id];
     assert.equal(row.offline,true);
