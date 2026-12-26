@@ -101,11 +101,15 @@ migration, host other than Linux x64 or production admission is inferred.
 
 The same exact c1206cb product archive passed descriptor-relative private original
 archive staging, mandatory post-copy admission and warm/offline reopen readback.
-Twelve generated Linux cases kill the actual Rust staging process at intent,
+Nineteen generated Linux cases kill the actual Rust staging process at intent,
 creation, inode custody, verified copy, reservation, publication and unlink phases.
-Known byte publication recovers without runtime replay; creation without durable
-inode custody refuses and retains the unknown file. Replaced incoming/destination
-inodes and corrupted retained archives refuse with unchanged journal and foreign
+Known byte publication recovers without runtime replay. Creation without durable
+inode custody, incomplete copies and unknown same-inode bytes refuse and retain
+the file. Non-publication recovery may delete only after full signed expected
+archive bytes and durable identity revalidate; all owned-table records validate
+before cleanup. Replaced incoming/destination
+inodes, same-identity modifications, inconsistent ownership records and corrupted
+retained archives refuse with unchanged journal and foreign
 bytes preserved. This is archive custody only; runtime directory materialization,
 all-descendant lifetime, actual selection/rollback and other host execution remain
 required. No command adapter, production trust/default or runtime effect is admitted

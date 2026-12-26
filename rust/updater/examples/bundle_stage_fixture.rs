@@ -72,6 +72,28 @@ fn main() -> Result<()> {
         policy: lasso_updater::Policy::default(),
     };
     let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
+    if matches!(args[5].as_str(), "corrupt-owned" | "conflict-owned") {
+        drop(store);
+        let mut state = lasso_state::Workspace::open(root)?;
+        let revision = state.generation()?;
+        let value = if args[5] == "corrupt-owned" {
+            serde_json::json!({"unknown":true})
+        } else {
+            let incoming = state
+                .read("core-bundle-incoming-v1")?
+                .ok_or_else(|| anyhow::anyhow!("fixture incoming missing"))?;
+            serde_json::json!({(release.sha256.clone()):{"envelope":incoming["envelope"],"identity":incoming["identity"]}})
+        };
+        state.commit(
+            revision,
+            vec![lasso_state::Change::put("core-bundle-owned-v1", value)],
+        )?;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-corruption-only","productionAdmission":false})
+        );
+        return Ok(());
+    }
     let payload = serde_json::to_string(&release)?;
     let envelope = Envelope {
         key: "generated-qualification-only".into(),

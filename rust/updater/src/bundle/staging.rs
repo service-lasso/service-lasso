@@ -12,6 +12,7 @@ pub enum StagePhase {
     Intent,
     Created,
     Identity,
+    PartialCopied,
     Copied,
     Reserved,
     Published,
@@ -62,6 +63,7 @@ impl Store {
         self.recover_staging_with(&mut |_| {})
     }
     fn recover_staging_with(&mut self, observed: &mut impl FnMut(StagePhase)) -> Result<()> {
+        let owned = self.owned()?;
         let Some(value) = self.document(INCOMING)? else {
             return Ok(());
         };
@@ -86,12 +88,20 @@ impl Store {
             return self.persist_documents(vec![Change::delete(INCOMING)]);
         };
         if !incoming.publication {
+            ensure!(
+                !owned.contains_key(&release.sha256),
+                "unexpected bundle ownership before publication"
+            );
             if exists {
+                let (_, bytes) =
+                    self.lease
+                        .files
+                        .read(&name, &id, release.size, &release.sha256, 1)?;
+                inspect_archive(&verified, &bytes)?;
                 self.lease.files.remove(&name, &id, release.size, 1)?;
             }
             return self.persist_documents(vec![Change::delete(INCOMING)]);
         }
-        let owned = self.owned()?;
         let record = owned
             .get(&release.sha256)
             .ok_or_else(|| anyhow::anyhow!("missing bundle publication custody"))?;
@@ -213,7 +223,14 @@ impl Store {
             serde_json::to_value(&incoming)?,
         )])?;
         observed(StagePhase::Identity);
-        self.lease.files.write(&mut file, &name, &id, &bytes)?;
+        let split = (bytes.len() / 2).min(65536);
+        self.lease
+            .files
+            .write(&mut file, &name, &id, &bytes[..split])?;
+        observed(StagePhase::PartialCopied);
+        self.lease
+            .files
+            .write(&mut file, &name, &id, &bytes[split..])?;
         let (_, copied) = self
             .lease
             .files

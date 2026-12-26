@@ -47,9 +47,9 @@ def verified(folder):
     assert not list(folder.glob('.bundle-incoming-*'))
 try:
     normal=fresh('normal');run(normal,'stage');verified(normal);before=snapshot(normal);run(normal,'recover');assert snapshot(normal)==before;count+=1
-    for phase in ['Intent','Created','Identity','Copied','Reserved','Published','Unlinked']:
+    for phase in ['Intent','Created','Identity','PartialCopied','Copied','Reserved','Published','Unlinked']:
         folder=fresh(phase);checkpoint(folder,phase)
-        if phase=='Created':
+        if phase in ['Created','Identity','PartialCopied']:
             file=incoming(folder);before=snapshot(folder);identity=file.stat().st_ino;run(folder,'recover',False);assert snapshot(folder)==before and file.exists() and file.stat().st_ino==identity
         else:
             run(folder,'recover');verified(folder)
@@ -63,6 +63,20 @@ try:
     corrupt=fresh('corrupt');run(corrupt,'stage');target=corrupt/('.bundle-'+release['sha256']+'.tar.gz')
     with target.open('r+b') as file:byte=file.read(1);file.seek(0);file.write(bytes([byte[0]^1]))
     before=snapshot(corrupt);changed=hashlib.sha256(target.read_bytes()).hexdigest();run(corrupt,'recover',False);assert snapshot(corrupt)==before and hashlib.sha256(target.read_bytes()).hexdigest()==changed;count+=1
+    for phase in ['Identity','PartialCopied','Copied','Published']:
+        folder=fresh('same-inode-'+phase);checkpoint(folder,phase);target=incoming(folder);identity=target.stat().st_ino
+        with target.open('r+b') as file:
+            byte=file.read(1);file.seek(0);file.write(bytes([byte[0]^1]) if byte else b'unknown-same-identity')
+        before=snapshot(folder);changed=hashlib.sha256(target.read_bytes()).hexdigest()
+        run(folder,'recover',False);assert snapshot(folder)==before and target.exists() and target.stat().st_ino==identity and hashlib.sha256(target.read_bytes()).hexdigest()==changed;count+=1
+    malformed=fresh('malformed-owned');checkpoint(malformed,'Copied')
+    changed=subprocess.run(args(malformed,'corrupt-owned'),env=env,capture_output=True,timeout=20);assert changed.returncode==0
+    file=incoming(malformed);before=snapshot(malformed);identity=file.stat().st_ino
+    run(malformed,'recover',False);assert snapshot(malformed)==before and file.exists() and file.stat().st_ino==identity;count+=1
+    conflict=fresh('conflicting-reservation');checkpoint(conflict,'Copied')
+    changed=subprocess.run(args(conflict,'conflict-owned'),env=env,capture_output=True,timeout=20);assert changed.returncode==0
+    file=incoming(conflict);before=snapshot(conflict);identity=file.stat().st_ino
+    run(conflict,'recover',False);assert snapshot(conflict)==before and file.exists() and file.stat().st_ino==identity;count+=1
     passed=True
     print(json.dumps(dict(classification='generated-product-archive-custody-and-interruption',sourceRevision=source,version=version,cases=count,productionAdmission=False,runtimeEffectsVerified=False)))
 finally:
