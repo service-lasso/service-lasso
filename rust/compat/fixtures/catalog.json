@@ -262,23 +262,23 @@
       "artifact": {
         "platforms": {
           "win32-x64": {
-            "assetName": "service-lasso-tui-2026.12.20-124c24d-win32-amd64.zip",
+            "assetName": "service-lasso-tui-2026.12.25-378f5e4-win32-amd64.zip",
             "archiveType": "zip"
           },
           "linux-x64": {
-            "assetName": "service-lasso-tui-2026.12.20-124c24d-linux-amd64.tar.gz",
+            "assetName": "service-lasso-tui-2026.12.25-378f5e4-linux-amd64.tar.gz",
             "archiveType": "tar.gz"
           },
           "linux-arm64": {
-            "assetName": "service-lasso-tui-2026.12.20-124c24d-linux-arm64.tar.gz",
+            "assetName": "service-lasso-tui-2026.12.25-378f5e4-linux-arm64.tar.gz",
             "archiveType": "tar.gz"
           },
           "darwin-arm64": {
-            "assetName": "service-lasso-tui-2026.12.20-124c24d-darwin-arm64.tar.gz",
+            "assetName": "service-lasso-tui-2026.12.25-378f5e4-darwin-arm64.tar.gz",
             "archiveType": "tar.gz"
           },
           "darwin-x64": {
-            "assetName": "service-lasso-tui-2026.12.20-124c24d-darwin-amd64.tar.gz",
+            "assetName": "service-lasso-tui-2026.12.25-378f5e4-darwin-amd64.tar.gz",
             "archiveType": "tar.gz"
           }
         }

@@ -194,6 +194,13 @@ impl Query {
         if self.method != "GET" {
             return Ok(self.reject(405, "method_not_allowed"));
         }
+        if path == "/api/operator/v2/resource-samples" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"resourceSamples":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if let Some(response) = observability::read(self, path) {
             return Ok(response);
         }

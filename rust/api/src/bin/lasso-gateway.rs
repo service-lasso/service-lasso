@@ -10,6 +10,8 @@ mod management;
 mod observability_source;
 #[path = "../operations.rs"]
 mod operations;
+#[path = "../resource_samples.rs"]
+mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
@@ -909,6 +911,10 @@ fn actor(
                                 Err(_) => (503, json!({"error":"metadata_unavailable"})),
                             }
                         }
+                    } else if q.target.split('?').next()
+                        == Some("/api/operator/v2/resource-samples")
+                    {
+                        resource_samples::read(&mut rt, &q, &d)
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
                             || q.method != "GET"
