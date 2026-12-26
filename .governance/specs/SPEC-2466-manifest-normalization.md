@@ -410,3 +410,25 @@ normalization, duplicates, cross-declaration permissions, optional refs, exact
 alias templates, all real catalog manifests and existing refusal-envelope limits.
 Keep whole-manifest/discovery admission disabled. No public authority or Runtime
 contract follows from this partial Serialize-only result.
+
+
+## N2-Q · Action, payload and schedule declarations
+
+Normalize action metadata only: exact mode/state/confirmation and manual flags,
+trimmed text/args and command/environment maps, whole timeout, required command
+backing, lexical workflow step references, recursive restricted payload schema,
+inline/reference flags and declared record fields. Attached schedules prohibit
+action references, require trimmed nonblank IDs and five/six populated cron
+fields, preserve enum policies and opaque bounded JSON parameter objects.
+
+Match JavaScript property ordering/collisions and finite JSON number spelling
+inside retained parameter objects using an isolated metadata serializer; never
+change persisted state decoding or global serialization features. Cron validation
+is declaration syntax only, not calendar evaluation. Payload schemas do not grant
+execution or authorize requests. No permissions, action scheduling, file access,
+Runtime dispatch, workflow execution or whole-manifest admission follows.
+
+Pair actual unchanged TypeScript for malformed shapes, recursive schema bounds,
+commands, enums, schedules, raw-number parameters, all real catalog manifests and
+retained native refusal-envelope controls. Keep each known remaining domain and
+whole-manifest/discovery authority unqualified until separate complete proof.
