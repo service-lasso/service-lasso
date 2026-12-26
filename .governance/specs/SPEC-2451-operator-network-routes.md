@@ -104,3 +104,11 @@ on generated 200 and early 400/401/409/503 responses. Wrapper evidence is
 coordinator, not adopted on this producer-only branch. Source SHA and patch
 receipt: _verification/core2450/operator-no-store.patch. Final integrated shared
 wiring and hosted qualification remain pending.
+
+The replacement #2450 router middleware also passes a real oversized request
+with Axum extractor413 and no-store, in addition to the complete 200/400/401/409/503
+fixture and both actual clients. The prior handler-only wrapper did not cover
+extractor errors; its evidence remains limited to exercised handler responses.
+Current proof /tmp/sl-2451-middleware-proof.log uses middleware patch SHA256
+8885b0e14146115facc64420b9c84ba05daab53ceee0349bb210847f4713caf0.
+No malformed wire-protocol or every-parser rejection claim is made.

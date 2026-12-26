@@ -39,6 +39,7 @@ export async function run(bin,referenceCases){
       assert.deepEqual(await page(kind),expected(false)[kind]);await request('/api/operator/v2/'+kind+'?limit=25',undefined,401,null);
       for(const query of ['limit=0','limit=26','limit=1&limit=2','cursor=bad','unexpected=true'])await request('/api/operator/v2/'+kind+'?'+query,undefined,400);
     }
+    const oversized=await fetch(origin+'/api/operator/v2/network',{method:'POST',headers:{'x-service-lasso-admin-token':admin},body:'x'.repeat(65537),signal:AbortSignal.timeout(15000)});assert.equal(oversized.status,413);assert.equal(oversized.headers.get('cache-control'),'no-store','Axum body extractor errors must not cache');await oversized.arrayBuffer();
     await request('/api/services/api/start',{confirm:true});const service=(await request('/api/services')).services.find(s=>s.id==='api');assert.equal(service.lifecycle.running,true);
     const snapshot=()=>readFile(join(work,'.service-lasso/native-state/state.json'),'utf8').then(JSON.parse);const before=(await snapshot()).documents['lifecycle-v1'].launches;
     for(const kind of ['network','routes']){
