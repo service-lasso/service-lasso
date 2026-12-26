@@ -15,6 +15,7 @@ mod staging;
 pub use archive::{Contents, inspect_archive};
 pub use authority::{Enrollment, Store};
 pub use materialize::{Materialization, MaterializePhase};
+pub use runtime_custody::{RetirePhase, Retired};
 pub use selection::{Selected, SelectionPhase};
 pub use staging::StagePhase;
 

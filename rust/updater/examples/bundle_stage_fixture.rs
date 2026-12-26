@@ -224,13 +224,15 @@ fn main() -> Result<()> {
             let _ = std::io::stdin().read_line(&mut line);
             return Ok(());
         }
-        let executed = if args[5] == "prepare-execute" {
+        let mut retirement = None;
+        let mut retirement_refused = false;
+        let executed = if args[5].starts_with("prepare-execute") {
             store.record_runtime_intent(&mut prepared)?;
             ensure!(
                 store.record_runtime_intent(&mut prepared).is_err(),
                 "duplicate runtime intent accepted"
             );
-            execution::run(&mut prepared, root, |prepared, captured| {
+            let captured = execution::run(&mut prepared, root, |prepared, captured| {
                 store.record_runtime_capture(prepared, captured)?;
                 ensure!(
                     store.record_runtime_capture(prepared, captured).is_err(),
@@ -238,6 +240,64 @@ fn main() -> Result<()> {
                 );
                 Ok(())
             })?;
+            if args[5].starts_with("prepare-execute-retire") {
+                let collision = if args[5] == "prepare-execute-retire-collision" {
+                    Some(lasso_state::ArtifactGuard::acquire(
+                        prepared.profile().clone(),
+                    )?)
+                } else {
+                    None
+                };
+                if args[5] == "prepare-execute-retire-unknown" {
+                    fs::write(
+                        prepared.directory().join("unknown"),
+                        b"retained foreign bytes",
+                    )?;
+                }
+                if args[5] == "prepare-execute-retire-tamper" {
+                    let path = prepared
+                        .directory()
+                        .join(format!("lasso-api{}", std::env::consts::EXE_SUFFIX));
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+                    }
+                    let mut bytes = fs::read(&path)?;
+                    let last = bytes.len() - 1;
+                    bytes[last] ^= 1;
+                    fs::write(&path, bytes)?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(&path, fs::Permissions::from_mode(0o500))?;
+                    }
+                }
+                let result = store.retire_runtime_observed(&mut prepared, &captured, |phase| {
+                    if args[5] == format!("prepare-execute-retire:{phase:?}") {
+                        println!("{}", serde_json::json!({"phase":format!("{phase:?}")}));
+                        std::io::stdout().flush().unwrap();
+                        let mut line = String::new();
+                        let _ = std::io::stdin().read_line(&mut line);
+                        std::process::exit(91);
+                    }
+                });
+                if collision.is_some()
+                    || args[5].ends_with("-unknown")
+                    || args[5].ends_with("-tamper")
+                {
+                    ensure!(result.is_err(), "unsafe retirement accepted");
+                    retirement_refused = true;
+                } else {
+                    retirement = Some(result?);
+                    ensure!(prepared.check().is_err(), "retired materialization reused");
+                    ensure!(
+                        lasso_state::ArtifactGuard::acquire(prepared.profile().clone()).is_err(),
+                        "late artifact holder admitted"
+                    );
+                }
+                drop(collision);
+            }
             true
         } else {
             false
@@ -263,7 +323,7 @@ fn main() -> Result<()> {
         }
         println!(
             "{}",
-            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases,"generatedCanonicalExecution":executed,"runtimeAccountingNegativeRefusals":if executed {2} else {0}})
+            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases,"generatedCanonicalExecution":executed,"runtimeAccountingNegativeRefusals":if executed {2} else {0},"retirement":retirement,"retirementRefused":retirement_refused})
         );
         return Ok(());
     }

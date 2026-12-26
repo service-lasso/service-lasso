@@ -306,3 +306,78 @@ impl ArtifactRetirement {
         io::sync_dir(&self.dir)
     }
 }
+
+impl ArtifactRetirement {
+    pub fn check_retired(&mut self) -> Result<()> {
+        self.profile.names(&self.dir, &self.file)?;
+        if !self.profile.marker(&mut self.file)?.retired {
+            return Err(Error::ArtifactCustody);
+        }
+        Ok(())
+    }
+    /// Unix only: remove the exact retired marker after known payload removal.
+    /// Windows retains this fence and its private directory as reported residue.
+    #[cfg(unix)]
+    pub fn remove_retired_marker(&mut self) -> Result<()> {
+        self.check_retired()?;
+        let mut entries = self.dir.entries()?;
+        if entries
+            .next()
+            .transpose()?
+            .is_none_or(|entry| entry.file_name() != NAME)
+            || entries.next().is_some()
+        {
+            return Err(Error::UnsafePath);
+        }
+        self.check_retired()?;
+        io::remove(&self.dir, NAME)?;
+        io::sync_dir(&self.dir)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod retirement_tests {
+    use super::*;
+    fn fixture() -> (tempfile::TempDir, ArtifactProfile) {
+        let root = tempfile::tempdir().unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let parent = Dir::open_ambient_dir(root.path(), cap_std::ambient_authority()).unwrap();
+        let profile = ArtifactProfile::create(
+            &parent,
+            &root.path().join("slot"),
+            "slot",
+            &"a".repeat(64),
+            &"b".repeat(64),
+        )
+        .unwrap();
+        (root, profile)
+    }
+    #[test]
+    fn marker_removal_requires_retired_exact_empty_slot() {
+        let (root, profile) = fixture();
+        let mut fence = ArtifactRetirement::acquire(profile.clone()).unwrap();
+        assert!(fence.remove_retired_marker().is_err());
+        fence.mark_retired().unwrap();
+        let unknown = root.path().join("slot/unknown");
+        std::fs::write(&unknown, b"retained unknown bytes").unwrap();
+        assert!(fence.remove_retired_marker().is_err());
+        assert_eq!(std::fs::read(&unknown).unwrap(), b"retained unknown bytes");
+        assert!(root.path().join("slot/.bundle-lifetime.json").exists());
+        std::fs::remove_file(unknown).unwrap();
+        fence.remove_retired_marker().unwrap();
+        assert!(!root.path().join("slot/.bundle-lifetime.json").exists());
+        assert!(ArtifactGuard::acquire(profile).is_err());
+    }
+    #[test]
+    fn substituted_directory_preserves_both_objects() {
+        let (root, profile) = fixture();
+        let mut fence = ArtifactRetirement::acquire(profile).unwrap();
+        fence.mark_retired().unwrap();
+        std::fs::rename(root.path().join("slot"), root.path().join("retained")).unwrap();
+        std::fs::create_dir(root.path().join("slot")).unwrap();
+        assert!(fence.remove_retired_marker().is_err());
+        assert!(root.path().join("retained/.bundle-lifetime.json").exists());
+        assert!(root.path().join("slot").is_dir());
+    }
+}

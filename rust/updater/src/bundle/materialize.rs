@@ -16,7 +16,7 @@ pub enum MaterializePhase {
     Copied,
     Complete,
 }
-const KEY: &str = "core-bundle-materializations-v1";
+pub(super) const KEY: &str = "core-bundle-materializations-v1";
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
@@ -30,19 +30,27 @@ struct Record {
 pub struct Materialization {
     pub(super) envelope: Envelope,
     pub(super) profile: ArtifactProfile,
-    files: Files,
-    identities: BTreeMap<String, Identity>,
-    held: Vec<File>,
-    release: Release,
+    pub(super) files: Files,
+    pub(super) identities: BTreeMap<String, Identity>,
+    pub(super) held: Vec<File>,
+    pub(super) release: Release,
     // Drop extracted handles before releasing lifetime and installation leases.
-    guard: ArtifactGuard,
+    pub(super) guard: Option<ArtifactGuard>,
     pub(super) _installation: Rc<Lease>,
 }
 impl Materialization {
     pub fn check(&mut self) -> Result<()> {
+        self.guard
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("materialization retirement begun"))?
+            .check()?;
+        self.check_payload()?;
+        self.guard.as_mut().unwrap().check()?;
+        Ok(())
+    }
+    pub(super) fn check_payload(&self) -> Result<()> {
         self._installation.files.check()?;
         self._installation.workspace.borrow().generation()?;
-        self.guard.check()?;
         ensure!(
             self.profile.release_fingerprint() == crate::digest(self.envelope.payload.as_bytes()),
             "materialization release binding changed"
@@ -64,7 +72,6 @@ impl Materialization {
                 "held materialization changed"
             );
         }
-        self.guard.check()?;
         Ok(())
     }
     /// Verified preparation location, deliberately not an execution permit.
@@ -76,6 +83,30 @@ impl Materialization {
     }
 }
 impl Store {
+    pub(super) fn without_prepared_profile(
+        &self,
+        profile: &ArtifactProfile,
+    ) -> Result<serde_json::Value> {
+        let mut records: BTreeMap<String, Record> = self
+            .document(KEY)?
+            .map(serde_json::from_value)
+            .transpose()?
+            .ok_or_else(|| anyhow::anyhow!("prepared custody missing"))?;
+        let encoded = profile.encoded()?;
+        let matched = records
+            .iter()
+            .filter(|(_, record)| {
+                record
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.encoded().is_ok_and(|s| s == encoded))
+            })
+            .map(|(nonce, _)| nonce.clone())
+            .collect::<Vec<_>>();
+        ensure!(matched.len() == 1, "prepared custody ambiguous");
+        records.remove(&matched[0]);
+        Ok(serde_json::to_value(records)?)
+    }
     pub(super) fn check_prepared_profile(
         &self,
         envelope: &Envelope,
@@ -233,7 +264,7 @@ impl Store {
             _installation: Rc::clone(&self.lease),
             envelope,
             profile,
-            guard,
+            guard: Some(guard),
             files,
             identities: records[&nonce].files.clone(),
             held,

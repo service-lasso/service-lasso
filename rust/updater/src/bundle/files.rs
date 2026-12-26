@@ -299,7 +299,27 @@ impl Files {
         self.dir.remove_file(name)?;
         self.sync()
     }
-    fn sync(&self) -> Result<()> {
+    pub(super) fn remove_runtime_member(
+        &self,
+        name: &str,
+        id: &Identity,
+        expected: &FileIdentity,
+    ) -> Result<()> {
+        drop(self.read_runtime(name, id, expected)?);
+        self.remove(name, id, expected.size, 1)
+    }
+    #[cfg(unix)]
+    pub(super) fn remove_empty_runtime_directory(&self) -> Result<()> {
+        self.check()?;
+        ensure!(
+            self.inventory()?.is_empty(),
+            "unknown retirement entries retained"
+        );
+        self.check()?;
+        self.dir.try_clone()?.remove_open_dir()?;
+        Ok(())
+    }
+    pub(super) fn sync(&self) -> Result<()> {
         #[cfg(unix)]
         self.dir.open(".")?.sync_all()?;
         Ok(())

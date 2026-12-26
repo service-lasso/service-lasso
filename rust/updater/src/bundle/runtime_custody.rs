@@ -10,6 +10,8 @@ struct Intent {
     profile: ArtifactProfile,
     release_fingerprint: String,
     binding: Option<NativeInstance>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    retiring: bool,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -73,7 +75,10 @@ impl Store {
         ensure!(
             ledger.rows.len() < 8
                 && !ledger.rows.contains_key(&tag)
-                && ledger.rows.values().all(|row| row.binding.is_some()),
+                && ledger
+                    .rows
+                    .values()
+                    .all(|row| row.binding.is_some() && !row.retiring),
             "runtime custody already recorded or full"
         );
         ledger.rows.insert(
@@ -82,6 +87,7 @@ impl Store {
                 profile: prepared.profile.clone(),
                 release_fingerprint: crate::digest(prepared.envelope.payload.as_bytes()),
                 binding: None,
+                retiring: false,
             },
         );
         self.runtime_write(serde_json::to_value(ledger)?)
@@ -102,6 +108,7 @@ impl Store {
             .ok_or_else(|| anyhow::anyhow!("runtime intent required"))?;
         ensure!(
             intent.binding.is_none()
+                && !intent.retiring
                 && intent.profile.encoded()? == prepared.profile.encoded()?
                 && intent.release_fingerprint
                     == crate::digest(prepared.envelope.payload.as_bytes())
@@ -110,5 +117,107 @@ impl Store {
         );
         intent.binding = Some(captured.binding().clone());
         self.runtime_write(serde_json::to_value(ledger)?)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RetirePhase {
+    Intent,
+    Fenced,
+    PayloadRemoved,
+    Committed,
+}
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Retired {
+    pub profile_tag: String,
+    pub removed_payloads: usize,
+    pub residual_directory: Option<std::path::PathBuf>,
+}
+impl Store {
+    /// Exact owned cleanup only. No caller path, recursive deletion, PID adoption
+    /// or reconstruction of a capture from persisted metadata is accepted.
+    pub fn retire_runtime(
+        &mut self,
+        prepared: &mut Materialization,
+        captured: &Captured,
+    ) -> Result<Retired> {
+        self.retire_runtime_observed(prepared, captured, |_| {})
+    }
+    pub fn retire_runtime_observed(
+        &mut self,
+        prepared: &mut Materialization,
+        captured: &Captured,
+        mut observed: impl FnMut(RetirePhase),
+    ) -> Result<Retired> {
+        self.runtime_prepared(prepared)?;
+        let mut ledger = self.runtime_ledger()?;
+        let tag = prepared.profile.tag()?;
+        let row = ledger
+            .rows
+            .get_mut(&tag)
+            .ok_or_else(|| anyhow::anyhow!("runtime capture required"))?;
+        ensure!(
+            !row.retiring
+                && row.binding.as_ref() == Some(captured.binding())
+                && row.profile.encoded()? == prepared.profile.encoded()?,
+            "runtime retirement binding changed"
+        );
+        ensure!(
+            captured
+                .bound_stopped()
+                .map_err(|_| anyhow::anyhow!("captured stop refused"))?,
+            "captured runtime not stopped"
+        );
+        let remaining_preparations = self.without_prepared_profile(&prepared.profile)?;
+        row.retiring = true;
+        self.runtime_write(serde_json::to_value(&ledger)?)?;
+        observed(RetirePhase::Intent);
+        drop(prepared.guard.take());
+        let mut fence = lasso_state::ArtifactRetirement::acquire(prepared.profile.clone())?;
+        prepared.check_payload()?;
+        ensure!(
+            captured
+                .bound_stopped()
+                .map_err(|_| anyhow::anyhow!("captured stop recheck refused"))?,
+            "captured runtime changed"
+        );
+        self.retained_archive(&prepared.release.sha256)?;
+        fence.mark_retired()?;
+        fence.check_retired()?;
+        observed(RetirePhase::Fenced);
+        prepared.check_payload()?;
+        // Required on Windows before unlinking deny-delete held payload files.
+        prepared.held.clear();
+        for (name, id) in &prepared.identities {
+            fence.check_retired()?;
+            prepared
+                .files
+                .remove_runtime_member(name, id, &prepared.release.files[name])?;
+        }
+        fence.check_retired()?;
+        observed(RetirePhase::PayloadRemoved);
+        #[cfg(unix)]
+        {
+            fence.remove_retired_marker()?;
+            prepared.files.remove_empty_runtime_directory()?;
+            self.lease.files.sync()?;
+        }
+        let residual_directory = if cfg!(windows) {
+            Some(prepared.profile.directory().to_path_buf())
+        } else {
+            None
+        };
+        ledger.rows.remove(&tag);
+        self.persist_documents(vec![
+            lasso_state::Change::put(super::materialize::KEY, remaining_preparations),
+            lasso_state::Change::put(KEY, serde_json::to_value(ledger)?),
+        ])?;
+        observed(RetirePhase::Committed);
+        Ok(Retired {
+            profile_tag: tag,
+            removed_payloads: prepared.identities.len(),
+            residual_directory,
+        })
     }
 }
