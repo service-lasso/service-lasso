@@ -119,3 +119,14 @@ producer/native-owner tests and all26 actual TypeScript controlled-source cases
 pass again. Logs /tmp/sl-2451-clippy-final.log, /tmp/sl-2451-lint-regression.log and
 /tmp/sl-2451-projection-final.log. Prior first lint failure remains retained in
 /tmp/sl-2451-clippy.log; no suppression or assertion change was used.
+
+## Trusted UI fixture handoff
+
+A qualification-only onRunning callback may receive the generated private origin,
+Admin and Observer credentials after actual ownership and typed collection checks,
+while the30+30-row source remains running. It receives no root path or command
+body. The same controller still checks unchanged launch count, stops its owned
+process and performs cursor/source/empty checks. The callback grants no API
+capability and supplies no UI/effect/listener proof by itself. TUI #374 owns actual
+keyboard80/120 consumption and its independent result. Runtime binaries are frozen
+under _verification/rust-ga-2379/2451/5d652c80-binaries with exact hashes/limits.

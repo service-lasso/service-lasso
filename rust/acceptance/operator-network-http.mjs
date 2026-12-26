@@ -10,7 +10,8 @@ import {fixture} from './http-fixtures.mjs';
 import {buildServiceNetwork} from '../../dist/runtime/operator/network.js';
 import {buildEffectiveRouteMetadata} from '../../dist/runtime/operator/endpoints.js';
 import {projectAdminNetwork,projectAdminRoutes} from '../../dist/server/operator-v2-admin-projections.js';
-export async function run(bin,referenceCases){
+export async function run(bin,referenceCases,{onRunning}={}){
+  assert.ok(onRunning===undefined||typeof onRunning==='function');
   assert.equal(process.platform,'linux','this generated native fixture is Linux scoped');
   const client=process.env.EXPLORER_RUST_CLIENT_PROBE,pin=process.env.EXPLORER_RUST_CLIENT_SHA256;
   assert.ok(client&&isAbsolute(client)&&/^[a-f0-9]{64}$/.test(pin??''),'actual pinned Explorer Client required');
@@ -55,6 +56,7 @@ export async function run(bin,referenceCases){
       assert.equal(proof.status,0,'actual unchanged Go readers: '+proof.stdout+proof.stderr);const receipt=JSON.parse(await readFile(result,'utf8'));assert.equal(receipt.unchangedGoReaders,true);assert.deepEqual(receipt.counts,{network:30,routes:30});assert.equal(receipt.effectsVerified,false);
       for(const kind of ['network','routes'])assert.deepEqual(receipt.rowIds[kind],expected(true)[kind].map(r=>r.rowId));
     }
+    if(onRunning)await onRunning({origin,admin,observer});
     assert.deepEqual((await snapshot()).documents['lifecycle-v1'].launches,before);
     const first=await request('/api/operator/v2/network?limit=1');
     await request('/api/operator/v2/routes?limit=1&cursor='+encodeURIComponent(first.nextCursor),undefined,409);
