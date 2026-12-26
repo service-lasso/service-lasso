@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+import shutil
 import tempfile
 
 from installed_rust import LIMIT, decode, digest, read, rehearse, require
@@ -13,7 +14,8 @@ def run(pins):
     fixture = pins["fixtures"]["lasso-process-fixture"]
     data = read(Path(fixture["path"]), LIMIT)
     require(digest(data) == fixture["sha256"], "process fixture pin")
-    with tempfile.TemporaryDirectory(prefix="live-operators-") as tmp:
+    tmp = tempfile.mkdtemp(prefix="live-operators-")
+    try:
         program = Path(tmp) / "lasso-process-fixture"
         program.write_bytes(data)
         program.chmod(0o500)
@@ -21,10 +23,14 @@ def run(pins):
         result = rehearse(pins["releases"], program, Path(tui["path"]), tui["sha256"],
                           catalog_tui=pins["tui"])
         require(read(program, LIMIT) == data, "changed process fixture")
-    prior, current, returned = result["runs"]
-    require(prior == returned and current["catalogLaunch"] == {
-        "cli": pins["releases"]["current"]["cli"]["sha256"], "tui": pins["tui"]["sha256"]},
-        "missing catalog transition")
+        prior, current, returned = result["runs"]
+        require(prior == returned and current["catalogLaunch"] == {
+            "cli": pins["releases"]["current"]["cli"]["sha256"], "tui": pins["tui"]["sha256"]},
+            "missing catalog transition")
+    except BaseException:
+        print("Retained private catalog inputs", tmp, file=sys.stderr)
+        raise
+    shutil.rmtree(tmp)
     return result
 
 
