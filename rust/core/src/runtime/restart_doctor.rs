@@ -3,6 +3,7 @@ use super::*;
 use chrono::{SecondsFormat, Utc};
 use sha2::{Digest, Sha256};
 const VERSION: u8 = 1;
+pub(super) const READER_VERSION: u32 = 2;
 pub(super) const KEY: &str = "restart-doctor-v1";
 const MAX_ROWS: usize = 32;
 const ROW_RESERVE: usize = 4096;
@@ -124,6 +125,10 @@ pub(super) fn load(ws: &Workspace, marker: Option<u8>) -> Result<Ledger> {
     ensure!(
         marker == Some(VERSION),
         "unsupported restart journal version"
+    );
+    ensure!(
+        ws.snapshot()?.minimum_reader_version() >= READER_VERSION,
+        "missing restart reader fence"
     );
     let rows: Ledger = serde_json::from_value(document.context("missing restart journal")?)?;
     ensure!(

@@ -313,3 +313,18 @@ but do not cover generic-store Published recovery. That actual remaining red is
 Standalone2416 uses supervise correctly and is unaffected. Fresh pinned source
 client/Broker gate passes /tmp/sl-2440-current-full3.json, without resolving SR3-6.
 No host, client execute, UI, default-profile, live migration or GA claim is added.
+
+
+SR1-SR3 implementation checkpoint: Snapshot minimumReaderVersion is omitted for
+v1 and explicitly2 only on the restart parent's fenced commit. All ordinary
+commits preserve it; invalid, unknown and downgrade API/header/journal inputs
+are rejected. Current runtime requires both this minimum and its private epoch/
+ledger link. The field is compatibility admission only, not action authority.
+State4 tests pass on the standalone branch and3ace composition, including exact
+v1 serialization and five publication-phase recoveries; a first setup failed
+because an empty freshly-created store had no state.json yet and is retained.
+Actual old-reader Published refusal now preserves all recovery-file bytes:
+/tmp/sl-2440-published-reader-green1.log. Corrected12 physical cases with positive
+pre-adoption controls also pass: /tmp/sl-2440-minimum-physical1.log.
+SR4 all prior-reader journal phases and SR6 offline/range compositions remain
+pending; keep the integration gate blocked and do not infer their results.

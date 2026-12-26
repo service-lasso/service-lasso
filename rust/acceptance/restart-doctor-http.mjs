@@ -6,7 +6,8 @@ import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 import {fixture} from './http-fixtures.mjs';
-const bin=process.argv[2];assert.ok(isAbsolute(bin));
+const bin=process.argv[2],nativeOnly=process.argv[3]==='--native-only';assert.ok(isAbsolute(bin)&&process.argv.length===(nativeOnly?4:3));
+if(!nativeOnly)assert.ok(process.env.RESTART_RUST_PREVIEW_PROBE&&process.env.RESTART_CLI_PREVIEW_PROBE,'actual pinned clients required');
 const root=await mkdtemp(join(tmpdir(),'sl2440-http-')),workspace=join(root,'workspace'),catalog=join(root,'catalog');
 const token=()=>randomBytes(32).toString('hex'),admin=token(),observer=token();
 const program=join(root,'generated-program');
@@ -56,7 +57,12 @@ try{
  if(rust||cli){
    assert.ok(rust&&cli&&isAbsolute(rust)&&isAbsolute(cli));
    const connections=join(root,'client-connections.json');await writeFile(connections,JSON.stringify({profiles:{native:{url:origin,authMode:'local-admin',tokenEnv:'RESTART_TEST_ADMIN'}}}),{mode:0o600});
-   for(const [path,pin] of [[rust,'7c16c779419da5f3deca59f3ee138d9065ceeaa1eeea6f16a7dbdcaaad00971c'],[cli,'2620fc4511609ce3fc27776f0fb3b0262b74c5fb8ae18e7c03fe2d4f90fdede0']]){
+   const rustPin=process.env.RESTART_RUST_PREVIEW_SHA256??'7c16c779419da5f3deca59f3ee138d9065ceeaa1eeea6f16a7dbdcaaad00971c';
+   const cliPin=process.env.RESTART_CLI_PREVIEW_SHA256??'2620fc4511609ce3fc27776f0fb3b0262b74c5fb8ae18e7c03fe2d4f90fdede0';
+   for(const pin of [rustPin,cliPin])assert.match(pin,/^[a-f0-9]{64}$/);
+   if(process.env.RESTART_RUST_PREVIEW_SHA256)assert.equal(process.env.RESTART_RUST_CLIENT_SOURCE,'01723902247e449561c7e488fa9243c240c1b5b1');
+   if(process.env.RESTART_CLI_PREVIEW_SHA256)assert.equal(process.env.RESTART_CLI_CLIENT_SOURCE,'d0837fbeb16937f30cf5c91d7b7fbc34755a592a');
+   for(const [path,pin] of [[rust,rustPin],[cli,cliPin]]){
      assert.equal(createHash('sha256').update(await readFile(path)).digest('hex'),pin);
      const args=path===rust?[]:['--connections',connections,'--profile','native','operator','preview','api','service_restart','--json'];
      const result=spawnSync(path,args,{env:{PATH:'',HOME:root,XDG_CONFIG_HOME:join(root,'client-config'),RESTART_TEST_ORIGIN:origin,RESTART_TEST_ADMIN:admin},encoding:'utf8',timeout:20000,maxBuffer:65536});

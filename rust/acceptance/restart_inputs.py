@@ -1,0 +1,186 @@
+"""Linux restart proof: immutable real clients, positive reader control and actual peers."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import tarfile
+
+TUI = "01723902247e449561c7e488fa9243c240c1b5b1"
+CLI = "d0837fbeb16937f30cf5c91d7b7fbc34755a592a"
+READER = "556058342d112866a3d0154f00b8bfd3f6a742e5"
+PHASES = {"restart_doctor_prepared", "doctor_prepared", "doctor_live_child",
+          "restart_doctor_child_admitted", "restart_doctor_stopped", "restart_doctor_launch_intent"}
+SOURCES = [
+    ("service-lasso-tui", TUI, "rust/Cargo.toml", ["-p", "lasso-core", "--example", "restart_preview"], "examples/restart_preview"),
+    ("service-lasso-cli", CLI, "rust/Cargo.toml", ["--bin", "service-lassoctl"], "service-lassoctl"),
+    ("service-lasso", READER, "rust/core/Cargo.toml", ["--bins"], "lasso-native"),
+]
+
+
+def digest(path):
+    with Path(path).open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def extract(archive, directory):
+    with tarfile.open(archive) as source:
+        for member in source:
+            parts = Path(member.name).parts
+            if not (member.isfile() or member.isdir()) or parts[:1] != ("rust",) or ".." in parts:
+                raise ValueError("unexpected pinned source entry")
+            source.extract(member, directory, filter="data")
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate proof key")
+        result[key] = value
+    return result
+
+
+def decode(text):
+    if len(text) > 262144:
+        raise ValueError("oversized proof")
+    return json.loads(text, object_pairs_hook=unique,
+                      parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
+
+
+def run(args, root, env):
+    result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
+    if result.returncode:
+        # Subprocess errors may contain private fixture material; retain only the stage externally.
+        raise RuntimeError("restart subprocess refused")
+    return result.stdout
+
+
+def build(root, base, descriptor):
+    repository, revision, manifest, flags, name = descriptor
+    work = Path(base) / repository
+    work.mkdir(mode=0o700)
+    local = Path(os.environ.get("LASSO_ACCEPTANCE_CORE_SOURCE", root)) if repository == "service-lasso" else Path(os.environ.get(
+        "LASSO_ACCEPTANCE_" + ("TUI" if repository.endswith("-tui") else "CLI") + "_SOURCE",
+        Path(root).parent / repository))
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1",
+               CARGO_TARGET_DIR=str(work / "target"))
+    if not local.is_dir() or subprocess.run(
+            ["git", "cat-file", "-e", revision + "^{commit}"], cwd=local, env=env,
+            stderr=subprocess.DEVNULL, timeout=30).returncode:
+        local = work / "objects"
+        subprocess.run(["git", "init", "--bare", local], env=env, check=True, timeout=30,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["git", "fetch", "--depth=1", "--no-tags",
+                        f"https://github.com/service-lasso/{repository}.git", revision],
+                       cwd=local, env=env, check=True, timeout=180,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    archive = work / "source.tar"
+    with archive.open("xb") as output:
+        subprocess.run(["git", "archive", "--format=tar", revision, "rust"],
+                       cwd=local, env=env, stdout=output, check=True, timeout=90)
+    extract(archive, work)
+    example_hash = None
+    if revision == TUI:
+        example = Path(root) / "rust/acceptance/restart-preview.rs"
+        target = work / "rust/crates/lasso-core/examples/restart_preview.rs"
+        if target.exists():
+            raise ValueError("unexpected existing qualification example")
+        target.write_bytes(example.read_bytes())
+        example_hash = digest(example)
+    subprocess.run(["cargo", "build", "--locked", "--manifest-path", manifest, *flags],
+                   cwd=work, env=env, check=True, timeout=900, stdout=sys.stderr)
+    binary = work / "target/debug" / name
+    if not binary.is_file() or binary.is_symlink():
+        raise ValueError("missing pinned binary")
+    return binary, {"repository": repository, "revision": revision,
+                    "sha256": digest(binary), "qualificationExample": example_hash}
+
+
+def witnesses(text, prefix, physical):
+    rows = [decode(line[len(prefix):]) for line in text.splitlines() if line.startswith(prefix)]
+    expected = {(phase, live) for phase in PHASES for live in (False, True)} if physical else {False, True}
+    seen = set()
+    for row in rows:
+        if (not isinstance(row, dict) or type(row.get("initialLive" if physical else "completed")) is not bool
+                or (physical and type(row.get("phase")) is not str)):
+            raise ValueError("invalid witness type")
+        key = (row.get("phase"), row.get("initialLive")) if physical else row.get("completed")
+        if key in seen or key not in expected or any(row.get(k) is not True for k in
+                ("previousControl", "minimumReaderFenced", "preservedBytes", "recoveryChecked")):
+            raise ValueError("missing or duplicate reader witness")
+        seen.add(key)
+    if seen != expected:
+        raise ValueError("incomplete reader witnesses")
+    return len(rows)
+
+
+def receipt(text, required):
+    value = decode(text)
+    if not isinstance(value, dict) or any(type(value.get(k)) is not type(v) or value[k] != v
+                                           for k, v in required.items()):
+        raise ValueError("missing restart evidence")
+    return value
+
+
+def execute(root, binary):
+    if sys.platform != "linux" or platform.machine().lower() not in ("x86_64", "amd64"):
+        raise RuntimeError("restart proof host unqualified")
+    root, binary = Path(root).resolve(), Path(binary).resolve()
+    with tempfile.TemporaryDirectory(prefix="restart-consumers-") as directory:
+        built = [build(root, directory, source) for source in SOURCES]
+        identities = [identity for _, identity in built]
+        env = dict(os.environ, CARGO_TARGET_DIR=str(binary.parent),
+                   RESTART_RUST_PREVIEW_PROBE=str(built[0][0]),
+                   RESTART_RUST_PREVIEW_SHA256=identities[0]["sha256"], RESTART_RUST_CLIENT_SOURCE=TUI,
+                   RESTART_CLI_PREVIEW_PROBE=str(built[1][0]),
+                   RESTART_CLI_PREVIEW_SHA256=identities[1]["sha256"], RESTART_CLI_CLIENT_SOURCE=CLI,
+                   RESTART_PREVIOUS_READER=str(built[2][0]), RESTART_PREVIOUS_READER_SHA256=identities[2]["sha256"])
+        command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
+                   "--test", "restart_doctor"]
+        native = run(command, root, env)
+        if "6 passed" not in native:
+            raise ValueError("native restart tests missing")
+        counts = []
+        for name, prefix, physical in [
+            ("unchanged_reader_refuses_prepared_without_child_and_completed_before_writes", "restart_schema_case=", False),
+            ("physical_kill_boundaries_fail_closed_without_replay", "restart_reader_case=", True),
+        ]:
+            output = run([*command, name, "--", "--ignored", "--nocapture"], root, env)
+            counts.append(witnesses(output, prefix, physical))
+        run(["cargo", "test", "--locked", "--manifest-path", root / "rust/state/Cargo.toml", "--test", "minimum_reader"], root, env)
+        publication=run([*command,"published_marker_refusal_preserves_native_recovery_files","--","--ignored","--nocapture"],root,env)
+        if "published_reader_changed_files=[]" not in publication:
+            raise ValueError("published reader write fence missing")
+        http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env),
+                       {"nativeRestart": True, "plainRestartPreserved": True, "initialStopped": True,
+                        "liveReplacement": True, "readReplayReopen": True, "doctorInvocations": 3,
+                        "sessionRevocation": True, "ordinaryStartRefused": True,
+                        "publicCancellationAvailable": False, "referenceCompared": True, "actualClients": True, "brokerLossVerified": False})
+        peer = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker.mjs", binary], root, env),
+                       {"ok": True, "scope": "restart-doctor-real-broker-fences"})
+        boundaries = receipt(run(["node", root / "rust/acceptance/restart-doctor-broker-boundaries.mjs", binary], root, env),
+                             {"ok": True, "actualBrokerLostBeforeStop": True, "actualBrokerLostBeforeLaunch": True,
+                              "committedFailedParent": True, "noReplacement": True,
+                              "priorOwnerRetainedBeforeStop": True, "stoppedAfterStop": True,
+                              "restoredPeerReopenWithoutEffects": True})
+        for (path, identity) in built:
+            if digest(path) != identity["sha256"]:
+                raise ValueError("pinned consumer changed during proof")
+        return {"ok": True, "host": "linux-x64", "sources": identities,
+                "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True,
+                "http": http, "broker": peer, "boundaries": boundaries,
+                "clientExecutionClaimed": False, "uiAdoptionClaimed": False, "liveMigrationAuthorized": False}
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("expected candidate binary directory")
+    try:
+        print(json.dumps(execute(Path(__file__).resolve().parents[2], sys.argv[1])))
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
+        print(json.dumps({"ok": False, "error": type(error).__name__}))
+        raise SystemExit(1)

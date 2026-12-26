@@ -251,6 +251,25 @@ fn prepared_panic(phase: &str) {
         "controlled prepared boundary"
     );
 }
+fn previous_reader_control(f: &Fixture, old: &Path) {
+    let output = Command::new(old)
+        .arg("supervise")
+        .args([&f.root, &f.catalog, &f.custodian])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "previous reader control refused before restart adoption"
+    );
+    let mut framed = std::io::Cursor::new(&output.stdout);
+    let ready: Value =
+        serde_json::from_slice(&lasso_process::read_frame(&mut framed).unwrap()).unwrap();
+    assert_eq!(ready["ok"], true);
+    assert!(ready["generation"].as_u64().is_some_and(|g| g > 0));
+    assert_eq!(framed.position(), output.stdout.len() as u64);
+    assert_eq!(f.count(), 0, "previous reader control executed Doctor");
+    assert_eq!(f.main_count(), 0, "previous reader control launched target");
+}
 #[test]
 #[ignore = "requires explicit immutable previous-reader binary and hash"]
 fn unchanged_reader_refuses_prepared_without_child_and_completed_before_writes() {
@@ -262,6 +281,10 @@ fn unchanged_reader_refuses_prepared_without_child_and_completed_before_writes()
     for completed in [false, true] {
         let f = Fixture::new("success", "block");
         let mut rt = f.configured();
+        rt.shutdown().unwrap();
+        drop(rt);
+        previous_reader_control(&f, &old);
+        let mut rt = f.open();
         if completed {
             let mut run = begin(&mut rt, 1);
             assert_eq!(finish(&mut rt, &mut run).status, "succeeded");
@@ -286,11 +309,20 @@ fn unchanged_reader_refuses_prepared_without_child_and_completed_before_writes()
             assert_eq!(f.count(), 0);
         }
         let output = Command::new(&old)
+            .arg("supervise")
             .args([&f.root, &f.catalog, &f.custodian])
             .output()
             .unwrap();
         assert!(!output.status.success());
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
+        assert!(
+            output.stdout.is_empty(),
+            "previous reader emitted readiness before refusal"
+        );
+        assert_eq!(value["minimumReaderVersion"], 2);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid or corrupt state"),
+            "wrong previous-reader refusal"
+        );
         assert_eq!(fs::read(&path).unwrap(), before);
         if completed {
             let mut reopened = f.open();
@@ -309,6 +341,10 @@ fn unchanged_reader_refuses_prepared_without_child_and_completed_before_writes()
             assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
             assert_eq!(fs::read(&path).unwrap(), recovered);
         }
+        println!(
+            "restart_schema_case={}",
+            json!({"completed":completed,"previousControl":true,"minimumReaderFenced":true,"preservedBytes":true,"recoveryChecked":true})
+        );
     }
 }
 
@@ -440,6 +476,7 @@ fn physical_kill_boundaries_fail_closed_without_replay() {
             let mut rt = f.configured();
             rt.shutdown().unwrap();
             drop(rt);
+            previous_reader_control(&f, &old);
             let marker = f.root.parent().unwrap().join("kill-reached");
             let mut child = OwnedChild(
                 Command::new(std::env::current_exe().unwrap())
@@ -515,11 +552,23 @@ fn physical_kill_boundaries_fail_closed_without_replay() {
             let path = f.root.join(".service-lasso/native-state/state.json");
             let before = fs::read(&path).unwrap();
             let output = Command::new(&old)
+                .arg("supervise")
                 .args([&f.root, &f.catalog, &f.custodian])
                 .output()
                 .unwrap();
             assert!(!output.status.success());
-            assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
+            assert!(
+                output.stdout.is_empty(),
+                "previous reader emitted readiness before refusal"
+            );
+            assert_eq!(
+                serde_json::from_slice::<Value>(&before).unwrap()["minimumReaderVersion"],
+                2
+            );
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("invalid or corrupt state"),
+                "wrong previous-reader refusal"
+            );
             assert_eq!(fs::read(&path).unwrap(), before);
             assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
             assert_eq!(f.count(), expected_doctors);
@@ -548,6 +597,10 @@ fn physical_kill_boundaries_fail_closed_without_replay() {
                 f.main_count(),
                 usize::from(live),
                 "new main process was launched at {phase}"
+            );
+            println!(
+                "restart_reader_case={}",
+                json!({"phase":phase,"initialLive":live,"previousControl":true,"minimumReaderFenced":true,"preservedBytes":true,"recoveryChecked":true})
             );
         }
     }
@@ -589,4 +642,126 @@ fn authority_expiry_crossing_preflight_cannot_stop_or_launch() {
         assert_eq!(f.main_count(), 1, "expired grant launched replacement");
         rt.shutdown().unwrap();
     }
+}
+#[test]
+fn actual_workspace_capacity_refuses_restart_before_parent_or_child_effects() {
+    let f = Fixture::new("success", "block");
+    let mut rt = f.configured();
+    rt.shutdown().unwrap();
+    drop(rt);
+    let mut ws = lasso_state::Workspace::open(&f.root).unwrap();
+    let used = serde_json::to_vec(&ws.snapshot().unwrap()).unwrap().len();
+    let mut remaining = lasso_state::MAX_NATIVE_BYTES - used - 16 * 1024;
+    let mut padding = serde_json::Map::new();
+    while remaining > 0 {
+        let n = remaining.min(4000);
+        padding.insert(format!("p{}", padding.len()), json!("x".repeat(n)));
+        remaining -= n;
+    }
+    ws.commit(
+        ws.generation().unwrap(),
+        vec![Change::put("restart-padding", Value::Object(padding))],
+    )
+    .unwrap();
+    drop(ws);
+    let mut rt = f.open();
+    let state = f.root.join(".service-lasso/native-state/state.json");
+    let before = fs::read(&state).unwrap();
+    let binding = rt.restart_doctor_binding("demo").unwrap();
+    let claim = RestartDoctorClaim {
+        operation_id: format!("restart-doctor-operation-{:032x}", 95),
+        plan_id: format!("restart-doctor-plan-{:032x}", 95),
+        definition_revision: rt.inventory.digest.clone(),
+        generation: rt.revision(),
+        epoch: 1,
+        expires_at: (chrono::Utc::now() + chrono::Duration::seconds(120))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    };
+    let error = match rt.begin_restart_doctor(
+        "demo",
+        &binding,
+        &hash("capacity-key"),
+        &hash("actor"),
+        &hash("request"),
+        claim,
+        &|| true,
+    ) {
+        Ok(_) => panic!("full workspace admitted restart custody"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("capacity"));
+    assert_eq!(fs::read(&state).unwrap(), before);
+    assert_eq!(f.count(), 0);
+    assert_eq!(f.main_count(), 0);
+    assert!(!rt.running("demo"));
+    rt.shutdown().unwrap();
+}
+
+#[test]
+#[ignore = "requires explicit immutable previous-reader binary and hash"]
+fn published_marker_refusal_preserves_native_recovery_files() {
+    let old = PathBuf::from(std::env::var_os("RESTART_PREVIOUS_READER").unwrap());
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&old).unwrap())),
+        std::env::var("RESTART_PREVIOUS_READER_SHA256").unwrap()
+    );
+    let f = Fixture::new("success", "block");
+    let mut rt = f.configured();
+    rt.shutdown().unwrap();
+    drop(rt);
+    previous_reader_control(&f, &old);
+    let marker = f.root.parent().unwrap().join("published-held");
+    let mut child = OwnedChild(
+        Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "restart_doctor_physical_kill_child", "--ignored"])
+            .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
+            .env("RESTART_KILL_CUSTODIAN", &f.custodian)
+            .env("RESTART_KILL_PHASE", "persistence:Published")
+            .env("RESTART_KILL_REACHED", &marker)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while !marker.exists() {
+        assert!(child.0.try_wait().unwrap().is_none());
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    let directory = f.root.join(".service-lasso/native-state");
+    let names = [
+        "state.json",
+        "accepted.json",
+        "candidate.json",
+        "journal.json",
+    ];
+    let before: Vec<_> = names
+        .iter()
+        .map(|n| fs::read(directory.join(n)).ok())
+        .collect();
+    let output = Command::new(&old)
+        .arg("supervise")
+        .args([&f.root, &f.catalog, &f.custodian])
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    let after: Vec<_> = names
+        .iter()
+        .map(|n| fs::read(directory.join(n)).ok())
+        .collect();
+    let changed: Vec<_> = names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, n)| (before[i] != after[i]).then_some(n))
+        .collect();
+    println!("published_reader_changed_files={changed:?}");
+    assert!(
+        changed.is_empty(),
+        "older reader changed native recovery files before marker refusal"
+    );
 }
