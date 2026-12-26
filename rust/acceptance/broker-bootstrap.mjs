@@ -17,7 +17,7 @@ const identity = join(state, "secretsbroker", "runtime-credentials.json");
 let verified = false;
 function run(command, args, expected) {
   const result = spawnSync(join(bin, command), args, {
-    env: { PATH: "" },
+    env: { PATH: "", TMPDIR: tmpdir() },
     timeout: 150000,
     maxBuffer: 16384,
   });

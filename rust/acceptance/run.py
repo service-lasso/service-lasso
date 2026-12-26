@@ -181,7 +181,7 @@ def main():
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
-        check("core-build", lambda: build("core", "--bins", "--example", "broker-fixture"))
+        check("core-build", lambda: build("core", "--bins", "--examples"))
         for suite in ("config", "history-http", "service-reload", "removal", "action-forms",
                       "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",
                       "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
@@ -193,6 +193,20 @@ def main():
                 check(case, lambda name=case: command(
                     sys.executable, "-B", ROOT / "rust/api/tests" / (name + ".py"), BIN))
         check("provider-workspace-build", lambda: build("state", "--bins"))
+        core_tests = ROOT / "rust/core/tests"
+        runtime = BIN / ("lasso-native" + EXE)
+        check("provider-commandline", lambda: command(
+            "node", core_tests / "commandline.mjs", BIN / "examples" / ("commandline" + EXE),
+            BIN / "examples" / ("endpoints" + EXE)))
+        check("native-lockfile", lambda: command("node", core_tests / "reference.mjs", runtime))
+        check("inbox-counts", lambda: command(
+            "node", core_tests / "inbox-counts.mjs", BIN / "examples" / ("inbox-counts" + EXE)))
+        check("provider-aliases", lambda: command("node", core_tests / "provider-aliases.mjs"))
+        check("runtime-readiness", lambda: command("node", core_tests / "readiness.mjs", runtime))
+        if sys.platform == "linux":
+            check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN))
+            check("broker-consumer", lambda: command(
+                "node", HERE / "broker-consumer.mjs", BIN, "--focused"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined"))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))

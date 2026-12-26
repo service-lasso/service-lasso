@@ -22,10 +22,10 @@ export async function runBrokerConsumerAcceptance(bin, {onInitialized,onRestart}
 const parent=await mkdtemp(join(tmpdir(),'sl2300-enrollment-')),root=join(parent,'workspace');
 let child,done,native,clean=true,success=false,brokerIdentity={};
 const admin=randomBytes(32).toString('hex'),observer=randomBytes(32).toString('hex');
-const launch=async()=>{native=fixture(gateway,[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity});return native.ready;};
+const launch=async()=>{native=fixture(gateway,[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{PATH:'',TMPDIR:tmpdir(),SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity});return native.ready;};
 const read=async(api,path,token,method='GET',body)=>{const r=await fetch(api+path,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});if(path==='/api/setup/status')assert.equal(r.headers.get('cache-control'),'no-store');const text=await r.text();for(const secret of [root,admin,observer])assert.ok(!text.includes(secret));const bodyValue=JSON.parse(text);if(path==='/api/setup/status'&&r.status===200)assert.equal(bodyValue.setup.operator.osUsername,userInfo().username);return {status:r.status,body:bodyValue};};
 const bounded=async(p,ms)=>{let timer;try{return await Promise.race([p,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('bound')),ms))]);}finally{clearTimeout(timer);}};
-const command=(args,env={PATH:''})=>spawnSync(gateway,args,{env,encoding:'utf8',timeout:10000});
+const command=(args,env={PATH:'',TMPDIR:tmpdir()})=>spawnSync(gateway,args,{env:{...env,TMPDIR:tmpdir()},encoding:'utf8',timeout:10000});
 try{
  assert.equal(process.platform,'linux','this focused producer proof currently requires Linux; Windows qualification remains open');
  stage='pinned-broker-acquisition';
@@ -53,10 +53,10 @@ try{
  const socket=secretsBrokerUnixSocketPath(workspaceId);
  const c={version:1,workspaceId,createdAt:new Date().toISOString(),apiToken:randomBytes(32).toString('base64url'),launchSigningKey:randomBytes(32).toString('base64url'),masterKey:randomBytes(32).toString('base64url'),transport:{kind:'unix-socket',socketPath:socket},transportBinding:{kind:'unix-uid',subject:String(process.getuid())},storePath:join(dir,'store.json'),auditPath:join(dir,'audit.jsonl'),eventsPath:join(dir,'events.jsonl'),wrapperPath:join(dir,'master-key-wrapper.json')};
  await writePrivateJson(join(root,'.service-lasso'),join(dir,'runtime-credentials.json'),c);
- const env={PATH:'',SECRETSBROKER_MODE:'production',SECRETSBROKER_STATE:'ready',SECRETSBROKER_MASTER_KEY:c.masterKey,SECRETSBROKER_API_TOKEN:c.apiToken,SECRETSBROKER_LAUNCH_IDENTITY_SIGNING_KEY:c.launchSigningKey,SECRETSBROKER_STORE_PATH:c.storePath,SECRETSBROKER_AUDIT_PATH:c.auditPath,SECRETSBROKER_EVENTS_PATH:c.eventsPath};
+ const env={PATH:'',TMPDIR:tmpdir(),SECRETSBROKER_MODE:'production',SECRETSBROKER_STATE:'ready',SECRETSBROKER_MASTER_KEY:c.masterKey,SECRETSBROKER_API_TOKEN:c.apiToken,SECRETSBROKER_LAUNCH_IDENTITY_SIGNING_KEY:c.launchSigningKey,SECRETSBROKER_STORE_PATH:c.storePath,SECRETSBROKER_AUDIT_PATH:c.auditPath,SECRETSBROKER_EVENTS_PATH:c.eventsPath};
  const key=spawnSync(broker,['key','initialize','--store',c.storePath,'--audit',c.auditPath],{env,cwd:root,encoding:'utf8',timeout:10000});
  assert.equal(key.status,0,'real key initialization');
- const enrollment={PATH:'',LASSO_BROKER_STATUS_TARGET:'unix:'+socket,LASSO_BROKER_STATUS_TOKEN:c.apiToken};
+ const enrollment={PATH:'',TMPDIR:tmpdir(),LASSO_BROKER_STATUS_TARGET:'unix:'+socket,LASSO_BROKER_STATUS_TOKEN:c.apiToken};
  brokerIdentity={LASSO_BROKER_STATUS_TARGET:enrollment.LASSO_BROKER_STATUS_TARGET,LASSO_BROKER_STATUS_TOKEN:enrollment.LASSO_BROKER_STATUS_TOKEN};
  const before=await readFile(join(root,'.service-lasso/native-state/state.json'),'utf8');
  assert.notEqual(command(['--enroll-broker-workspace',root],enrollment).status,0,'absent genuine Broker denied');
@@ -84,9 +84,11 @@ try{
  await mkdir(join(catalog,'unrelated'));
  await writeFile(join(catalog,'unrelated/service.json'),JSON.stringify({id:'unrelated',name:'Unrelated',executable:fixtureProgram,args:['ordinary'],broker:{imports:[{namespace:'other/consumer',ref:'token',as:'OTHER_TOKEN',required:false,onChange:{mode:'restart'}}],accessPolicy:{serviceId:'unrelated',workspace:c.workspaceId,grants:[{namespace:'other/consumer',refs:['token'],operations:['resolve'],purpose:'separate namespace proof'}]}}}));
  const consumerInput=(mode,token=c.apiToken)=>({root,catalog,custodian:join(bin,'lasso-process-custodian'),program:broker,sha256:'555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a',target:'unix:'+socket,token,signingKey:c.launchSigningKey,bindingKind:c.transportBinding.kind,bindingSubject:c.transportBinding.subject,mode});
+ stage="private-consumer-driver";
  const runConsumer=(mode,token=c.apiToken)=>{
    const input=consumerInput(mode,token);
-   const result=spawnSync(join(bin,'examples/broker-consumer'),[],{input:JSON.stringify(input),env:{PATH:''},encoding:'utf8',timeout:30000,maxBuffer:262144});
+   const result=spawnSync(join(bin,'examples/broker-consumer'),[],{input:JSON.stringify(input),env:{PATH:'',TMPDIR:tmpdir()},encoding:'utf8',timeout:30000,maxBuffer:262144});
+   assert.ok(!result.error&&typeof result.stdout==='string'&&typeof result.stderr==='string','consumer driver did not complete');
    for(const raw of [c.apiToken,c.masterKey,c.launchSigningKey,root,socket])assert.ok(!(result.stdout+result.stderr).includes(raw),'private helper output redacted');
    assert.equal(result.status,0,'native private consumer proof');return JSON.parse(result.stdout);
  };
@@ -109,7 +111,7 @@ try{
  await setManifest();consumerProof=runConsumer('run');
  assert.equal(consumerProof.consumer,true);assert.equal(consumerProof.warmStable,true);assert.equal(consumerProof.freshPid,true);assert.equal(consumerProof.optionalAbsent,true);assert.equal(consumerProof.replayNoEffects,true);
  stage='interrupted-applied-native-rotation';
- const interruptedOwner=spawn(join(bin,'examples/broker-consumer'),[],{env:{PATH:''},stdio:['pipe','pipe','pipe']});
+ const interruptedOwner=spawn(join(bin,'examples/broker-consumer'),[],{env:{PATH:'',TMPDIR:tmpdir()},stdio:['pipe','pipe','pipe']});
  const interruptedDone=new Promise(resolve=>{interruptedOwner.once('close',(code,signal)=>resolve({code,signal}));interruptedOwner.once('error',()=>resolve({error:true}));});
  let interruptedBytes='';let interruptedError='';interruptedOwner.stderr.on('data',b=>{interruptedError+=b;assert.ok(interruptedError.length<8192);});
  const reached=new Promise((resolve,reject)=>{interruptedOwner.stdout.on('data',b=>{interruptedBytes+=b;try{assert.ok(interruptedBytes.length<8192);if(interruptedBytes.includes('\n')){assert.deepEqual(JSON.parse(interruptedBytes.trim()),{phase:'broker_rotation_applied'});resolve();}}catch(e){reject(e);}});interruptedOwner.once('close',()=>reject(Error('native interruption hook exited early')));});
