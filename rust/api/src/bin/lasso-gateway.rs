@@ -2,10 +2,16 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../ingress.rs"]
+mod ingress;
 #[path = "../management.rs"]
 mod management;
+#[path = "../observability_source.rs"]
+mod observability_source;
 #[path = "../operations.rs"]
 mod operations;
+#[path = "../resource_samples.rs"]
+mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
@@ -152,8 +158,13 @@ struct Call {
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
+struct OwnerIdentity {
+    binding: String,
+    session: observability_source::Session,
+}
 #[derive(Clone)]
 struct App {
+    ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
     admin: [u8; 32],
@@ -165,6 +176,8 @@ struct App {
     lifecycle: Option<[u8; 32]>,
     configuration: Option<[u8; 32]>,
     sessions: std::sync::Arc<browser::Sessions>,
+    updates_token: Option<[u8; 32]>,
+    runtime_admin: Option<[u8; 32]>,
 }
 fn error(code: u16, message: &str) -> Response {
     (
@@ -199,6 +212,27 @@ async fn handler(
     if bearer.next().is_some() || (standard.is_some() && local.is_some()) {
         return error(401, "ambiguous_identity");
     }
+    let viewer = if ingress::claimed(&headers) {
+        if standard.is_some()
+            || local.is_some()
+            || method != Method::GET
+            || uri.path() != "/api/services"
+            || uri.query().is_some()
+            || !bytes.is_empty()
+        {
+            return error(401, "invalid_ingress");
+        }
+        let Some(actor) = app
+            .ingress
+            .as_ref()
+            .and_then(|i| i.verify(&headers, &app.host))
+        else {
+            return error(401, "invalid_ingress");
+        };
+        Some(actor)
+    } else {
+        None
+    };
     let token = hash(if let Some(raw) = standard {
         raw.as_bytes().strip_prefix(b"Bearer ").unwrap_or_default()
     } else {
@@ -254,7 +288,9 @@ async fn handler(
         app.sessions.revoke(&token);
         return Json(json!({"ok":true})).into_response();
     }
-    let role = if uri.path() == "/api/mcp" {
+    let role = if viewer.is_some() {
+        Role::Observer
+    } else if uri.path() == "/api/mcp" {
         if standard.is_none() {
             return error(401, "authentication_required");
         }
@@ -273,6 +309,16 @@ async fn handler(
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
         {
             Role::Lifecycle
+        } else if app
+            .updates_token
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::Updates
+        } else if app
+            .runtime_admin
+            .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
+        {
+            Role::RuntimeAdmin
         } else if app
             .configuration
             .is_some_and(|expected| bool::from(expected.ct_eq(&token)))
@@ -293,13 +339,37 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
-    if role == Role::Anonymous && !(method == Method::GET && uri.path() == "/api/health") {
+    if method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security") {
+        let status = lasso_api::discovery::security(role);
+        let body = if uri.path() == "/api/security" {
+            json!({"security":status})
+        } else {
+            status
+        };
+        let mut response = Json(body).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
+    }
+    if (method == Method::GET && uri.path() == "/api/runtime/auth/first-run")
+        || (method == Method::POST && uri.path() == "/api/runtime/auth/first-run/acknowledge")
+    {
+        return error(503, "first_run_vault_not_ready");
+    }
+    if role == Role::Anonymous
+        && !(method == Method::GET
+            && matches!(uri.path(), "/api/health" | "/api/runtime/capabilities"))
+    {
         return error(401, "authentication_required");
     }
     let body = if bytes.is_empty() {
         V::Null
     } else {
-        if method != Method::POST
+        if !(method == Method::POST
+            || (method == Method::PUT
+                && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
+            || (method == Method::PATCH && uri.path().ends_with("/meta")))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -337,7 +407,7 @@ async fn handler(
             method: method.to_string(),
             target: uri.to_string(),
             body,
-            actor: token,
+            actor: viewer.unwrap_or(token),
             key,
             reply,
         })
@@ -436,7 +506,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         }
     } else if call.role == Role::AuditReader {
         services.extend(rt.inventory.services.keys().map(|id| json!({"id":id})));
-    } else if call.role != Role::Anonymous {
+    } else if call.role != Role::Anonymous
+        || (call.method == "GET"
+            && call.target.split('?').next() == Some("/api/runtime/capabilities"))
+    {
         let rows = rt.dispatch(Request {
             action: "list".into(),
             generation: None,
@@ -446,6 +519,22 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
+            let dependencies = if call.target.split('?').next().is_some_and(|path| {
+                path == "/api/dependencies" || path.starts_with("/api/dependencies/")
+            }) {
+                json!(
+                    rt.inventory
+                        .graph
+                        .dependencies(id)
+                        .map_err(anyhow::Error::msg)?
+                )
+            } else {
+                m["depend_on"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .into()
+            };
             let occupied = if call.role == Role::McpReader
                 && status["running"] != true
                 && ((call.body["method"] == "tools/call"
@@ -465,7 +554,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             } else {
                 None
             };
-            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":m["depend_on"].as_array().cloned().unwrap_or_default(),"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
                 let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
@@ -477,7 +566,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 if params["name"] == "service_lasso_update_status"
                     || resource == format!("servicelasso://services/{id}/updates")
                 {
-                    services.last_mut().unwrap()["update"] = rt.update_status(id);
+                    services.last_mut().unwrap()["update"] = rt
+                        .release_status(id)
+                        .unwrap_or_else(|| rt.update_status(id));
                 }
                 if (params["name"] == "service_lasso_recovery_status"
                     && params["arguments"]["serviceId"] == id)
@@ -534,8 +625,12 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if matches!(call.role, Role::Lifecycle | Role::Configuration)
-            && call.body["method"] == "tools/call"
+        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+            json!({"editorIntent":true})
+        } else if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && call.body["method"] == "tools/call"
         {
             json!({"id":call.body["id"],"jsonrpc":call.body["jsonrpc"],"method":"tools/call","params":{"name":call.body["params"]["name"]}})
         } else {
@@ -551,7 +646,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: if matches!(call.role, Role::Lifecycle | Role::Configuration) {
+        binding: if matches!(
+            call.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) {
             format!(
                 "slrc_{:x}",
                 Sha256::digest(
@@ -610,10 +708,14 @@ fn actor(
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
-    binding: String,
+    identity: OwnerIdentity,
 ) -> Result<()> {
+    let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
+    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
+    let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
+    let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
@@ -625,6 +727,17 @@ fn actor(
         }
         if Instant::now() >= next {
             rt.tick()?;
+            if !fenced && engine.child.try_wait()?.is_none() {
+                scheduled.tick(&mut rt, &schedule_binding, |q| {
+                    let mut q = q.clone();
+                    q.epoch = engine.epoch;
+                    engine.decide(&q)
+                })?;
+            }
+            if Instant::now() >= retire_at {
+                operations.retire(&mut rt)?;
+                retire_at = Instant::now() + Duration::from_secs(60);
+            }
             next = Instant::now() + Duration::from_millis(250)
         }
         if !fenced
@@ -691,8 +804,25 @@ fn actor(
                 .send((503, json!({"error":"worker_unavailable"})));
             continue;
         }
-        let q = query(&mut rt, engine.epoch, &call, &binding)?;
-        if matches!(q.role, Role::Lifecycle | Role::Configuration) && !engine.extended {
+        let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if call.method == "GET"
+            && let Some(kind) =
+                lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
+        {
+            q.services.clear();
+            q.audit.clear();
+            q.body = if matches!(call.role, Role::Admin | Role::Observer) {
+                observability_source::project(&rt, kind, &session)
+                    .unwrap_or_else(|_| json!({"observability":{"kind":kind,"available":false}}))
+            } else {
+                V::Null
+            };
+        }
+        if matches!(
+            q.role,
+            Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+        ) && !engine.extended
+        {
             let _ = call
                 .reply
                 .send((503, json!({"error":"guarded_unavailable"})));
@@ -716,8 +846,10 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if matches!(q.role, Role::Lifecycle | Role::Configuration)
-                        && call.body["method"] == "tools/call"
+                    let reply = if matches!(
+                        q.role,
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+                    ) && call.body["method"] == "tools/call"
                     {
                         let name = call.body["params"]["name"].as_str().unwrap_or("");
                         if q.method == "POST"
@@ -736,6 +868,53 @@ fn actor(
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
                         }
+                    } else if lasso_api::scheduled::route(&q) {
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"scheduledRoute":true})
+                        {
+                            scheduled.handle(&rt, &q, call.key.as_deref())
+                        } else {
+                            (d.status, d.result)
+                        }
+                    } else if let Some(id) = lasso_api::service_config::route(&q.method, &q.target)
+                    {
+                        if !lasso_api::service_config::allowed(&q)
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"serviceConfig":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if !rt.inventory.services.contains_key(&id) {
+                            (404, json!({"error":"unknown_service"}))
+                        } else if q.method == "PUT" {
+                            rt.save_config_document(&id, &call.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"catalog_unavailable"})))
+                        } else {
+                            match rt.config_document(&id) {
+                                Ok(v) => (200, v),
+                                Err(_) => (409, json!({"error":"catalog_unavailable"})),
+                            }
+                        }
+                    } else if let Some(target) = lasso_api::service_meta::route(&q) {
+                        if d.effect.is_some()
+                            || d.status != 200
+                            || d.result != json!({"serviceMeta":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if let Some(id) = target {
+                            rt.patch_metadata(q.revision, &id, &q.body, call.key.as_deref())
+                                .unwrap_or_else(|_| (409, json!({"error":"metadata_unavailable"})))
+                        } else {
+                            match rt.service_metadata() {
+                                Ok(data) => (200, data),
+                                Err(_) => (503, json!({"error":"metadata_unavailable"})),
+                            }
+                        }
+                    } else if q.target.split('?').next()
+                        == Some("/api/operator/v2/resource-samples")
+                    {
+                        resource_samples::read(&mut rt, &q, &d)
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if q.role != Role::Admin
                             || q.method != "GET"
@@ -787,6 +966,15 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|p| p == "--prepare-editor") {
+        ensure!(
+            args.len() == 4,
+            "expected --prepare-editor SOURCE NEW_CATALOG FRESH_WORKSPACE"
+        );
+        lasso_native::runtime::prepare_catalog(&args[1], &args[2], &args[3])?;
+        println!("{}", json!({"prepared":true}));
+        return Ok(());
+    }
     ensure!(
         (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
         "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
@@ -818,6 +1006,12 @@ async fn main() -> Result<()> {
     let lifecycle = std::env::var_os("LASSO_MCP_LIFECYCLE_TOKEN")
         .map(|_| credential("LASSO_MCP_LIFECYCLE_TOKEN"))
         .transpose()?;
+    let updates_token = std::env::var_os("LASSO_MCP_UPDATE_TOKEN")
+        .map(|_| credential("LASSO_MCP_UPDATE_TOKEN"))
+        .transpose()?;
+    let runtime_admin = std::env::var_os("LASSO_MCP_RUNTIME_TOKEN")
+        .map(|_| credential("LASSO_MCP_RUNTIME_TOKEN"))
+        .transpose()?;
     let configuration = std::env::var_os("LASSO_MCP_CONFIG_TOKEN")
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
@@ -829,6 +1023,8 @@ async fn main() -> Result<()> {
         logs,
         lifecycle,
         configuration,
+        runtime_admin,
+        updates_token,
     ]
     .into_iter()
     .flatten()
@@ -873,9 +1069,22 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
+    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
+    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
+    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
+        Ok(v) if v == "1" => true,
+        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
+        Err(std::env::VarError::NotPresent) => false,
+        Err(e) => return Err(e.into()),
+    };
     let origin = host.clone();
+    let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
-        let rt = Runtime::open(&args[0], &args[1], &args[2])?;
+        let mut rt = if writable {
+            Runtime::open_writable(&args[0], &args[1], &args[2])?
+        } else {
+            Runtime::open(&args[0], &args[1], &args[2])?
+        };
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -883,16 +1092,27 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        println!(
-            "{}",
-            json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch})
-        );
-        actor(rt, path, engine, channel, rx, stop, binding)
+        rt.apply_startup()?;
+        let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
+        if let Some(value) = challenge {
+            ready["viewerChallenge"] = json!(value);
+        }
+        println!("{ready}");
+        actor(
+            rt,
+            path,
+            engine,
+            channel,
+            rx,
+            stop,
+            OwnerIdentity { binding, session },
+        )
     });
     let app = Router::new()
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            ingress,
             broker,
             sender,
             admin,
@@ -903,7 +1123,49 @@ async fn main() -> Result<()> {
             lifecycle,
             configuration,
             sessions,
+            runtime_admin,
+            updates_token,
             host,
         });
     tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+}
+
+#[cfg(test)]
+mod editor_projection_tests {
+    use super::*;
+    #[test]
+    fn raw_editor_body_never_crosses_policy_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("work");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir_all(catalog.join("demo")).unwrap();
+        std::fs::write(
+            catalog.join("demo/service.json"),
+            json!({"id":"demo","name":"Demo"}).to_string(),
+        )
+        .unwrap();
+        // Read projection never launches this file; only its regular identity is needed.
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"fixture").unwrap();
+        let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let (reply, _) = oneshot::channel();
+        let call = Call {
+            role: Role::Admin,
+            method: "PUT".into(),
+            target: "/api/services/demo/config".into(),
+            body: json!({"content":"fixture-private-credential","reason":"private-reason"}),
+            key: None,
+            actor: [0; 32],
+            reply,
+        };
+        let q = query(&mut rt, 1, &call, "binding").unwrap();
+        assert_eq!(q.body, json!({"editorIntent":true}));
+        let serialized = serde_json::to_string(&q).unwrap();
+        assert!(
+            !serialized.contains("fixture-private-credential")
+                && !serialized.contains("private-reason")
+        );
+        rt.shutdown().unwrap();
+    }
 }

@@ -5,6 +5,7 @@ import test from 'node:test';
 import { getServiceStatePaths } from '../dist/runtime/state/paths.js';
 import { readGuardedConfirmationParameters } from '../dist/runtime/operator/mcp-guarded-actions.js';
 import { startApiServer } from '../dist/server/index.js';
+import { resetLifecycleState } from "../dist/runtime/lifecycle/store.js";
 import { makeTempServicesRoot, writeManifest } from './test-helpers.js';
 
 const forms = ['config-form', 'setup-form', 'action-form', 'update-form', 'removal-form'];
@@ -168,5 +169,42 @@ test('typed update form refuses corrupt persisted state without converting it to
     assert.equal(response.body.error.code, 'source_corrupt');
     assert.doesNotMatch(JSON.stringify(response.body), /corrupt-private-source/);
     assert.equal(await readFile(statePath, 'utf8'), 'corrupt-private-source');
+  } finally { await f.close(); }
+});
+
+test('service list and detail report passive, service-bound update facts without leaking private state', async () => {
+  resetLifecycleState();
+  const f = await fixture();
+  try {
+    const statePath = getServiceStatePaths(f.serviceRoot).updates;
+    await mkdir(path.dirname(statePath), {recursive: true});
+    const observe = async expected => {
+      const list = await f.request('/api/operator/v2/services');
+      const detail = await f.request('/api/operator/v2/services/operator-e2e');
+      assert.equal(list.status, 200);
+      assert.equal(detail.status, 200);
+      const row = list.body.data.rows.find(r => r.serviceId === 'operator-e2e');
+      const summary = detail.body.data.summary;
+      assert.equal(row.installed, summary.installed);
+      assert.equal(row.configured, summary.configured);
+      assert.equal(row.updateStatus, expected);
+      assert.equal(summary.updateStatus, expected);
+      assert.doesNotMatch(JSON.stringify([list, detail]), /PRIVATE_SENTINEL/);
+      return row;
+    };
+    const initial = await observe('not_checked');
+    assert.equal(initial.installed, 'no');
+    assert.equal(initial.configured, 'no');
+    for (const status of ['latest', 'update_available', 'pinned', 'unavailable', 'check_failed', 'PRIVATE_SENTINEL']) {
+      const raw = JSON.stringify({serviceId:'operator-e2e', lastCheck:{status, reason:'PRIVATE_SENTINEL'}});
+      await writeFile(statePath, raw);
+      await observe(status === 'PRIVATE_SENTINEL' ? 'unknown' : status);
+      assert.equal(await readFile(statePath,'utf8'),raw);
+    }
+    for (const raw of ['PRIVATE_SENTINEL', JSON.stringify({serviceId:'operator-e2e',lastCheck:{status:'latest'}, output:'x'.repeat(1024*1024)}), JSON.stringify({serviceId:'other',lastCheck:{status:'latest'}})]) {
+      await writeFile(statePath,raw);
+      await observe('unknown');
+      assert.equal(await readFile(statePath,'utf8'),raw);
+    }
   } finally { await f.close(); }
 });

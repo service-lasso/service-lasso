@@ -119,7 +119,31 @@ fn exercise(near_limit: bool) {
     );
     request(&format!("{stopped}?invalid=1"), ADMIN, "", "", 400);
     request(stopped, ADMIN, "", "", 503);
+    let samples = "/api/operator/v2/resource-samples?serviceId=demo";
+    request(samples, "invalid", "", "", 401);
+    request(&format!("{samples}&serviceId=demo"), OBSERVER, "", "", 400);
+    request(&format!("{samples}&pid=1"), ADMIN, "", "", 400);
+    request(&format!("{samples}&serviceId=missing"), ADMIN, "", "", 400);
+    if cfg!(target_os = "linux") {
+        assert!(request(samples, OBSERVER, "", "", 200)["data"]["rows"][0]["root"].is_null());
+    } else {
+        request(samples, OBSERVER, "", "", 503);
+    }
     let first = request(start, ADMIN, "", confirm, 200);
+    if cfg!(target_os = "linux") {
+        let sample = request(samples, OBSERVER, "", "", 200);
+        let data = &sample["data"];
+        assert_eq!(data["rows"][0]["serviceId"], "demo");
+        assert!(data["rows"][0]["root"]["rssKiB"].as_u64().unwrap() > 0);
+        assert!(data["cpu"]["totalMs"].is_u64());
+        assert!(data["totalBytes"].as_u64().unwrap() > 0);
+        assert!(!sample.to_string().contains("pid"));
+        assert_eq!(
+            request(samples, ADMIN, "", "", 200)["data"]["rows"][0]["root"]["epoch"],
+            data["rows"][0]["root"]["epoch"]
+        );
+    }
+
     let logs = "/api/operator/v2/services/demo/logs";
     request(logs, OBSERVER, "", "", 403);
     request(&format!("{logs}?limit=1&limit=2"), ADMIN, "", "", 400);
@@ -249,6 +273,54 @@ fn exercise(near_limit: bool) {
     assert_eq!(record["confirmed_targets"], json!(["db", "demo"]));
     assert_eq!(record["operation"]["targets"], json!(["demo"]));
     assert_eq!(record["operation"], operation);
+    // Expire only this disposable terminal record under the real workspace lease.
+    let mut ledger = ledger;
+    let (key, record) = ledger.as_object_mut().unwrap().iter_mut().next().unwrap();
+    let key = key.clone();
+    let op = &mut record["operation"];
+    for field in ["createdAt", "updatedAt", "expiresAt"] {
+        op[field] = json!("2020-01-01T00:00:00.000Z");
+    }
+    let mut lease = lease;
+    lease
+        .commit(
+            lease.generation().unwrap(),
+            vec![lasso_state::Change::put("operator-operations-v1", ledger)],
+        )
+        .unwrap();
+    drop(lease);
+    let (mut reopened, host) = launch(owner.root.take().unwrap());
+    submission["idempotencyKey"] = json!("operator-test-request");
+    let replay = send(&host, &execute, ADMIN, "", &submission.to_string(), 409);
+    assert_eq!(replay["error"], "operation_archived");
+    assert_eq!(
+        send(&host, "/api/services", OBSERVER, "", "", 200)["services"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == "demo")
+            .unwrap()["lifecycle"]["running"],
+        false
+    );
+    assert!(reopened.close());
+    let lease = lasso_state::Workspace::open(&root).unwrap();
+    let index = lease.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
+    let bytes = lease.read_receipts(index[0].as_str().unwrap()).unwrap();
+    let archive: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        archive[&key]["operator"]["operation"]["status"],
+        "succeeded"
+    );
+    assert!(archive[&key]["lifecycle"]["outcome"].is_string());
+    assert_eq!(
+        lease.read("operator-operations-v1").unwrap().unwrap(),
+        json!({})
+    );
+    assert!(
+        lease.read("lifecycle-v1").unwrap().unwrap()["receipts"]
+            .get(&key)
+            .is_none()
+    );
 }
 
 fn launch(dir: tempfile::TempDir) -> (Owner, String) {

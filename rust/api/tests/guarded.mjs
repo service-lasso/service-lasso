@@ -25,6 +25,8 @@ const work = join(root, "work"),
   catalog = join(root, "services");
 const admin = key(),
   reader = key(),
+  updatesToken = key(),
+  runtimeToken = key(),
   operator = key(),
   config = key(),
   observer = key();
@@ -35,6 +37,8 @@ const env = {
   LASSO_MCP_READ_TOKEN: reader,
   LASSO_MCP_LIFECYCLE_TOKEN: operator,
   LASSO_MCP_CONFIG_TOKEN: config,
+  LASSO_MCP_UPDATE_TOKEN: updatesToken,
+  LASSO_MCP_RUNTIME_TOKEN: runtimeToken,
 };
 const prefix = "service_lasso_",
   serviceId = "demo";
@@ -45,7 +49,15 @@ const descriptors = getServiceLassoMcpCapabilities({
   mcpOperatingMode: "guarded",
   guardedActionFacade: {},
 }).tools;
-const privateInputs = [admin, reader, operator, config, observer];
+const privateInputs = [
+  updatesToken,
+  runtimeToken,
+  admin,
+  reader,
+  operator,
+  config,
+  observer,
+];
 const clean = (value) => {
   const text = JSON.stringify(value);
   for (const hidden of privateInputs)
@@ -126,14 +138,28 @@ async function session(run, identity = operator) {
       "start_service",
       "stop_service",
       "restart_service",
+      "reload_runtime",
     ]);
     const maint = await connect(config, [
       ...inspect,
       "configure_service",
       "install_service",
+      "set_autostart",
+      "run_setup_step",
+    ]);
+    const runtime = await connect(runtimeToken, [
+      ...inspect,
+      "start_all",
+      "stop_all",
     ]);
     const read = await connect(reader);
-    await run({ op, maint, read, url });
+    const updates = await connect(updatesToken, [
+      ...inspect,
+      "check_updates",
+      "download_update",
+      "install_update",
+    ]);
+    await run({ op, maint, read, url, runtime, updates });
   } finally {
     await Promise.allSettled(clients.map((c) => c.close()));
     child.stdin.end();
@@ -189,38 +215,47 @@ async function catalogFixture() {
     command: "fixture",
     args: [],
   };
-  const active = toNamespacedPath(
-    join(
-      work,
-      ".service-lasso",
-      "native-state",
-      "services",
-      "artifacts",
-      hash(JSON.stringify(selection)),
-    ),
-  );
-  const payload = join(active, "payload");
-  await mkdir(payload, { recursive: true, mode: 0o700 });
-  await writeFile(join(payload, "fixture"), data);
-  await writeFile(
-    join(active, "receipt.json"),
-    JSON.stringify({
-      selection,
-      sha256,
-      size: data.length,
-      root: payload,
-      command: join(payload, "fixture"),
-      args: [],
-      reused: false,
-      files: { fixture: sha256 },
-    }),
-  );
+  const next = "new fixture data";
+  const candidate = { tag: "v2", sha256: hash(next) };
+  await seed(selection, data);
+  await seed({ ...selection, ...candidate }, next);
+  async function seed(selection, data) {
+    const sha256 = hash(data);
+    const active = toNamespacedPath(
+      join(
+        work,
+        ".service-lasso",
+        "native-state",
+        "services",
+        "artifacts",
+        hash(JSON.stringify(selection)),
+      ),
+    );
+    const payload = join(active, "payload");
+    await mkdir(payload, { recursive: true, mode: 0o700 });
+    await writeFile(join(payload, "fixture"), data, { mode: 0o600 });
+    await writeFile(
+      join(active, "receipt.json"),
+      JSON.stringify({
+        selection,
+        sha256,
+        size: data.length,
+        root: payload,
+        command: join(payload, "fixture"),
+        args: [],
+        reused: false,
+        files: { fixture: sha256 },
+      }),
+    );
+  }
   await mkdir(join(catalog, "pinned"), { recursive: true });
   await writeFile(
     join(catalog, "pinned", "service.json"),
     JSON.stringify({
       id: "pinned",
       name: "Pinned",
+      enabled: false,
+      updates: { mode: "notify", track: "v2", candidate },
       version: "1",
       artifact: { kind: "archive", source, platforms: { default: platform } },
     }),
@@ -236,6 +271,7 @@ try {
     JSON.stringify({
       id: serviceId,
       name: "Demo",
+      autostart: true,
       executable: join(bin, "lasso-process-fixture"),
       args: ["sleep"],
     }),
@@ -363,6 +399,188 @@ try {
     await op("operation_status", { operationId: id }, true);
     assert.equal((await op("list_operations")).pagination.total, 0);
   }, key());
+  let applyUpdate;
+  const pinned = { serviceId: "pinned" };
+  await session(async ({ updates, read, maint }) => {
+    await assert.rejects(maint("check_updates", pinned), { code: -32602 });
+    await updates("download_update", pinned, true);
+    const check = await updates("check_updates", pinned);
+    assert.equal(check.confirmation.status, "not_required");
+    const checkArgs = { ...pinned, execute: true, idempotencyKey: key() };
+    privateInputs.push(checkArgs.idempotencyKey);
+    assert.equal(
+      (await updates("check_updates", checkArgs)).status,
+      "succeeded",
+    );
+    assert.equal(
+      (await updates("check_updates", checkArgs)).status,
+      "replayed",
+    );
+    const state = async () => (await read("update_status", pinned)).services[0];
+    assert.equal((await state()).available.tag, "v2");
+    await updates("install_update", pinned, true);
+    const download = await plan(updates, "download_update", 30, "pinned");
+    await updates(
+      "download_update",
+      { ...download, url: "https://example.invalid" },
+      true,
+    );
+    assert.equal(
+      (await updates("download_update", download)).status,
+      "succeeded",
+    );
+    assert.equal((await state()).downloadedCandidate.tag, "v2");
+    applyUpdate = await plan(updates, "install_update", 30, "pinned");
+    await updates("install_update", { ...applyUpdate, force: true }, true);
+    assert.equal(
+      (await updates("install_update", applyUpdate)).status,
+      "succeeded",
+    );
+    assert.equal((await state()).state, "installed");
+  });
+  await session(async ({ updates, read }) => {
+    assert.equal(
+      (await updates("install_update", applyUpdate)).status,
+      "replayed",
+    );
+    assert.equal(
+      (await read("update_status", pinned)).services[0].downloadedCandidate,
+      null,
+    );
+    await updates("install_update", pinned, true);
+  });
+  async function runtimePlan(call, name, extra = {}, targets = ["demo"]) {
+    const preview = await call(name, extra);
+    assert.equal(preview.status, "preflight");
+    assert.deepEqual(preview.preflight.targets, targets);
+    const args = {
+      ...extra,
+      execute: true,
+      confirmationId: preview.confirmation.id,
+      confirmationPhrase: preview.confirmation.confirmationPhrase,
+      idempotencyKey: key(),
+    };
+    privateInputs.push(args.confirmationPhrase, args.idempotencyKey);
+    return args;
+  }
+  let batch, original;
+  await session(async ({ runtime, op, maint, read }) => {
+    await assert.rejects(op("start_all"), { code: -32602 });
+    await assert.rejects(runtime("set_autostart", { autostart: true }), {
+      code: -32602,
+    });
+    await runtime("start_all", { serviceId }, true);
+    await maint("set_autostart", { autostart: "true" }, true);
+    const stale = await runtimePlan(runtime, "start_all");
+    const enable = await runtimePlan(
+      maint,
+      "set_autostart",
+      { autostart: true },
+      [],
+    );
+    await maint("set_autostart", { ...enable, autostart: false }, true);
+    assert.equal((await maint("set_autostart", enable)).status, "succeeded");
+    await runtime("start_all", stale, true);
+    batch = await runtimePlan(runtime, "start_all");
+    original = await runtime("start_all", batch);
+    assert.equal(original.status, "succeeded");
+    assert.equal(original.result.resultingState[0].running, true);
+    const reload = await runtimePlan(op, "reload_runtime");
+    assert.equal((await op("reload_runtime", reload)).status, "succeeded");
+    const stop = await runtimePlan(runtime, "stop_all");
+    const stopped = await runtime("stop_all", stop);
+    assert.equal(stopped.status, "succeeded");
+    assert.equal(stopped.result.resultingState[0].running, false);
+    const replay = await runtime("start_all", batch);
+    assert.equal(replay.status, "replayed");
+    assert.deepEqual(replay.result, original.result);
+    assert.equal(
+      (await read("get_service", { serviceId })).service.lifecycle.running,
+      false,
+    );
+  });
+  await session(async ({ runtime, maint, read }) => {
+    assert.equal(
+      (await read("get_service", { serviceId })).service.lifecycle.running,
+      true,
+    );
+    assert.deepEqual(
+      (await runtime("start_all", batch)).result,
+      original.result,
+    );
+    const disable = await runtimePlan(
+      maint,
+      "set_autostart",
+      { autostart: false },
+      [],
+    );
+    assert.equal((await maint("set_autostart", disable)).status, "succeeded");
+  });
+  await session(async ({ read }) => {
+    assert.equal(
+      (await read("get_service", { serviceId })).service.lifecycle.running,
+      false,
+    );
+  });
+  const executable = join(bin, "lasso-process-fixture");
+  await mkdir(join(catalog, "setup"));
+  await writeFile(
+    join(catalog, "setup", "service.json"),
+    JSON.stringify({
+      id: "setup",
+      name: "Setup",
+      executable,
+      args: ["sleep"],
+      setup: {
+        nativeSubcommandsSha256: createHash("sha256").update(await readFile(executable)).digest("hex"),
+        steps: {
+          prepare: {
+            executable,
+            args: ["task-first"],
+            outputs: ["data/first"],
+          },
+          finish: {
+            executable,
+            args: ["task-next"],
+            depend_on: ["prepare"],
+            outputs: ["data/effects"],
+            rerun: "always",
+          },
+        },
+      },
+    }),
+  );
+  const step = { serviceId: "setup", stepId: "finish" };
+  let invoke;
+  await session(async ({ op, maint }) => {
+    await assert.rejects(op("run_setup_step", step), { code: -32602 });
+    await maint("run_setup_step", { ...step, stepId: "missing" }, true);
+    await maint("run_setup_step", { ...step, args: ["other"] }, true);
+    const preview = await maint("run_setup_step", step);
+    assert.equal(preview.status, "preflight");
+    invoke = {
+      ...step,
+      execute: true,
+      confirmationId: preview.confirmation.id,
+      confirmationPhrase: preview.confirmation.confirmationPhrase,
+      idempotencyKey: key(),
+    };
+    privateInputs.push(invoke.confirmationPhrase, invoke.idempotencyKey);
+    await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
+    assert.equal((await maint("run_setup_step", invoke)).status, "succeeded");
+  });
+  await session(async ({ maint }) => {
+    assert.equal((await maint("run_setup_step", invoke)).status, "replayed");
+    await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
+  });
+  const outputs = (
+    await readdir(work, { recursive: true, withFileTypes: true })
+  ).filter((f) => f.name === "effects");
+  assert.equal(outputs.length, 1);
+  assert.equal(
+    await readFile(join(outputs[0].parentPath, "effects"), "utf8"),
+    "x",
+  );
   for (const file of await readdir(work, {
     recursive: true,
     withFileTypes: true,

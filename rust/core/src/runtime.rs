@@ -1,4 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub mod inbox;
+pub mod metrics;
+mod orchestration;
 mod setup;
 
 mod releases;
@@ -11,6 +14,7 @@ use anyhow::{Context, Result, bail, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{LaunchSpec, OwnedService};
 use lasso_state::{Change, Workspace};
+pub use orchestration::RuntimeAction;
 pub use releases::ReleaseAction;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as V, json};
@@ -24,11 +28,20 @@ use std::{
 };
 
 mod audit_history;
+mod editor;
+mod metadata;
+mod retention;
+pub use editor::prepare_catalog;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    // Old readers reject this field instead of forgetting archived idempotency keys.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    retired_segments: Vec<String>,
     root: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inbox_epoch: Option<String>,
     digest: String,
     desired: BTreeSet<String>,
     installed: BTreeMap<String, String>,
@@ -68,6 +81,7 @@ struct Running {
     probe_at: Instant,
 }
 pub struct Runtime {
+    retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
     releases: BTreeMap<String, releases::Release>,
@@ -76,14 +90,18 @@ pub struct Runtime {
     revision: u64,
     live: BTreeMap<String, Running>,
     base: PathBuf,
+    inbox: inbox::Source,
     workspace_root: PathBuf,
     physical_root: PathBuf,
     custodian: PathBuf,
     order: Vec<String>,
     failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
+    fresh_startup: bool,
     blocked: bool,
     observer: fn(&str),
+    // Retain catalog custody until all live service handles have been dropped.
+    editor: Option<editor::Editor>,
 }
 fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     part(name)?;
@@ -102,14 +120,37 @@ fn selection_id(m: &V) -> Result<String> {
     Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&s)?)))
 }
 fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
-    v.map_err(|_| anyhow::anyhow!("catalog admission or verification failed"))
+    v.map_err(|error| {
+        if let Some(fetch) = error.downcast_ref::<lasso_catalog::FetchFailure>() {
+            anyhow::anyhow!(fetch.to_string())
+        } else {
+            anyhow::anyhow!("catalog admission or verification failed")
+        }
+    })
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
+        Self::open_profile(root, services, custodian, false)
+    }
+    pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
+        Self::open_profile(root, services, custodian, true)
+    }
+    fn open_profile(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+    ) -> Result<Self> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
         );
+        let mut editor = if writable {
+            Some(editor::Editor::open(root, services)?)
+        } else {
+            editor::Editor::immutable(services)?;
+            None
+        };
         plain(custodian, false)?;
         let inventory = Inventory::load(services)?;
         inventory.verify_lock()?;
@@ -137,9 +178,10 @@ impl Runtime {
                 )
             }
         }
-        let workspace = Workspace::open(root)?;
-        let revision = workspace.generation()?;
-        let saved: Saved = match workspace.read(KEY)? {
+        let mut workspace = Workspace::open(root)?;
+        let saved_value = workspace.read(KEY)?;
+        let had_lifecycle = saved_value.is_some();
+        let mut saved: Saved = match saved_value {
             Some(value) => serde_json::from_value(value)?,
             None => Saved {
                 root: inventory.root.clone(),
@@ -151,20 +193,40 @@ impl Runtime {
             saved.root == inventory.root,
             "workspace bound to different catalog"
         );
+        if let Some(editor) = editor.as_mut() {
+            editor.recover(&mut workspace, &mut saved, &inventory)?;
+        }
+        let revision = workspace.generation()?;
         ensure!(
             saved.digest == inventory.digest || saved.desired.is_empty(),
             "catalog changed with active intent"
         );
+        let retention = retention::Retention::load(&workspace, &saved.retired_segments)?;
         saved.history.verified(&workspace)?;
         let base = directory(&sl.join("native-state"), "services")?;
         reconcile(&base, &saved.owners)?;
         for key in saved.data_paths.values() {
             part(key)?;
         }
+        let mut inbox = inbox::Source::load(workspace.read(inbox::KEY)?);
+        if saved.inbox_epoch.as_deref() != Some(inbox::EPOCH) {
+            if !had_lifecycle && inbox.pristine() {
+                saved.inbox_epoch = Some(inbox::EPOCH.into());
+            } else {
+                inbox = inbox::Source::load(None);
+            }
+        }
         let mut runtime = Self {
+            editor,
+            retention,
             releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
+            inbox,
             workspace,
+            fresh_startup: saved.phase == "stopped"
+                && saved.desired.is_empty()
+                && saved.suspended.is_empty()
+                && saved.owners.is_empty(),
             saved,
             revision,
             base,
@@ -279,6 +341,9 @@ impl Runtime {
         self.saved.pending = id.map(str::to_owned);
 
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
+        if let Some(value) = self.inbox.document()? {
+            changes.push(Change::put(inbox::KEY, value));
+        }
         if !self.history.is_empty() {
             changes.push(Change::put(
                 history::KEY,
@@ -392,6 +457,7 @@ impl Runtime {
         self.releases.remove(id);
         self.inventory = next;
         self.history.update(id, true);
+        self.inbox_fact("update_installed", id, inbox::Fact::UpdateInstalled)?;
         self.persist("updated", Some(id))?;
         Ok(
             json!({"serviceId":id,"sha256":receipt.sha256,"reused":receipt.reused,"size":receipt.size}),
@@ -467,6 +533,14 @@ impl Runtime {
                     environment.insert(key.clone(), V::String(provider_config.env[key].clone()));
                 }
             }
+            if provider.get("globalenv").is_some() {
+                let receipt = self.acquire(provider_id, true)?;
+                ensure!(
+                    self.saved.installed.get(provider_id) == Some(&receipt.sha256),
+                    "provider installation changed"
+                );
+                crate::provider::bind_aliases(provider, &receipt, &mut environment)?;
+            }
             if let Some(values) = manifest.get("env") {
                 environment.extend(values.as_object().context("invalid consumer env")?.clone());
             }
@@ -481,6 +555,61 @@ impl Runtime {
                 .get(id)
                 .unwrap_or(&self.inventory.digest),
         )
+    }
+    /// The policy child receives only the closed counts wrapper, never ledger items.
+    pub fn inbox_counts(&self) -> Result<V> {
+        ensure!(!self.blocked, "Inbox source unavailable");
+        ensure!(
+            self.workspace.generation()? == self.revision
+                && self.workspace.read(inbox::KEY)? == self.inbox.document()?,
+            "Inbox committed source changed"
+        );
+        self.inbox.counts()
+    }
+    pub fn transition_inbox(
+        &mut self,
+        expected: u64,
+        id: &str,
+        action: inbox::Transition,
+    ) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision,
+            "stale Inbox generation"
+        );
+        if self.inbox.transition(id, action)? {
+            self.persist("inbox_transition", None)?;
+        }
+        Ok(())
+    }
+    /// Trusted producer callback only; deliberately absent from policy dispatch.
+    pub fn observe_inbox_fact(&mut self, expected: u64, id: &str, fact: inbox::Fact) -> Result<()> {
+        ensure!(
+            !self.blocked && expected == self.revision && self.inbox.available(),
+            "Inbox source unavailable or stale"
+        );
+        ensure!(
+            id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit()),
+            "invalid Inbox producer correlation"
+        );
+        use sha2::{Digest, Sha256};
+        let identity = format!(
+            "{:x}",
+            Sha256::digest(format!("native-inbox:producer-observation:{id}").as_bytes())
+        );
+        if self.inbox.record(&identity, fact)? {
+            self.persist("inbox_observed", None)?;
+        }
+        ensure!(self.inbox.available(), "Inbox capacity unavailable");
+        Ok(())
+    }
+    fn inbox_fact(&mut self, domain: &str, id: &str, fact: inbox::Fact) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let identity = format!(
+            "{:x}",
+            Sha256::digest(format!("native-inbox:{domain}:{id}:{}", self.revision).as_bytes())
+        );
+        self.inbox.record(&identity, fact)?;
+        Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
         self.history.recovery(id)
@@ -590,6 +719,21 @@ impl Runtime {
         let cfg = self.config_for_run(id)?;
         validate_policy(&self.inventory.services[id])?;
         let (program, args) = self.command(id)?;
+        let args = if let Some(line) =
+            crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
+        {
+            setup::native_program(&program)?;
+            #[cfg(windows)]
+            ensure!(
+                program
+                    .extension()
+                    .is_some_and(|x| x.eq_ignore_ascii_case("exe")),
+                "native executable required"
+            );
+            cfg.commandline(line)?
+        } else {
+            cfg.args(&args)?
+        };
         let held: Vec<_> = cfg
             .ports
             .iter()
@@ -600,7 +744,7 @@ impl Runtime {
         let service = self.base.join("run").join(id);
         let spec = LaunchSpec {
             program,
-            args: cfg.args(&args)?,
+            args,
             cwd,
             env: cfg.env.clone(),
             ports: cfg.ports.clone(),
@@ -615,15 +759,7 @@ impl Runtime {
         self.persist("process_spawned", Some(id))?;
         self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
-        let end = Instant::now() + Duration::from_secs(6);
-        loop {
-            ensure!(process.status()?.running, "early service exit");
-            if cfg.checks.iter().all(|c| c.check_until(end)) && Instant::now() < end {
-                break;
-            }
-            ensure!(Instant::now() < end, "health deadline");
-            thread::sleep(Duration::from_millis(40))
-        }
+        cfg.wait_ready(|| Ok(process.status()?.running))?;
         self.persist("owned_readiness_proven", Some(id))?;
         self.retry.remove(id);
         let launches = self.saved.launches.entry(id.into()).or_default();
@@ -774,7 +910,7 @@ impl Runtime {
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.checks.iter().all(|c|c.check()),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.healthy(),"exitCode":s.exit_code}),
         )
     }
     /// Reserve a request before process effects. A lost response never grants
@@ -798,6 +934,7 @@ impl Runtime {
         );
         let id = request.service_id.clone().context("service id")?;
         ensure!(self.inventory.services.contains_key(&id), "unknown service");
+        ensure!(!self.retired_operation(key), "operation archived");
         if let Some(r) = self.saved.receipts.get(key) {
             ensure!(
                 r.service == id && r.action == action && r.digest == self.inventory.digest,
@@ -869,6 +1006,15 @@ impl Runtime {
         if action == "restart" {
             self.history.restart(id, ok);
         }
+        if !ok && action != "update" {
+            // The immutable accepted effect identity makes replay a no-op.
+            use sha2::{Digest, Sha256};
+            let identity = format!(
+                "{:x}",
+                Sha256::digest(format!("native-inbox:failed-effect:{key}").as_bytes())
+            );
+            self.inbox.record(&identity, inbox::Fact::LifecycleFailed)?;
+        }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();
         }
@@ -928,6 +1074,7 @@ impl Runtime {
                 let outcome = self.update(id, request.offline);
                 if outcome.is_err() && !self.blocked {
                     self.history.update(id, false);
+                    self.inbox_fact("update_failed", id, inbox::Fact::UpdateFailed)?;
                     self.persist("update_failed", Some(id))?;
                 }
                 return outcome;
@@ -975,7 +1122,7 @@ impl Runtime {
                     }
                     r.probe_at = Instant::now()
                         + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
-                    if r.config.checks.iter().all(|c| c.check()) {
+                    if r.config.healthy() {
                         r.failures = 0;
                         continue;
                     }
@@ -988,6 +1135,7 @@ impl Runtime {
                     && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
                 self.terminate(&id)?;
                 if restart {
+                    self.inbox_fact("health_unhealthy", &id, inbox::Fact::HealthUnhealthy)?;
                     self.history.monitor(
                         &id,
                         if s.running {
@@ -1019,6 +1167,7 @@ impl Runtime {
                     self.schedule(&id)?;
                 } else {
                     self.history.monitor(&id, Reason::Healthy);
+                    self.inbox_fact("health_recovered", &id, inbox::Fact::HealthRecovered)?;
                     self.persist("generation_committed", None)?
                 }
             }
@@ -1077,6 +1226,7 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    crate::provider::aliases(v)?;
     for field in [
         "broker",
         "isolation",
@@ -1086,12 +1236,10 @@ fn validate_policy(v: &V) -> Result<()> {
         "hooks",
         "doctor",
         "setup",
-        "commandline",
         "outputvarregex",
         "terminal",
         "stdin",
         "healthcheck",
-        "globalenv",
     ] {
         ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
     }

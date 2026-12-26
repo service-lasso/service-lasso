@@ -1,6 +1,8 @@
 //! Service Admin read projections. Only supervisor-provided public fields
 //! leave the gateway. Never infer browser mutation authority from visibility.
 use super::{Decision, Query};
+#[path = "http.rs"]
+mod http;
 use serde_json::{Value as V, json};
 
 fn status(s: &V) -> &'static str {
@@ -62,21 +64,21 @@ fn row(q: &Query, s: &V, now: &str) -> V {
 }
 pub fn read(q: &Query) -> Decision {
     let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
-    if let Some(raw) = q.target.strip_prefix("/api/dashboard/services/") {
-        let id = raw.replace("%40", "@");
+    let path = q.target.split('?').next().unwrap_or("");
+    if let Some(raw) = path.strip_prefix("/api/dashboard/services/") {
+        let Some(id) = http::service_id(raw) else {
+            return q.reject(400, "invalid_request");
+        };
         return match q.services.iter().find(|s| s["id"] == id) {
             Some(s) => q.response(200, json!({"service":row(q,s,&now)})),
             None => q.reject(404, "unknown_service"),
         };
     }
-    if !matches!(
-        q.target.as_str(),
-        "/api/dashboard" | "/api/dashboard/services"
-    ) {
+    if !matches!(path, "/api/dashboard" | "/api/dashboard/services") {
         return q.reject(404, "unsupported_route");
     }
     let services: Vec<_> = q.services.iter().map(|s| row(q, s, &now)).collect();
-    if q.target == "/api/dashboard/services" {
+    if path == "/api/dashboard/services" {
         return q.response(200, json!({"services":services}));
     }
     let count = |s: &str| services.iter().filter(|row| row["status"] == s).count();
