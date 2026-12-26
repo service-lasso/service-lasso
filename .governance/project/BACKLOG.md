@@ -2187,3 +2187,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+
+#2480 · SPEC-2480 L1–L2 · Current native service log reads, search and compatibility proofs.
