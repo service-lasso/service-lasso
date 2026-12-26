@@ -1917,6 +1917,8 @@ Production-format qualification requires both supported migration and rollback r
 Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
+Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled actions to verified authority.
+
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
 ### #2366 · Certificate validity
