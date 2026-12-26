@@ -72,10 +72,12 @@ fn dst_gap_skips_and_repeated_wall_times_use_earlier_once() {
     );
 }
 #[test]
-fn five_field_grammar_explicit_zones_and_due_validation_fail_closed() {
+fn bounded_calendar_grammar_explicit_zones_and_due_validation_fail_closed() {
     for expression in [
         "arbitrary",
-        "* * * * * *",
+        "* * * * * * 2026",
+        "60 * * * * *",
+        "*/0 * * * * *",
         "@daily",
         "*/0 * * * *",
         "60 * * * *",
@@ -90,4 +92,59 @@ fn five_field_grammar_explicit_zones_and_due_validation_fail_closed() {
     };
     schedule.validate_due(ms("2026-11-01T05:30:00Z")).unwrap();
     assert!(schedule.validate_due(ms("2026-11-01T06:30:00Z")).is_err());
+}
+#[test]
+fn second_slots_remain_strict_across_gaps_folds_and_reopen() {
+    let every = "* * * * * *";
+    next(
+        every,
+        "UTC",
+        "2026-01-01T00:00:00.999Z",
+        "2026-01-01T00:00:01Z",
+    );
+    next(
+        "*/7 * * * * *",
+        "UTC",
+        "2026-01-01T00:00:56Z",
+        "2026-01-01T00:01:00Z",
+    );
+    next(
+        "1,12,57 15 9 * JAN MON-FRI",
+        "UTC",
+        "2026-01-01T09:15:01Z",
+        "2026-01-01T09:15:12Z",
+    );
+    next(
+        every,
+        "America/New_York",
+        "2026-03-08T06:59:59Z",
+        "2026-03-08T07:00:00Z",
+    );
+    next(
+        every,
+        "America/New_York",
+        "2026-11-01T05:59:59Z",
+        "2026-11-01T07:00:00Z",
+    );
+    next(
+        every,
+        "America/New_York",
+        "2026-11-01T06:01:03Z",
+        "2026-11-01T07:00:00Z",
+    );
+    next(
+        every,
+        "Australia/Lord_Howe",
+        "2026-04-04T15:01:01Z",
+        "2026-04-04T15:30:00Z",
+    );
+    next(
+        every,
+        "Pacific/Apia",
+        "2011-12-30T09:59:59Z",
+        "2011-12-30T10:00:00Z",
+    );
+    assert!(!calendar::matches(every, "UTC", ms("2026-01-01T00:00:00.001Z")).unwrap());
+    assert!(!calendar::matches(every, "America/New_York", ms("2026-11-01T06:01:03Z")).unwrap());
+    assert!(!calendar::matches("* * * * *", "UTC", ms("2026-01-01T00:00:01Z")).unwrap());
 }

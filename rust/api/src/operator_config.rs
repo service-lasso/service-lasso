@@ -123,6 +123,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                queue: None,
                 patch: Some(patch),
                 force: false,
                 setup: None,
