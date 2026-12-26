@@ -1,5 +1,5 @@
 """Actual archive-bound canonical lifecycle qualification; never production admission."""
-import argparse,hashlib,http.client,json,os,queue,shutil,socket,subprocess,sys,tempfile,threading,time
+import argparse,hashlib,http.client,json,os,queue,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from qualify import verify
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);a=p.parse_args()
@@ -37,20 +37,27 @@ try:
  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
  if sys.platform=='linux':
   gateway=started['ownerPid'];owned=[]
-  for pid in {pid for file in Path(f'/proc/{gateway}/task').glob('*/children')for pid in file.read_text().split()}:
-   process=Path('/proc')/pid
-   if (process/'exe').resolve().name=='lasso-api' and (process/'exe').resolve().is_relative_to(staging):
-    assert int((process/'stat').read_text().split()[3])==gateway
-    owned.append(int(pid))
-  assert len(owned)==1,owned
-  os.kill(owned[0],9)
+  try:
+   for pid in {pid for file in Path(f'/proc/{gateway}/task').glob('*/children')for pid in file.read_text().split()}:
+    descriptor=os.pidfd_open(int(pid))
+    try:
+     process=Path('/proc')/pid;image=(process/'exe').resolve(strict=True)
+     if image.name=='lasso-api' and image.is_relative_to(staging):
+      assert int((process/'stat').read_text().split()[3])==gateway
+      owned.append(descriptor);descriptor=None
+    finally:
+     if descriptor is not None:os.close(descriptor)
+   assert len(owned)==1,len(owned)
+   signal.pidfd_send_signal(owned[0],signal.SIGKILL)
+  finally:
+   for descriptor in owned:os.close(descriptor)
   until=time.monotonic()+10
-  while True:
+  while time.monotonic()<until:
    try:
     if request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']:break
-   except Exception:
-    if time.monotonic()>=until:raise
-    time.sleep(.05)
+   except Exception:pass
+   time.sleep(.05)
+  else:raise AssertionError('policy recovery did not restore the bound instance before deadline')
   recovery=True
  already=invoke('start');assert already.returncode==0 and json.loads(already.stdout)['outcome']=='already_running'and json.loads(already.stdout)['instanceId']==started['instanceId'],(already.stdout,already.stderr)
  observer={k:v for k,v in env.items()if k!='SERVICE_LASSO_API_TOKEN'}

@@ -2186,3 +2186,4 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
 - #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+- #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.

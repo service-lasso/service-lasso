@@ -131,3 +131,10 @@ default source builds retain the Cargo package version. Runtime environment
 changes cannot override the compiled identity. Cargo package versions, updater
 release authority and host admission remain unchanged. Product archive proof
 must compare actual API and instance versions with the qualified archive version.
+
+Explicit CLI baseline install/config/start compatibility is tracked separately
+in #2454. Native start/restart preserves the durable native autostart policy and
+never infers StartAll or baseline acquisition. Actual comparison: a fresh native
+lane reports no started services; the TypeScript baseline transaction performs
+ordered install/config/start and compensates partial or interrupted work. The
+staged launcher remains unqualified for that baseline bootstrap parity.
