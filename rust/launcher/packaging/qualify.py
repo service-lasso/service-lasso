@@ -132,7 +132,7 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
      try:message=errors.get(timeout=1)
      except queue.Empty:message=None
      stages=['custodian did not exit successfully','shutdown','retirement','EOF','lease','timed out','Access is denied']
-     print('owner cleanup',dict(exitCode=child.returncode,pipeClosed=message is not None,
+     print('owner cleanup',dict(exitCode=child.returncode,boundedReadCompleted=message is not None,
       categories=[label for label in stages if label in (message or '')]),file=sys.stderr)
   negatives=0
   original=held['lasso-api'+suffix][0]
