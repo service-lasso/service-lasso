@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+
 Development #2559 under #2269 covers managed login admission in SPEC-2559 F1-F2.
 
 Development #2557 under #2269 covers managed discovery in SPEC-2557 S1-S2.
