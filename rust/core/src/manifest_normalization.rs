@@ -2,6 +2,7 @@
 //! or grant filesystem, discovery, execution, catalog or writer authority.
 mod artifact;
 mod declarations;
+mod endpoints;
 mod execution;
 mod files;
 mod ingress;
@@ -10,6 +11,7 @@ mod logs;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use declarations::{DeclarationMetadata, declarations};
+pub use endpoints::{EndpointMetadata, endpoints};
 pub use execution::{ExecutionMetadata, execution};
 pub use files::{FilesMetadata, files};
 pub use ingress::{IngressMetadata, ingress};

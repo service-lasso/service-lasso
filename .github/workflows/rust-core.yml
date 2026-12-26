@@ -13,6 +13,7 @@ on:
       - rust/acceptance/log-normalization.mjs
       - rust/acceptance/files-normalization.mjs
       - rust/acceptance/ingress-normalization.mjs
+      - rust/acceptance/endpoint-normalization.mjs
       - src/runtime/discovery/**
       - package-lock.json
       - tsconfig.json
@@ -77,6 +78,7 @@ jobs:
           node rust/acceptance/log-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/files-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/ingress-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/endpoint-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
