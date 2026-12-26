@@ -18,7 +18,7 @@ fn index(key: &str) -> Option<u32> {
     let n = key.parse::<u32>().ok()?;
     (n < u32::MAX && n.to_string() == key).then_some(n)
 }
-fn render(v: &Value) -> Result<String> {
+pub(super) fn render(v: &Value) -> Result<String> {
     Ok(match v {
         Value::Null => "null".into(),
         Value::Bool(v) => v.to_string(),
