@@ -1,4 +1,6 @@
 //! Generated process-kill fixture only; never a product trust/installer entrypoint.
+#[path = "bundle_stage_fixture/execution.rs"]
+mod execution;
 use anyhow::{Result, ensure};
 use lasso_updater::{Envelope, Trust, bundle};
 use ring::{
@@ -140,6 +142,12 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
+        let executed = if args[5] == "prepare-execute" {
+            execution::run(&mut prepared, root)?;
+            true
+        } else {
+            false
+        };
         let mut permission_cases = 0;
         #[cfg(unix)]
         if args[5] == "prepare-live-modes" {
@@ -161,7 +169,7 @@ fn main() -> Result<()> {
         }
         println!(
             "{}",
-            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases})
+            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases,"generatedCanonicalExecution":executed})
         );
         return Ok(());
     }

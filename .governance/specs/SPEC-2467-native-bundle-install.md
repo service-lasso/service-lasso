@@ -207,3 +207,15 @@ adds twelve live role/special-mode changes across all six members and three
 chmod-only reopen cases. All six consuming lockfiles now pass full locked Cargo
 metadata resolution; the earlier --no-deps observation was insufficient for the
 standalone Core lock and has been replaced with the complete graph check.
+
+All fifteen expanded preparation cases passed, including twelve live chmod
+refusals and three chmod-only reopen failures. Controlled canonical execution now
+uses the retained original archive and `Materialization`'s internally bound
+profile while installation lease and extracted handles stay held. It starts the
+actual packaged canonical member with empty PATH, checks the native instance tag,
+closes its owned input, waits for successful child exit, and reuses the existing
+`native_bound_stopped` owner check. The generated fixture then proves exclusive
+lifetime retirement after all holders have exited. It preserves the root on any
+unconfirmed failure. Core is a fixture-only dev dependency for that existing stop
+check; no duplicate authority or production updater dependency was introduced.
+This is generated Linux canonical execution, not selected installation admission.
