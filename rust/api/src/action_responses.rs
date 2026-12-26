@@ -118,6 +118,10 @@ pub fn command(
         )),
         "command_state_unavailable"
     );
+    ensure!(
+        run.exit_code.is_none() || run.signal.is_none(),
+        "command_state_unavailable"
+    );
     let (status, ok, message) = match run.status {
         CommandStatus::Succeeded => {
             ensure!(

@@ -95,7 +95,10 @@ fn incoherent_terminal_outcomes_and_private_signal_or_identity_fail_closed() {
     assert!(project(&run).is_err());
     run.status = CommandStatus::Failed;
     assert_eq!(project(&run).unwrap()["run"]["status"], "failed");
+    run.signal = Some("SIGKILL".into());
+    assert!(project(&run).is_err());
     run.status = CommandStatus::Timeout;
+    assert!(project(&run).is_err());
     run.exit_code = None;
     run.signal = Some("SIGKILL".into());
     assert_eq!(project(&run).unwrap()["run"]["status"], "timeout");
