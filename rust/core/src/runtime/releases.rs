@@ -126,6 +126,7 @@ impl Runtime {
         action: ReleaseAction,
         offline: bool,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(revision == self.revision, "stale release approval");
         self.release_plan(id, action)?;
         let m = &self.inventory.services[id];

@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+mod broker_setup;
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
@@ -81,6 +82,7 @@ struct Running {
     probe_at: Instant,
 }
 pub struct Runtime {
+    broker_profile: bool,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -130,17 +132,27 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false)
+        Self::open_profile(root, services, custodian, false, None)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true)
+        Self::open_profile(root, services, custodian, true, None)
+    }
+    pub fn open_broker(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<(&str, &str)>,
+    ) -> Result<Self> {
+        Self::open_profile(root, services, custodian, false, Some(probe))
     }
     fn open_profile(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
+        profile: Option<Option<(&str, &str)>>,
     ) -> Result<Self> {
+        let broker_profile = profile.is_some();
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -169,7 +181,7 @@ impl Runtime {
             )
         }
         let sl = root.join(".service-lasso");
-        if sl.try_exists()? {
+        if !broker_profile && sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
                 ensure!(
@@ -178,7 +190,26 @@ impl Runtime {
                 )
             }
         }
-        let mut workspace = Workspace::open(root)?;
+        let mut workspace = if let Some(probe) = profile {
+            let ws = lasso_state::open_generated_broker_workspace(root)?;
+            match ws.broker_setup_state()? {
+                lasso_state::BrokerSetupState::Fresh => {
+                    ensure!(probe.is_none(), "unexpected Broker probe")
+                }
+                lasso_state::BrokerSetupState::Initialized => {
+                    let (target, token) = probe.context("missing Broker probe")?;
+                    ws.verify_broker_runtime_probe(target, token)?;
+                }
+            }
+            ws
+        } else {
+            let ws = Workspace::open(root)?;
+            ensure!(
+                ws.read("broker-enrollment")?.is_none(),
+                "generated workspace requires explicit Broker profile"
+            );
+            ws
+        };
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
@@ -217,6 +248,7 @@ impl Runtime {
             }
         }
         let mut runtime = Self {
+            broker_profile,
             editor,
             retention,
             releases: BTreeMap::new(),
@@ -255,6 +287,9 @@ impl Runtime {
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
+        if broker_profile && runtime.broker_pristine() {
+            return Ok(runtime);
+        }
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired {
@@ -302,6 +337,7 @@ impl Runtime {
                 <= lasso_state::MAX_NATIVE_BYTES)
     }
     pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale operator generation"
@@ -572,6 +608,7 @@ impl Runtime {
         id: &str,
         action: inbox::Transition,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale Inbox generation"
@@ -583,6 +620,7 @@ impl Runtime {
     }
     /// Trusted producer callback only; deliberately absent from policy dispatch.
     pub fn observe_inbox_fact(&mut self, expected: u64, id: &str, fact: inbox::Fact) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision && self.inbox.available(),
             "Inbox source unavailable or stale"
@@ -869,6 +907,9 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {
+            return Ok(());
+        }
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
@@ -916,6 +957,7 @@ impl Runtime {
     /// Reserve a request before process effects. A lost response never grants
     /// permission to repeat an ambiguous effect after recovery.
     pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
             "stale generation"
@@ -988,6 +1030,7 @@ impl Runtime {
         )
     }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             self.inventory.services.contains_key(id)
                 && matches!(
@@ -1062,6 +1105,7 @@ impl Runtime {
             }
             _ => (),
         }
+        self.broker_effect_allowed()?;
         self.audit_ready()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),

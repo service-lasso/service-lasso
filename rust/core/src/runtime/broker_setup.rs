@@ -3,6 +3,9 @@ use super::*;
 use lasso_state::BrokerSetupState;
 
 impl Runtime {
+    pub fn broker_profile(&self) -> bool {
+        self.broker_profile
+    }
     pub fn broker_setup_state(&self) -> Result<BrokerSetupState> {
         self.workspace.broker_setup_state().map_err(Into::into)
     }
@@ -17,7 +20,7 @@ impl Runtime {
         self.broker_effect_allowed()
     }
     pub(super) fn broker_effect_allowed(&self) -> Result<()> {
-        if self.workspace.read("broker-enrollment")?.is_some() {
+        if self.broker_profile {
             ensure!(
                 self.broker_setup_state()? == BrokerSetupState::Initialized,
                 "protected Broker initialization required"

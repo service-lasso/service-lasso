@@ -10,10 +10,14 @@ mod management;
 mod observability_source;
 #[path = "../operations.rs"]
 mod operations;
+#[path = "../os_identity.rs"]
+mod os_identity;
 #[path = "../resource_samples.rs"]
 mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
+#[path = "../setup_http.rs"]
+mod setup_http;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
@@ -164,6 +168,7 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    broker_profile: bool,
     ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
@@ -339,7 +344,11 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
-    if method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security") {
+    let security =
+        method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security");
+    let setup =
+        app.broker_profile && (security || setup_http::public_route(method.as_str(), uri.path()));
+    if security && !setup {
         let status = lasso_api::discovery::security(role);
         let body = if uri.path() == "/api/security" {
             json!({"security":status})
@@ -358,6 +367,7 @@ async fn handler(
         return error(503, "first_run_vault_not_ready");
     }
     if role == Role::Anonymous
+        && !setup
         && !(method == Method::GET
             && matches!(uri.path(), "/api/health" | "/api/runtime/capabilities"))
     {
@@ -405,8 +415,12 @@ async fn handler(
         .try_send(Call {
             role,
             method: method.to_string(),
-            target: uri.to_string(),
-            body,
+            target: if setup {
+                uri.path().into()
+            } else {
+                uri.to_string()
+            },
+            body: if setup { V::Null } else { body },
             actor: viewer.unwrap_or(token),
             key,
             reply,
@@ -414,6 +428,20 @@ async fn handler(
         .is_err()
     {
         return error(503, "busy");
+    }
+    if setup {
+        let mut response = match rx.await {
+            Ok((status, value)) => (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
+                Json(value),
+            )
+                .into_response(),
+            Err(_) => error(503, "setup_source_unavailable"),
+        };
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
     }
     match rx.await {
         Ok((200, value))
@@ -869,6 +897,17 @@ fn actor(
         if call.reply.is_closed() {
             continue;
         }
+        if rt.broker_profile() {
+            let status = rt.broker_setup_state();
+            if let Some(result) = setup_http::project(&call, &status) {
+                let _ = call.reply.send(result);
+                continue;
+            }
+            if !matches!(status, Ok(lasso_state::BrokerSetupState::Initialized)) {
+                let _ = call.reply.send((403, json!({"error":"setup_required"})));
+                continue;
+            }
+        }
         let retryable = !replayed
             && !fenced
             && call.method == "GET"
@@ -1060,6 +1099,14 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if setup_http::command(&args).await? {
+        return Ok(());
+    }
+    let broker_profile = match std::env::var("LASSO_BROKER_WORKSPACE") {
+        Ok(v) if v == "1" => true,
+        Err(std::env::VarError::NotPresent) => false,
+        _ => anyhow::bail!("invalid Broker workspace profile"),
+    };
     if args.first().is_some_and(|p| p == "--prepare-editor") {
         ensure!(
             args.len() == 4,
@@ -1174,7 +1221,20 @@ async fn main() -> Result<()> {
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = if writable {
+        let mut rt = if broker_profile {
+            ensure!(
+                !writable && args.len() == 4,
+                "unsupported Broker profile combination"
+            );
+            let target = std::env::var("LASSO_BROKER_STATUS_TARGET").ok();
+            let token = std::env::var("LASSO_BROKER_STATUS_TOKEN").ok();
+            Runtime::open_broker(
+                &args[0],
+                &args[1],
+                &args[2],
+                target.as_deref().zip(token.as_deref()),
+            )?
+        } else if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
         } else {
             Runtime::open(&args[0], &args[1], &args[2])?
@@ -1206,6 +1266,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            broker_profile,
             ingress,
             broker,
             sender,

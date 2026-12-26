@@ -1,6 +1,6 @@
 # Focused protected setup readiness
 
-After the reviewed provider/HTTP prerequisites are integrated, build the native
+Build the native
 binaries and reference (`npm ci && npm run build`), then run:
 
 ```

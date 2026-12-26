@@ -94,6 +94,43 @@ pub fn status(initialized: bool, auth: Value, os_username: &str) -> Value {
     }})
 }
 
+pub(super) fn project(
+    call: &super::Call,
+    state: &Result<lasso_state::BrokerSetupState>,
+) -> Option<(u16, Value)> {
+    let route = (call.method.as_str(), call.target.as_str());
+    if !public_route(route.0, route.1)
+        && !matches!(route, ("GET", "/api/security" | "/api/runtime/security"))
+    {
+        return None;
+    }
+    let unavailable = (503, json!({"error":"setup_source_unavailable"}));
+    let Ok(state) = state else {
+        return Some(unavailable);
+    };
+    let initialized = *state == lasso_state::BrokerSetupState::Initialized;
+    let mut security = lasso_api::discovery::security(call.role);
+    Some(match route.1 {
+        "/api/setup/bootstrap" if initialized => (409, json!({"error":"setup_not_required"})),
+        "/api/setup/bootstrap" => (503, json!({"error":"bootstrap_unavailable"})),
+        "/api/setup/status" => match super::os_identity::username() {
+            Ok(username) => (200, status(initialized, security["auth"].take(), username)),
+            Err(_) => unavailable,
+        },
+        _ => {
+            security["auth"] = authentication(initialized, security["auth"].take());
+            (
+                200,
+                if route.1 == "/api/security" {
+                    json!({"security":security})
+                } else {
+                    security
+                },
+            )
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
