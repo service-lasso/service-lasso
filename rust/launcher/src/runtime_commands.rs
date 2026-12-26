@@ -27,7 +27,7 @@ impl std::error::Error for LaunchFailure {
         Some(self.source.as_ref())
     }
 }
-fn launch_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
+pub(super) fn launch_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
     result.map_err(|source| Box::new(LaunchFailure { phase, source }) as _)
 }
 fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
@@ -37,7 +37,8 @@ fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
         if let Some(failure) = error.downcast_ref::<LaunchFailure>() {
             phase = match failure.phase {
                 "credential" | "owner-selection" | "active-services" | "components"
-                | "owner-launch" | "ready-selection" | "ready-services" => failure.phase,
+                | "owner-launch" | "ready-selection" | "ready-services" | "command-custody"
+                | "gateway-spawn" | "component-identity" | "prior-retirement" => failure.phase,
                 _ => "other",
             };
         }
