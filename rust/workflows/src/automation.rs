@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cooperative;
+pub use cooperative::*;
 const LIMIT: usize = 1024;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 fn io<T>(r: std::io::Result<T>) -> Result<T> {
@@ -141,6 +143,8 @@ pub struct Run {
     pub error: Option<String>,
     #[serde(default)]
     pub schedule_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cooperative: Option<Binding>,
     fingerprint: String,
     origin: String,
 }
@@ -232,6 +236,7 @@ fn private_options() -> OpenOptions {
     options
 }
 fn validate(ledger: &Ledger) -> Result<()> {
+    cooperative::validate_bindings(ledger)?;
     if (ledger.version == 1 && !ledger.disabled_families.is_empty())
         || ledger.disabled_families.len() > LIMIT
     {
@@ -388,7 +393,7 @@ impl Engine {
             }
             let l: Ledger = serde_json::from_slice(&io(fs::read(&path))?)
                 .map_err(|_| error("workflow_storage", "invalid ledger"))?;
-            if !matches!(l.version, 1 | 2) || l.runs.len() > LIMIT {
+            if !matches!(l.version, 1..=3) || l.runs.len() > LIMIT {
                 return Err(error("workflow_storage", "invalid ledger version or count"));
             }
             l
@@ -476,7 +481,7 @@ impl Engine {
         schedule: Schedule,
     ) -> Result<String> {
         self.submit_internal(
-            key, service, action_id, parameters, due_at_ms, schedule, None,
+            key, service, action_id, parameters, due_at_ms, schedule, None, None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -498,6 +503,7 @@ impl Engine {
             due_at_ms,
             schedule,
             Some(policy),
+            None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -510,6 +516,7 @@ impl Engine {
         due_at_ms: u64,
         schedule: Schedule,
         policy: Option<Policy>,
+        cooperative: Option<Binding>,
     ) -> Result<String> {
         if self.poisoned {
             return Err(error(
@@ -524,14 +531,26 @@ impl Engine {
             return Err(error("workflow_limit", "service record too large"));
         }
         schedule.validate_due(due_at_ms)?;
-        let fingerprint = if let Some(policy) = policy {
+        let fingerprint = if let Some(b) = &cooperative {
+            serde_json::to_string(&(
+                "cooperative-v3",
+                b,
+                service,
+                action_id,
+                parameters,
+                due_at_ms,
+                &schedule,
+                policy,
+            ))
+            .unwrap()
+        } else if let Some(policy) = policy {
             serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule, policy))
                 .unwrap()
         } else {
             serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule)).unwrap()
         };
         if let Some(run) = self.ledger.runs.iter().find(|r| r.key == key) {
-            return if run.fingerprint == fingerprint {
+            return if run.fingerprint == fingerprint && run.cooperative == cooperative {
                 Ok(run.id.clone())
             } else {
                 Err(error(
@@ -562,14 +581,17 @@ impl Engine {
             error: None,
             schedule_error: None,
             origin: id.clone(),
+            cooperative,
             fingerprint,
         });
         if admitted_bytes(&self.ledger, &[])? > MAX_BYTES {
             self.ledger.runs.pop();
             return Err(error("workflow_limit", "ledger byte capacity reached"));
         }
-        if policy.is_some() {
-            self.ledger.version = 2;
+        if self.ledger.runs.last().unwrap().cooperative.is_some() {
+            self.ledger.version = 3;
+        } else if policy.is_some() {
+            self.ledger.version = self.ledger.version.max(2);
         }
         self.save()?;
         Ok(id)
@@ -589,6 +611,17 @@ impl Engine {
         }
         for run in &mut self.ledger.runs {
             if run.origin == origin && matches!(run.status, Status::Pending | Status::Running) {
+                if run.cooperative.is_some() {
+                    for t in &mut run.tasks {
+                        if t.status == Status::Pending {
+                            t.status = Status::Cancelled;
+                            t.retry_at_ms = None;
+                        }
+                    }
+                    if run.tasks.iter().any(|t| t.status == Status::Running) {
+                        continue;
+                    }
+                }
                 run.status = Status::Cancelled;
             }
         }
@@ -610,7 +643,8 @@ impl Engine {
         self.schedule_next(now_ms)?;
         self.skip_overlapping(now_ms)?;
         let ready = |r: &Run| {
-            r.due_at_ms <= now_ms
+            r.cooperative.is_none()
+                && r.due_at_ms <= now_ms
                 && matches!(r.status, Status::Pending | Status::Running)
                 && r.tasks
                     .iter()
@@ -806,7 +840,10 @@ impl Engine {
             {
                 continue;
             }
-            if (run.policy.is_some() && run.due_at_ms <= now_ms)
+            if run.cooperative.is_some() && run.error.as_deref() == Some("interrupted_effect") {
+                continue;
+            }
+            if (run.cooperative.is_none() && run.policy.is_some() && run.due_at_ms <= now_ms)
                 || matches!(
                     run.status,
                     Status::Succeeded | Status::Failed | Status::Skipped
