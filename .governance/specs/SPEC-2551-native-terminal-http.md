@@ -220,3 +220,32 @@ codec/buffer/clock tests and strict API all-target lint pass. Failed generated
 test roots are retained on assertion failure. These are native owner proofs;
 HTTP transport, actual consuming clients, expiry crossing and host qualification
 remain pending and are not claimed by this intermediate slice.
+
+## T13 · Native HTTP boundary
+
+Route the nine terminal requests through the existing loopback Host/Origin and
+actor checks. Only terminal credential hashes and private parsed bodies reach
+the serial native owner. Worker queries contain static templates only; verify
+its exact pure policy decision before entering the owner. Stdio and private
+Broker-call constructors never acquire terminal header grants. Non-Linux
+execution remains an explicit unsupported-capability refusal. Bind the owner to
+the existing native runtime session identifier and recheck browser/direct actor
+plus response-channel custody at each late authorization callback.
+
+Normalize only claimed terminal errors into the unchanged closed operator
+envelope outside the router body extractor, preserving no-store and coarse
+allowed codes. The65536-byte body limit becomes the reference400 limit_exceeded
+response; other routes retain their current behavior. This covers router, handler
+and extractor replies, not Hyper parser failures before router admission.
+Detected local grant-response delivery failure retires issuance; do not infer
+remote revocation from an unacknowledged network response.
+
+The first actual native HTTP run passed metadata, Observer refusal and the signed
+Rust TUI25e8c159 control probe (SHA7ba1b679a86d3398936c421dc24fd1f04fdcd8a53ee3e38686d446fe1128640d):
+preview, explicit enable, resize36x120, one input/output witness, disable and
+detach. A later metadata read independently observed native36x120 geometry.
+The client reports qualified=false, effectsVerified=false and uiVerified=false;
+preserve those limits. Eleven scoped unit cases, private nine-route worker-frame
+proof and strict API all-target lint pass. Repeated HTTP negatives, unchanged Go,
+full48000-byte HTTP receipt, actual catalog Echo, expiry crossings and hosted
+qualification remain T7 obligations, not completed claims.

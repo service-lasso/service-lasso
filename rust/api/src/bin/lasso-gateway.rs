@@ -227,6 +227,7 @@ enum Work {
     },
 }
 struct Call {
+    terminal: Option<lasso_api::terminal_http::Keys>,
     browser: bool,
     stdio: bool,
     catalog: Option<CatalogData>,
@@ -328,7 +329,11 @@ async fn operator_no_store(
     next: axum::middleware::Next,
 ) -> Response {
     let operator = request.uri().path().starts_with("/api/operator/v2/");
+    let terminal = lasso_api::terminal_http::claimed(&request.uri().to_string());
     let mut response = next.run(request).await;
+    if terminal {
+        response = lasso_api::terminal_http::normalize(response).await;
+    }
     if operator {
         response
             .headers_mut()
@@ -619,6 +624,28 @@ async fn handler(
     {
         return error(401, "authentication_required");
     }
+    let terminal_keys = if lasso_api::terminal_http::claimed(&uri.to_string()) {
+        match lasso_api::terminal_http::transport(
+            method.as_str(),
+            &uri.to_string(),
+            &headers,
+            bytes.len(),
+        ) {
+            Ok(keys) => Some(keys),
+            Err(code) => {
+                return error(
+                    if code == "permission_denied" {
+                        403
+                    } else {
+                        400
+                    },
+                    code,
+                );
+            }
+        }
+    } else {
+        None
+    };
     let body = if bytes.is_empty() {
         V::Null
     } else {
@@ -627,11 +654,12 @@ async fn handler(
                 && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
             || (method == Method::PATCH
                 && (uri.path().ends_with("/meta") || lasso_api::inbox_http::target(uri.path()))))
-            || headers
-                .get("content-type")
-                .and_then(|s| s.to_str().ok())
-                .and_then(|s| s.split(';').next())
-                != Some("application/json")
+            || (terminal_keys.is_none()
+                && headers
+                    .get("content-type")
+                    .and_then(|s| s.to_str().ok())
+                    .and_then(|s| s.split(';').next())
+                    != Some("application/json"))
         {
             return error(415, "expected_json");
         }
@@ -665,6 +693,7 @@ async fn handler(
         if app
             .sender
             .try_send(Work::Request(Box::new(Call {
+                terminal: terminal_keys.clone(),
                 catalog: catalog.take(),
                 manifest: manifest.take(),
                 browser: viewer.is_none() && session_role.is_some(),
@@ -973,6 +1002,23 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
+    if lasso_api::terminal_http::claimed(&call.target) {
+        let selected = lasso_api::terminal_http::select(&call.method, &call.target)
+            .map_err(|_| anyhow::anyhow!("invalid terminal route"))?;
+        return Ok(Query {
+            epoch,
+            revision: rt.revision(),
+            request_id,
+            role: call.role,
+            method: call.method.clone(),
+            target: lasso_api::terminal_http::policy_target(selected.kind).into(),
+            body: V::Null,
+            services: vec![],
+            audit: vec![],
+            digest: rt.inventory.digest.clone(),
+            binding: binding.into(),
+        });
+    }
     let mut services = Vec::new();
     let log_endpoint = lasso_api::current_logs::endpoint(&call.target).or_else(|| {
         (call.target.split('?').next() == Some(lasso_api::BUNDLE)).then_some(lasso_api::BUNDLE)
@@ -1429,6 +1475,9 @@ fn actor(
     let mut fleet_pages = lasso_api::fleet::Pages::default();
     let mut inbox_pages = inbox_pages::Pages::new()?;
     let mut history = history_reads::Pages::default();
+    #[cfg(target_os = "linux")]
+    let mut terminals = lasso_api::terminal_http::owner::Owner::new(&rt, session.id().to_owned())
+        .map_err(|_| anyhow::anyhow!("terminal owner unavailable"))?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let schedule_current = |id: &str| {
         id == schedule_binding
@@ -1691,6 +1740,9 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if lasso_api::terminal_http::claimed(&call.target) {
+            q.binding = public.binding(&binding, q.role, &call.actor);
+        }
         if operations.setup_active()
             && q.method != "GET"
             && !matches!(
@@ -1827,6 +1879,110 @@ fn actor(
                         && !schedule_current(&q.binding)
                     {
                         let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        continue;
+                    }
+                    if lasso_api::terminal_http::claimed(&call.target) {
+                        let expected = lasso_api::terminal_http::policy(&q);
+                        let response = if d.effect.is_some()
+                            || d.status != expected.status
+                            || d.result != expected.result
+                        {
+                            lasso_api::terminal_http::failure(
+                                &q.request_id,
+                                503,
+                                "source_unavailable",
+                            )
+                        } else if expected.status != 200 {
+                            lasso_api::terminal_http::failure(
+                                &q.request_id,
+                                expected.status,
+                                expected.result["code"]
+                                    .as_str()
+                                    .unwrap_or("permission_denied"),
+                            )
+                        } else if call.stdio
+                            || call.terminal.is_none()
+                            || q.role != Role::Admin
+                            || !public.current(&binding, &q)
+                        {
+                            lasso_api::terminal_http::failure(
+                                &q.request_id,
+                                403,
+                                "permission_denied",
+                            )
+                        } else {
+                            #[cfg(target_os = "linux")]
+                            {
+                                let selected =
+                                    lasso_api::terminal_http::select(&call.method, &call.target);
+                                let parsed = selected.and_then(|selection| {
+                                    lasso_api::terminal_http::body(selection.kind, &call.body)
+                                        .map(|body| (selection, body))
+                                });
+                                match parsed {
+                                    Err(code) => {
+                                        lasso_api::terminal_http::failure(&q.request_id, 400, code)
+                                    }
+                                    Ok((selection, body)) => {
+                                        let actor_current = |actor: &[u8; 32]| {
+                                            bool::from(public.admin.ct_eq(actor))
+                                                || public
+                                                    .sessions
+                                                    .any_active(Role::Admin, |active| {
+                                                        bool::from(active.ct_eq(actor))
+                                                    })
+                                        };
+                                        let authorize = || {
+                                            !call.reply.is_closed()
+                                                && actor_current(&call.actor)
+                                                && (!call.browser
+                                                    || public.sessions.role(&call.actor)
+                                                        == Some(Role::Admin))
+                                        };
+                                        let authority =
+                                            lasso_api::terminal_http::owner::Authority {
+                                                actor: call.actor,
+                                                current: &authorize,
+                                                active_actor: &actor_current,
+                                            };
+                                        match terminals.dispatch(
+                                            &mut rt,
+                                            selection,
+                                            body,
+                                            call.terminal.clone().unwrap(),
+                                            authority,
+                                        ) {
+                                            Ok(data) => (
+                                                200,
+                                                lasso_api::terminal_http::envelope(
+                                                    &q.request_id,
+                                                    data,
+                                                ),
+                                            ),
+                                            Err(error) => lasso_api::terminal_http::failure(
+                                                &q.request_id,
+                                                error.status,
+                                                error.code,
+                                            ),
+                                        }
+                                    }
+                                }
+                            }
+                            #[cfg(not(target_os = "linux"))]
+                            {
+                                lasso_api::terminal_http::failure(
+                                    &q.request_id,
+                                    422,
+                                    "unsupported_capability",
+                                )
+                            }
+                        };
+                        if let Err((_status, value)) = call.reply.send(response) {
+                            #[cfg(target_os = "linux")]
+                            terminals.delivery_failed(&value["data"]);
+                            #[cfg(not(target_os = "linux"))]
+                            let _ = value;
+                        }
                         continue;
                     }
                     if q.target == lasso_api::BUNDLE {
@@ -2814,6 +2970,63 @@ pub async fn serve(
 mod editor_projection_tests {
     use super::*;
     #[test]
+    fn terminal_worker_frames_exclude_private_urls_credentials_approvals_and_input() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir(&catalog).unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"never launched").unwrap();
+        let mut runtime = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        for (method, suffix) in [
+            ("GET", ""),
+            ("GET", "/output?after=123"),
+            ("POST", "/attach"),
+            ("POST", "/input/preview"),
+            ("POST", "/input/enable"),
+            ("POST", "/input"),
+            ("POST", "/resize"),
+            ("POST", "/input/disable"),
+            ("POST", "/detach"),
+        ] {
+            let (reply, _) = oneshot::channel();
+            let call = Call {
+                terminal: Some(lasso_api::terminal_http::Keys::default()),
+                browser: false,
+                stdio: false,
+                catalog: None,
+                manifest: None,
+                inventory: None,
+                method: method.into(),
+                target: format!("/api/operator/v2/services/private-url-canary/terminal{suffix}"),
+                body: json!({"dataBase64":"cHJpdmF0ZS1ieXRlcy1jYW5hcnk=","confirmationResponse":"private-approval-canary","actionId":"service_recovery_doctor"}),
+                role: Role::Admin,
+                key: None,
+                actor: [1; 32],
+                reply,
+            };
+            let mut q = query(&mut runtime, 1, &call, "context").unwrap();
+            let mut pages = lasso_api::fleet::Pages::default();
+            capture_doctor_sources(&runtime, &mut q, &mut pages, &call, true);
+            assert!(q.body.is_null() && q.services.is_empty() && q.audit.is_empty());
+            assert_eq!(q.decide().unwrap().status, 200);
+            let serialized = serde_json::to_string(&q).unwrap();
+            for private in [
+                "private-url-canary",
+                "cHJpdmF0ZS1ieXRlcy1jYW5hcnk=",
+                "private-approval-canary",
+                "dataBase64",
+                "confirmationResponse",
+                "service_recovery_doctor",
+            ] {
+                assert!(!serialized.contains(private));
+            }
+            assert!(!q.target.contains('?'));
+        }
+        runtime.shutdown().unwrap();
+    }
+    #[test]
     fn pending_effects_do_not_add_recovery_to_unrelated_fleet_reads() {
         let root = tempfile::tempdir().unwrap();
         let workspace = root.path().join("workspace");
@@ -2825,6 +3038,7 @@ mod editor_projection_tests {
         let mut runtime = Runtime::open(&workspace, &catalog, &custodian).unwrap();
         let (reply, _) = oneshot::channel();
         let call = Call {
+            terminal: None,
             browser: false,
             stdio: false,
             catalog: None,
@@ -2877,6 +3091,7 @@ mod editor_projection_tests {
             let call = Call {
                 method: method.into(),
                 target: target.into(),
+                terminal: None,
                 browser: false,
                 stdio: false,
                 catalog: None,
@@ -2990,6 +3205,7 @@ mod editor_projection_tests {
         let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
         let (reply, _) = oneshot::channel();
         let call = Call {
+            terminal: None,
             browser: false,
             stdio: false,
             catalog: None,
