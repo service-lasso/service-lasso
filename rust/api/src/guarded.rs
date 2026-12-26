@@ -61,7 +61,8 @@ impl Operations {
             .records
             .values()
             .filter(|r| {
-                r.binding == q.binding
+                r.queue.is_none()
+                    && r.binding == q.binding
                     && r.operation["expiresAt"]
                         .as_str()
                         .is_some_and(|s| s > now.as_str())
