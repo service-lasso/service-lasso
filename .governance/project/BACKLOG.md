@@ -2186,4 +2186,4 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
-#2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I3.
+#2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I4.

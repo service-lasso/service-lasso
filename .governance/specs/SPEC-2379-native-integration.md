@@ -36,7 +36,7 @@ managed runtimes separate from product dependencies. Require green, reviewed
 postmerge results and an exact candidate. No automatic release, declaration
 of GA, adoption of user data or mutation of the running installation.
 
-## I3 · Automated provider and migration evidence
+## I4 · Automated provider and migration evidence
 Run actual provider, selector, lockfile, readiness, inbox and protected Broker
 consumption proofs as part of the full controller. Treat scoped evidence
 as independent from the remaining host and provider qualification.
