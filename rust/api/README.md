@@ -197,3 +197,24 @@ the same owned teardown as stdin EOF. The gateway query dispatcher is unchanged.
 Full canonical discovery, reservation-ledger/range integration and launcher
 distribution remain staged requirements of SPEC-2383; this hook alone grants no
 installed default transition.
+
+### Local MCP standard streams (#2382)
+
+The native gateway also accepts the unchanged MCP stdio SDK when
+`SERVICE_LASSO_MCP_STDIO=1`. Provide the usual absolute gateway arguments
+and independent HTTP credentials. Set `SERVICE_LASSO_MCP_STDIO_CREDENTIAL`,
+`SERVICE_LASSO_MCP_STDIO_ACTOR` and `SERVICE_LASSO_MCP_STDIO_CLIENT_ID`
+through a protected process environment. Only protocol frames use stdout.
+EOF closes the supervisor. The process capability does not grant HTTP access.
+
+The default scopes are read and log summary. Explicit
+`SERVICE_LASSO_MCP_STDIO_SCOPES` must include `service-lasso:read`.
+Writes require both `SERVICE_LASSO_MCP_MODE=guarded` and the matching
+scope. Disabled transport, unknown modes or scopes and missing identity
+are refused before workspace startup. Changing the credential, actor, client
+or effective scopes creates a separate operation identity.
+
+Run `node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"` after building
+the reference and native companions. The SDK driver exercises discovery,
+private reads, read-only denial, guarded effects, replay, worker replacement
+on Linux, malformed input and EOF. This is a development gateway proof.

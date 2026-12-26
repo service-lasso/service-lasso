@@ -18,6 +18,8 @@ mod operations;
 mod resource_samples;
 #[path = "../routes.rs"]
 mod routes;
+#[path = "../stdio.rs"]
+mod stdio;
 // Stable local listener and workspace owner. Policy children receive only sanitized requests.
 #[path = "../updates.rs"]
 mod updates;
@@ -154,6 +156,7 @@ fn credential(name: &str) -> Result<[u8; 32]> {
     Ok(hash(text.as_bytes()))
 }
 struct Call {
+    stdio: bool,
     method: String,
     target: String,
     body: V,
@@ -429,6 +432,7 @@ async fn handler(
     if app
         .sender
         .try_send(Call {
+            stdio: false,
             role,
             method: method.to_string(),
             target: uri.to_string(),
@@ -684,7 +688,12 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             vec![]
         },
         digest: rt.inventory.digest.clone(),
-        binding: if matches!(
+        binding: if call.stdio {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest([binding.as_bytes(), b"stdio-v1", &call.actor].concat())
+            )
+        } else if matches!(
             call.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
         ) {
@@ -866,7 +875,9 @@ fn actor(
             fenced = true;
             let _ = engine.child.kill();
             let _ = engine.child.wait();
-            println!("{}", json!({"event":"update_recovery_required"}));
+            if !stdio::enabled() {
+                println!("{}", json!({"event":"update_recovery_required"}));
+            }
         }
         if engine.child.try_wait()?.is_some() {
             while restarts
@@ -885,10 +896,12 @@ fn actor(
                 retry_at = Instant::now() + Duration::from_millis(200 * restarts.len() as u64);
                 if let Ok(new) = Engine::new(&path, epoch) {
                     engine = new;
-                    println!(
-                        "{}",
-                        json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
-                    );
+                    if !stdio::enabled() {
+                        println!(
+                            "{}",
+                            json!({"event":"recovered","epoch":epoch,"pid":engine.child.id()})
+                        );
+                    }
                 }
             }
         }
@@ -1154,6 +1167,8 @@ async fn main() -> Result<()> {
         args.pop();
     }
     let (args, startup) = gateway_startup::Startup::parse(args)?;
+    let profile = stdio::configured()?;
+    let stdio_enabled = profile.is_some();
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
     let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
@@ -1191,6 +1206,7 @@ async fn main() -> Result<()> {
         .map(|_| credential("LASSO_MCP_CONFIG_TOKEN"))
         .transpose()?;
     let reserved: Vec<_> = [
+        profile.as_ref().map(|v| v.credential_digest),
         Some(admin),
         Some(observer),
         audit,
@@ -1243,7 +1259,15 @@ async fn main() -> Result<()> {
     let (shutdown, stop) = mpsc::channel();
     gateway_startup::signals(shutdown.clone())?;
     let stop_owner = shutdown.clone();
-    gateway_startup::stdin_eof(shutdown);
+    if let Some(profile) = profile {
+        let input_sender = sender.clone();
+        thread::spawn(move || {
+            let _ = profile.serve(input_sender);
+            let _ = shutdown.send(());
+        });
+    } else {
+        gateway_startup::stdin_eof(shutdown);
+    }
     let binding = format!(
         "{:x}",
         Sha256::digest(
@@ -1307,7 +1331,9 @@ async fn main() -> Result<()> {
         if let Some(value) = challenge {
             ready["viewerChallenge"] = json!(value);
         }
-        println!("{ready}");
+        if !stdio_enabled {
+            println!("{ready}");
+        }
         actor(
             rt,
             path,
@@ -1388,6 +1414,7 @@ mod editor_projection_tests {
         let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
         let (reply, _) = oneshot::channel();
         let call = Call {
+            stdio: false,
             role: Role::Admin,
             method: "PUT".into(),
             target: "/api/services/demo/config".into(),
