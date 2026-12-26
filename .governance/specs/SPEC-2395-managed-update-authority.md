@@ -184,3 +184,32 @@ installing the compared candidate. A15th native test revokes precisely at these
 late checks: pre-stop refusal retains the original PID, and post-stop refusal
 keeps the prior selection installed with launch count1 and no restoration or
 replacement. Evidence: /tmp/sl-2395-integrated-native4.log, all15 passed.
+
+## Actual post-effect Broker loss and reopen
+
+The generated real Broker controller now passes both durable managed_stopped
+and managed_finalizing seams. The trusted fixture observer pauses only after
+the actual phase commit. The host stops its real pinned Broker, proves exit and
+then releases the native owner. After stop, the update commits failed while
+keeping the prior selection and launch count1; it does not install or restart.
+After a completed replacement, terminal success commits while the peer is
+offline, with distinct old/new owners and launch count2. Owned shutdown settles.
+The host restores the actual peer, then a second native reader reopens, verifies
+the unchanged terminal ledger and confirms zero repeated effects.
+
+The fixture imports the unchanged production Operations::load and actual
+Scheduled reader/coverage before recovery and retains both leases. Its catalog
+projection stub always panics and is never used; it cannot substitute success
+for a source projection. An optional trusted onStopped fixture callback runs
+after normal gateway shutdown, only when supplied by the controller. Default
+setup journeys are unchanged. Initial attempts requiring an empty operator
+ledger and an earlier hook that disturbed the baseline autostart proof failed
+and remain retained; the passing final hook preserves the complete baseline.
+
+Evidence: /tmp/sl-2395-integrated-real-broker5.log; strict all-target API Clippy
+/tmp/sl-2395-integrated-broker-clippy.log. The fixture uses locally cached
+verified selections and makes no release acquisition or publication claim.
+The driver is staged under rust/api/tests/fixtures/managed_broker.rs until
+qualified shared wiring moves it into an API example. The focused setup-hook
+patch is retained with the fixture. Independent review, actual hosted backends
+and normal protected delivery remain outstanding.
