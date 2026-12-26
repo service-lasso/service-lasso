@@ -4,7 +4,10 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use lasso_native::runtime::inbox::Transition;
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
-use std::collections::VecDeque;
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 type Reply = (u16, V);
 fn deny(status: u16, name: &str) -> Reply {
     (status, json!({"error":name,"code":name}))
@@ -81,6 +84,7 @@ struct Page {
     encoded: Box<[u8]>,
     length: usize,
     expires: i64,
+    deadline: Instant,
     bytes: usize,
 }
 impl Page {
@@ -121,12 +125,13 @@ impl Pages {
             digest(&(&self.owner, "inbox", binding, rows))
         )
     }
-    fn expire(&mut self, now: i64) {
-        self.cache.retain(|p| p.expires > now);
+    fn expire(&mut self, now: i64, tick: Instant) {
+        self.cache.retain(|p| p.expires > now && p.deadline > tick);
     }
     pub fn handle(&mut self, rt: &mut Runtime, q: &Query, call: &Call) -> Reply {
         let now = Utc::now().timestamp_millis();
-        self.expire(now);
+        let tick = Instant::now();
+        self.expire(now, tick);
         if q.method == "PATCH" {
             return self.edit(rt, q, call);
         }
@@ -203,6 +208,7 @@ impl Pages {
             encoded,
             length: rows.len(),
             expires: now + 60000,
+            deadline: tick + Duration::from_secs(60),
             bytes,
         };
         let reply = page.read(q, 0, limit);
@@ -255,6 +261,9 @@ impl Pages {
         if !current.iter().any(|r| r["rowId"] == id) {
             return deny(404, "not_found");
         }
+        if page.deadline <= Instant::now() || page.expires <= Utc::now().timestamp_millis() {
+            return stale();
+        }
         let Ok(item) = rt.review_inbox(id, op) else {
             return unavailable();
         };
@@ -279,16 +288,22 @@ fn expiry_and_owner_rotation_revoke_projection() {
     };
     let revision = pages.revision(&binding, &[]);
     assert_ne!(Pages::new().unwrap().revision(&binding, &[]), revision);
-    pages.cache.push_back(Page {
-        binding,
-        revision,
+    let tick = Instant::now();
+    let seed = || Page {
+        binding: binding.clone(),
+        revision: revision.clone(),
         encoded: Box::new(*b"[]"),
         length: 0,
         expires: 100,
+        deadline: tick + Duration::from_secs(60),
         bytes: 2,
-    });
-    pages.expire(99);
+    };
+    pages.cache.push_back(seed());
+    pages.expire(99, tick);
     assert_eq!(pages.cache.len(), 1);
-    pages.expire(100);
+    pages.expire(100, tick);
+    assert!(pages.cache.is_empty());
+    pages.cache.push_back(seed());
+    pages.expire(1, tick + Duration::from_secs(60));
     assert!(pages.cache.is_empty());
 }
