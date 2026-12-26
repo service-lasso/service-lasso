@@ -46,7 +46,25 @@ try{
     await writeFile(join(active,'receipt.json'),JSON.stringify(receipt));
     if(tag==='v2'){nextCommand=command;nextReceipt=join(active,'receipt.json');originalReceipt=receipt;}
   }
-  owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);
+  const relay=join(root,'policy-relay');
+  await writeFile(relay,`#!/usr/bin/python3
+import os,json,pathlib,subprocess,sys,time
+root=pathlib.Path(__file__).parent
+with subprocess.Popen([${JSON.stringify(join(bin,'lasso-api'))},*sys.argv[1:]],stdin=subprocess.PIPE,stdout=subprocess.PIPE) as worker:
+ def emit(line):
+  sys.stdout.buffer.write(line);sys.stdout.buffer.flush()
+ hello=json.loads(worker.stdout.readline());assert hello['pid']==worker.pid;hello['pid']=os.getpid();emit(json.dumps(hello).encode()+b'\\n')
+ for line in sys.stdin.buffer:
+  worker.stdin.write(line);worker.stdin.flush();answer=worker.stdout.readline();arm=root/'arm'
+  if arm.exists() and json.loads(line).get('target')==arm.read_text():
+   arm.unlink();(root/'held').touch();deadline=time.monotonic()+4
+   while not (root/'release').exists():
+    if time.monotonic()>=deadline:raise RuntimeError('release deadline')
+    time.sleep(.005)
+  emit(answer)
+ worker.stdin.close()
+`,{mode:0o700});
+  owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),relay],env);
   origin=await owner.ready;
   await post('install',{confirm:true});
   await post('start',{confirm:true});
@@ -56,6 +74,28 @@ try{
     await post('update/managed/preview',{restart:true},status,credential);
   }
   await post('update/install',{confirm:true,force:true},409);
+  const snapshot=async()=>JSON.parse(await readFile(join(work,'.service-lasso/native-state/state.json'),'utf8'));
+  const initial=(await snapshot()).documents['lifecycle-v1'];
+  for(const action of ['preview','execute']){
+    const session=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
+    const peer=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
+    bodySecrets.push(session,peer);
+    let body={restart:true};
+    if(action==='execute'){
+      const plan=await post('update/managed/preview',body,200,session);
+      body={confirmationId:plan.confirmation.id,confirmationPhrase:plan.confirmation.phrase,expectedBinding:plan.confirmation.expectedBinding,idempotencyKey:token()};
+      await post('update/managed/execute',body,409,peer);
+    }
+    await writeFile(join(root,'arm'),'/api/services/pinned/update/managed/'+action);
+    const pending=post('update/managed/'+action,body,403,session);let settled=false;pending.finally(()=>{settled=true;}).catch(()=>{});
+    const deadline=Date.now()+4000;
+    while(!(await readFile(join(root,'held')).then(()=>true,()=>false))){assert.ok(Date.now()<deadline&&!settled);await new Promise(r=>setTimeout(r,5));}
+    try{await request('/api/runtime/auth/logout',{},200,session);}finally{await writeFile(join(root,'release'),'ok');}
+    await pending;await rm(join(root,'held'));await rm(join(root,'release'));
+    const current=(await snapshot()).documents['lifecycle-v1'];
+    assert.equal(current.owners.pinned,initial.owners.pinned);assert.equal(current.launches.pinned,initial.launches.pinned);assert.deepEqual(current.desired,initial.desired);
+    await request('/api/runtime/auth/logout',{},200,peer);
+  }
   const preview=await post('update/managed/preview',{restart:true});
   assert.deepEqual(preview.targets,['pinned']);
   assert.deepEqual(preview.effects,['stop_owned_target','install_verified_candidate','start_verified_target','restore_verified_prior_if_needed','restart_verified_prior_if_needed']);

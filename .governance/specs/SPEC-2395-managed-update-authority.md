@@ -144,3 +144,35 @@ flags. Later explicitly established desired intent retains normal resumption.
 The final-write-failure proof now enables autostart on a generated declaration,
 clears lifecycle suspension through a controlled metadata edit, reopens and
 proves automatic startup still does not relaunch the unresolved update target.
+
+## Current composed authority and settlement checkpoint
+
+Disposable composition with the reviewed #2379 owner, #2475 browser fences and
+#2416 Doctor now passes14 native tests and the real managed HTTP journey. The
+HTTP proof holds actual policy decisions across completed browser logout for
+both preview and execute, refuses peer plans and proves unchanged prior owner,
+launch lifetime and desired intent. It retains ordinary direct Admin success,
+replay/reopen, credential rotation, receipt drift and role denials.
+
+The HTTP adapter requires an explicit current-authority callback. The native
+checked entry rechecks it before stop, installation, replacement launch and any
+prior-selection restoration/restart. Native phase-fault proof revokes at durable
+prepared/stopped/installed/restarting boundaries: prepared refusal retains the
+original owner; later refusal stays stopped without ungranted restoration. Loss
+at final observation does not prevent committing the already observed success.
+Terminal observation bookkeeping no longer requires a fresh Broker effect probe.
+It cannot authorize another process or selection change.
+
+Managed preflight refuses occupied command or Doctor custody. Real held owners
+prove unchanged prior managed PID, then normal eligibility after owned drain. A
+private Doctor occupancy getter is part of the reviewed integration delta, not
+a public grant. Shared module exports, journal loading/recovery, facade wiring
+and that getter remain deferred to the combined dependency integration.
+
+Evidence: /tmp/sl-2395-integrated-native3.log (14 passed),
+/tmp/sl-2395-integrated-http2.log and strict all-target API Clippy at
+/tmp/sl-2395-integrated-clippy2.log. This is staged Linux evidence. Actual Broker
+loss after a managed lifecycle effect still needs its own composed proof; the
+phase-authority test is not that missing peer-loss proof. Hosted Windows and
+normal protected delivery remain outstanding. No implicit restart Doctor hook
+from #2440 is admitted by this update contract.

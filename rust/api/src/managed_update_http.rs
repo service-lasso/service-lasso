@@ -90,7 +90,16 @@ pub struct Managed {
     plans: BTreeMap<String, Plan>,
 }
 impl Managed {
-    pub fn handle(&mut self, rt: &mut Runtime, q: &Query, actor: &[u8; 32]) -> Result<Reply> {
+    pub fn handle_checked(
+        &mut self,
+        rt: &mut Runtime,
+        q: &Query,
+        actor: &[u8; 32],
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<Reply> {
+        if !authorize() {
+            return Ok((403, json!({"error":"permission_denied"})));
+        }
         let Some((action, Some(id))) = route(q) else {
             return Ok(denied("invalid_service_id"));
         };
@@ -171,7 +180,7 @@ impl Managed {
             return Ok(denied("confirmation_conflict"));
         }
         let plan = self.plans.remove(confirmation).unwrap();
-        match rt.apply_managed_update(
+        match rt.apply_managed_update_checked(
             plan.generation,
             &key,
             &id,
@@ -181,6 +190,7 @@ impl Managed {
                 force: plan.force,
                 restart: plan.restart,
             },
+            authorize,
         ) {
             Ok(result) => Ok((200, json!({"replayed":false,"result":result}))),
             Err(_) => Ok(denied("managed_update_unavailable")),

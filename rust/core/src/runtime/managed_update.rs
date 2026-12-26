@@ -79,6 +79,15 @@ impl Runtime {
     ) -> Result<String> {
         self.broker_effect_allowed()?;
         self.audit_ready()?;
+        ensure!(
+            !self.doctor_custody_occupied()?
+                && !self
+                    .inventory
+                    .services
+                    .keys()
+                    .any(|id| self.command_occupies_service(id)),
+            "effect custody occupied"
+        );
         self.validate_current()?;
         ensure!(
             !self.blocked && self.inbox.admits(4),
@@ -173,6 +182,8 @@ impl Runtime {
         );
         self.managed_update_result(key, id, &record.binding)
     }
+    /// Trusted native callers admit authority before invoking. HTTP uses the
+    /// checked entry to retain live actor authority across each new effect.
     pub fn apply_managed_update(
         &mut self,
         revision: u64,
@@ -182,6 +193,20 @@ impl Runtime {
         request: &str,
         options: ManagedUpdateOptions,
     ) -> Result<V> {
+        self.apply_managed_update_checked(revision, key, id, binding, request, options, &|| true)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_managed_update_checked(
+        &mut self,
+        revision: u64,
+        key: &str,
+        id: &str,
+        binding: &str,
+        request: &str,
+        options: ManagedUpdateOptions,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<V> {
+        ensure!(authorize(), "managed authority changed");
         let ManagedUpdateOptions { force, restart } = options;
         self.broker_effect_allowed()?;
         ensure!(hex(request), "invalid managed request binding");
@@ -249,10 +274,11 @@ impl Runtime {
         self.saved.suspended.insert(id.into());
         self.persist("managed_prepared", Some(id))?;
         // stop_targets can release unrelated orphans: use the one owned handle.
-        if self
-            .broker_effect_allowed()
-            .and_then(|_| self.validate_current())
-            .is_err()
+        if !authorize()
+            || self
+                .broker_effect_allowed()
+                .and_then(|_| self.validate_current())
+                .is_err()
         {
             return self.refuse_managed_before_stop(key, id, binding);
         }
@@ -260,6 +286,15 @@ impl Runtime {
             return self.finish_managed(key, id, binding, Phase::Uncertain, "managed_uncertain");
         }
         self.managed_phase(key, Phase::Stopped, "managed_stopped")?;
+        if !authorize() {
+            return self.finish_managed(
+                key,
+                id,
+                binding,
+                Phase::Failed,
+                "managed_authority_refused",
+            );
+        }
         let record = self.managed_updates[key].clone();
         let unchanged = self
             .managed_release_content(id, force)
@@ -270,7 +305,7 @@ impl Runtime {
                 .is_err()
         {
             let restored = self
-                .managed_restart_prior(id, &record.prior, restart)
+                .managed_restart_prior(id, &record.prior, restart, authorize)
                 .is_ok();
             let phase = if restored {
                 Phase::Restored
@@ -283,6 +318,15 @@ impl Runtime {
         self.managed_phase(key, Phase::Installed, "managed_installed")?;
         if restart {
             self.managed_phase(key, Phase::Restarting, "managed_restarting")?;
+            if !authorize() {
+                return self.finish_managed(
+                    key,
+                    id,
+                    binding,
+                    Phase::Failed,
+                    "managed_authority_refused",
+                );
+            }
             if self.start(id).is_err() {
                 if self.terminate(id).is_err() || self.managed_custody_released(id).is_err() {
                     return self.finish_managed(
@@ -295,8 +339,8 @@ impl Runtime {
                 }
                 self.saved.desired.remove(id);
                 let restored = self
-                    .restore_release(self.revision, id)
-                    .and_then(|_| self.managed_restart_prior(id, &record.prior, true))
+                    .restore_managed_prior(id, &record.prior, authorize)
+                    .and_then(|_| self.managed_restart_prior(id, &record.prior, true, authorize))
                     .is_ok();
                 let phase = if restored {
                     Phase::Restored
@@ -378,7 +422,28 @@ impl Runtime {
             Phase::Failed
         }
     }
-    fn managed_restart_prior(&mut self, id: &str, prior: &str, restart: bool) -> Result<()> {
+    fn restore_managed_prior(
+        &mut self,
+        id: &str,
+        prior: &str,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        ensure!(authorize(), "managed authority changed");
+        self.restore_release(self.revision, id)?;
+        ensure!(
+            self.managed_current_identity(id)? == prior,
+            "managed prior receipt changed"
+        );
+        Ok(())
+    }
+    fn managed_restart_prior(
+        &mut self,
+        id: &str,
+        prior: &str,
+        restart: bool,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<()> {
+        ensure!(authorize(), "managed authority changed");
         self.broker_effect_allowed()?;
         ensure!(
             self.managed_current_identity(id)? == prior,
@@ -390,6 +455,7 @@ impl Runtime {
         );
         self.managed_custody_released(id)?;
         if restart {
+            ensure!(authorize(), "managed authority changed");
             self.start(id)?;
         }
         Ok(())
@@ -409,7 +475,8 @@ impl Runtime {
         phase: Phase,
         event: &str,
     ) -> Result<V> {
-        self.broker_effect_allowed()?;
+        // Persist only what the owned operation already observed. Peer or actor
+        // loss cannot block settlement and confers no fresh effect authority.
         let success = phase == Phase::Succeeded;
         self.managed_updates
             .get_mut(key)

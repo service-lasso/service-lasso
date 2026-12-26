@@ -751,3 +751,149 @@ fn failed_final_persist_never_replays_uncommitted_success_in_the_same_owner() {
     rt.apply_startup().unwrap();
     assert_eq!(action(&mut rt, "status")["running"], false);
 }
+
+static AUTHORITY_PHASE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static AUTHORITY_CURRENT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+fn lose_authority_at_managed_boundary(phase: &str) {
+    let observed = match phase {
+        "managed_prepared" => 1,
+        "managed_stopped" => 2,
+        "managed_installed" => 3,
+        "managed_restarting" => 4,
+        "managed_finalizing" => 5,
+        _ => 0,
+    };
+    if observed != 0 && AUTHORITY_PHASE.load(std::sync::atomic::Ordering::SeqCst) == observed {
+        AUTHORITY_CURRENT.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+#[test]
+fn revoked_authority_refuses_each_new_effect_but_commits_owned_terminal_facts() {
+    use std::sync::atomic::Ordering::SeqCst;
+    for phase in 1..=5 {
+        let f = Fixture::new("install", true, false, false);
+        let mut rt = f.staged();
+        let old = action(&mut rt, "start")["pid"].clone();
+        let binding = rt.managed_update_binding("fixture", false, true).unwrap();
+        let key = hash(format!("authority loss {phase}"));
+        let request = hash("request");
+        AUTHORITY_PHASE.store(phase, SeqCst);
+        AUTHORITY_CURRENT.store(true, SeqCst);
+        rt.observe(lose_authority_at_managed_boundary);
+        let result = rt
+            .apply_managed_update_checked(
+                rt.revision(),
+                &key,
+                "fixture",
+                &binding,
+                &request,
+                ManagedUpdateOptions {
+                    force: false,
+                    restart: true,
+                },
+                &|| AUTHORITY_CURRENT.load(SeqCst),
+            )
+            .unwrap();
+        assert!(!AUTHORITY_CURRENT.load(SeqCst));
+        let expected = if phase == 1 {
+            "refused"
+        } else if phase == 5 {
+            "succeeded"
+        } else {
+            "failed"
+        };
+        assert_eq!(result["status"], expected);
+        let state = action(&mut rt, "status");
+        if phase == 1 {
+            assert_eq!(state["pid"], old);
+        } else if phase == 5 {
+            assert_ne!(state["pid"], old);
+            assert_eq!(state["running"], true);
+        } else {
+            assert_eq!(state["running"], false);
+            assert!(state["pid"].is_null());
+        }
+        assert_eq!(
+            rt.managed_request_result(&key, "fixture", &request)
+                .unwrap()
+                .unwrap(),
+            result
+        );
+        action(&mut rt, "stop");
+        drop(rt);
+        let reopened = f.open();
+        assert_eq!(
+            reopened
+                .managed_request_result(&key, "fixture", &request)
+                .unwrap()
+                .unwrap(),
+            result
+        );
+    }
+}
+
+#[test]
+fn occupied_doctor_or_command_custody_preserves_the_managed_prior_owner() {
+    use lasso_native::runtime::{CommandInput, CommandOrigin};
+    for doctor in [false, true] {
+        let f = Fixture::new("install", true, false, false);
+        let other = f.catalog.join("other");
+        fs::create_dir(&other).unwrap();
+        let program = tool("fixture");
+        let mut manifest = json!({"id":"other","name":"Other","executable":program});
+        if doctor {
+            manifest["doctor"] = json!({"enabled":true,"steps":[{"name":"held","command":program,"args":["sleep"],"timeoutSeconds":15}]});
+        } else {
+            manifest["actions"] = json!({"hold":{"mode":"command","args":["sleep"],"requiresConfirmation":true,"timeoutSeconds":15,"nativeSubcommandsSha256":hash(fs::read(&program).unwrap())}});
+        }
+        fs::write(other.join("service.json"), manifest.to_string()).unwrap();
+        let mut rt = f.staged();
+        let old = action(&mut rt, "start")["pid"].clone();
+        let owner = hash("other owner");
+        let key = hash("other work");
+        let mut run = if doctor {
+            let binding = rt.doctor_binding("other").unwrap();
+            let mut run = rt
+                .begin_doctor(rt.revision(), "other", &binding, &key, &owner)
+                .unwrap();
+            assert!(rt.poll_doctor(&mut run).unwrap().is_none());
+            Some(run)
+        } else {
+            rt.claim_command(
+                &owner,
+                &key,
+                "other",
+                "hold",
+                CommandInput {
+                    params: &json!({}),
+                    inline: None,
+                    reference_id: None,
+                    confirmed: true,
+                    origin: CommandOrigin::Manual,
+                },
+            )
+            .unwrap();
+            None
+        };
+        assert!(rt.managed_update_binding("fixture", false, true).is_err());
+        assert_eq!(action(&mut rt, "status")["pid"], old);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        if let Some(run) = run.as_mut() {
+            run.request_cancel();
+            while rt.poll_doctor(run).unwrap().is_none() {
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        } else {
+            rt.cancel_command(&owner, &key).unwrap();
+            while rt.command_occupies_service("other") {
+                rt.poll_commands().unwrap();
+                assert!(std::time::Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert!(rt.managed_update_binding("fixture", false, true).is_ok());
+        assert_eq!(action(&mut rt, "status")["pid"], old);
+        action(&mut rt, "stop");
+    }
+}
