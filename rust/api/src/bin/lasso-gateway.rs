@@ -645,7 +645,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        body: if lasso_api::service_config::route(&call.method, &call.target).is_some()
+            || call.target.contains("/config/backups/")
+        {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -1042,6 +1044,18 @@ fn actor(
                         {
                             if matches!(action, "history" | "diff" | "drift") {
                                 history.read(&rt, &q, &id, action, &call.actor)
+                            } else if matches!(action, "restore-preview" | "restore-execute")
+                                || (matches!(action, "read" | "cancel")
+                                    && operations.owns_restore(&q, &call.actor, &id))
+                            {
+                                operations.restore_request(
+                                    &mut rt,
+                                    &q,
+                                    &id,
+                                    action,
+                                    &call.actor,
+                                    &call.body,
+                                )?
                             } else {
                                 operations.handle(&mut rt, &q, &id, action)?
                             }

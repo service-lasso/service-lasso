@@ -126,6 +126,20 @@ pub fn route(q: &crate::Query) -> Option<(String, &str)> {
         return None;
     }
     let action = match (q.method.as_str(), tail) {
+        ("POST", other)
+            if other.starts_with("backups/")
+                && !q.target.contains('?')
+                && other.ends_with("/restore/preview") =>
+        {
+            "restore-preview"
+        }
+        ("POST", other)
+            if other.starts_with("backups/")
+                && !q.target.contains('?')
+                && other.ends_with("/restore/execute") =>
+        {
+            "restore-execute"
+        }
         ("GET", "backups") => "history",
         ("GET", "drift") => "drift",
         ("GET", other) if other.starts_with("backups/") && other.ends_with("/diff") => "diff",

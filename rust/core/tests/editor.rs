@@ -325,3 +325,40 @@ fn editor_refuses_a_divergent_pending_stage_without_deleting_it() {
         "Before"
     );
 }
+
+#[test]
+fn restore_recovers_original_bytes_at_every_publication_boundary() {
+    let _guard = FAULT_LOCK.lock().unwrap();
+    for stage in 1..=5 {
+        let f = Fixture::new();
+        f.prepare();
+        let mut rt = f.open().unwrap();
+        let original = rt.config_document("demo").unwrap();
+        let edit = Fixture::body(&rt);
+        assert_eq!(
+            rt.save_config_document("demo", &edit, Some(&"a".repeat(64)))
+                .unwrap()
+                .0,
+            200
+        );
+        let changed = rt.config_document("demo").unwrap();
+        let plan = json!({"revisionId":changed["revisions"][0]["id"],"backupHash":original["hash"],"currentHash":changed["hash"]});
+        rt.observe(interrupt);
+        FAULT.store(stage, Ordering::SeqCst);
+        let key = "b".repeat(64);
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rt.restore_config("demo", &plan, &key)
+        }));
+        FAULT.store(0, Ordering::SeqCst);
+        assert!(interrupted.is_err());
+        drop(rt);
+        let mut rt = f.open().unwrap();
+        let actual = rt.config_document("demo").unwrap();
+        let expected = if stage < 3 { &changed } else { &original };
+        assert_eq!(actual["hash"], expected["hash"]);
+        assert_eq!(actual["content"], expected["content"]);
+        assert!(rt.restore_config("demo", &plan, &key).is_err());
+        assert_eq!(actual, rt.config_document("demo").unwrap());
+        rt.shutdown().unwrap();
+    }
+}

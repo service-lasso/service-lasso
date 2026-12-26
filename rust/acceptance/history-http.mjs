@@ -168,6 +168,85 @@ try {
       second.revisions[0].revisionId,
     ],
   );
+  const definition = async () =>
+    (await call(base.slice(0, -1), 200)).summary.definitionRevision;
+  const restore = list + "/" + second.revisions[0].revisionId + "/restore/";
+  const expectedRevision = await definition();
+  assert.ok(expectedRevision);
+  await call(restore + "preview", 409, { expectedRevision: "stale" });
+  await call(restore + "preview", 400, {
+    expectedRevision,
+    content: "private-note",
+  });
+  await call(restore + "preview", 403, { expectedRevision }, observer);
+  const preview = await call(restore + "preview", 200, { expectedRevision });
+  assert.equal(preview.backupHash, first.currentHash);
+  assert.equal(preview.currentHash, old.currentHash);
+  assert.ok(preview.diffSummary.removed > 0);
+  const proof = {
+    planId: preview.planId,
+    expectedRevision,
+    confirmationId: preview.confirmation.id,
+    confirmationResponse: preview.confirmation.phraseKey,
+    idempotencyKey: "restore-once",
+  };
+  const execute = restore + "execute";
+  const wrong = list + "/" + row.revisionId + "/restore/execute";
+  await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
+  await call(wrong, 409, proof);
+  const auth = await fetch(api + "/api/runtime/auth/local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method: "token", token: admin }),
+  });
+  assert.equal(auth.status, 200);
+  const other = (await auth.json()).session.token;
+  assert.ok(other && other !== admin);
+  await call(execute, 409, proof, other);
+  assert.equal((await call(list, 200)).currentHash, old.currentHash);
+  const accepted = await call(execute, 200, proof);
+  assert.equal(accepted.operation.actionId, "service_configure");
+  assert.equal(accepted.operation.status, "succeeded");
+  const op = "/api/operator/v2/operations/" + accepted.operation.operationId;
+  assert.deepEqual((await call(op, 200)).operation, accepted.operation);
+  await call(op, 404, undefined, other);
+  await call(wrong, 409, proof);
+  assert.deepEqual(await call(execute, 200, proof), accepted);
+  const restored = await call(list, 200);
+  assert.equal(restored.currentHash, first.currentHash);
+  assert.equal(restored.revisions.length, 4);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(catalog, "demo", "service.json"), "utf8")),
+    manifest,
+  );
+  assert.equal(await child.close(), true);
+  child = null;
+  if (process.argv[3]) {
+    const previous = process.argv[3];
+    child = fixture(
+      join(previous, "lasso-gateway"),
+      [
+        workspace,
+        catalog,
+        join(previous, "lasso-process-custodian"),
+        join(previous, "lasso-api"),
+      ],
+      { ...identity, LASSO_WRITABLE_CATALOG: "1" },
+    );
+    api = await child.ready;
+    const oldRead = await fetch(api + "/api/services/demo/config", {
+      headers: { authorization: "Bearer " + admin },
+    });
+    assert.equal(oldRead.status, 200);
+    const saved = await oldRead.json();
+    assert.equal(saved.hash, first.currentHash);
+    assert.equal(saved.backupCount, 4);
+    assert.equal(await child.close(), true);
+    child = null;
+  }
+  await start();
+  assert.deepEqual(await call(execute, 200, proof), accepted);
+  assert.deepEqual(await call(list, 200), restored);
   assert.equal(await child.close(), true);
   child = null;
   done = true;
@@ -180,6 +259,8 @@ console.log(
   JSON.stringify({
     ok: true,
     history: true,
+    restore: true,
+    previousReader: Boolean(process.argv[3]),
     diff: true,
     drift: true,
     stale: true,
