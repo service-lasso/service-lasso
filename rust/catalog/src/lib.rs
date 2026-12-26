@@ -1,6 +1,8 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+#[cfg(test)]
+mod cold;
 mod operator;
 pub mod packages;
 mod qualification;
@@ -292,6 +294,8 @@ pub struct Receipt {
     pub files: BTreeMap<String, String>,
 }
 pub struct Installer {
+    #[cfg(test)]
+    responses: Option<cold::Responses>,
     root: PathBuf,
     transport: transport::Transport,
 }
@@ -307,7 +311,12 @@ impl Installer {
         real_dir(root)?;
         let root = fs::canonicalize(root)?;
         let transport = transport::Transport::new()?;
-        Ok(Self { root, transport })
+        Ok(Self {
+            root,
+            transport,
+            #[cfg(test)]
+            responses: None,
+        })
     }
     /// Verify an existing immutable receipt without creating locks, preparing a
     /// command, cleaning staging directories or contacting any transport.
@@ -321,6 +330,10 @@ impl Installer {
         inspect_receipt(&fs::canonicalize(root)?.join(id), selection, false)
     }
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {
+        #[cfg(test)]
+        if let Some(local) = &self.responses {
+            return local.get(url, max);
+        }
         self.transport.get(url, max).map_err(|e| Box::new(e) as _)
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
