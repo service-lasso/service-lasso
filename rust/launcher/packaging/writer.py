@@ -8,6 +8,7 @@ import platform
 import os
 import select
 import secrets
+import stat
 import shutil
 import subprocess
 import sys
@@ -74,18 +75,15 @@ def call(port, token, code=200, body=None, key=None):
         conn.close()
 
 
-def tree(directory):
-    result = {}
-    for member in directory.iterdir():
-        if member.is_symlink():
-            raise ValueError("redirected trial")
-        if member.is_dir():
-            result[member.name] = tree(member)
-        elif member.is_file():
-            result[member.name] = digest(member.read_bytes())
-        else:
-            raise ValueError("unexpected trial entry")
-    return result
+def tree(member):
+    info = member.lstat()
+    identity = (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid,
+                info.st_nlink, info.st_mtime_ns, info.st_ctime_ns)
+    if stat.S_ISDIR(info.st_mode):
+        return identity, {child.name: tree(child) for child in member.iterdir()}
+    if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+        return identity, digest(member.read_bytes())
+    raise ValueError("redirected or unexpected trial entry")
 
 
 def inspect(gateway, work, catalog):

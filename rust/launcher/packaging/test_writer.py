@@ -36,10 +36,31 @@ class WriterReader(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     writer.inspect(*args)
 
+            def success():
+                return subprocess.CompletedProcess([], 0, valid, b"")
+
+            def chmod(*args, **kwargs):
+                state.chmod(state.stat().st_mode ^ 0o100)
+                return success()
+
+            def replace(*args, **kwargs):
+                copy = state.with_suffix(".replacement")
+                copy.write_bytes(state.read_bytes())
+                copy.replace(state)
+                return success()
+
+            def alias(*args, **kwargs):
+                moved = root / "original"
+                work.rename(moved)
+                work.symlink_to(moved, target_is_directory=True)
+                return success()
+
             def change(*args, **kwargs):
                 (catalog / "changed").write_bytes(b"changed")
                 return subprocess.CompletedProcess([], 0, valid, b"")
 
-            run.side_effect = change
-            with self.assertRaisesRegex(ValueError, "changed"):
-                writer.inspect(*args)
+            for effect in (change, chmod, replace, alias):
+                with self.subTest(effect=effect.__name__):
+                    run.side_effect = effect
+                    with self.assertRaisesRegex(ValueError, "changed|redirected"):
+                        writer.inspect(*args)
