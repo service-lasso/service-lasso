@@ -52,6 +52,8 @@ pub struct PolicyMetadata {
     restart_policy: Option<Restart>,
     #[serde(skip_serializing_if = "Option::is_none")]
     execconfig: Option<Execution>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    serviceorder: Option<Whole>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -122,10 +124,13 @@ pub fn policies(v: &Value) -> Result<PolicyMetadata> {
             })
         })
         .transpose()?;
+    let serviceorder = whole(v.get("serviceorder"), 0)?
+        .or_else(|| execconfig.as_ref().and_then(|e| e.serviceorder.clone()));
     let out = PolicyMetadata {
         monitoring,
         restart_policy,
         execconfig,
+        serviceorder,
     };
     ensure!(
         serde_json::to_vec(&out)?.len() <= LIMIT,

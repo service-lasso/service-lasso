@@ -29,6 +29,11 @@ for(const [policy,fields] of [['monitoring',['intervalSeconds','unhealthyThresho
   cases.push({name:policy+'.'+field+' raw '+number,input:JSON.parse(raw),raw});
  }
 }
+for(const value of [null,false,true,'1',[],{},-1,0,1,1.5,1e30]) {
+ add('top order '+JSON.stringify(value),{serviceorder:value});
+ add('top and nested order '+JSON.stringify(value),{serviceorder:value,execconfig:{serviceorder:2}});
+ add('valid top invalid nested '+JSON.stringify(value),{serviceorder:0,execconfig:{serviceorder:value}});
+}
 const catalogInputs=[];
 for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:true})) {
  if(!entry.isDirectory()||entry.name==='.service-lasso-removed')continue;
@@ -38,7 +43,7 @@ for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:
 let accepted=0,refused=0;
 for(const {name,input,raw} of cases) {
  let expected;
- try {const normalized=validateServiceManifest(input,'qualified-service.json');expected=Object.fromEntries(['monitoring','restartPolicy','execconfig'].filter(key=>normalized[key]!==undefined).map(key=>[key,normalized[key]]));}
+ try {const normalized=validateServiceManifest(input,'qualified-service.json');expected=Object.fromEntries(['monitoring','restartPolicy','execconfig','serviceorder'].filter(key=>normalized[key]!==undefined).map(key=>[key,normalized[key]]));}
  catch {expected=null;}
  const result=spawnSync(native,['policies'],{input:raw??JSON.stringify(input),encoding:'utf8',env:{PATH:''},timeout:10000,maxBuffer:8*1024*1024});
  assert.equal(result.signal,null,name);
