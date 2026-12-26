@@ -34,7 +34,8 @@ mod audit_history;
 mod editor;
 mod metadata;
 mod retention;
-pub use editor::prepare_catalog;
+pub use editor::{RegistrationClaim, prepare_catalog};
+pub use lasso_catalog::registration;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

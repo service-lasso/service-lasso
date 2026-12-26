@@ -124,12 +124,15 @@ impl Selection {
             }
             if let Some(raw) = p.get("assetUrl") {
                 let url = Url::parse(raw.as_str().unwrap_or_default())?;
-                if !asset(&url)
-                    || url.host_str() != Some("github.com")
-                    || !url
-                        .path()
-                        .starts_with(&format!("/{}/releases/download/{}/", self.repo, self.tag))
-                {
+                let mut expected = Url::parse(&format!(
+                    "https://github.com/{}/releases/download",
+                    self.repo
+                ))?;
+                expected
+                    .path_segments_mut()
+                    .unwrap()
+                    .extend([&self.tag, text(p, "assetName")?]);
+                if !asset(&url) || url != expected {
                     return Err(invalid("invalid asset authority"));
                 }
             }
@@ -330,6 +333,22 @@ mod tests {
         assert!(asset(
             &Url::parse("https://release-assets.githubusercontent.com/release").unwrap()
         ));
+    }
+    #[test]
+    fn slash_tag_is_one_encoded_asset_segment() {
+        let (mut key, mut v) = fixture();
+        for (suffix, allowed) in [
+            ("r%2F1.0/node.zip", true),
+            ("r/1.0/node.zip", false),
+            ("r%2F1.0/foreign.zip", false),
+        ] {
+            v["artifact"]["platforms"]["default"]["assetUrl"] = json!(format!(
+                "https://github.com/service-lasso/lasso-node/releases/download/{suffix}"
+            ));
+            let data = serde_json::to_vec(&v).unwrap();
+            key.expected_manifest_sha256 = digest(&data);
+            assert_eq!(key.verify(&data).is_ok(), allowed);
+        }
     }
     #[test]
     fn matches_the_reference_allowlist() {

@@ -1,5 +1,7 @@
 //! Explicit, private writable catalogs. Ordinary catalog admission never claims one.
 use super::*;
+mod registration;
+pub use registration::RegistrationClaim;
 use sha2::{Digest, Sha256};
 const DOC: &str = "catalog-editor-v1";
 const MARKER: &str = ".native-writable-catalog";
@@ -114,6 +116,8 @@ struct State {
     backups: Vec<Backup>,
     receipts: BTreeMap<String, Receipt>,
     pending: Option<Pending>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    registrations: BTreeMap<String, registration::Entry>,
 }
 pub(super) struct Editor {
     workspace: Workspace,
@@ -145,6 +149,7 @@ impl Editor {
                 && state.receipts.len() <= 128,
             "unbound catalog"
         );
+        registration::validate(&state.registrations)?;
         for b in &state.backups {
             part(&b.service)?;
             document(b.content.as_bytes())?;
@@ -326,6 +331,7 @@ pub fn prepare_catalog(source: &Path, destination: &Path, owner: &Path) -> Resul
         backups: vec![],
         receipts: BTreeMap::new(),
         pending: None,
+        registrations: BTreeMap::new(),
     };
     target.commit(
         target.generation()?,
@@ -386,6 +392,9 @@ impl Runtime {
                 "environment declaration change unsupported"
             );
         }
+        self.projected_inventory(id, value, false)
+    }
+    fn projected_inventory(&self, id: &str, value: V, registering: bool) -> Result<Inventory> {
         let mut services = self.inventory.services.clone();
         services.insert(id.into(), value);
         let (platform, arch) = crate::manifest::host();
@@ -395,7 +404,20 @@ impl Runtime {
         graph.validate().map_err(anyhow::Error::msg)?;
         graph.global().map_err(anyhow::Error::msg)?;
         for (id, m) in &services {
-            validate_policy(m)?;
+            if registering {
+                // Registration does not authorize a launch. Retain disabled
+                // and exact legacy process-probe declarations in the manifest.
+                let mut policy = m.clone();
+                if policy["enabled"] == false {
+                    policy.as_object_mut().unwrap().remove("enabled");
+                }
+                if policy["healthcheck"] == json!({"type":"process"}) {
+                    policy.as_object_mut().unwrap().remove("healthcheck");
+                }
+                validate_policy(&policy)?;
+            } else {
+                validate_policy(m)?;
+            }
             Config::with_root(m, Some(&self.run_path(id)))?;
         }
         Ok(Inventory {

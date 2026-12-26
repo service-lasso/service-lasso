@@ -392,6 +392,28 @@ impl Workspace {
         }
         Ok(())
     }
+    /// Publish only within a newly and exclusively acquired service directory.
+    /// A lost response or an interrupted stage never authorizes reusing a directory.
+    pub fn catalog_register(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        let name = id.strip_prefix('@').unwrap_or(id);
+        if !io::safe_name(name) || id.len() > 128 || name.contains('@') {
+            return Err(Error::UnsafePath);
+        }
+        self.verify()?;
+        let directory = io::new_directory(&self.root, id.as_ref())?;
+        self.catalog_identity(id, &directory)?;
+        io::write_new(&directory, "service.pending.json", bytes)?;
+        self.catalog_identity(id, &directory)?;
+        // A hard link creates a complete file and never replaces another writer.
+        directory.hard_link("service.pending.json", &directory, "service.json")?;
+        io::sync_dir(&directory)?;
+        directory.remove_file("service.pending.json")?;
+        io::sync_dir(&directory)?;
+        if self.catalog_read(id)? != bytes {
+            return Err(Error::Corrupt);
+        }
+        self.catalog_identity(id, &directory)
+    }
     pub fn catalog_create(&self, id: &str, bytes: &[u8]) -> Result<()> {
         let directory = self.catalog_directory(id, true)?;
         io::write_new(&directory, "service.json", bytes)?;
