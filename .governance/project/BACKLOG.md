@@ -2122,6 +2122,8 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 
 ## Core #1925 ordinary Windows fixture portability
 
+- [ ] #2463 · SPEC-2463 D1-D3/R1: real Windows closed native command-query diagnosis and evidence-led repair; preserve all custody/ancestry/deadline gates; linked #2458.
+
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
 
 - #2001: Linux token-free installed TUI launch, SPEC-2001 AC-2001-1..4; Development in progress. CLI/platform extensions remain follow-up.
