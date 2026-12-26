@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.
+
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
 
 Development #2521 under #2379 covers Broker test cache in SPEC-2521 A1-A2.
