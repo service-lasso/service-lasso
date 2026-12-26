@@ -50,6 +50,13 @@ impl History {
         );
         Ok((text, rows))
     }
+    pub(super) fn queue_room(&self, w: &Workspace) -> Result<bool> {
+        let (text, rows) = self.verified(w)?;
+        Ok(
+            rows.len() + 2 <= lasso_audit::MAX_EVENTS
+                && text.len() + 8192 <= lasso_audit::MAX_BYTES,
+        )
+    }
     pub(super) fn append(&mut self, w: &Workspace, row: &V) -> Result<()> {
         let (text, _) = self.verified(w)?;
         let plan = lasso_audit::plan_append(&text, event(row))?;
