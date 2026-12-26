@@ -2146,6 +2146,8 @@ Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5�
 
 ## Catalog-only operator distribution (#2177 / #2178)
 
+Core #2405 maps SPEC-2405 sections 1–3 to native operator launch and verified reuse under #2383 and #2379.
+
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
