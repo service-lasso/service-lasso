@@ -27,6 +27,7 @@ async function trial(name,seed,safety=false){
  try{if(safety!=='native-only')expected=(await discoverServices(p)).map(row=>({...row,manifestPath:relative(p,row.manifestPath).split('\\').join('/'),serviceRoot:relative(p,row.serviceRoot).split('\\').join('/')}));}catch{}
  if(expected)expected=JSON.parse(JSON.stringify(expected));
  if(['empty','all-shipped','locale-order','provenance','removed-custody'].includes(name))assert.ok(expected,name+' positive reference');
+ if(name==='output-quota'){assert.ok(Buffer.byteLength(JSON.stringify(expected))>4*1024*1024);assert.ok(before.filter(r=>r[10]!==null).reduce((n,r)=>n+r[7],0)<4*1024*1024);}
  const result=spawnSync(native,[p],{env:{PATH:''},encoding:'utf8',timeout:5000,maxBuffer:8*1024*1024});
  assert.equal(result.error,undefined,name+' bounded native process');assert.equal(result.signal,null,name+' signal');
  assert.deepEqual(snapshot(p),before,name+' filesystem changed');
@@ -52,6 +53,8 @@ try{
  await trial('hardlinked-manifest',p=>{service(p,'linked');linkSync(join(p,'linked/service.json'),join(p,'second-link'));},true);
  await trial('case-alias',p=>{service(p,'same');service(p,'Same');},true);
  await trial('nonportable-name',p=>service(p,'com0'),true);
+ await trial('input-quota',p=>{for(let i=0;i<7;i++)service(p,'s'+i,{id:'s'+i,name:'Quota',description:'x'.repeat(700000)});},true);
+ await trial('output-quota',p=>{for(let i=0;i<1000;i++)service(p,'s'+i,{id:'s'+i,name:'Quota',description:'x'.repeat(3900)});},true);
  await trial('entry-quota',p=>{for(let i=0;i<1024;i++)writeFileSync(join(p,'file'+i),'ignored');},true);
  await trial('service-quota',p=>{for(let i=0;i<1001;i++)service(p,'s'+i);},true);
  assert.equal(hash(native),identities.native);assert.equal(hash(reference),identities.reference);assert.equal(git('status','--porcelain'),'');
