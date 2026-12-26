@@ -6,6 +6,7 @@ on:
       - rust/catalog/**
       - rust/adoption/migration/**
       - services/**/service.json
+      - rust/catalog/**
       - rust/state/**
       - rust/api/**
       - rust/core/**
@@ -65,10 +66,15 @@ jobs:
         run: |
           node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
           python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
+      - name: Exercise stopped OpenObserve storage and previous-owner reads
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path rust/adoption/migration/Cargo.toml
+          cargo build --locked --manifest-path rust/catalog/Cargo.toml --example migration_store
+          python3 -B rust/adoption/migration/openobserve.py "$CARGO_TARGET_DIR/debug"
       - name: Rehearse private local certificate transfer and renewal
         if: runner.os == 'Linux'
         run: |
-          cargo build --locked --manifest-path rust/catalog/Cargo.toml --example migration_store
           python3 -m venv "$RUNNER_TEMP/localcert-reader"
           "$RUNNER_TEMP/localcert-reader/bin/python" -m pip install --only-binary=:all: cryptography==46.0.5
           "$RUNNER_TEMP/localcert-reader/bin/python" -B rust/adoption/migration/localcert.py "$CARGO_TARGET_DIR/debug"

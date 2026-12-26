@@ -110,6 +110,20 @@ The report inventories catalog data path declarations. Only the
 echo-service events database is covered. Echo JSON files, echo-tui launch,
 OpenObserve, trust material and Broker stores require separate evidence.
 
+### OpenObserve local disk (#2343)
+
+On Linux x64 the migration workflow builds the catalog example
+`migration_store` and runs `openobserve.py` with the absolute debug
+directory. The controller creates fresh private roots, fetches the exact
+release, verifies offline reuse and runs three sequential owners. The
+stopped copy includes metadata, SQLite sidecars and the service WAL.
+A lease excludes active controlled writers. The driver verifies original
+and new records through the released HTTP reader before and after return.
+The file inventory is bounded to 512 MiB, 2048 entries and 16 levels.
+Any interrupted copy stays private for inspection. This exercise covers
+generated single-owner storage only. Live custody, remote storage and
+other versions remain unqualified.
+
 ### Generated local certificate continuity (#2344)
 
 On Linux x64 the controller obtains the pinned provider setup tool

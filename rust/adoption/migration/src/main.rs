@@ -4,6 +4,8 @@ mod echo;
 #[cfg(target_os = "linux")]
 mod echo_snapshot;
 #[cfg(target_os = "linux")]
+mod observe;
+
 mod localcert;
 
 mod startup;
@@ -167,6 +169,10 @@ fn run() -> Result<()> {
     if matches!(args[2].as_str(), "localcert-import" | "localcert-return") {
         ensure!(args.len() == 3, "invalid store arguments");
         return localcert::transfer(&root, args[2] == "localcert-return");
+    }
+    if matches!(args[2].as_str(), "observe-import" | "observe-return") {
+        ensure!(args.len() == 3, "invalid store arguments");
+        return observe::transfer(&root, args[2] == "observe-return");
     }
     #[cfg(target_os = "linux")]
     if matches!(args[2].as_str(), "echo-import" | "echo-return") {

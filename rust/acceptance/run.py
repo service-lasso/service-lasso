@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
+import migration_evidence
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -133,7 +134,10 @@ def main():
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
+        check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
+        check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
+
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
@@ -150,9 +154,15 @@ def main():
         check("retired-replay", lambda: exact_case(
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
-        check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        try:
+            results["migration"] = migration_evidence.execute(BIN, ROOT)
+        except (OSError, subprocess.SubprocessError) as exc:
+            results["migration"] = {"ok": False, "error": type(exc).__name__}
         check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
+        check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
+        check("openobserve-store", lambda: command(
+            sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))
         check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))
