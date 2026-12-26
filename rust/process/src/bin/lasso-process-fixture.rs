@@ -116,6 +116,26 @@ fn main() {
         Some("task-signal") => unsafe {
             libc::kill(std::process::id() as i32, libc::SIGKILL);
         },
+        Some("recurring-receipt") => {
+            let get = |name: &str| std::env::var(name).unwrap_or_default();
+            let action = get("SERVICE_LASSO_ACTION_ID");
+            if !matches!(action.as_str(), "plain" | "handler")
+                || get("SERVICE_LASSO_RUN_SOURCE") != "scheduler"
+                || get("SERVICE_LASSO_WORKFLOW_ID") != format!("demo.{action}.fast")
+                || get("SERVICE_LASSO_SCHEDULE_ID") != "fast"
+                || !get("SERVICE_LASSO_ACTION_PAYLOAD_REF").is_empty()
+                || get("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
+            {
+                std::process::exit(43);
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open("data/recurring")
+                .unwrap();
+            writeln!(f, "{action}").unwrap();
+            f.sync_all().unwrap();
+        }
         Some("task-success") => (),
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
