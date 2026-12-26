@@ -167,6 +167,7 @@ try {
   await request(bootstrap, 403, {}, null, { "x-forwarded-for": "192.0.2.1" });
   await request(bootstrap, 400, { actor: "admin" });
   assert.equal((await request(setup, 200)).setup.vault.ready, false);
+  await request(login, 503, { method: "token", token: observer });
   const result = await request(bootstrap, 201, {});
   assert.equal(result.setup.auth.policy.firstRunPending, true);
   assert.equal(result.setup.auth.policy.localOperatorConfigured, true);
@@ -233,10 +234,26 @@ try {
   await writeFile(file, JSON.stringify(changed));
   await request(inventory, 401, undefined, next);
   await request(setup, 503);
+  await request(login, 503, { method: "token", token: observer });
+  await request(login, 503, password);
   await writeFile(file, original);
   await request(inventory, 401, undefined, next);
   assert.equal(await child.close(), true);
   child = null;
+  stage = "login-journal";
+  const saved = JSON.parse(await readFile(join(state, "native-state/state.json"), "utf8"));
+  const journal = saved.documents["lifecycle-v1"].login_audit;
+  for (const secret of [admin, observer, identity.password, identity.token, session, before, next])
+    assert.ok(!JSON.stringify(journal).includes(secret));
+  assert.equal(journal.accepted, 4);
+  assert.equal(journal.denied, 3);
+  assert.deepEqual(journal.blocks.flat().map(line => {
+    const row = JSON.parse(line);
+    return [row.metadata.method, row.statusCode];
+  }), [
+    ["password", 401], ["token", 401], ["password", 200],
+    ["password", 401], ["password", 200], ["token", 200], ["password", 200],
+  ]);
   done = true;
 } finally {
   if (child) await child.close();
@@ -254,6 +271,7 @@ console.log(
     acknowledged: true,
     restart: true,
     drift: true,
+    loginAudit: true,
     qualified: false,
   }),
 );

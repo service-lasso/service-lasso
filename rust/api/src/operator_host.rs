@@ -146,6 +146,9 @@ impl Host {
             .check(w, &live)?;
         Ok(live)
     }
+    pub fn validate_login(&mut self, rt: &Runtime) -> Result<()> {
+        rt.with_enrolled_operator(|w| self.current(w).map(|_| ()))
+    }
     fn status(&mut self, rt: &Runtime, role: Role) -> Result<V> {
         let initialized = rt.broker_setup_state()? == BrokerSetupState::Initialized;
         let mut value = setup_http::status(
@@ -209,7 +212,7 @@ impl Host {
                 },
             ));
         }
-        rt.with_enrolled_operator(|w|{
+        let result=rt.with_enrolled_operator(|w|{
             let live=self.current(w)?;
             let binding=self.binding.as_mut().ok_or_else(||anyhow!("binding missing"))?;
             let (token,password)=live.private_material();
@@ -229,7 +232,17 @@ impl Host {
                 "ack"=>{Profile::open(w,&live)?.acknowledge(w,&live)?;binding.row.credentials_acknowledged=true;Ok((200,json!({"firstRun":{"pending":false}})))}
                 _=>Ok((404,json!({"error":"unknown_operation"})))
             }
-        })
+        })?;
+        if path == "login" && matches!(result.0, 200 | 401) {
+            use lasso_native::runtime::LoginMethod;
+            let method = match call.body["method"].as_str() {
+                Some("token") => LoginMethod::Token,
+                Some("password") => LoginMethod::Password,
+                _ => anyhow::bail!("invalid login method"),
+            };
+            rt.record_login_method(result.0 == 200, method)?;
+        }
+        Ok(result)
     }
 }
 
@@ -258,7 +271,11 @@ pub async fn dispatch(app: &App, path: &str, body: V, role: Role) -> Response {
         actor: [0; 32],
         reply,
     };
-    if app.sender.try_send(call).is_err() {
+    if app
+        .sender
+        .try_send(super::Work::Request(Box::new(call)))
+        .is_err()
+    {
         return error(503, "busy");
     }
     let Ok((status, mut result)) = rx.await else {
