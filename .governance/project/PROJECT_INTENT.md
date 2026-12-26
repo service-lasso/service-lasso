@@ -1931,5 +1931,8 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
+#2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
+recovery reads for TUI #374; #2416 separately owns doctor execution.
+
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.

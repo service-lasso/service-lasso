@@ -2192,6 +2192,9 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 - #2359 — SPEC-2359 RS1–RS3. Read-only operator resource samples for the Rust TUI.
 
+- #2415 · SPEC-2415 FLEET1–FLEET4 · Native fleet operator bridge and recovery reads;
+  doctor execution remains unavailable pending #2416.
+
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.

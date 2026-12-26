@@ -34,6 +34,21 @@ jobs:
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Load actual typed fleet client for contract acceptance
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
+          path: .fleet-tui-reference
+          persist-credentials: false
+      - name: Build isolated typed fleet contract probe
+        if: runner.os == 'Linux'
+        run: |
+          fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$fleet_client_target" cargo build --locked --manifest-path .fleet-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          echo "FLEET_RUST_CLIENT_PROBE=$fleet_client_target/debug/examples/contract_probe" >> "$GITHUB_ENV"
+          echo "FLEET_RUST_CLIENT_SHA256=$(sha256sum "$fleet_client_target/debug/examples/contract_probe" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
           python3 rust/acceptance/test_controller.py
