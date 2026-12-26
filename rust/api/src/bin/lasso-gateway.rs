@@ -162,8 +162,8 @@ struct Call {
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
-struct OwnerIdentity {
-    custody: Option<lasso_state::CommandCustody>,
+struct OwnerIdentity<'a> {
+    custody: Option<&'a lasso_state::CommandCustody>,
     binding: String,
     session: observability_source::Session,
 }
@@ -806,7 +806,7 @@ fn actor(
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
-    identity: OwnerIdentity,
+    identity: OwnerIdentity<'_>,
 ) -> Result<()> {
     let OwnerIdentity {
         binding,
@@ -1305,7 +1305,7 @@ async fn main() -> Result<()> {
             OwnerIdentity {
                 binding,
                 session,
-                custody,
+                custody: custody.as_ref(),
             },
         )
     });
