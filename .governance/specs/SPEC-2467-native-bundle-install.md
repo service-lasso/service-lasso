@@ -188,3 +188,13 @@ lease, shared lifetime guard and extracted file handles; recheck all bytes and
 names before use. Preparation is not selection or launch authority. Interrupted
 or unknown materializations remain retained and block automatic reuse; do not
 clean them on ordinary guard drop or infer ownership from a reused file identity.
+
+B3b intermediate preparation proof passed 11 actual-archive process cases:
+fresh copies across reopen; interruption at intent, directory, file identity,
+copy and completion; modified, substituted, extra, missing-lifetime and replaced
+directory refusals with exact bytes/inodes retained. Live guards refuse exclusive
+retirement, ordinary drop preserves the directory, and retained original bytes
+are reverified before each fresh materialization. Older non-qualified archives
+refuse materialization. Full updater tests and strict all-target Clippy pass.
+An additional same-inode lifetime-marker substitution case is being run against
+this candidate. No prepared directory is automatically adopted for execution.

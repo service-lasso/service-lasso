@@ -5,6 +5,7 @@ use ring::{
     rand::SystemRandom,
     signature::{Ed25519KeyPair, KeyPair},
 };
+use sha2::Digest;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -12,7 +13,7 @@ use std::{
 fn main() -> Result<()> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     ensure!(
-        args.len() == 4 || args.len() == 5 && args[4] == "stage",
+        args.len() == 4 || args.len() == 5 && matches!(args[4].as_str(), "stage" | "materialize"),
         "release, archive, expected source and version required"
     );
     let bytes = fs::read(&args[0])?;
@@ -61,7 +62,7 @@ fn main() -> Result<()> {
             "staged inventory refused"
         );
         drop(store);
-        let mut store = bundle::Store::open_pre_enrolled(&root, trust, enrollment)?;
+        let mut store = bundle::Store::open_pre_enrolled(&root, trust.clone(), enrollment.clone())?;
         let restored = store.stage_archive(&envelope, std::io::empty())?;
         ensure!(
             store.inspect_staged(&restored)?.files().len() == 6,
@@ -72,7 +73,39 @@ fn main() -> Result<()> {
             retained.release() == &release && contents.files().len() == 6,
             "retained archive changed"
         );
-        drop(store);
+        if args[4] == "materialize" {
+            let mut materialized = store.materialize_retained(&release.sha256)?;
+            materialized.check()?;
+            ensure!(
+                materialized.profile().release_fingerprint()
+                    == format!("{:x}", sha2::Sha256::digest(envelope.payload.as_bytes())),
+                "independent materialization fingerprint mismatch"
+            );
+            let path = materialized.directory().to_owned();
+            let profile = materialized.profile().clone();
+            ensure!(
+                lasso_state::ArtifactRetirement::acquire(profile.clone()).is_err(),
+                "live materialization retired"
+            );
+            drop(store);
+            materialized.check()?;
+            drop(materialized);
+            ensure!(path.is_dir(), "ordinary drop removed runtime directory");
+            let mut guard = lasso_state::ArtifactGuard::acquire(profile.clone())?;
+            guard.check()?;
+            drop(guard);
+            let mut reopened = bundle::Store::open_pre_enrolled(&root, trust, enrollment)?;
+            let mut next = reopened.materialize_retained(&release.sha256)?;
+            next.check()?;
+            ensure!(
+                next.directory() != path,
+                "materialization reused mutable runtime files"
+            );
+            drop(next);
+            drop(reopened);
+        } else {
+            drop(store);
+        }
     }
     println!(
         "{}",

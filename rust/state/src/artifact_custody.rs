@@ -160,6 +160,9 @@ impl ArtifactProfile {
         }
         Ok(data)
     }
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
     pub fn release_fingerprint(&self) -> &str {
         &self.release_fingerprint
     }

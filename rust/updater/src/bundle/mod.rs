@@ -8,9 +8,11 @@ use std::collections::BTreeMap;
 mod archive;
 mod authority;
 mod files;
+mod materialize;
 mod staging;
 pub use archive::{Contents, inspect_archive};
 pub use authority::{Enrollment, Store};
+pub use materialize::{Materialization, MaterializePhase};
 pub use staging::StagePhase;
 
 const MAX_ARCHIVE: u64 = 256 * 1024 * 1024;

@@ -90,6 +90,41 @@ impl Files {
             id,
         })
     }
+    pub(super) fn runtime_path(&self, nonce: &str) -> PathBuf {
+        self.path.join(format!(".bundle-runtime-{nonce}"))
+    }
+    pub(super) fn held_identity(&self, file: &File, id: &Identity) -> Result<bool> {
+        Ok(identity(&file.metadata()?) == *id)
+    }
+    pub(super) fn profile(
+        &self,
+        nonce: &str,
+        fingerprint: &str,
+    ) -> Result<lasso_state::ArtifactProfile> {
+        self.check()?;
+        let name = format!(".bundle-runtime-{nonce}");
+        Ok(lasso_state::ArtifactProfile::create(
+            &self.dir,
+            &self.path.join(&name),
+            &name,
+            nonce,
+            fingerprint,
+        )?)
+    }
+    pub(super) fn inventory(&self) -> Result<Vec<String>> {
+        self.check()?;
+        let mut names = Vec::new();
+        for entry in self.dir.entries()? {
+            let name = entry?
+                .file_name()
+                .into_string()
+                .map_err(|_| anyhow::anyhow!("invalid materialization name"))?;
+            safe(&name)?;
+            names.push(name);
+        }
+        names.sort();
+        Ok(names)
+    }
     pub(super) fn check(&self) -> Result<()> {
         #[cfg(unix)]
         ensure!(

@@ -107,7 +107,9 @@ fn main() -> Result<()> {
         }
     } else {
         ensure!(
-            args[5] == "stage" || args[5].starts_with("checkpoint:"),
+            args[5] == "stage"
+                || args[5].starts_with("checkpoint:")
+                || args[5].starts_with("prepare"),
             "invalid fixture mode"
         );
         store.stage_archive_observed(&envelope, fs::File::open(&args[1])?, |phase| {
@@ -127,6 +129,23 @@ fn main() -> Result<()> {
             && contents.files().len() == 6,
         "retained fixture identity changed"
     );
+    if args[5].starts_with("prepare") {
+        let mut prepared = store.materialize_retained_observed(&release.sha256, |phase| {
+            if args[5] == format!("prepare:{phase:?}") {
+                println!("{}", serde_json::json!({"phase":format!("{phase:?}")}));
+                std::io::stdout().flush().unwrap();
+                let mut line = String::new();
+                let _ = std::io::stdin().read_line(&mut line);
+                std::process::exit(91);
+            }
+        })?;
+        prepared.check()?;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     println!(
         "{}",
         serde_json::json!({"classification":"generated-bundle-archive-custody","sourceRevision":release.source_commit,"version":release.version,"files":contents.files().len(),"highestSequence":store.highest_sequence()?,"productionAdmission":false,"runtimeEffectsVerified":false})
