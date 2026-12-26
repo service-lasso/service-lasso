@@ -253,6 +253,44 @@ fn publish_history(_: &Path, _: &Path) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
+    fn identical_replacement_is_not_the_synced_member() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("lasso-history-held-{}", std::process::id()));
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&dir)?;
+        let path = dir.join("history");
+        let original = dir.join("original");
+        let write = || -> Result<()> {
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            options.open(&path)?.write_all(b"history")?;
+            Ok(())
+        };
+        write()?;
+        let mut file = held_stage(&path, true)?;
+        verify_member(&path, &mut file, b"history")?;
+        file.sync_all()?;
+        fs::rename(&path, &original)?;
+        write()?;
+        assert!(verify_member(&path, &mut file, b"history").is_err());
+        verify_member(&original, &mut file, b"history")?;
+        drop(file);
+        fs::remove_file(path)?;
+        fs::remove_file(original)?;
+        fs::remove_dir(dir)?;
+        Ok(())
+    }
+
+    #[test]
     fn invalid_or_unfinished_cycles_are_refused() {
         let valid = json!({"phase":"stopped","pending":null,"desired":[],"owners":{},
             "launches":{"migration-demo":1},"audit":[
