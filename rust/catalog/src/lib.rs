@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod operator;
 mod transport;
 mod update;
 use fs2::FileExt;
@@ -300,11 +301,31 @@ impl Installer {
         let transport = transport::Transport::new()?;
         Ok(Self { root, transport })
     }
+    /// Verify an existing immutable receipt without creating locks, preparing a
+    /// command, cleaning staging directories or contacting any transport.
+    pub fn verify_cached(root: &Path, selection: &Selection) -> Result<Receipt> {
+        checked_directories(root)?;
+        real_dir(root)?;
+        if selection.host != Host::current() {
+            return Err(invalid("artifact host differs"));
+        }
+        let id = digest(&serde_json::to_vec(selection)?);
+        inspect_receipt(&fs::canonicalize(root)?.join(id), selection, false)
+    }
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {
         self.transport.get(url, max).map_err(|e| Box::new(e) as _)
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
+        self.acquire_inner(s, approved, offline, false)
+    }
+    fn acquire_inner(
+        &self,
+        s: &Selection,
+        approved: bool,
+        offline: bool,
+        operator: bool,
+    ) -> Result<Receipt> {
         if !approved {
             return Err(invalid("artifact not approved"));
         }
@@ -353,7 +374,12 @@ impl Installer {
             }
         }
         if active.exists() {
-            match read_receipt(&active, s) {
+            match read_receipt(&active, s).and_then(|r| {
+                if operator {
+                    operator::verify_archive(&active, &r)?;
+                }
+                Ok(r)
+            }) {
                 Ok(mut r) => {
                     r.reused = true;
                     if old.exists() {
@@ -470,6 +496,11 @@ impl Installer {
             reused: false,
             files,
         };
+        if operator {
+            let mut archive = File::create_new(staging.path().join("source.archive"))?;
+            archive.write_all(&bytes)?;
+            archive.sync_all()?;
+        }
         let mut f = File::create(staging.path().join("receipt.json"))?;
         f.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
         f.sync_all()?;
@@ -547,6 +578,9 @@ fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
+    inspect_receipt(active, s, true)
+}
+fn inspect_receipt(active: &Path, s: &Selection, prepare: bool) -> Result<Receipt> {
     real_dir(active)?;
     let receipt_path = active.join("receipt.json");
     let m = fs::symlink_metadata(&receipt_path)?;
@@ -571,7 +605,11 @@ fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
     pin(&r.sha256)?;
     verify_architecture(&r.command, &s.host)?;
     #[cfg(unix)]
-    prepare_command(&r.command)?;
+    if prepare {
+        prepare_command(&r.command)?;
+    }
+    #[cfg(not(unix))]
+    let _ = prepare;
     Ok(r)
 }
 // Some release archives encode the declared command as a data file (#1363).
