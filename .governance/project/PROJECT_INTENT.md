@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
+Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
@@ -17,6 +17,8 @@ Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
+
+Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 

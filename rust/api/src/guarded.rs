@@ -1,5 +1,6 @@
 //! The supervisor alone issues confirmations and consumes protected inputs.
 use super::*;
+use anyhow::Context;
 use lasso_api::Role;
 
 fn public_id(raw: &str) -> String {
@@ -39,16 +40,19 @@ fn public_operation(r: &Record) -> V {
         .unwrap()
         .strip_prefix("mcp-operation-")
         .unwrap();
-    let status = if v["status"] == "succeeded" {
-        "succeeded"
-    } else {
-        "failed"
+    let (status, summary) = match v["status"].as_str() {
+        Some("queued") => ("queued", "Awaiting dispatch."),
+        Some("cancelled") => ("cancelled", "Cancelled before dispatch."),
+        Some("succeeded") => ("succeeded", "Operation completed."),
+        Some("unknown_after_crash") => ("failed", "Outcome unknown after supervisor exit."),
+        _ => ("failed", "Operation failed."),
     };
+    let queued = status == "queued";
     json!({"operationId":format!("mcp-operation-{}",public_id(id)),"action":v["actionId"],"status":status,
-        "phase":v["phase"],"progress":100,"summary":if v["status"]=="unknown_after_crash"{"Outcome unknown after supervisor exit."}else if status=="succeeded"{"Operation completed."}else{"Operation failed."},
-        "createdAt":v["createdAt"],"startedAt":v["createdAt"],"updatedAt":v["updatedAt"],"completedAt":v["updatedAt"],"expiresAt":v["expiresAt"],
+        "phase":v["phase"],"progress":if queued{0}else{100},"summary":summary,
+        "createdAt":v["createdAt"],"startedAt":(!matches!(status,"queued"|"cancelled")).then_some(&v["createdAt"]),"updatedAt":v["updatedAt"],"completedAt":(!queued).then_some(&v["updatedAt"]),"expiresAt":v["expiresAt"],
         "targetIds":r.confirmed_targets,"correlationId":format!("mcp-operation-correlation-{}",public_id(v["correlationId"].as_str().unwrap())),
-        "cancellationSupported":false,"outcome":status,"ownership":"own"})
+        "cancellationSupported":queued,"outcome":(!queued).then_some(status),"ownership":"own"})
 }
 impl Operations {
     fn inspect_guarded(&self, q: &Query, tool: &str, args: &V) -> V {
@@ -135,7 +139,30 @@ impl Operations {
                 | "service_lasso_list_operations"
                 | "service_lasso_cancel_operation"
         ) {
-            self.inspect_guarded(q, tool, &args)
+            let mut response = self.inspect_guarded(q, tool, &args);
+            if tool == "service_lasso_cancel_operation"
+                && q.role == Role::Updates
+                && response["structuredContent"]["operation"]["status"] == "queued"
+            {
+                let reservation = self.reserved.as_ref().context("missing reservation")?;
+                let record = &mut self
+                    .records
+                    .get_mut(&reservation.key)
+                    .context("missing queued record")?;
+                ensure!(
+                    record.binding == q.binding
+                        && public_operation(record)["operationId"] == args["operationId"],
+                    "invalid queue binding"
+                );
+                finish(&mut record.operation, "cancelled");
+                self.save(rt)?;
+                self.reserved = None;
+                let mut data = self.inspect_guarded(q, tool, &args)["structuredContent"].take();
+                data["safety"]["mutating"] = json!(true);
+                data["cancellation"] = json!({"result":"requested","terminal":true});
+                response = success(data);
+            }
+            response
         } else {
             self.protected_action(rt, q, tool, &args)?
         };
@@ -344,6 +371,22 @@ impl Operations {
                 ));
             }
             let record = &self.records[&receipt];
+            if cancellable(&record.operation) {
+                if !replayed {
+                    let mut query = q.clone();
+                    query.revision = rt.revision();
+                    self.reserved = Some(Reservation {
+                        key: receipt,
+                        query,
+                        dispatch_at: Instant::now() + Duration::from_millis(750),
+                    });
+                }
+                data["safety"]["mutating"] = json!(!replayed);
+                return Ok(success(
+                    json!({"contractVersion":"service-lasso-mcp-operation-accepted.v1",
+                    "generatedAt":stamp(0),"accepted":true,"operation":public_operation(record),"safety":data["safety"]}),
+                ));
+            }
             let ok = record.operation["status"] == "succeeded";
             targets = json!(record.confirmed_targets);
             data["ok"] = json!(ok);
