@@ -405,6 +405,7 @@ mod tests {
     fn bound_stop_waits_for_real_lease_and_rejects_foreign_or_empty_state() {
         let root = tempfile::tempdir().unwrap();
         let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
         let services = root.path().join("services");
         std::fs::create_dir(&services).unwrap();
         let mut runtime = lasso_native::runtime::Runtime::open(
