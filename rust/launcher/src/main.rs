@@ -1,4 +1,5 @@
 mod client_env;
+mod information;
 use lasso_catalog::{Installer, Result};
 use std::{
     env, fs,
@@ -94,11 +95,14 @@ fn manifest(services: &Path, id: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn run() -> Result<ExitCode> {
-    let mut words = env::args_os()
+    let args = env::args_os()
         .skip(1)
         .map(|s| s.into_string().map_err(|_| "invalid argument"))
-        .collect::<std::result::Result<Vec<_>, _>>()?
-        .into_iter();
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    if let Some(result) = information::run(&args) {
+        return Ok(result);
+    }
+    let mut words = args.into_iter();
     let client = words.next().ok_or("command required")?;
     let id = match client.as_str() {
         "cli" => "@cli",
