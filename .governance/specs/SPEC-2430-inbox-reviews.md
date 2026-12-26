@@ -4,7 +4,7 @@ Active development under #2379, #2248, #2319 and #2318.
 
 I1. Store the actual observation time and optional validated service identity
 alongside the closed native fact. Never reconstruct historical timestamps or
-infer a missing source is empty. Counts and rows share one committed document.
+infer a missing source is empty. Counts and rows share one atomic workspace commit. Keep the original strict counts document readable by efcb2d46. Save optional review metadata separately by observation digest in that same commit. Never overwrite invalid metadata, synthesize missing historical detail, or reinterpret an older count-only observation.
 Older count-only rows remain countable but cannot furnish a page. Missing,
 incomplete, overflowed or divergent sources refuse page and review. Require
 compatible rollback admission (#2425) before production adoption.
