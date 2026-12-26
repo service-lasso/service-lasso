@@ -213,3 +213,14 @@ retain job containment, positive capture EOF and nonzero-exit refusal. Qualifier
 failures identify the attempted EOF, signal or command visit. Actual native console
 break and full archive proof remain required; cross-compilation is insufficient.
 EOF must continue to revoke private child custody when the parent disappears.
+
+Confirmed shutdown must tolerate its own verified wrapper retiring the exact
+locator after the accepted 202 response. Validate each observed locator once;
+absence requires the captured physical workspace/catalog and actual stopped
+checkpoint. Poll the bound stopped checkpoint under its exclusive lease, waiting
+only for typed lease contention within the existing shutdown budget. A free-lease
+observation cannot substitute for acquisition. Foreign records, changed physical
+roots, malformed state and uncertain checkpoints remain refusals; never resend
+shutdown, reconnect with credentials, delete a foreign command lock or infer
+success from disappearance alone. Prove legitimate retirement and lease contention
+without weakening stopped/lifecycle/listener checks.
