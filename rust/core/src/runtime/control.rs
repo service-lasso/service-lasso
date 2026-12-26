@@ -271,6 +271,25 @@ mod tests {
         (root, workspace, services, custodian)
     }
     #[test]
+    fn command_name_requires_explicit_live_custody_before_runtime_open() {
+        let (_root, workspace, services, custodian) = fixture();
+        let parent = lasso_state::CommandCustody::create(&workspace, &"a".repeat(32)).unwrap();
+        assert!(Runtime::open(&workspace, &services, &custodian).is_err());
+        assert!(Runtime::open_custody(&workspace, &services, &custodian, false, &parent).is_err());
+        let owner =
+            lasso_state::CommandCustody::receive(&workspace, &"a".repeat(32), std::process::id())
+                .unwrap();
+        drop(parent);
+        let mut runtime =
+            Runtime::open_custody(&workspace, &services, &custodian, false, &owner).unwrap();
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        owner.verify().unwrap();
+        drop(owner);
+        let mut previous = Runtime::open(&workspace, &services, &custodian).unwrap();
+        previous.shutdown().unwrap();
+    }
+    #[test]
     fn prior_admission_removes_only_owned_transient_after_stopped_checkpoint() {
         let (_root, workspace, services, custodian) = fixture();
         let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();

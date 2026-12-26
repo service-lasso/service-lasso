@@ -163,6 +163,7 @@ struct Call {
     reply: oneshot::Sender<(u16, V)>,
 }
 struct OwnerIdentity {
+    custody: Option<lasso_state::CommandCustody>,
     binding: String,
     session: observability_source::Session,
 }
@@ -807,7 +808,11 @@ fn actor(
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity,
 ) -> Result<()> {
-    let OwnerIdentity { binding, session } = identity;
+    let OwnerIdentity {
+        binding,
+        session,
+        custody,
+    } = identity;
     let mut next = Instant::now();
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
@@ -819,6 +824,12 @@ fn actor(
     let mut epoch = engine.epoch;
     let mut retry_at = Instant::now();
     loop {
+        if let Some(custody) = &custody
+            && let Err(error) = custody.verify()
+        {
+            rt.shutdown()?;
+            return Err(error.into());
+        }
         if stop.try_recv().is_ok() {
             return rt.shutdown();
         }
@@ -1238,7 +1249,21 @@ async fn main() -> Result<()> {
     let native: native_proof::Slot = std::sync::Arc::new(std::sync::Mutex::new(None));
     let native_owner = native.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = if writable {
+        let custody = match (
+            std::env::var("LASSO_NATIVE_COMMAND_NONCE"),
+            std::env::var("LASSO_NATIVE_COMMAND_PARENT"),
+        ) {
+            (Err(std::env::VarError::NotPresent), Err(std::env::VarError::NotPresent)) => None,
+            (Ok(nonce), Ok(parent)) => Some(lasso_state::CommandCustody::receive(
+                &args[0],
+                &nonce,
+                parent.parse()?,
+            )?),
+            _ => anyhow::bail!("incomplete native command custody"),
+        };
+        let mut rt = if let Some(custody) = &custody {
+            Runtime::open_custody(&args[0], &args[1], &args[2], writable, custody)?
+        } else if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?
         } else {
             Runtime::open(&args[0], &args[1], &args[2])?
@@ -1277,7 +1302,11 @@ async fn main() -> Result<()> {
             channel,
             rx,
             stop,
-            OwnerIdentity { binding, session },
+            OwnerIdentity {
+                binding,
+                session,
+                custody,
+            },
         )
     });
     let app = Router::new()

@@ -231,6 +231,11 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         None
     };
     drop(_fresh);
+    let mut nonce = [0u8; 16];
+    ring::rand::SecureRandom::fill(&ring::rand::SystemRandom::new(), &mut nonce)
+        .map_err(|_| "native command nonce unavailable")?;
+    let nonce = nonce.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let _custody = lasso_state::CommandCustody::create(&workspace, &nonce)?;
     let mut command = Command::new(components.gateway());
     command
         .arg(&workspace)
@@ -240,7 +245,12 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
         .args(options)
         .stdout(Stdio::piped())
         .env_clear()
-        .env("LASSO_NATIVE_BINDING_PIPE", "1");
+        .env("LASSO_NATIVE_BINDING_PIPE", "1")
+        .env("LASSO_NATIVE_COMMAND_NONCE", &nonce)
+        .env(
+            "LASSO_NATIVE_COMMAND_PARENT",
+            std::process::id().to_string(),
+        );
     for name in [
         "SERVICE_LASSO_API_TOKEN",
         "LASSO_OBSERVER_TOKEN",

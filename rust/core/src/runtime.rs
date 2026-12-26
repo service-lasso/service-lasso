@@ -138,16 +138,29 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false)
+        Self::open_profile(root, services, custodian, false, None)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true)
+        Self::open_profile(root, services, custodian, true, None)
+    }
+    /// Explicit private launcher custody; ordinary native callers cannot admit
+    /// the otherwise legacy-only command lock name.
+    pub fn open_custody(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+    ) -> Result<Self> {
+        custody.admitted(root)?;
+        Self::open_profile(root, services, custodian, writable, Some(custody))
     }
     fn open_profile(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
+        custody: Option<&lasso_state::CommandCustody>,
     ) -> Result<Self> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
@@ -180,13 +193,20 @@ impl Runtime {
         if sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
-                ensure!(
-                    e?.file_name() == "native-state",
-                    "legacy state requires migration"
-                )
+                let name = e?.file_name();
+                if name == "workspace-command.lock" {
+                    custody
+                        .ok_or_else(|| anyhow::anyhow!("explicit native command custody required"))?
+                        .admitted(root)?;
+                } else {
+                    ensure!(name == "native-state", "legacy state requires migration");
+                }
             }
         }
         let mut workspace = Workspace::open(root)?;
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         control::validate(&workspace)?;
         lasso_state::read_native_instance(root)?;
         let saved_value = workspace.read(KEY)?;
@@ -262,6 +282,9 @@ impl Runtime {
                 })
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
+        }
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
         }
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
