@@ -8,6 +8,7 @@ mod observe;
 
 #[cfg(target_os = "linux")]
 mod config_return;
+#[cfg(target_os = "linux")]
 mod localcert;
 
 mod startup;
