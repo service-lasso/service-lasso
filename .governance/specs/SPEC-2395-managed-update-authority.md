@@ -1,0 +1,65 @@
+# Managed update lifecycle authority (#2395)
+
+Development staging under #2385, #2379 and SPEC-2202 R5–R7. This document is a
+proposed authority contract for distinct coordinator review before runtime work;
+it grants no execution or semantic adoption authority by itself.
+
+## Current boundary
+
+The Updates MCP role can check/download/install one selected service, but cannot
+start or stop it. The Lifecycle role and RuntimeAdmin have different guarded
+tools. An Updates confirmation cannot silently become lifecycle permission.
+HTTP Admin can invoke lifecycle actions, but an ordinary update confirmation
+does not state that a running service will stop and restart. Force continues to
+override mode/window only. #2385 refuses live/desired/retry owners and hooks.
+
+## Proposed bounded contract for review
+
+- MA1: Support a single explicit managed-update operation only for HTTP Admin,
+  with a separate preview/confirmation binding both the requested release and
+  stop/restart effects. The initial slice does not extend the Updates MCP role.
+  Ordinary update install retains its existing stopped-only contract.
+- MA2: Preflight must prove the target has no dependencies or dependents, no
+  hooks and no retry or pending owner transition. Return the exact single target
+  and effects in the public preview. Reject ambiguous custody before stopping.
+  No force option permits switching a selection while a process remains live.
+- MA3: Bind actor/client/credential, native generation, declaration identity,
+  candidate receipt content, prior receipt content and current process lifetime
+  into the confirmation. Revocation, actor rotation, owner loss or drift refuses
+  unclaimed execution. Do not accept a PID or executable from the caller.
+- MA4: Persist a separate bounded closed operation record before stopping,
+  including a private process-lifetime binding and phase. Stop only the owned
+  target through the existing custodian; require actual confirmed exit before
+  installing. Recheck Broker readiness and declarations before every effect.
+- MA5: Start the new verified selection only when restart was explicitly
+  confirmed. On launch/readiness failure, confirm the new process has exited,
+  restore the verified prior selection using #2385, then restore the explicitly
+  approved prior running state. If custody cannot be proved, stop with a durable
+  refused/interrupted result rather than guessing or starting a duplicate.
+- MA6: Persist lifecycle phases, selected release, audit and Inbox outcomes with
+  existing workspace transactions. Restart must reconcile each phase by actual
+  custodian/process-lifetime evidence. A stored success flag alone is insufficient.
+  Replayed operation keys return the original result without repeating effects.
+
+## Remaining boundaries
+
+Dependency/dependent stop-start, arbitrary pre/post/rollback/failure hooks and
+forced live replacement remain refused. Their authority and secret/path binding
+require separate reviewed contracts. No release, deployment or live-state test
+is authorized by this staging work.
+
+## Acceptance and proof obligations
+
+Use generated isolated catalog services with real native process custodians.
+Prove denied roles, missing/changed confirmation, dependency/hook refusal,
+candidate drift, changed process lifetime, force limits and actor rotation have
+no effects. Positive proof must record distinct old/new process identities,
+actual old exit before selection change, new readiness, failed new launch and
+restored prior identity. Kill the owner at every durable phase and reopen;
+verify no duplicate process and truthful persisted outcomes. Exercise actual
+HTTP preview/execute/replay and the prior stopped-only HTTP/MCP matrix. Compare
+the allowed policy with the actual reference, distinguishing intentionally
+refused broader reference orchestration. Windows and hosted evidence remain
+unqualified until their actual backends run.
+
+No runtime implementation or completion claim is recorded at this staging head.

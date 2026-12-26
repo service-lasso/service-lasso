@@ -2161,6 +2161,9 @@ Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
+#2395 · SPEC-2395 MA1–MA6 · Review explicit single-target managed-update
+authority before implementation; dependency and hook orchestration stay refused.
+
 #2364 · SPEC-2364 H1–H3/P1 · Measured operator inventory health and refresh failure/recovery proof. Done via #2368 at 674dd36c with postmerge proof recorded on #2364.
 
 #2355 · SPEC-2316 D1-D4 · Bounded instance/network and explicit unavailable producer baseline; parent #2316 retains producer/global registry/general resolution gaps.

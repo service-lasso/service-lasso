@@ -1906,5 +1906,9 @@ SPEC-2329 binds interactive Linux process proofs to a private terminal owner und
 ### #2366 · Certificate validity
 Track public local provider validity in Infrastructure under SPEC-2366-certificates CV1–CV2.
 
+#2395 stages SPEC-2395 MA1–MA6 for explicit single-target managed-update
+authority review; Updates permission, force, dependencies and hooks gain no
+implicit lifecycle authority.
+
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
