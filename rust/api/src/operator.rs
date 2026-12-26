@@ -30,6 +30,18 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
             }
         }
     }
+    if q.role == Role::Observer
+        && q.method == "GET"
+        && let Some(raw) = q
+            .target
+            .strip_prefix("/api/operator/v2/services/")
+            .and_then(|s| s.strip_suffix("/removal-form"))
+    {
+        let id = raw.replace("%40", "@");
+        if q.services.iter().any(|s| s["id"] == id) {
+            return Some((id, "removal-form"));
+        }
+    }
     if q.role != Role::Admin || q.target.contains('?') {
         return None;
     }
@@ -48,11 +60,22 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
     }
     let (id, action) = tail.strip_prefix("services/")?.split_once('/')?;
     let id = id.replace("%40", "@");
-    if !q.services.iter().any(|s| s["id"] == id) {
+    let removal_replay = q.method == "POST"
+        && action == "execute"
+        && q.body["actionId"] == "service_remove_retain_data"
+        && !id.is_empty()
+        && id.len() <= 256
+        && !id.starts_with(['.', '@'])
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    if !removal_replay && !q.services.iter().any(|s| s["id"] == id) {
         return None;
     }
     match (q.method.as_str(), action) {
-        ("GET", "lifecycle-availability") | ("POST", "preview" | "execute") => Some((id, action)),
+        ("GET", "lifecycle-availability" | "removal-form") | ("POST", "preview" | "execute") => {
+            Some((id, action))
+        }
         _ => None,
     }
 }

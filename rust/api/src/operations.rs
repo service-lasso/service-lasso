@@ -49,6 +49,8 @@ use std::{
 mod guarded;
 #[path = "logs.rs"]
 mod logs;
+#[path = "removal.rs"]
+mod removal;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -151,7 +153,8 @@ impl Record {
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
             && (v["actionId"] == "queue_plan_execute"
-                || v["actionId"].as_str().and_then(verb).is_some())
+                || v["actionId"].as_str().and_then(verb).is_some()
+                || v["actionId"] == removal::ACTION)
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -529,7 +532,19 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let queue = p.queue.clone();
-        let action = if let Some(intent) = &queue {
+        let removal = v["actionId"] == removal::ACTION;
+        let action = if removal {
+            if self.reserved.is_some()
+                || q.role != lasso_api::Role::Admin
+                || v["definitionRevision"] != q.digest
+                || !rt
+                    .removal_revision(id)
+                    .is_ok_and(|r| v["expectedRevision"] == r)
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            removal::ACTION.to_owned()
+        } else if let Some(intent) = &queue {
             if !intent.validate(&self.pages, rt, q) {
                 return Ok(reject(409, "revision_conflict"));
             }
@@ -608,7 +623,9 @@ impl Operations {
             release_action(&action)
                 .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if removal {
+            rt.detach_registration(id, b["expectedRevision"].as_str().unwrap(), &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {

@@ -649,7 +649,11 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::queue_http::private(&call.target, &call.body) {
+        body: if call.target.starts_with("/api/operator/v2/services/")
+            && call.body["actionId"] == "service_remove_retain_data"
+        {
+            json!({"actionId":"service_remove_retain_data"})
+        } else if lasso_api::queue_http::private(&call.target, &call.body) {
             json!({"queueExecution":true})
         } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
@@ -1075,7 +1079,18 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            if operations.removal_route(&q, &id, action, &call.actor) {
+                                operations.removal_request(
+                                    &mut rt,
+                                    &q,
+                                    &id,
+                                    action,
+                                    &call.actor,
+                                    &call.body,
+                                )?
+                            } else {
+                                operations.handle(&mut rt, &q, &id, action)?
+                            }
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }
