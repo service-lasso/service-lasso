@@ -1921,3 +1921,6 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+### #2468 · Platform action selection
+Bind direct action lines to verified service executables under SPEC-2468 A1–A3.
