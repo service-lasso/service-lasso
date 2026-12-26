@@ -49,8 +49,12 @@ use std::{
 mod guarded;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_mcp.rs"]
+mod operator_mcp;
 #[path = "operator_pages.rs"]
 mod operator_pages;
+#[path = "operator_security.rs"]
+mod operator_security;
 #[path = "operator_updates.rs"]
 mod operator_updates;
 type Reply = (u16, V);
@@ -215,6 +219,36 @@ pub struct Operations {
     records: BTreeMap<String, Record>,
 }
 impl Operations {
+    /// Disposable composition wiring; retained separately from producer delivery.
+    pub fn metadata(
+        &mut self,
+        q: &Query,
+        profiles: &[lasso_api::Role],
+        action: &str,
+    ) -> Result<Reply> {
+        let admitted = matches!(q.role, lasso_api::Role::Admin | lasso_api::Role::Observer);
+        let security = if admitted {
+            operator_security::Source::PreProvisionedToken(q.role)
+        } else {
+            operator_security::Source::Unavailable
+        };
+        let mcp = if admitted {
+            operator_mcp::Source::PreProvisioned {
+                profiles,
+                durable_operations: true,
+            }
+        } else {
+            operator_mcp::Source::Unavailable
+        };
+        if !admitted {
+            return Ok(reject(403, "permission_denied"));
+        }
+        match action {
+            "security" => self.pages.page(q, || operator_security::rows(security)),
+            "mcp" => self.pages.page(q, || operator_mcp::rows(mcp)),
+            _ => Ok(reject(404, "not_found")),
+        }
+    }
     pub fn load(rt: &Runtime) -> Result<Self> {
         let ops = Self {
             pages: Default::default(),

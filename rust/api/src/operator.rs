@@ -20,9 +20,21 @@ pub fn verb(s: &str) -> Option<&str> {
 pub fn route(q: &Query) -> Option<(String, &str)> {
     if matches!(q.role, Role::Admin | Role::Observer)
         && q.method == "GET"
-        && q.target.split('?').next() == Some("/api/operator/v2/installed")
+        && matches!(
+            q.target.split('?').next(),
+            Some(
+                "/api/operator/v2/installed" | "/api/operator/v2/security" | "/api/operator/v2/mcp"
+            )
+        )
     {
-        return Some((String::new(), "installed"));
+        return Some((
+            String::new(),
+            match q.target.split('?').next().unwrap() {
+                "/api/operator/v2/security" => "security",
+                "/api/operator/v2/mcp" => "mcp",
+                _ => "installed",
+            },
+        ));
     }
     if q.role == Role::Admin && q.method == "GET" {
         let path = q.target.split('?').next()?;

@@ -196,6 +196,7 @@ impl PublicActors {
     }
 }
 struct OwnerIdentity {
+    metadata_profiles: Vec<Role>,
     public: PublicActors,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
@@ -227,6 +228,22 @@ fn error(code: u16, message: &str) -> Response {
         .into_response()
 }
 async fn handler(
+    State(app): State<App>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    let operator = uri.path().starts_with("/api/operator/v2/");
+    let mut response = dispatch_handler(State(app), method, uri, headers, bytes).await;
+    if operator {
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+    }
+    response
+}
+async fn dispatch_handler(
     State(app): State<App>,
     method: Method,
     uri: Uri,
@@ -834,6 +851,7 @@ fn actor(
         session,
         mut operations,
         mut scheduled,
+        metadata_profiles,
     } = identity;
     let mut next = Instant::now();
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
@@ -1096,7 +1114,11 @@ fn actor(
                             && d.result == json!({"operatorRoute":action,"id":id})
                             && public.current(&binding, &q)
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            if matches!(action, "security" | "mcp") {
+                                operations.metadata(&q, &metadata_profiles, action)?
+                            } else {
+                                operations.handle(&mut rt, &q, &id, action)?
+                            }
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }
@@ -1198,6 +1220,18 @@ async fn main() -> Result<()> {
             == reserved.len(),
         "distinct role credentials required"
     );
+    let metadata_profiles = [
+        (mcp, Role::McpReader),
+        (audit, Role::AuditReader),
+        (logs, Role::LogReader),
+        (lifecycle, Role::Lifecycle),
+        (configuration, Role::Configuration),
+        (runtime_admin, Role::RuntimeAdmin),
+        (updates_token, Role::Updates),
+    ]
+    .into_iter()
+    .filter_map(|(key, role)| key.map(|_| role))
+    .collect();
     let broker = management::Broker::enrolled(&reserved)?;
     // The production default matches LOCAL_OPERATOR_SESSION_TTL_MS. Operators
     // may shorten, never extend, the absolute lifetime (also used by CI).
@@ -1273,6 +1307,7 @@ async fn main() -> Result<()> {
             rx,
             stop,
             OwnerIdentity {
+                metadata_profiles,
                 public,
                 binding,
                 session,
