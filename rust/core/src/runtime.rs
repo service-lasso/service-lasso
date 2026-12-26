@@ -620,10 +620,19 @@ impl Runtime {
         self.history.update_status(id)
     }
     pub fn config_drift(&self, id: &str) -> Result<V> {
+        self.drift_report(id, false)
+    }
+    pub fn operator_drift(&self, id: &str) -> Result<V> {
+        self.drift_report(id, true)
+    }
+    fn drift_report(&self, id: &str, details: bool) -> Result<V> {
         ensure!(self.inventory.services.contains_key(id), "unknown service");
-        let mut drift =
-            self.config_for_run(id)?
-                .drift(&self.workspace_root, &self.run_path(id), id)?;
+        let mut drift = self.config_for_run(id)?.drift(
+            &self.workspace_root,
+            &self.run_path(id),
+            id,
+            details,
+        )?;
         // Reference drift reports whether configuration was applied, separately
         // from whether those previously materialized files still match.
         drift["configured"] = json!(self.saved.data_paths.contains_key(id));

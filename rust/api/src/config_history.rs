@@ -111,3 +111,25 @@ pub fn compare(before: &str, after: &str) -> anyhow::Result<V> {
     }
     Ok(json!({"lines":lines,"truncated":truncated,"summary":{"added":added,"removed":removed}}))
 }
+
+pub fn route(q: &crate::Query) -> Option<(String, &str)> {
+    use crate::Role;
+    if q.role != Role::Admin {
+        return None;
+    }
+    let path = q.target.split('?').next()?;
+    let (raw, tail) = path
+        .strip_prefix("/api/operator/v2/services/")?
+        .split_once("/config/")?;
+    let id = raw.replace("%40", "@");
+    if !q.services.iter().any(|s| s["id"] == id) {
+        return None;
+    }
+    let action = match (q.method.as_str(), tail) {
+        ("GET", "backups") => "history",
+        ("GET", "drift") => "drift",
+        ("GET", other) if other.starts_with("backups/") && other.ends_with("/diff") => "diff",
+        _ => return None,
+    };
+    Some((id, action))
+}

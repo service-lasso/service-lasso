@@ -1,0 +1,189 @@
+// Generated writable editor. No Node or Go in the native process PATH.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, isAbsolute } from "node:path";
+import { fixture } from "./http-fixtures.mjs";
+const bin = process.argv[2];
+assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
+const root = await mkdtemp(join(tmpdir(), "lasso-config-"));
+const admin = randomBytes(32).toString("hex"),
+  observer = randomBytes(32).toString("hex");
+let child,
+  api,
+  done = false;
+const base = "/api/operator/v2/services/demo/";
+async function call(path, status, body, token = admin) {
+  const response = await fetch(api + path, {
+    method: body ? "POST" : "GET",
+    headers: {
+      ...(token ? { authorization: "Bearer " + token } : {}),
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    body: body && JSON.stringify(body),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (response.ok)
+    assert.equal(response.headers.get("cache-control"), "no-store");
+  const text = await response.text();
+  assert.ok(
+    ![root, admin, observer, "private-note"].some((s) => text.includes(s)),
+  );
+  assert.equal(response.status, status, path);
+  return JSON.parse(text).data;
+}
+
+try {
+  const source = join(root, "source"),
+    catalog = join(root, "catalog"),
+    workspace = join(root, "work");
+  for (const name of ["source", "work", "home"])
+    await mkdir(join(root, name), { mode: 0o700 });
+  await mkdir(join(source, "demo"));
+  const manifest = {
+    id: "demo",
+    name: "Before",
+    description: "Configuration fixture",
+    executable: join(bin, "lasso-process-fixture"),
+    args: ["sleep"],
+    config: { files: [{ path: "runtime/demo.ini", content: "private-note" }] },
+  };
+  await writeFile(
+    join(source, "demo/service.json"),
+    JSON.stringify(manifest, null, 2),
+  );
+  const env = {
+    ...Object.fromEntries(
+      ["SystemRoot", "WINDIR"]
+        .filter((k) => process.env[k])
+        .map((k) => [k, process.env[k]]),
+    ),
+    PATH: "",
+    HOME: join(root, "home"),
+    USERPROFILE: join(root, "home"),
+  };
+  const gateway = join(bin, "lasso-gateway"),
+    args = [
+      workspace,
+      catalog,
+      join(bin, "lasso-process-custodian"),
+      join(bin, "lasso-api"),
+    ];
+  const identity = {
+    ...env,
+    SERVICE_LASSO_API_TOKEN: admin,
+    LASSO_OBSERVER_TOKEN: observer,
+  };
+  const prepared = spawnSync(
+    gateway,
+    ["--prepare-editor", source, catalog, workspace],
+    { env, encoding: "utf8", timeout: 10000 },
+  );
+  assert.equal(prepared.status, 0);
+  assert.deepEqual(JSON.parse(prepared.stdout), { prepared: true });
+  async function start() {
+    child = fixture(gateway, args, {
+      ...identity,
+      LASSO_WRITABLE_CATALOG: "1",
+    });
+    api = await child.ready;
+  }
+  await start();
+  const list = base + "config/backups",
+    drift = base + "config/drift";
+  const first = await call(list, 200);
+  assert.deepEqual(first.revisions, []);
+  await call(list, 401, undefined, null);
+  await call(list, 403, undefined, observer);
+  await call(list + "?limit=26", 400);
+  await call(list + "?limit=1&limit=2", 400);
+  await call(list + "?cursor=invalid", 400);
+  await call(list + "/unknown/diff", 404);
+  const report = await call(drift, 200);
+  assert.equal(report.summary.missing, 1);
+  assert.equal(report.files[0].path, "runtime/demo.ini");
+  assert.equal(report.files[0].desiredPreview, null);
+  const edit = async (name) => {
+    const path = api + "/api/services/demo/config";
+    const headers = { authorization: "Bearer " + admin };
+    const response = await fetch(path, { headers });
+    assert.equal(response.status, 200);
+    const current = await response.json();
+    const result = await fetch(path, {
+      method: "PUT",
+      headers: {
+        ...headers,
+        "content-type": "application/json",
+        "idempotency-key": "history-" + name,
+      },
+      body: JSON.stringify({
+        content: JSON.stringify({ ...manifest, name }),
+        expectedRevision: current.revision,
+        expectedHash: current.hash,
+      }),
+    });
+    assert.equal(result.status, 200);
+  };
+  await edit("Second");
+  await edit("Third");
+  const page = await call(list + "?limit=1", 200);
+  const row = page.revisions[0];
+  assert.equal(page.revisions.length, 1);
+  assert.equal(row.currentHash, page.currentHash);
+  assert.equal(row.actor, "native-owner");
+  assert.equal(row.content, undefined);
+  assert.equal(row.path, undefined);
+  assert.ok(page.page.nextCursor);
+  const more =
+    list + "?limit=1&cursor=" + encodeURIComponent(page.page.nextCursor);
+  const second = await call(more, 200);
+  assert.equal(second.page.nextCursor, null);
+  assert.equal(second.revisions[0].previousHash, first.currentHash);
+  assert.equal(second.revisions[0].currentHash, row.previousHash);
+  const diffPath = list + "/" + row.revisionId + "/diff";
+  const diff = await call(diffPath, 200);
+  assert.equal(diff.backupHash, row.previousHash);
+  assert.ok(
+    diff.lines.some((x) => x.kind === "removed" && x.text.includes("Second")),
+  );
+  assert.ok(
+    diff.lines.some((x) => x.kind === "added" && x.text.includes("Third")),
+  );
+  assert.ok(!JSON.stringify(diff).includes("lasso-process-fixture"));
+  await call(diffPath + "?limit=1", 400);
+  await edit("Fourth");
+  await call(more, 409);
+  const old = await call(list + "?limit=1", 200);
+  assert.equal(await child.close(), true);
+  child = null;
+  await start();
+  await call(list + "?cursor=" + encodeURIComponent(old.page.nextCursor), 409);
+  assert.deepEqual(
+    (await call(list, 200)).revisions.map((r) => r.revisionId),
+    [
+      old.revisions[0].revisionId,
+      row.revisionId,
+      second.revisions[0].revisionId,
+    ],
+  );
+  assert.equal(await child.close(), true);
+  child = null;
+  done = true;
+} finally {
+  if (child) await child.close();
+  if (done) await rm(root, { force: true, recursive: true });
+  else console.error("retained generated workspace", root);
+}
+console.log(
+  JSON.stringify({
+    ok: true,
+    history: true,
+    diff: true,
+    drift: true,
+    stale: true,
+    restart: true,
+    qualified: false,
+  }),
+);

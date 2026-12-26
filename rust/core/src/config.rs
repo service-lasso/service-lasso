@@ -306,17 +306,25 @@ impl Config {
         raw.iter().map(|arg| expand(arg, &self.selectors)).collect()
     }
     /// Only declared config files are inspected. Install inputs are separate.
-    pub(crate) fn drift(&self, workspace: &Path, root: &Path, id: &str) -> Result<Value> {
+    pub(crate) fn drift(
+        &self,
+        workspace: &Path,
+        root: &Path,
+        id: &str,
+        details: bool,
+    ) -> Result<Value> {
         use serde_json::json;
         use sha2::{Digest, Sha256};
         let mut summary = json!({"total":self.declarations.len(),"unchanged":0,"missing":0,"changed":0,"unmanaged":0,"drifted":0});
         let mut artifacts = Vec::new();
+        let mut files = Vec::new();
         for name in &self.declarations {
             let expected = &self.files[Path::new(name)];
             let path = root.join(name);
             let mut current = workspace.to_owned();
             plain(workspace, true)?;
             let mut status = "missing";
+            let mut observed = None;
             for part in path.strip_prefix(workspace)?.components() {
                 current.push(part);
                 match fs::symlink_metadata(&current) {
@@ -337,14 +345,29 @@ impl Config {
                     }
                     let mut bytes = Vec::new();
                     fs::File::open(&current)?
-                        .take(expected.len() as u64 + 1)
+                        .take(if details {
+                            1_048_577
+                        } else {
+                            expected.len() as u64 + 1
+                        })
                         .read_to_end(&mut bytes)?;
+                    if details {
+                        ensure!(bytes.len() <= 1_048_576, "configuration exceeds read limit");
+                        observed = Some((format!("{:x}", Sha256::digest(&bytes)), bytes.len()));
+                    }
                     status = if bytes == expected.as_bytes() {
                         "unchanged"
                     } else {
                         "changed"
                     };
                 }
+            }
+            if details {
+                ensure!(
+                    name.chars().count() <= 512 && !name.chars().any(char::is_control),
+                    "invalid display path"
+                );
+                files.push(json!({"path":name,"status":status,"desiredHash":format!("{:x}",Sha256::digest(expected.as_bytes())),"desiredSize":expected.len(),"currentHash":observed.as_ref().map(|(hash,_)|hash),"currentSize":observed.as_ref().map(|(_,size)|size),"desiredPreview":null,"currentPreview":null}));
             }
             let digest = format!("{:x}", Sha256::digest(format!("{id}\0{name}")));
             artifacts
@@ -353,7 +376,13 @@ impl Config {
         }
         summary["drifted"] =
             json!(artifacts.len() - summary["unchanged"].as_u64().unwrap() as usize);
-        Ok(json!({"summary":summary,"artifacts":artifacts}))
+        if details {
+            Ok(
+                json!({"serviceId":id,"checkedAt":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"files":files,"summary":summary}),
+            )
+        } else {
+            Ok(json!({"summary":summary,"artifacts":artifacts}))
+        }
     }
     pub fn verify(&self, root: &Path) -> Result<()> {
         plain(root, true)?;

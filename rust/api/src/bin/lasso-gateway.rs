@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../history_reads.rs"]
+mod history_reads;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -427,11 +429,19 @@ async fn handler(
                 None => error(503, "broker_unavailable"),
             }
         }
-        Ok((status, value)) => (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(value),
-        )
-            .into_response(),
+        Ok((status, value)) => {
+            let mut response = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(value),
+            )
+                .into_response();
+            if uri.path().starts_with("/api/operator/v2/") {
+                response
+                    .headers_mut()
+                    .insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }
         Err(_) => error(503, "unavailable"),
     }
 }
@@ -783,6 +793,7 @@ fn actor(
 ) -> Result<()> {
     let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
+    let mut history = history_reads::Pages::default();
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
@@ -1029,7 +1040,11 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            if matches!(action, "history" | "diff" | "drift") {
+                                history.read(&rt, &q, &id, action, &call.actor)
+                            } else {
+                                operations.handle(&mut rt, &q, &id, action)?
+                            }
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }
