@@ -14,7 +14,8 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-if not __debug__ or len(sys.argv) != 3:
+interrupt=sys.argv[3:]==["--interrupt"]
+if not __debug__ or (len(sys.argv) != 3 and not interrupt):
     raise SystemExit("assertions and current and previous binary directories required")
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
@@ -44,7 +45,7 @@ def chain(first):
 
 actions=dict(first=cmd("task-first"),next=cmd("task-next"),serial=chain("first"))
 due=time.gmtime(time.time()+80)
-actions["stored"]={**cmd("stored-task"),"payload":{"required":True,"references":True,"schema":{"type":"object","properties":{"input":{"type":"string"}},"required":["input"],"additionalProperties":False}},"schedules":{"minute":dict(cron="* * * * * *",enabled=True),"later":dict(cron=f"{due.tm_min} {due.tm_hour} * * *",enabled=True)}}
+actions["stored"]={**cmd("stored-task"),"payload":{"required":True,"references":True,"schema":{"type":"object","properties":{"input":{"type":"string"}},"required":["input"],"additionalProperties":False}},"schedules":{"minute":dict(cron="*/5 * * * * *" if interrupt else "* * * * * *",enabled=True),"later":dict(cron=f"{due.tm_min} {due.tm_hour} * * *",enabled=True)}}
 manifest=dict(id="demo",name="Demo",executable=program,actions=actions)
 file=folder/"service.json"
 file.write_text(json.dumps(manifest))
@@ -134,7 +135,18 @@ try:
         latest=doc["runs"][-1]
         assert not any(r["status"]=="failed" for r in doc["runs"])
         return effects()>=count and latest["status"]=="pending" and latest["due_at_ms"]>time.time()*1000+350
-    until(lambda:settled(5),timeout=18)
+    if interrupt:
+        # Capture the actual successful, unretired prefix, including the
+        # next pending slot. Keep the later sealed native command commit.
+        def capture():
+            global before
+            before=ledger.read_bytes()
+            rows=json.loads(before)["runs"]
+            return len(rows)==4 and rows[-2]["status"]=="succeeded" and rows[-1]["status"]=="pending" and rows[-1]["due_at_ms"]>time.time()*1000+2500
+        until(capture,timeout=18)
+        until(lambda:len(json.loads(ledger.read_bytes())["runs"])==3,timeout=3)
+    else:
+        until(lambda:settled(5),timeout=18)
     stop()
     def verify():
         raw=ledger.read_bytes()
@@ -158,20 +170,27 @@ try:
         assert ledger.read_bytes()==raw and statefile.read_bytes()==saved
         if image==bin_dir:
             assert b"coverage mismatch" in check.stderr,check.stderr
-    ledger.write_bytes(good)
+    ledger.write_bytes(before if interrupt else good)
     launch()
     assert request(route,"again",data,status=202)["runId"]==active
-    until(lambda:settled(132),timeout=180)
+    if interrupt:
+        # Leave the real command floor advanced, restore only the immediate
+        # pre-replacement workflow bytes and retry the exact retirement.
+        # No old reader or negative startup may have changed either file.
+        until(lambda:ledger.read_bytes()==good,timeout=3)
+        assert effects()==n
+    else:
+        until(lambda:settled(132),timeout=180)
     request(prefix+active+"/cancel",data=body,status=202)
     stop()
     verify()
     n=effects()
     launch()
-    time.sleep(2.1)
+    time.sleep(5.2 if interrupt else 2.1)
     assert effects()==n and effect.read_bytes()==b"x"*n
     stop()
     passed=True
-    print(json.dumps(dict(ok=True,effects=n,staleRefused=True,restart=True,cancelled=True)))
+    print(json.dumps(dict(ok=True,interruptedRetirement=interrupt,effects=n,staleRefused=True,restart=True,cancelled=True)))
 finally:
     if owner and owner.poll() is None:
         stop()

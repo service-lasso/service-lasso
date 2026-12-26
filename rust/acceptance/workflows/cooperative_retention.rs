@@ -102,3 +102,97 @@ fn mixed_retirement_preserves_proof_across_interrupted_owner_commit() {
     drop(e);
     fs::remove_dir_all(path.parent().unwrap()).unwrap();
 }
+
+#[derive(Default)]
+struct Legacy(usize);
+impl ActionExecutor for Legacy {
+    fn authorize(&mut self, _: &serde_json::Value, _: &str, _: &serde_json::Value) -> Result<()> {
+        Ok(())
+    }
+    fn execute(&mut self, _: &serde_json::Value, _: &str, _: &serde_json::Value) -> Result<()> {
+        self.0 += 1;
+        Ok(())
+    }
+}
+
+#[test]
+fn two_owned_families_and_an_unbound_recurrence_keep_separate_floors() {
+    let root = std::env::temp_dir().join(format!("lasso-mixed-2464-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let p = root.join("ledger");
+    let mut e = Engine::open(&p).unwrap();
+    let policy = Policy {
+        concurrency_policy: ConcurrencyPolicy::SkipIfRunning,
+        failure_policy: FailurePolicy::Record,
+    };
+    let mut roots = vec![];
+    for name in ["one", "two"] {
+        let service = json!({"manifest":{"id":name,"actions":{"task":{"mode":"command"}}}});
+        roots.push(
+            e.submit_cooperative(
+                name,
+                &service,
+                "task",
+                0,
+                Schedule::Interval { every_ms: 1 },
+                policy,
+                Binding {
+                    epoch: "a".repeat(64),
+                    owner: "b".repeat(64),
+                    stored: None,
+                },
+            )
+            .unwrap(),
+        );
+    }
+    let service = json!({"manifest":{"id":"legacy","actions":{"read":{"mode":"built-in"}}}});
+    let legacy = e
+        .submit(
+            "passive",
+            &service,
+            "read",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 1 },
+        )
+        .unwrap();
+    let mut old = Legacy::default();
+    let mut effects = Effects::default();
+    let mut floors = std::collections::BTreeMap::<String, String>::new();
+    let mut cursor = 0;
+    for n in 0..70 {
+        for _ in 0..2 {
+            e.tick_cooperative(n, &mut cursor, &mut effects).unwrap();
+        }
+        e.tick(n, &mut old).unwrap();
+        e.retire_owned(|family, previous, next, _| {
+            assert_eq!(floors.get(family).map(String::as_str), previous);
+            floors.insert(family.into(), next.into());
+            Ok(())
+        })
+        .unwrap();
+        if n == 35 {
+            drop(e);
+            e = Engine::open(&p).unwrap();
+        }
+    }
+    assert_eq!(old.0, 70);
+    assert_eq!(effects.0.len(), 140);
+    assert_eq!(floors.len(), 2);
+    for id in roots.iter().chain([&legacy]) {
+        e.cancel(id).unwrap();
+    }
+    drop(e);
+    let mut e = Engine::open(&p).unwrap();
+    for (family, proof) in e.coverage_floors().unwrap() {
+        assert_eq!(floors.get(&family), proof.first());
+    }
+    assert!(e.tick(90, &mut old).unwrap().is_none());
+    assert!(
+        e.tick_cooperative(90, &mut cursor, &mut effects)
+            .unwrap()
+            .is_none()
+    );
+    drop(e);
+    fs::remove_dir_all(root).unwrap();
+}
