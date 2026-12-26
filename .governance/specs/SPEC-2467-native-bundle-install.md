@@ -115,3 +115,28 @@ all-descendant lifetime, actual selection/rollback and other host execution rema
 required. No command adapter, production trust/default or runtime effect is admitted
 by these observations. Eight retained original archive slots bound this stage;
 capacity refusal cannot delete an unknown slot or a verified prior selection.
+
+## B3a · Optional descendant lifetime protocol
+
+A private optional lifetime profile binds an exclusively created materialization
+control directory, fixed lease-file identity, random slot nonce and signed release
+fingerprint. It conveys no executable, credential, authentication, workspace or
+selection authority. Each admitted canonical launcher, gateway, policy worker and
+custodian holds the same shared lease before effects and throughout its process
+lifetime; custodian handoff and worker restarts retain the original directory.
+Absent profiles preserve existing behavior. Startup hooks run after the offline
+`--inspect-journals` branch (and validation-only branches); those remain evidence
+only and cannot become launch grants. Missing/stale/retired/redirected profiles
+refuse before runtime effects. Native instance bindings may carry the optional
+lifetime tag so the existing authenticated owner exchange can associate an actual
+runtime with its recorded materialization; unguarded readers remain unqualified.
+
+Retirement requires exact signed bytes and directory identity, the captured bound
+stopped runtime, and exclusive lifetime lease. Publish a durable retired marker
+under that lease before deleting known files, so a late child that has been
+created but has not acquired its shared lease cannot begin effects. Unproven
+launch custody remains retained. Test installer/launcher loss, stale profiles,
+creation-to-acquisition interruption, policy restart, live service handoff and
+retirement overlap. Every surviving descendant must either retain the lease or
+be rejected before effects; process IDs and absent listeners are never proof.
+This protocol does not admit new installer flags or production trust/defaults.
