@@ -7,6 +7,8 @@ on:
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
+      - rust/acceptance/update-http.mjs
+      - rust/acceptance/update-policy-reference.mjs
       - rust/adoption/**
       - rust/core/**
       - rust/audit/**
@@ -83,6 +85,25 @@ jobs:
           node rust/acceptance/calendar-legacy.mjs "$calendar_baseline_target/debug" "$CARGO_TARGET_DIR/debug"
           git worktree remove "$calendar_baseline_source"
           rm -rf "$calendar_baseline_target"
+      - name: Prove update snapshots against the prior gateway
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          update_baseline_source=$(mktemp -d "$RUNNER_TEMP/update-baseline-source-XXXXXX")
+          update_baseline_target=$(mktemp -d "$RUNNER_TEMP/update-baseline-target-XXXXXX")
+          git fetch --no-tags --depth=200 origin develop
+          git worktree add --detach "$update_baseline_source" efcb2d46cd1350e2a6f922be3321a60fb5629375
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/state/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/update-http.mjs "$CARGO_TARGET_DIR/debug" "$update_baseline_target/debug"
+          node rust/acceptance/update-policy-reference.mjs
+          git worktree remove "$update_baseline_source"
+          rm -rf "$update_baseline_target"
       - name: Run reference metadata, MCP SDK and signed trial proofs
         if: runner.os == 'Linux'
         run: |
