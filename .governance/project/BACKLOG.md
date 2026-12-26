@@ -1,5 +1,6 @@
 # Backlog
 
+- #2380 · SPEC-2380 OP1–OP2 · Bind archival, operation recovery and actual SDK cancellation evidence to native acceptance.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
 
