@@ -5,5 +5,6 @@ pub mod driver;
 pub mod endpoints;
 mod history;
 pub mod manifest;
+pub mod native_socket;
 mod provider;
 pub mod runtime;

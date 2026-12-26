@@ -979,6 +979,7 @@ dependencies = [
  "lasso-process",
  "lasso-state",
  "regex",
+ "ring",
  "serde",
  "serde_json",
  "sha2",
