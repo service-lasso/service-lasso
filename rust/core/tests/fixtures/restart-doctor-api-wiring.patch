@@ -33,7 +33,7 @@
      let mut services = Vec::new();
      if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
          // Health challenges depend only on the selected worker and generation.
-+    } else if lasso_api::restart_doctor::claimed(&call.target, &call.body) {
++    } else if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
 +        if let Some((
 +            id,
 +            lasso_api::restart_doctor::Kind::Preview | lasso_api::restart_doctor::Kind::Execute,
@@ -49,7 +49,7 @@
          target: call.target.clone(),
          body: if lasso_api::direct::claimed(&call.target) {
              V::Null
-+        } else if lasso_api::restart_doctor::claimed(&call.target, &call.body) {
++        } else if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
 +            json!({"restartDoctorRequest":lasso_api::restart_doctor::request_shape(&call.method,&call.target,&call.body)})
          } else if lasso_api::doctor::claimed(&call.target, &call.body) {
              json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
@@ -116,11 +116,11 @@
                      )))
              && call.method != "GET"
              && !lasso_api::doctor::claimed(&call.target, &call.body)
-+            && !lasso_api::restart_doctor::claimed(&call.target, &call.body)
++            && !lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body)
              && !readonly_rpc
          {
              let reply = if call.target == "/api/mcp" {
-@@ -1450,9 +1478,20 @@
+@@ -1450,9 +1478,38 @@
              &call,
              operations.effects_pending(),
          );
@@ -134,26 +134,44 @@
 +                q.body["restartDoctorSource"]["commitment"] = V::Null;
 +            }
 +        }
++        if call.method == "GET"
++            && let Some(id) = call
++                .target
++                .strip_prefix("/api/operator/v2/services/")
++                .and_then(|s| s.strip_suffix("/lifecycle-availability"))
++        {
++            let id = id.replace("%40", "@");
++            if rt
++                .inventory
++                .services
++                .get(&id)
++                .is_some_and(|m| m["doctor"]["enabled"] == true)
++            {
++                let available =
++                    !operations.effects_pending() && rt.restart_doctor_binding(&id).is_ok();
++                q.body["restartDoctorAvailability"] = json!({"id":id,"available":available});
++            }
++        }
          let command_route = command_owner::handles(&rt, &q);
          let coop = q.target.starts_with("/api/native/v3/workflows/");
          if !lasso_api::doctor::claimed(&call.target, &call.body)
-+            && !lasso_api::restart_doctor::claimed(&call.target, &call.body)
++            && !lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body)
              && (command_route
                  || coop
                  || (call.target.starts_with("/api/operator/v2/services/")
-@@ -1466,6 +1505,7 @@
+@@ -1466,6 +1523,7 @@
              q.body = V::Null;
          }
          if lasso_api::doctor::claimed(&call.target, &call.body)
-+            || lasso_api::restart_doctor::claimed(&call.target, &call.body)
++            || lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body)
              || lasso_api::operator::route(&q).is_some()
              || coop
              || (!command_route && lasso_api::scheduled::route(&q))
-@@ -1731,6 +1771,41 @@
+@@ -1731,6 +1789,41 @@
                          } else {
                              (200, d.result)
                          }
-+                    } else if lasso_api::restart_doctor::claimed(&call.target, &call.body) {
++                    } else if lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body) {
 +                        let expected = lasso_api::restart_doctor::decide(&q)
 +                            .context("restart policy source missing")?;
 +                        if d.status != expected.status
@@ -191,3 +209,19 @@
                      } else if lasso_api::doctor::claimed(&call.target, &call.body) {
                          let expected = lasso_api::doctor::decide(&q)
                              .context("doctor policy source missing")?;
+--- a/rust/api/src/operator.rs
++++ b/rust/api/src/operator.rs
+@@ -185,7 +185,12 @@
+     let mut bindings = vec![];
+     for action in ACTIONS {
+         let configuring = action == "service_configure";
+-        let enabled = verb(action).is_some() && (!configuring || can_configure(q, id));
++        let enabled = verb(action).is_some()
++            && (!configuring || can_configure(q, id))
++            && (action != "service_restart"
++                || q.body.get("restartDoctorAvailability").is_none()
++                || (q.body["restartDoctorAvailability"]["id"] == id
++                    && q.body["restartDoctorAvailability"]["available"] == true));
+         let state = if enabled {
+             available()
+         } else if configuring {

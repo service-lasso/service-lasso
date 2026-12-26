@@ -361,7 +361,12 @@ fn invalid_configuration_and_revoked_original_authority_execute_nothing() {
 }
 
 fn pause_at_restart_boundary(phase: &str) {
-    if phase == std::env::var("RESTART_KILL_PHASE").unwrap() {
+    let expected = std::env::var("RESTART_KILL_PHASE").unwrap();
+    if expected == "doctor_live_child" && phase == "doctor_launch_intent" {
+        fs::write(std::env::var_os("RESTART_KILL_REACHED").unwrap(), b"intent").unwrap();
+        return;
+    }
+    if phase == expected {
         fs::write(
             std::env::var_os("RESTART_KILL_REACHED").unwrap(),
             b"committed",
@@ -384,8 +389,14 @@ fn restart_doctor_physical_kill_child() {
         custodian: PathBuf::from(std::env::var_os("RESTART_KILL_CUSTODIAN").unwrap()),
     };
     let mut rt = f.open();
+    let live = std::env::var("RESTART_KILL_LIVE").is_ok_and(|s| s == "1");
+    if live {
+        let mut first = begin(&mut rt, 1);
+        assert_eq!(finish(&mut rt, &mut first).status, "succeeded");
+        assert!(rt.running("demo"));
+    }
     rt.observe(pause_at_restart_boundary);
-    let mut run = begin(&mut rt, 1);
+    let mut run = begin(&mut rt, if live { 2 } else { 1 });
     finish(&mut rt, &mut run);
     panic!("requested kill boundary was not reached");
 }
@@ -404,75 +415,141 @@ fn physical_kill_boundaries_fail_closed_without_replay() {
         format!("{:x}", Sha256::digest(fs::read(&old).unwrap())),
         std::env::var("RESTART_PREVIOUS_READER_SHA256").unwrap()
     );
-    for (phase, expected_doctors) in [
-        ("restart_doctor_prepared", 0),
-        ("restart_doctor_child_admitted", 0),
-        ("restart_doctor_stopped", 1),
-        ("restart_doctor_launch_intent", 1),
-    ] {
-        let f = Fixture::new("success", "block");
-        let mut rt = f.configured();
-        rt.shutdown().unwrap();
-        drop(rt);
-        let marker = f.root.parent().unwrap().join("kill-reached");
-        let mut child = OwnedChild(
-            Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "restart_doctor_physical_kill_child",
-                    "--ignored",
-                    "--nocapture",
-                ])
-                .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
-                .env("RESTART_KILL_CUSTODIAN", &f.custodian)
-                .env("RESTART_KILL_PHASE", phase)
-                .env("RESTART_KILL_REACHED", &marker)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .spawn()
-                .unwrap(),
-        );
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !marker.exists() {
-            assert!(
-                child.0.try_wait().unwrap().is_none(),
-                "boundary child exited before {phase}"
+    for live in [false, true] {
+        for (phase, initial_doctors) in [
+            ("restart_doctor_prepared", 0),
+            ("doctor_prepared", 0),
+            ("doctor_live_child", 1),
+            ("restart_doctor_child_admitted", 0),
+            ("restart_doctor_stopped", 1),
+            ("restart_doctor_launch_intent", 1),
+        ] {
+            let expected_doctors = initial_doctors + usize::from(live);
+            let f = Fixture::new(
+                if phase == "doctor_live_child" {
+                    "sleep"
+                } else {
+                    "success"
+                },
+                if phase == "doctor_live_child" {
+                    "continue"
+                } else {
+                    "block"
+                },
             );
-            assert!(Instant::now() < deadline, "boundary not reached: {phase}");
-            thread::sleep(Duration::from_millis(10));
+            let mut rt = f.configured();
+            rt.shutdown().unwrap();
+            drop(rt);
+            let marker = f.root.parent().unwrap().join("kill-reached");
+            let mut child = OwnedChild(
+                Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "restart_doctor_physical_kill_child",
+                        "--ignored",
+                        "--nocapture",
+                    ])
+                    .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
+                    .env("RESTART_KILL_CUSTODIAN", &f.custodian)
+                    .env("RESTART_KILL_PHASE", phase)
+                    .env("RESTART_KILL_REACHED", &marker)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null())
+                    .env("RESTART_KILL_LIVE", if live { "1" } else { "" })
+                    .spawn()
+                    .unwrap(),
+            );
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while !marker.exists() {
+                assert!(
+                    child.0.try_wait().unwrap().is_none(),
+                    "boundary child exited before {phase}"
+                );
+                assert!(Instant::now() < deadline, "boundary not reached: {phase}");
+                thread::sleep(Duration::from_millis(10));
+            }
+            if phase == "doctor_live_child" {
+                while f.count() != expected_doctors {
+                    assert!(Instant::now() < deadline);
+                    thread::sleep(Duration::from_millis(5));
+                }
+                let observed: Value = serde_json::from_slice(
+                    &fs::read(f.root.join(".service-lasso/native-state/state.json")).unwrap(),
+                )
+                .unwrap();
+                assert!(
+                    observed["documents"]["doctor-runs-v1"]
+                        .as_object()
+                        .unwrap()
+                        .values()
+                        .any(|r| r["status"] == "running")
+                );
+                assert!(child.0.try_wait().unwrap().is_none());
+            }
+            child.0.kill().unwrap();
+            assert!(!child.0.wait().unwrap().success());
+            let teardown = Instant::now() + Duration::from_secs(3);
+            for name in ["custody.lock", "doctor-custody.lock"] {
+                let path = f
+                    .root
+                    .join(".service-lasso/native-state/services/run/demo")
+                    .join(name);
+                while path.exists() {
+                    let file = fs::OpenOptions::new()
+                        .read(true)
+                        .write(true)
+                        .open(&path)
+                        .unwrap();
+                    if file.try_lock().is_ok() && file.metadata().unwrap().len() == 0 {
+                        break;
+                    }
+                    assert!(
+                        Instant::now() < teardown,
+                        "owned custody did not settle at {phase}"
+                    );
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            assert_eq!(f.count(), expected_doctors, "wrong Doctor count at {phase}");
+            let path = f.root.join(".service-lasso/native-state/state.json");
+            let before = fs::read(&path).unwrap();
+            let output = Command::new(&old)
+                .args([&f.root, &f.catalog, &f.custodian])
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
+            assert_eq!(fs::read(&path).unwrap(), before);
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            assert_eq!(f.count(), expected_doctors);
+            let recovered = fs::read(&path).unwrap();
+            let value: Value = serde_json::from_slice(&recovered).unwrap();
+            let rows = value["documents"]["restart-doctor-v1"].as_object().unwrap();
+            assert_eq!(rows.len(), 1 + usize::from(live));
+            let interrupted = format!("restart-doctor-operation-{:032x}", if live { 2 } else { 1 });
+            assert_eq!(
+                rows.values()
+                    .filter(|r| r["claim"]["operationId"] == interrupted
+                        && r["phase"] == "unknown_after_crash")
+                    .count(),
+                1
+            );
+            if live {
+                assert_eq!(
+                    rows.values().filter(|r| r["phase"] == "succeeded").count(),
+                    1
+                );
+            }
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            assert_eq!(fs::read(&path).unwrap(), recovered);
+            assert_eq!(f.count(), expected_doctors);
+            assert_eq!(
+                f.main_count(),
+                usize::from(live),
+                "new main process was launched at {phase}"
+            );
         }
-        child.0.kill().unwrap();
-        assert!(!child.0.wait().unwrap().success());
-        assert_eq!(f.count(), expected_doctors, "wrong Doctor count at {phase}");
-        let path = f.root.join(".service-lasso/native-state/state.json");
-        let before = fs::read(&path).unwrap();
-        let output = Command::new(&old)
-            .args([&f.root, &f.catalog, &f.custodian])
-            .output()
-            .unwrap();
-        assert!(!output.status.success());
-        assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
-        assert_eq!(fs::read(&path).unwrap(), before);
-        assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
-        assert_eq!(f.count(), expected_doctors);
-        let recovered = fs::read(&path).unwrap();
-        let value: Value = serde_json::from_slice(&recovered).unwrap();
-        assert!(
-            value["documents"]["restart-doctor-v1"]
-                .as_object()
-                .unwrap()
-                .values()
-                .all(|r| r["phase"] == "unknown_after_crash")
-        );
-        assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
-        assert_eq!(fs::read(&path).unwrap(), recovered);
-        assert_eq!(f.count(), expected_doctors);
-        assert_eq!(
-            f.main_count(),
-            0,
-            "new main process was launched at {phase}"
-        );
     }
 }
 

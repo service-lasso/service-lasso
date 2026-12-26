@@ -11,7 +11,7 @@ const root=await mkdtemp(join(tmpdir(),'sl2440-http-')),workspace=join(root,'wor
 const token=()=>randomBytes(32).toString('hex'),admin=token(),observer=token();
 const program=join(root,'generated-program');
 const generated=join(root,'generated.rs');
-const source=await readFile(new URL('../core/tests/fixtures/doctor_program.rs',import.meta.url),'utf8');
+const source=(await readFile(new URL('../core/tests/fixtures/doctor_program.rs',import.meta.url),'utf8')).replace('.open("invocations")','.open(if mode == "gate" { "doctor-invocations" } else { "main-invocations" })');
 assert.ok(source.includes('"success" => (),'));
 await writeFile(generated,source.replace('"success" => (),','"gate" => { while !std::path::Path::new("continue").exists() { thread::sleep(Duration::from_millis(10)); } },\n        "success" => (),'));
 execFileSync(process.env.RUSTC??'rustc',['--edition=2024',generated,'-o',program]);
@@ -22,10 +22,11 @@ await writeFile(join(catalog,'api/service.json'),JSON.stringify({id:'api',name:'
 const args=[workspace,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
 const env={PATH:'',TMPDIR:tmpdir(),HOME:root,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer};
 await writeFile(join(catalog,'api/continue'),'owned fixture gate');
+await mkdir(join(catalog,'plain'));await writeFile(join(catalog,'plain/service.json'),JSON.stringify({id:'plain',name:'Plain native regression',executable:program,args:['sleep']}));
 let owner,origin,passed=false;
 const secrets=[admin,observer];
 const base='/api/operator/v2/services/api/';
-const count=async()=>((await readFile(join(catalog,'api/invocations'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e;})).match(/effect\n/g)??[]).length;
+const count=async()=>((await readFile(join(catalog,'api/doctor-invocations'),'utf8').catch(e=>{if(e.code==='ENOENT')return '';throw e;})).match(/effect\n/g)??[]).length;
 async function open(){owner=fixture(join(bin,'lasso-gateway'),args,env);origin=await owner.ready;}
 async function close(){const current=owner;owner=null;assert.equal(await current.close(),true);}
 async function call(path,body,status=200,credential=admin){
@@ -38,7 +39,17 @@ async function call(path,body,status=200,credential=admin){
 const execution=(p,key)=>({planId:p.planId,expectedRevision:p.expectedRevision,idempotencyKey:key,confirmationId:p.confirmation.id,confirmationResponse:p.confirmation.phraseKey});
 async function settle(operation){let current=operation;const deadline=Date.now()+10000;while(current.status==='running'||current.status==='queued'){assert.ok(Date.now()<deadline);await new Promise(r=>setTimeout(r,15));current=(await call('/api/operator/v2/operations/'+current.operationId)).operation;}return current;}
 try{
- await open();await call('/api/services/api/config',{confirm:true});assert.equal(await count(),0);
+ await open();
+ const unconfigured=await call(base+'lifecycle-availability');assert.equal(unconfigured.capabilities.find(c=>c.id==='service_restart').availability.available,false);assert.equal(unconfigured.mutationBindings.find(c=>c.actionId==='service_restart').expectedRevision,null);
+ await call('/api/services/plain/config',{confirm:true});await call('/api/services/plain/start',{confirm:true});
+ const originalPlain=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json'))).documents['lifecycle-v1'].owners.plain;
+ const plainBase='/api/operator/v2/services/plain/',plainSource=await call(plainBase+'lifecycle-availability');
+ const plainPlan=await call(plainBase+'preview',{actionId:'service_restart',definitionRevision:plainSource.definitionRevision,expectedRevision:plainSource.definitionRevision});
+ assert.ok(!plainPlan.planId.startsWith('restart-doctor-plan-'));
+ const plainOperation=await settle((await call(plainBase+'execute',execution(plainPlan,'plain-restart-regression'))).operation);assert.equal(plainOperation.status,'succeeded');
+ const plainSaved=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json'))).documents['lifecycle-v1'];assert.equal(plainSaved.launches.plain,2);assert.notEqual(plainSaved.owners.plain,originalPlain);
+ await call('/api/services/plain/stop',{confirm:true});
+ await call('/api/services/api/config',{confirm:true});assert.equal(await count(),0);
  await call('/api/services/api/start',{confirm:true},409);assert.equal(await count(),0);
  let actualClients=false;
  const rust=process.env.RESTART_RUST_PREVIEW_PROBE,cli=process.env.RESTART_CLI_PREVIEW_PROBE;
@@ -60,17 +71,18 @@ try{
  const body={actionId:'service_restart',definitionRevision:source.definitionRevision,expectedRevision:source.definitionRevision};
  await call(base+'preview',body,403,observer);
  await call(base+'preview',{...body,input:{command:'PRIVATE'}},400);
- let firstBody,first;
+ let firstBody,first,firstPlan,priorPid;
  for(let n=0;n<2;n++){
   const plan=await call(base+'preview',{...body,input:{}});assert.deepEqual(plan.effects,['restart_runtime']);assert.match(plan.confirmation.phraseKey,/^confirm service-restart [a-f0-9]{32}$/);
   const execute=execution(plan,'restart-'+n);
   await call(base+'execute',{...execute,confirmationResponse:'wrong'},409);
   const operation=(await call(base+'execute',execute)).operation;assert.equal(operation.cancellationSupported,false);
   const result=await settle(operation);assert.equal(result.status,'succeeded');assert.equal(await count(),n+1);
+  const saved=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json'))).documents['lifecycle-v1'];assert.equal(saved.launches.api,n+1);assert.ok(Number.isSafeInteger(saved.owners.api)&&saved.owners.api>0);if(priorPid)assert.notEqual(saved.owners.api,priorPid);priorPid=saved.owners.api;
   await call('/api/operator/v2/operations/'+operation.operationId,undefined,403,observer);
   await call('/api/operator/v2/operations/'+operation.operationId+'/cancel',{},409);
   const replay=(await call(base+'execute',execute)).operation;assert.equal(replay.operationId,result.operationId);assert.equal(replay.status,'succeeded');assert.equal(await count(),n+1);
-  if(n===0){firstBody=execute;first=result;}
+  if(n===0){firstBody=execute;first=result;firstPlan=plan;}
  }
  const login=async()=>{const value=await call('/api/runtime/auth/local',{method:'token',token:admin},200,null);secrets.push(value.session.token);return value.session.token;};
  const actor=await login(),peer=await login();
@@ -86,9 +98,31 @@ try{
  await call('/api/operator/v2/operations/'+browserOperation.operationId,undefined,401,actor);
  let row;do{assert.ok(Date.now()<wait,'revoked restart did not settle');await new Promise(r=>setTimeout(r,15));const state=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json')));row=Object.values(state.documents['restart-doctor-v1']).find(r=>r.claim.operationId===browserOperation.operationId);}while(row.phase!=='cancelled');
  const status=await call('/api/services');assert.equal(status.services.find(s=>s.id==='api').lifecycle.running,true);
+ const retained=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json'))).documents['lifecycle-v1'];assert.equal(retained.owners.api,priorPid);assert.equal(retained.launches.api,2);
  await close();await open();
  const read=(await call('/api/operator/v2/operations/'+first.operationId)).operation;assert.equal(read.status,'succeeded');
  const replay=(await call(base+'execute',firstBody)).operation;assert.equal(replay.operationId,first.operationId);assert.equal(await count(),3);
- await close();passed=true;
- console.log(JSON.stringify({nativeRestart:true,initialStopped:true,liveReplacement:true,readReplayReopen:true,doctorInvocations:3,sessionRevocation:true,ordinaryStartRefused:true,publicCancellationAvailable:false,referenceCompared:false,actualClients,brokerLossVerified:false}));
+ await close();
+ const refWorkspace=join(root,'reference-workspace'),refCatalog=join(root,'reference-catalog');
+ await mkdir(refWorkspace,{mode:0o700});await mkdir(join(refCatalog,'api'),{recursive:true});
+ await writeFile(join(refCatalog,'api/service.json'),await readFile(join(catalog,'api/service.json')));await writeFile(join(refCatalog,'api/continue'),'owned reference gate');
+ owner=fixture(process.execPath,[new URL('./http-reference.mjs',import.meta.url).pathname,refWorkspace,refCatalog],{...process.env,HOME:root,USERPROFILE:root,SERVICE_LASSO_WORKSPACE_ROOT:refWorkspace,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:join(root,'reference-instances.json'),SERVICE_LASSO_HOST_PORT_REGISTRY_PATH:join(root,'reference-ports.json')});origin=await owner.ready;
+ const refCall=async(path,body)=>{const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{'x-service-lasso-admin-token':admin,'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(15000)});assert.equal(response.status,200,'reference '+path);const text=await response.text();for(const value of secrets)assert.ok(!text.includes(value));const parsed=JSON.parse(text);return parsed.data??parsed;};
+ const normalizedPlan=plan=>{const copy=structuredClone(plan);for(const key of ['planId','definitionRevision','expectedRevision','generation','modelEpoch','expiresAt'])delete copy[key];copy.confirmation={required:copy.confirmation.required};return copy;};
+ const normalizedOperation=op=>{const copy=structuredClone(op);for(const key of ['operationId','correlationId','createdAt','updatedAt','expiresAt'])delete copy[key];return copy;};
+ try{
+   await refCall('/api/services/api/install',{confirm:true});await refCall('/api/services/api/config',{confirm:true});
+   const referenceSource=await refCall(base+'lifecycle-availability');
+   for(let n=0;n<2;n++){
+      const p=await refCall(base+'preview',{actionId:'service_restart',definitionRevision:referenceSource.definitionRevision,expectedRevision:referenceSource.definitionRevision});
+      assert.deepEqual(normalizedPlan(p),normalizedPlan(firstPlan));
+      const body=execution(p,'reference-restart-'+n);let op=(await refCall(base+'execute',body)).operation;
+      const end=Date.now()+10000;while(!op.outcome){assert.ok(Date.now()<end);await new Promise(r=>setTimeout(r,15));op=(await refCall('/api/operator/v2/operations/'+op.operationId)).operation;}
+      assert.deepEqual(normalizedOperation(op),normalizedOperation(first));
+      assert.equal((await refCall(base+'execute',body)).operation.operationId,op.operationId);
+      assert.equal((await readFile(join(refCatalog,'api/doctor-invocations'),'utf8')).trim().split('\n').length,n+1);assert.equal((await readFile(join(refCatalog,'api/main-invocations'),'utf8')).trim().split('\n').length,n+1);
+   }
+ }finally{try{await refCall('/api/services/api/stop',{confirm:true});}finally{await close();}}
+ passed=true;
+ console.log(JSON.stringify({nativeRestart:true,plainRestartPreserved:true,initialStopped:true,liveReplacement:true,readReplayReopen:true,doctorInvocations:3,sessionRevocation:true,ordinaryStartRefused:true,publicCancellationAvailable:false,referenceCompared:true,actualClients,brokerLossVerified:false}));
 }finally{if(owner)await close();if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained private restart proof',root);}

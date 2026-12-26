@@ -71,30 +71,31 @@ pub fn select(method: &str, target: &str, body: &V) -> Option<(String, Kind)> {
                 || body["confirmationId"]
                     .as_str()
                     .is_some_and(|s| s.starts_with("restart-doctor-confirm-"))
-                || body["confirmationResponse"]
-                    .as_str()
-                    .is_some_and(|s| s.starts_with("confirm service-restart "))
         }
         _ => true,
     };
     claimed.then_some((id, kind))
 }
-pub fn claimed(target: &str, body: &V) -> bool {
+pub fn claimed(runtime: &Runtime, target: &str, body: &V) -> bool {
     target
         .split('?')
         .next()
         .unwrap_or_default()
         .starts_with("/api/operator/v2/operations/restart-doctor-operation-")
-        || body["actionId"] == ACTION
+        || (body["actionId"] == ACTION
+            && endpoint("POST", target).is_some_and(|(id, _)| {
+                runtime
+                    .inventory
+                    .services
+                    .get(&id)
+                    .is_some_and(|m| m["doctor"]["enabled"] == true)
+            }))
         || body["planId"]
             .as_str()
             .is_some_and(|s| s.starts_with("restart-doctor-plan-"))
         || body["confirmationId"]
             .as_str()
             .is_some_and(|s| s.starts_with("restart-doctor-confirm-"))
-        || body["confirmationResponse"]
-            .as_str()
-            .is_some_and(|s| s.starts_with("confirm service-restart "))
 }
 pub fn request_shape(method: &str, target: &str, body: &V) -> V {
     select(method, target, body).map_or_else(

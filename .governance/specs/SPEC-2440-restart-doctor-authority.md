@@ -233,3 +233,56 @@ operator routes and correctly received401. Initial fixture invocations also
 omitted HOME and read the wrong service DTO field; those red logs remain.
 The current controller does not claim in-run reference comparison or real
 Broker-loss proof. Both remain required before final scope qualification.
+
+
+## Reference, real Broker and scope-regression checkpoint
+
+Native dispatch claims only enabled-Doctor service_restart previews, plus its
+own explicit restart-doctor plan/confirmation/operation namespaces. The canonical
+service-restart phrase is shared with ordinary restart and cannot select this
+adapter by itself. A self-review found the earlier broad claim captured a plain
+service; a first correction still captured its generic confirmation phrase.
+Those red outcomes remain retained. Actual plain configure/start/public restart
+now succeeds through the original generic owner, with a distinct process and
+launch count2. Enabled-Doctor availability is separately captured from the actual
+native restart getter; before configuration it is unavailable with no expected
+revision. Namespaced service IDs are decoded consistently. These are scoped
+changes; ordinary Doctor launch authority remains refused.
+
+The updated HTTP proof also runs an independently rooted unchanged TypeScript
+reference. Both stopped and live restart plans and completed operations match
+after removing opaque identities, source revisions and timestamps. The reference
+runs its actual Doctor and main programs, each counted independently. Its copied
+existing compiled build is frozen in the owned composition; this does not claim
+a fresh source rebuild. Build witness is recorded at
+_verification/rust-ga-2379/2440/reference-build-snapshot.json. Native and
+reference leaf/Doctor counters were initially shared in one reference filename;
+that assertion failure is retained, and the generated program now writes
+separate explicit Doctor and main counters. Evidence:
+/tmp/sl-2440-plain-reference2.log (also actual pinned CLI/TUI preview).
+
+Actual pinned Broker HTTP proof passes offline admission with no effect or
+write, loss during a real first Doctor step, refusal of its second step, failed
+parent/child receipts and preservation of the original live owner. Replay is
+unchanged after peer restart. The initial assertion expected private failed
+instead of the correct blocked-preflight phase; that red log remains retained.
+Evidence: /tmp/sl-2440-broker-third.log.
+
+A separate native driver pauses only after actual durable stop intent or launch
+intent. Real peer termination then refuses the next effect: the former preserves
+the prior process, the latter stays stopped, both commit failed receipts and
+never launch a replacement. Restored-peer reopen preserves terminal bytes and
+launch counts. It retains the production Operations/Scheduled readers and their
+coverage during open. Evidence: /tmp/sl-2440-broker-boundaries1.log. To build the
+staged driver after applying native/API wiring, copy tests/fixtures/restart_broker.rs
+to examples/restart-broker.rs before cargo build --example restart-broker.
+
+The physical kill proof now covers six seams for both initially stopped and
+previously live targets: parent prepared, child prepared before parent
+acknowledgement, child admission, actual running Doctor child, stopped and launch
+intent. Custody locks must settle before cleanup; current recovery quarantines
+only the interrupted claim and preserves the prior terminal receipt. An early
+live-case assertion incorrectly required the already completed original receipt
+to become unknown; that failure remains retained. Final12-scenario proof:
+/tmp/sl-2440-physical-live4.log. Core22 library and API11 library tests pass.
+Final integrated CI/receipt registration and protected delivery remain pending.
