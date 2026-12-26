@@ -40,7 +40,8 @@ def cmd(*args):
                 timeoutSeconds=20, args=list(args))
 
 fast=dict(cron="*/2 * * * * *",enabled=True,parameters={"slot":7})
-base=dict(cmd("recurring-receipt"),schedules=dict(fast=fast,off=dict(fast,enabled=False)))
+optional=dict(required=False,schema=dict(type="object",properties=dict(input=dict(type="string")),additionalProperties=False))
+base=dict(cmd("recurring-receipt"),payload=optional,schedules=dict(fast=fast,off=dict(fast,enabled=False)))
 actions=dict(plain=base,handler=dict(base,mode="handler",args=["exit"],
              commandline={"default":json.dumps(program,ensure_ascii=False)+" recurring-receipt"}),
              blocked=dict(base,permissions=["unbound"]),manual=dict(base,manualOnly=True),
