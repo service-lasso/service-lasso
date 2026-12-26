@@ -428,13 +428,21 @@ async fn handler(
                 && lasso_api::event_page::route(&uri.to_string())
                 && value == json!({"managementRead":"events"}) =>
         {
+            let revoked = || session_role.is_some() && app.sessions.role(&token) != session_role;
+            if revoked() {
+                return error(401, "authentication_required");
+            }
             let Some(page) = lasso_api::event_page::parse(&uri.to_string()) else {
                 return error(400, "invalid_request");
             };
-            match &app.broker {
+            let response = match &app.broker {
                 Some(b) => b.events(&page).await,
                 None => error(503, "broker_unavailable"),
+            };
+            if revoked() {
+                return error(401, "authentication_required");
             }
+            response
         }
         Ok((200, value))
             if role == Role::Admin

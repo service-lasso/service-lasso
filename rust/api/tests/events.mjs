@@ -92,6 +92,7 @@ try {
       PATH: "",
       SERVICE_LASSO_API_TOKEN: admin,
       LASSO_OBSERVER_TOKEN: observer,
+      LASSO_BROWSER_SESSION_TTL_SECONDS: "2",
       LASSO_MCP_READ_TOKEN: mcp,
       LASSO_BROKER_STATUS_TOKEN: token,
       LASSO_BROKER_STATUS_TARGET: "unix:" + socket,
@@ -203,7 +204,7 @@ try {
     return response.json();
   }
   assert.equal((await read(observer)).status, 503);
-  let cursor;
+  let cursor, sample;
 
   for (let attempt = 0; attempt < 2; attempt++) {
     peer = spawn(
@@ -220,6 +221,7 @@ try {
       await delay(100);
     }
     assert.equal(page.status, 200);
+    sample = page.body;
     assert.equal(page.body.events[0].id, "event-0");
     assert.equal(page.body.nextCursor, "1");
     if (!attempt) cursor = page.body.nextCursor;
@@ -258,6 +260,51 @@ try {
     );
     assert.ok(await stop());
     assert.equal((await read(observer)).status, 503);
+  }
+  // Simulate a slow enrolled peer with the exact previously accepted page.
+  // Denial must win even when a valid response is already in flight.
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const held = createServer();
+  const listening = once(held, "listening", {
+    signal: AbortSignal.timeout(3000),
+  });
+  held.listen(socket);
+  try {
+    await listening;
+    for (const mode of ["logout", "expiry", "valid", "malformed"]) {
+      const current = (await post("local", { method: "token", token: admin }))
+        .session.token;
+      const seen = once(held, "request", { signal: AbortSignal.timeout(3000) });
+      const pending = fetch(api + suffix + query, {
+        headers: { "x-service-lasso-admin-token": current },
+        signal: AbortSignal.timeout(7000),
+      });
+      pending.catch(() => {});
+      const [incoming, reply] = await seen;
+      assert.equal(incoming.method, "GET");
+      if (mode === "logout") await post("logout", {}, current);
+      if (mode === "expiry") await delay(2200);
+      reply.setHeader("content-type", "application/json");
+      reply.end(
+        JSON.stringify(
+          mode === "malformed"
+            ? { ...sample, secretValue: "hidden-private-2497" }
+            : sample,
+        ),
+      );
+      const response = await pending;
+      const text = await response.text();
+      assert.equal(
+        response.status,
+        mode === "valid" ? 200 : mode === "malformed" ? 503 : 401,
+      );
+      assert.equal(text.includes("event-0"), mode === "valid");
+      assert.ok(!text.includes("hidden-private-2497"));
+    }
+  } finally {
+    held.closeAllConnections();
+    await new Promise((resolve) => held.close(resolve));
   }
   passed = true;
 } finally {
