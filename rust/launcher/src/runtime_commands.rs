@@ -30,6 +30,25 @@ impl std::error::Error for LaunchFailure {
 pub(super) fn launch_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
     result.map_err(|source| Box::new(LaunchFailure { phase, source }) as _)
 }
+fn command_custody_contention(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut next = Some(error);
+    let (mut acquisition, mut contended) = (false, false);
+    while let Some(error) = next {
+        acquisition |= error
+            .downcast_ref::<LaunchFailure>()
+            .is_some_and(|e| e.phase == "command-custody");
+        contended |= error.downcast_ref::<lasso_state::Error>().is_some_and(|e| {
+            matches!(e,
+            lasso_state::Error::Busy | lasso_state::Error::Io(_) if match e {
+                lasso_state::Error::Busy => true,
+                lasso_state::Error::Io(io) => io.kind() == std::io::ErrorKind::AlreadyExists,
+                _ => false,
+            })
+        });
+        next = error.source();
+    }
+    acquisition && contended
+}
 fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
     let mut next = Some(error);
     let mut phase = "other";
@@ -462,13 +481,14 @@ fn start(
             stop_mode,
         ) {
             Ok(status) => return Ok(status),
-            Err(_)
+            Err(error)
                 if !emitted
                     && Instant::now() < deadline
-                    && options
+                    && (options
                         .workspace
                         .join(".service-lasso/workspace-command.lock")
-                        .exists() =>
+                        .exists()
+                        || command_custody_contention(error.as_ref())) =>
             {
                 std::thread::sleep(Duration::from_millis(50))
             }
@@ -619,6 +639,40 @@ mod tests {
         assert!(!format!("{error} {error:?}").contains("PRIVATE"));
         let error = launch_at::<()>("owner-launch", Err(error)).unwrap_err();
         assert_eq!(launch_phase(error.as_ref()), "owner-selection");
+    }
+    #[test]
+    fn only_typed_pre_spawn_custody_contention_is_newly_retryable() {
+        for phase in [
+            "command-custody",
+            "owner-selection",
+            "gateway-spawn",
+            "prior-retirement",
+        ] {
+            for contended in [true, false] {
+                let source: Box<dyn std::error::Error + Send + Sync> = if contended {
+                    lasso_state::Error::Busy.into()
+                } else {
+                    lasso_state::Error::UnsafePath.into()
+                };
+                let error = launch_at::<()>(phase, Err(source)).unwrap_err();
+                assert_eq!(
+                    command_custody_contention(error.as_ref()),
+                    phase == "command-custody" && contended
+                );
+            }
+        }
+        let error = launch_at::<()>(
+            "command-custody",
+            Err(
+                lasso_state::Error::Io(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
+                    .into(),
+            ),
+        )
+        .unwrap_err();
+        assert!(command_custody_contention(error.as_ref()));
+        let error = launch_at::<()>("command-custody", Err("Busy AlreadyExists PRIVATE".into()))
+            .unwrap_err();
+        assert!(!command_custody_contention(error.as_ref()));
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {

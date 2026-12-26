@@ -143,6 +143,10 @@ impl CommandCustody {
 }
 impl Drop for CommandCustody {
     fn drop(&mut self) {
+        // A handed-off or replaced claim must not touch even the recovery name.
+        if self.verify().is_err() {
+            return;
+        }
         // Once handed to a child, the wrapper's old record no longer matches.
         let raw = match serde_json::to_vec(&self.record) {
             Ok(raw) => raw,
@@ -219,6 +223,26 @@ mod tests {
             before,
             "previous wrapper must not create a recovery sentinel after handoff"
         );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn late_previous_wrapper_leaves_successor_namespace_untouched() {
+        let (_root, path) = fixture();
+        let nonce = "a".repeat(32);
+        let previous = CommandCustody::create(&path, &nonce).unwrap();
+        let owner = CommandCustody::receive(&path, &nonce, std::process::id()).unwrap();
+        drop(owner);
+        let successor = CommandCustody::create(&path, &"b".repeat(32)).unwrap();
+        let directory = path.join(".service-lasso");
+        let before = std::fs::metadata(&directory).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        drop(previous);
+        successor.verify().unwrap();
+        assert_eq!(
+            std::fs::metadata(&directory).unwrap().modified().unwrap(),
+            before
+        );
+        assert!(!directory.join(RECOVERY).exists());
     }
     #[test]
     fn foreign_and_recovering_locks_are_preserved() {
