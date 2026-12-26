@@ -1234,7 +1234,13 @@ async fn main() -> Result<()> {
                 &args[0],
                 &args[1],
                 &args[2],
-                target.as_deref().zip(token.as_deref()),
+                target
+                    .zip(token)
+                    .map(|(target, token)| lasso_native::runtime::BrokerProbe {
+                        target,
+                        token,
+                        status: setup_http::probe,
+                    }),
             )?
         } else if writable {
             Runtime::open_writable(&args[0], &args[1], &args[2])?

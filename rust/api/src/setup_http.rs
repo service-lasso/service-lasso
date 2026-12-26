@@ -38,6 +38,17 @@ pub async fn command(args: &[PathBuf]) -> Result<bool> {
     let token = std::env::var("LASSO_BROKER_STATUS_TOKEN")
         .map_err(|_| anyhow::anyhow!("private Broker enrollment unavailable"))?;
     let candidate = workspace.broker_enrollment_candidate(&target, &token)?;
+    check_peer(&target, &token).await?;
+    candidate.confirm(&mut workspace)?;
+    println!("{}", json!({"enrolled":true}));
+    Ok(true)
+}
+
+pub(super) fn probe(target: &str, token: &str) -> Result<()> {
+    // Runtime executes on the supervisor's dedicated blocking worker.
+    tokio::runtime::Handle::current().block_on(check_peer(target, token))
+}
+async fn check_peer(target: &str, token: &str) -> Result<()> {
     let mut options = Options::default();
     match target.split_once(':') {
         Some(("unix", path)) => options.socket = Some(path),
@@ -47,7 +58,7 @@ pub async fn command(args: &[PathBuf]) -> Result<bool> {
     let client = Client::new(
         resolve(options).map_err(|_| anyhow::anyhow!("private Broker enrollment unavailable"))?,
         Auth::TokenHeader,
-        &token,
+        token,
         Duration::from_secs(5),
     )
     .map_err(|_| anyhow::anyhow!("private Broker enrollment unavailable"))?;
@@ -59,9 +70,7 @@ pub async fn command(args: &[PathBuf]) -> Result<bool> {
         status.ready && status.key_available,
         "private Broker enrollment unavailable"
     );
-    candidate.confirm(&mut workspace)?;
-    println!("{}", json!({"enrolled":true}));
-    Ok(true)
+    Ok(())
 }
 
 pub fn public_route(method: &str, path: &str) -> bool {

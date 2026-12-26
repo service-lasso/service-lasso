@@ -1,4 +1,6 @@
 // Focused protected enrollment/readiness proof; full first-run migration stays unqualified.
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
@@ -40,7 +42,8 @@ export async function runSetupAcceptance(
     clean = true,
     success = false,
     brokerIdentity = {};
-  const admin = randomBytes(32).toString("hex"),
+  const config = randomBytes(32).toString("hex"),
+    admin = randomBytes(32).toString("hex"),
     observer = randomBytes(32).toString("hex");
   const launch = async () => {
     native = fixture(
@@ -54,6 +57,7 @@ export async function runSetupAcceptance(
       {
         PATH: "",
         SERVICE_LASSO_API_TOKEN: admin,
+        LASSO_MCP_CONFIG_TOKEN: config,
         LASSO_OBSERVER_TOKEN: observer,
         LASSO_BROKER_WORKSPACE: "1",
         ...brokerIdentity,
@@ -151,6 +155,7 @@ export async function runSetupAcceptance(
       JSON.stringify({
         id: "demo",
         name: "Demo",
+        autostart: true,
         executable: join(bin, "lasso-process-fixture"),
         args: ["sleep"],
       }),
@@ -354,6 +359,7 @@ export async function runSetupAcceptance(
       {
         PATH: "",
         SERVICE_LASSO_API_TOKEN: admin,
+        LASSO_MCP_CONFIG_TOKEN: config,
         LASSO_OBSERVER_TOKEN: observer,
         LASSO_BROKER_WORKSPACE: "1",
         ...brokerIdentity,
@@ -423,12 +429,78 @@ export async function runSetupAcceptance(
     if (onRestart) await onRestart({ api, observer, admin });
     assert.equal(await native.close(), true);
     native = null;
+    stage = "protected-autostart";
+    api = await launch();
+    const client = new Client({ name: "setup-proof", version: "1.0.0" });
+    try {
+      await client.connect(
+        new StreamableHTTPClientTransport(new URL("/api/mcp", api), {
+          requestInit: { headers: { authorization: "Bearer " + config } },
+        }),
+      );
+      const setAuto = async (args) =>
+        (
+          await client.callTool({
+            name: "service_lasso_set_autostart",
+            arguments: args,
+          })
+        ).structuredContent;
+      const preview = await setAuto({ autostart: true });
+      assert.equal(preview.status, "preflight");
+      const enabled = await setAuto({
+        autostart: true,
+        execute: true,
+        confirmationId: preview.confirmation.id,
+        confirmationPhrase: preview.confirmation.confirmationPhrase,
+        idempotencyKey: randomBytes(32).toString("hex"),
+      });
+      assert.equal(enabled.status, "succeeded");
+    } finally {
+      await client.close();
+    }
+    assert.equal(await native.close(), true);
+    native = null;
+    child.kill("SIGTERM");
+    await bounded(done, 3000);
+    child = null;
+    const stateFile = join(root, ".service-lasso/native-state/state.json");
+    const beforeOffline = await readFile(stateFile);
+    const offline = command(
+      [
+        root,
+        join(parent, "catalog"),
+        join(bin, "lasso-process-custodian"),
+        join(bin, "lasso-api"),
+      ],
+      {
+        PATH: "",
+        SERVICE_LASSO_API_TOKEN: admin,
+        LASSO_OBSERVER_TOKEN: observer,
+        LASSO_BROKER_WORKSPACE: "1",
+        ...brokerIdentity,
+      },
+    );
+    assert.equal(offline.status, 1);
+    assert.ok(!offline.stdout.includes('"ready"'));
+    assert.ok(beforeOffline.equals(await readFile(stateFile)));
+    await startBroker();
+    api = await launch();
+    assert.equal(
+      (await read(api, "/api/services", admin)).body.services.find(
+        (s) => s.id === "demo",
+      ).lifecycle.running,
+      true,
+    );
+    assert.equal(await native.close(), true);
+    native = null;
     success = true;
     result = {
       suite: "setup-readiness",
       ok: true,
       proof: "real private Broker enrollment",
       passed: [
+        "offline-broker-blocks-autostart-before-write",
+        "autostart-resumes-with-live-broker",
         "new-only-origin",
         "protected-reference-identity",
         "real-key-initialize",

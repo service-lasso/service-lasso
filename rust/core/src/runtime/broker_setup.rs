@@ -2,6 +2,21 @@
 use super::*;
 use lasso_state::BrokerSetupState;
 
+/// Supplied by the trusted host, never deserialized. The host owns the actual
+/// bounded transport. Validate custody on both sides of the private round trip.
+pub struct BrokerProbe {
+    pub target: String,
+    pub token: String,
+    pub status: fn(&str, &str) -> Result<()>,
+}
+impl BrokerProbe {
+    pub(super) fn verify(&self, ws: &Workspace) -> Result<()> {
+        ws.verify_broker_runtime_probe(&self.target, &self.token)?;
+        (self.status)(&self.target, &self.token)?;
+        ws.verify_broker_runtime_probe(&self.target, &self.token)?;
+        Ok(())
+    }
+}
 impl Runtime {
     pub fn broker_profile(&self) -> bool {
         self.broker_profile
@@ -21,10 +36,10 @@ impl Runtime {
     }
     pub(super) fn broker_effect_allowed(&self) -> Result<()> {
         if self.broker_profile {
-            ensure!(
-                self.broker_setup_state()? == BrokerSetupState::Initialized,
-                "protected Broker initialization required"
-            );
+            self.broker_probe
+                .as_ref()
+                .context("protected Broker initialization required")?
+                .verify(&self.workspace)?;
         }
         Ok(())
     }

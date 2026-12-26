@@ -75,3 +75,13 @@ support its complete setup/sign-in/inventory/revocation/restart journey. Retain
 failures and unconfirmed shutdown evidence. No host operator data or live
 credentials. #2300, #2269 and full qualification stay open/failing for unproven
 bootstrap, provider authentication and packaged-client journeys.
+
+## S2a · Live startup fence
+
+A protected consumer validates its exact probe inputs against the leased private
+identity before contacting the peer. Check ready/key-available on the genuine
+bounded client and recheck the binding before replaying desired state, starting
+an autostart target or admitting a new effect. A stopped peer cannot turn
+initialized state into fresh state. A failed startup probe preserves the saved
+selection and does not apply startup. Prove with a real guarded autostart
+selection, private peer interruption and subsequent recovery.

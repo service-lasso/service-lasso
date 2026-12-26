@@ -7,6 +7,7 @@ mod setup;
 mod releases;
 
 mod broker_setup;
+pub use broker_setup::BrokerProbe;
 
 use crate::{
     config::Config,
@@ -85,6 +86,7 @@ struct Running {
 }
 pub struct Runtime {
     broker_profile: bool,
+    broker_probe: Option<BrokerProbe>,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -143,7 +145,7 @@ impl Runtime {
         root: &Path,
         services: &Path,
         custodian: &Path,
-        probe: Option<(&str, &str)>,
+        probe: Option<BrokerProbe>,
     ) -> Result<Self> {
         Self::open_profile(root, services, custodian, false, Some(probe))
     }
@@ -152,7 +154,7 @@ impl Runtime {
         services: &Path,
         custodian: &Path,
         writable: bool,
-        profile: Option<Option<(&str, &str)>>,
+        profile: Option<Option<BrokerProbe>>,
     ) -> Result<Self> {
         let broker_profile = profile.is_some();
         ensure!(
@@ -192,15 +194,17 @@ impl Runtime {
                 )
             }
         }
-        let mut workspace = if let Some(probe) = profile {
+        let mut workspace = if let Some(probe) = &profile {
             let ws = lasso_state::open_generated_broker_workspace(root)?;
             match ws.broker_setup_state()? {
                 lasso_state::BrokerSetupState::Fresh => {
                     ensure!(probe.is_none(), "unexpected Broker probe")
                 }
                 lasso_state::BrokerSetupState::Initialized => {
-                    let (target, token) = probe.context("missing Broker probe")?;
-                    ws.verify_broker_runtime_probe(target, token)?;
+                    probe
+                        .as_ref()
+                        .context("missing Broker probe")?
+                        .verify(&ws)?;
                 }
             }
             ws
@@ -251,13 +255,14 @@ impl Runtime {
         }
         let mut runtime = Self {
             broker_profile,
+            broker_probe: profile.flatten(),
             editor,
             retention,
             releases: BTreeMap::new(),
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
-            fresh_startup: saved.phase == "stopped"
+            fresh_startup: (saved.phase == "stopped" || (broker_profile && !had_lifecycle))
                 && saved.desired.is_empty()
                 && saved.suspended.is_empty()
                 && saved.owners.is_empty(),
@@ -743,6 +748,7 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         let outcome = self.try_launch(id);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
