@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
