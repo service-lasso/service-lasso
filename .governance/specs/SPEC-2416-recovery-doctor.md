@@ -140,3 +140,19 @@ standalone execute/cancel remains native HTTP proof. Explicit null declaration
 options refuse before launch rather than silently choosing omitted defaults.
 Implicit restart doctor semantics remain open under #2440. No empty or invented
 restart doctor history rows are accepted as proof of that follow-up.
+
+
+## Pending dependency composition
+
+Disposable signed composition f9d5c45062d47123b0d20b09563d4784a7787bcf combines
+standalone doctor, #2415, #2300 and the agreed #2425 initializer. Its real pinned
+Broker proof refuses offline admission without effects/generation writes, then
+interrupts the real Broker after one observed process and before continuation.
+The terminal failed/blocked record reports one completed/timed-out step and
+replays unchanged after Broker restart without another process. Dedicated
+`doctor-broker.mjs` requires the dependency's trusted fixture hooks; this is
+composition evidence, not an integrated issue-branch claim. Both linked-journal
+refusal tests pass with admission before doctor recovery. The actual previous
+reader at develop 556058342d112866a3d0154f00b8bfd3f6a742e5 also preserves completed
+and unresolved doctor custody across real stop/write/reopen operations. Final
+branch integration, hosted gates and postmerge qualification remain pending.
