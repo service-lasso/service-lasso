@@ -46,6 +46,12 @@ jobs:
           ./tests/verify-windows-process-inspector-powershell-compatibility.test.ps1
           ./scripts/verify-windows-process-inspector.ps1 -HeldExitFixture
 
+      - name: Observe actual Windows managed command queries without granting custody
+        if: matrix.os == 'windows-latest'
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-command-query-instances.json
+        run: node --test tests/windows-managed-command-query.test.js
+
       - name: Verify lifecycle ownership and process-tree cleanup
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-test-instances.json

@@ -45,3 +45,20 @@ CI/normal merge/postmerge closure remain required; a probe alone is not repair.
 Isolated fix/2463-windows-command-query starts at develop5668cd22 in wt/core-2463.
 Own focused Windows native diagnosis/repair, tests and scoped workflow plus docs.
 Shared primary/other worktrees and existing dist/node_modules are read-only.
+
+## Diagnostic source checkpoint
+
+The qualification-only partial class calls production ReadCommandLine unchanged
+and emits only the five closed subject/image/query/held-state/architecture fields.
+A real ChildProcess enrollment hook invokes it before the original native guard;
+that observation neither replaces the guard nor admits a failed start. Twelve
+independent generated starts stop at the first real failure; each owned runtime
+settles before fixture removal. Native helper source/binary/provenance is unchanged.
+
+The Node test parses and validates the exact closed schema. Local build and
+syntax checks pass; Linux explicitly skips the Windows-only test (zero passed,
+one skipped), which supplies no C# compilation or Windows proof. The existing
+lifecycle workflow has a Windows diagnostic step before its unchanged complete
+host gate. Actual hosted compilation, observations, mechanism diagnosis and repair
+remain pending. Observer timing before the guard is explicitly reported; a pass
+under observation would not demonstrate a production timing repair.
