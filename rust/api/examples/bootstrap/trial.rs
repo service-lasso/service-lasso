@@ -37,13 +37,28 @@ async fn main() -> anyhow::Result<()> {
             .is_err()
     );
     drop(w);
-    let w = open_generated_broker_workspace(&workspace)?;
+    let mut w = open_generated_broker_workspace(&workspace)?;
+    peer.check(&w).await?;
+    let identity = workspace.join(".service-lasso/secretsbroker/runtime-credentials.json");
+    let original = std::fs::read(&identity)?;
+    let start = lasso_api::broker_bootstrap::restart;
+    ensure!(
+        start(&mut w, &workspace, &catalog, &cache, &custodian)
+            .await
+            .is_err()
+    );
     peer.check(&w).await?;
     peer.stop()?;
+    drop(w);
+    let mut w = open_generated_broker_workspace(&workspace)?;
+    let mut next = start(&mut w, &workspace, &catalog, &cache, &custodian).await?;
+    next.check(&w).await?;
+    next.stop()?;
+    ensure!(std::fs::read(&identity)? == original);
     ensure!(w.broker_setup_state()? == BrokerSetupState::Initialized);
     println!(
         "{}",
-        serde_json::json!({"ok":true,"enrolled":true,"duplicateDenied":true,"reopen":true,"stopped":true})
+        serde_json::json!({"ok":true,"enrolled":true,"duplicateDenied":true,"reopen":true,"stopped":true,"restarted":true})
     );
     Ok(())
 }

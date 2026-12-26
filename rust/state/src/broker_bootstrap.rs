@@ -5,6 +5,35 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 impl Workspace {
+    pub fn verify_enrolled_broker_directory(&self, directory: &std::path::Path) -> Result<()> {
+        if directory != self.path.join(".service-lasso/secretsbroker")
+            || self.broker_setup_state()? != BrokerSetupState::Initialized
+        {
+            return Err(Error::Corrupt);
+        }
+        Ok(())
+    }
+
+    /// Verify the supervisor's private read against the exact leased directory,
+    /// protected envelope and enrolled metadata. Never return credential bytes.
+    pub fn verify_enrolled_broker_file(
+        &self,
+        directory: &std::path::Path,
+        bytes: &[u8],
+    ) -> Result<()> {
+        self.verify_enrolled_broker_directory(directory)?;
+        let service = io::child(&self.root, ".service-lasso", false)?;
+        let broker = io::child(&service, "secretsbroker", false)?;
+        let mut protected =
+            io::read_private(&broker, "runtime-credentials.json")?.ok_or(Error::Corrupt)?;
+        let matches = Sha256::digest(&protected) == Sha256::digest(bytes);
+        protected.fill(0);
+        if !matches || self.broker_setup_state()? != BrokerSetupState::Initialized {
+            return Err(Error::Corrupt);
+        }
+        Ok(())
+    }
+
     /// The trusted supervisor supplies three independently generated secrets.
     /// There is deliberately no open-or-replace path or credential read API.
     pub fn create_broker_identity(

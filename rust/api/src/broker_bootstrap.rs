@@ -10,23 +10,71 @@ use std::{
     time::Duration,
 };
 
+use std::os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt};
+#[derive(PartialEq, Eq)]
+struct Socket {
+    path: PathBuf,
+    dev: u64,
+    ino: u64,
+}
+impl Socket {
+    fn observe(path: &Path) -> Result<Self> {
+        let meta = path.symlink_metadata()?;
+        ensure!(
+            meta.file_type().is_socket() && meta.uid() == unsafe { libc::geteuid() },
+            "foreign Broker endpoint"
+        );
+        Ok(Self {
+            path: path.into(),
+            dev: meta.dev(),
+            ino: meta.ino(),
+        })
+    }
+    fn remove(self) -> Result<()> {
+        match self.path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            other => {
+                other?;
+            }
+        }
+        ensure!(
+            Self::observe(&self.path)? == self,
+            "Broker endpoint changed"
+        );
+        std::fs::remove_file(self.path)?;
+        Ok(())
+    }
+}
 pub struct Peer {
+    socket: Option<Socket>,
     child: OwnedService,
     target: String,
     token: String,
 }
 impl Peer {
     pub async fn check(&mut self, w: &Workspace) -> Result<()> {
-        ensure!(self.child.status()?.running, "Broker unavailable");
+        let status = self.child.status()?;
+        ensure!(status.running, "Broker unavailable");
         w.verify_broker_runtime_probe(&self.target, &self.token)?;
-        ready(&self.target, &self.token).await
+        ready(&self.target, &self.token, status.pid).await
     }
     pub fn stop(mut self) -> Result<()> {
+        self.shutdown()
+    }
+    fn shutdown(&mut self) -> Result<()> {
         self.child.stop()?;
+        if let Some(socket) = self.socket.take() {
+            socket.remove()?;
+        }
         Ok(())
     }
 }
-async fn ready(target: &str, token: &str) -> Result<()> {
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let _ = self.shutdown();
+    }
+}
+async fn ready(target: &str, token: &str, pid: u32) -> Result<()> {
     let options = Options {
         socket: Some(
             target
@@ -37,6 +85,7 @@ async fn ready(target: &str, token: &str) -> Result<()> {
     };
     let target = resolve(options).map_err(|_| anyhow!("private transport unavailable"))?;
     let client = Client::new(target, Auth::TokenHeader, token, Duration::from_secs(2))
+        .and_then(|client| client.require_unix_pid(pid))
         .map_err(|_| anyhow!("Broker binding failed"))?;
     let status = client
         .status()
@@ -99,20 +148,108 @@ pub async fn provision(
     cache: &Path,
     custodian: &Path,
 ) -> Result<Peer> {
+    launch(w, catalog, cache, custodian, None).await
+}
+/// Only the trusted supervisor supplies this explicit generated workspace root.
+pub async fn restart(
+    w: &mut Workspace,
+    root: &Path,
+    catalog: &Path,
+    cache: &Path,
+    custodian: &Path,
+) -> Result<Peer> {
+    launch(w, catalog, cache, custodian, Some(root)).await
+}
+struct Identity {
+    token: String,
+    signing: String,
+    master: String,
+    directory: PathBuf,
+    socket: PathBuf,
+}
+fn enrolled(w: &Workspace, root: &Path) -> Result<Identity> {
+    use std::io::Read;
+    let directory = root.join(".service-lasso/secretsbroker");
+    w.verify_enrolled_broker_directory(&directory)?;
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(directory.join("runtime-credentials.json"))?;
+    let meta = file.metadata()?;
     ensure!(
-        cfg!(target_arch = "x86_64") && w.broker_setup_state()? == BrokerSetupState::Fresh,
-        "fresh Linux workspace required"
+        meta.is_file()
+            && meta.nlink() == 1
+            && meta.mode() & 0o077 == 0
+            && meta.uid() == unsafe { libc::geteuid() },
+        "private identity required"
+    );
+    let mut bytes = Vec::new();
+    file.take(256 * 1024 + 1).read_to_end(&mut bytes)?;
+    w.verify_enrolled_broker_file(&directory, &bytes)?;
+    let value = lasso_state::decode_bounded_json(&bytes)?;
+    bytes.fill(0);
+    let payload = &value["payload"];
+    let field = |v: &serde_json::Value| {
+        v.as_str()
+            .map(String::from)
+            .ok_or_else(|| anyhow!("invalid identity"))
+    };
+    Ok(Identity {
+        token: field(&payload["apiToken"])?,
+        signing: field(&payload["launchSigningKey"])?,
+        master: field(&payload["masterKey"])?,
+        directory,
+        socket: field(&payload["transport"]["socketPath"])?.into(),
+    })
+}
+async fn launch(
+    w: &mut Workspace,
+    catalog: &Path,
+    cache: &Path,
+    custodian: &Path,
+    existing: Option<&Path>,
+) -> Result<Peer> {
+    ensure!(
+        cfg!(target_arch = "x86_64")
+            && w.broker_setup_state()?
+                == if existing.is_some() {
+                    BrokerSetupState::Initialized
+                } else {
+                    BrokerSetupState::Fresh
+                },
+        "unexpected workspace lifecycle"
     );
     let catalog = catalog.to_owned();
     let cache = cache.to_owned();
     let program = tokio::task::spawn_blocking(move || acquire(&catalog, &cache))
         .await?
         .map_err(anyhow::Error::from_boxed)?;
-    let (token, signing, master) = (secret()?, secret()?, secret()?);
-    let (directory, socket) = w.create_broker_identity(
-        &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
-        [&token, &signing, &master],
-    )?;
+    let Identity {
+        token,
+        signing,
+        master,
+        directory,
+        socket,
+    } = if let Some(root) = existing {
+        enrolled(w, root)?
+    } else {
+        let (token, signing, master) = (secret()?, secret()?, secret()?);
+        let (directory, socket) = w.create_broker_identity(
+            &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            [&token, &signing, &master],
+        )?;
+        Identity {
+            token,
+            signing,
+            master,
+            directory,
+            socket,
+        }
+    };
+    ensure!(
+        matches!(socket.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound),
+        "Broker endpoint occupied"
+    );
     let path = |name: &str| directory.join(name).to_string_lossy().into_owned();
     let env = [
         ("PATH", String::new()),
@@ -146,13 +283,20 @@ pub async fn provision(
         log_capacity: 4096,
         startup_timeout_ms: 5000,
     };
-    OwnedService::run_task(custodian, spec.clone(), Duration::from_secs(15))
-        .map_err(|_| anyhow!("Broker initialization failed"))?;
+    if existing.is_none() {
+        OwnedService::run_task(custodian, spec.clone(), Duration::from_secs(15))
+            .map_err(|_| anyhow!("Broker initialization failed"))?;
+    }
     let socket = socket
         .to_str()
         .ok_or_else(|| anyhow!("private transport unavailable"))?;
     let target = format!("unix:{socket}");
-    let candidate = w.broker_enrollment_candidate(&target, &token)?;
+    let candidate = if existing.is_some() {
+        w.verify_broker_runtime_probe(&target, &token)?;
+        None
+    } else {
+        Some(w.broker_enrollment_candidate(&target, &token)?)
+    };
     spec.args = [
         "serve",
         "--transport",
@@ -164,11 +308,17 @@ pub async fn provision(
     .into();
     let mut child =
         OwnedService::start(custodian, spec).map_err(|_| anyhow!("Broker startup failed"))?;
+    let mut observed = None;
     let outcome = async {
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                ensure!(child.status()?.running, "Broker exited");
-                if ready(&target, &token).await.is_ok() {
+                let status = child.status()?;
+                ensure!(status.running, "Broker exited");
+                if let Ok(endpoint) = Socket::observe(Path::new(socket))
+                    && ready(&target, &token, status.pid).await.is_ok()
+                    && Socket::observe(Path::new(socket))? == endpoint
+                {
+                    observed = Some(endpoint);
                     return Ok::<_, anyhow::Error>(());
                 }
                 tokio::time::sleep(Duration::from_millis(60)).await;
@@ -176,17 +326,43 @@ pub async fn provision(
         })
         .await??;
         ensure!(child.status()?.running, "Broker exited");
-        candidate.confirm(w)?;
+        if let Some(candidate) = candidate {
+            candidate.confirm(w)?;
+        } else {
+            w.verify_broker_runtime_probe(&target, &token)?;
+        }
         Ok::<_, anyhow::Error>(())
     }
     .await;
     if let Err(e) = outcome {
         child.stop()?;
+        if let Some(endpoint) = observed {
+            endpoint.remove()?;
+        }
         return Err(e);
     }
     Ok(Peer {
+        socket: observed,
         child,
         target,
         token,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Socket;
+    use std::os::unix::net::UnixListener;
+    #[test]
+    fn cleanup_preserves_replaced_socket() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("peer.sock");
+        let original = UnixListener::bind(&path).unwrap();
+        let held = Socket::observe(&path).unwrap();
+        std::fs::rename(&path, root.path().join("old.sock")).unwrap();
+        let other = UnixListener::bind(&path).unwrap();
+        assert!(held.remove().is_err());
+        assert!(path.exists());
+        drop((original, other));
+    }
 }

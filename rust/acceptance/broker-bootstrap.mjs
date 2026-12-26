@@ -39,8 +39,10 @@ try {
     duplicateDenied: true,
     reopen: true,
     stopped: true,
+    restarted: true,
   });
   const previous = await readSecretsBrokerRuntimeCredentials(workspaceRoot);
+  await assert.rejects(stat(previous.transport.socketPath), { code: "ENOENT" });
   assert.equal(previous.version, 1);
   assert.equal(
     (await readRuntimeSetupStatus({ workspaceRoot })).state,
