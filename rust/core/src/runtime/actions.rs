@@ -25,6 +25,16 @@ impl Runtime {
         action_id: &str,
         input: CommandInput<'_>,
     ) -> Result<String> {
+        Ok(self.prepare_command(id, action_id, input)?.0)
+    }
+
+    // The launch description and inputs never cross the policy worker boundary.
+    fn prepare_command(
+        &self,
+        id: &str,
+        action_id: &str,
+        input: CommandInput<'_>,
+    ) -> Result<(String, LaunchSpec, Duration)> {
         let CommandInput {
             params,
             inline,
@@ -38,6 +48,10 @@ impl Runtime {
         self.validate_current()?;
         let m = self.inventory.services.get(id).context("unknown service")?;
         validate_policy(m)?;
+        ensure!(
+            m.get("execservice").is_none() && m["role"] != "provider",
+            "unbound action provider"
+        );
         let action = m["actions"][action_id]
             .as_object()
             .context("unknown action")?;
@@ -137,13 +151,14 @@ impl Runtime {
                     || v.as_str().is_some_and(|s| Path::new(s) == program)),
             "action requires service executable"
         );
-        let mut file = fs::File::open(&program)?;
-        ensure!(
-            file.metadata()?.len() <= 512 * 1024 * 1024,
-            "oversize action executable"
-        );
+        let file = fs::File::open(&program)?;
         let mut hash = sha2::Sha256::new();
-        std::io::copy(&mut file, &mut hash)?;
+        let expected = file.metadata()?.len();
+        ensure!(
+            expected <= 512 * 1024 * 1024
+                && std::io::copy(&mut file.take(expected + 1), &mut hash)? == expected,
+            "action program changed"
+        );
         use sha2::Digest;
         ensure!(
             action.get("nativeSubcommandsSha256")
@@ -186,14 +201,7 @@ impl Runtime {
                 env.insert(key.clone(), value.into());
             }
         }
-        env.insert(
-            "SERVICE_LASSO_ACTION_PARAMS".into(),
-            serde_json::to_string(params)?,
-        );
-        env.insert(
-            "SERVICE_LASSO_ACTION_PAYLOAD".into(),
-            serde_json::to_string(&payload.value)?,
-        );
+        bind_environment(&mut env, action_id, origin, params, &payload)?;
         let seconds = action
             .get("timeoutSeconds")
             .map(|v| v.as_u64().context("invalid action timeout"))
@@ -227,6 +235,98 @@ impl Runtime {
             &spec,
             seconds,
         ))?);
-        Ok(format!("{:x}", hash.finalize()))
+        Ok((
+            format!("{:x}", hash.finalize()),
+            spec,
+            Duration::from_secs(seconds),
+        ))
     }
+}
+
+fn bind_environment(
+    env: &mut BTreeMap<String, String>,
+    action: &str,
+    origin: CommandOrigin,
+    params: &V,
+    payload: &action_payload::Payload,
+) -> Result<()> {
+    // Windows environment keys are case insensitive. Never leave a shadow
+    // variable which could change the meaning of a supervisor-owned field.
+    env.retain(|k, _| !k.to_ascii_uppercase().starts_with("SERVICE_LASSO_ACTION_"));
+    for (key, value) in [
+        ("SERVICE_LASSO_ACTION_ID", action),
+        ("SERVICE_LASSO_TARGET_ACTION_ID", action),
+        (
+            "SERVICE_LASSO_RUN_SOURCE",
+            match origin {
+                CommandOrigin::Manual => "manual",
+                CommandOrigin::Schedule => "scheduler",
+            },
+        ),
+        ("SERVICE_LASSO_WORKFLOW_ID", ""),
+        ("SERVICE_LASSO_SCHEDULE_ID", ""),
+        ("SERVICE_LASSO_STEP_ID", ""),
+        ("SERVICE_LASSO_PARENT_ACTION_ID", ""),
+        (
+            "SERVICE_LASSO_ACTION_PAYLOAD_REF",
+            payload.metadata["referenceId"].as_str().unwrap_or_default(),
+        ),
+        (
+            "SERVICE_LASSO_ACTION_PAYLOAD_SOURCE",
+            payload.metadata["source"]
+                .as_str()
+                .context("missing payload source")?,
+        ),
+    ] {
+        env.retain(|k, _| !k.eq_ignore_ascii_case(key));
+        env.insert(key.into(), value.into());
+    }
+    for (key, value) in [
+        ("SERVICE_LASSO_ACTION_PARAMS", params),
+        ("SERVICE_LASSO_ACTION_PAYLOAD", &payload.value),
+        (
+            "SERVICE_LASSO_ACTION_INLINE_METADATA",
+            &payload.metadata["inline"],
+        ),
+    ] {
+        env.insert(key.into(), serde_json::to_string(value)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn command_environment_separates_inputs_and_overrides_shadow_metadata() -> Result<()> {
+    let mut env = BTreeMap::from([
+        ("service_lasso_action_params".into(), "shadow".into()),
+        ("Service_Lasso_Run_Source".into(), "dagu".into()),
+    ]);
+    let payload = action_payload::resolve(
+        Some(
+            &json!({"inline":true,"references":true,"allowMixed":true,"recordInlineFields":["label"]}),
+        ),
+        Some(&json!({"value":2,"label":"visible","private":"test"})),
+        Some(("source", &json!({"value":1,"other":true}))),
+    )?;
+    bind_environment(
+        &mut env,
+        "capture",
+        CommandOrigin::Schedule,
+        &json!({"value":3}),
+        &payload,
+    )?;
+    assert_eq!(env["SERVICE_LASSO_RUN_SOURCE"], "scheduler");
+    assert_eq!(env["SERVICE_LASSO_ACTION_PARAMS"], r#"{"value":3}"#);
+    assert_eq!(
+        serde_json::from_str::<V>(&env["SERVICE_LASSO_ACTION_PAYLOAD"])?,
+        json!({"value":2,"label":"visible","private":"test","other":true})
+    );
+    assert_eq!(
+        env["SERVICE_LASSO_ACTION_INLINE_METADATA"],
+        r#"{"label":"visible"}"#
+    );
+    assert_eq!(env["SERVICE_LASSO_ACTION_PAYLOAD_REF"], "source");
+    assert_eq!(env["SERVICE_LASSO_ACTION_PAYLOAD_SOURCE"], "mixed");
+    assert_eq!(env["SERVICE_LASSO_TARGET_ACTION_ID"], "capture");
+    assert_eq!(env.len(), 12);
+    Ok(())
 }
