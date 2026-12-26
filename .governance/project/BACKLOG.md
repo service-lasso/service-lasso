@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
@@ -2198,6 +2200,9 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
+- #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+- #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.
+
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
