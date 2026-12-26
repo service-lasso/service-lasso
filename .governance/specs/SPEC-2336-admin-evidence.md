@@ -13,3 +13,8 @@ forwarding untrusted fields. Test the validator independently, then wire
 it to the combined controller after #2317 and #2324. Retain the genuine
 fresh-source metrics gap as a blocker. No changes to catalog selection,
 customer state, release authority or default runtime.
+
+Use the local installed catalog driver pin, independent of the child reply.
+Read only bounded, strictly decoded UTF-8 JSON. Reject duplicate keys and
+nonfinite numbers. A successful staged run after #2436 can prove fresh
+metrics on its own build but never clears the installed release requirement.
