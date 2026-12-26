@@ -1,8 +1,7 @@
 //! Service Admin read projections. Only supervisor-provided public fields
 //! leave the gateway. Never infer browser mutation authority from visibility.
 use super::{Decision, Query};
-#[path = "http.rs"]
-mod http;
+use crate::http;
 use serde_json::{Value as V, json};
 
 fn status(s: &V) -> &'static str {

@@ -25,6 +25,7 @@ pub mod discovery;
 pub mod doctor;
 pub mod fleet;
 mod history;
+mod http;
 pub mod inbox_http;
 pub mod managed_update_http;
 mod mcp;
@@ -37,6 +38,7 @@ pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
+pub mod terminal_http;
 pub mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -153,6 +155,9 @@ impl Query {
         }
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
+        }
+        if terminal_http::claimed(&self.target) {
+            return Ok(terminal_http::policy(self));
         }
         if let Some(decision) = restart_doctor::decide(self) {
             return Ok(decision);
