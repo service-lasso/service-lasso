@@ -13,6 +13,7 @@ Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker r
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
+- #2430 / SPEC-2430 I1-I4. Native Inbox pages and actor-bound review over durable lifecycle facts.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.

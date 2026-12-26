@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../inbox_pages.rs"]
+mod inbox_pages;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -374,7 +376,8 @@ async fn handler(
         if !(method == Method::POST
             || (method == Method::PUT
                 && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
-            || (method == Method::PATCH && uri.path().ends_with("/meta")))
+            || (method == Method::PATCH
+                && (uri.path().ends_with("/meta") || lasso_api::inbox_http::target(uri.path()))))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -651,7 +654,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::queue_http::private(&call.target, &call.body) {
+        body: if lasso_api::inbox_http::target(&call.target) {
+            V::Null
+        } else if lasso_api::queue_http::private(&call.target, &call.body) {
             json!({"queueExecution":true})
         } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
@@ -812,6 +817,7 @@ fn actor(
         mut scheduled,
     } = identity;
     let mut next = Instant::now();
+    let mut inbox_pages = inbox_pages::Pages::new()?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -1020,6 +1026,16 @@ fn actor(
                                 Ok(v) => (200, v),
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
                             }
+                        }
+                    } else if lasso_api::inbox_http::target(&q.target) {
+                        if lasso_api::inbox_http::allowed(&q)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"inboxReview":q.method})
+                        {
+                            inbox_pages.handle(&mut rt, &q, &call)
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
                         }
                     } else if lasso_api::queue_http::private(&call.target, &call.body) {
                         if lasso_api::queue_http::permitted(&q)
@@ -1326,9 +1342,16 @@ mod editor_projection_tests {
                 && !serialized.contains("private-reason")
         );
         let review = Call {
+            method: "PATCH".into(),
+            target: format!("/api/operator/v2/inbox/{}", "a".repeat(64)),
+            ..call
+        };
+        let redacted = query(&mut rt, 1, &review, "binding").unwrap();
+        assert!(redacted.body.is_null());
+        let review = Call {
             method: "POST".into(),
             target: "/api/operator/actions/record".into(),
-            ..call
+            ..review
         };
         let redacted = query(&mut rt, 1, &review, "binding").unwrap();
         assert_eq!(redacted.body, json!({"queueExecution":true}));

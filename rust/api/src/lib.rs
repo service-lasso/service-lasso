@@ -8,6 +8,7 @@ mod dependency_http;
 mod diagnostics;
 pub mod discovery;
 mod history;
+pub mod inbox_http;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
@@ -180,6 +181,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if inbox_http::target(&self.target) {
+            return Ok(if inbox_http::allowed(self) {
+                self.response(200, json!({"inboxReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if queue_http::classified(self) {
             return Ok(if queue_http::permitted(self) {
                 self.response(200, json!({"queueReview":self.method}))
@@ -313,6 +321,7 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    inbox_http::advertise(self, data);
                     queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
