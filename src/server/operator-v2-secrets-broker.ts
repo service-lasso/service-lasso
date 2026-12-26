@@ -17,8 +17,8 @@ const states = new Set([
   "degraded",
   "disabled",
 ]);
-// Broker producers qualify source IDs with one namespace (for example management:edit).
-const sourceIdPattern = /^[A-Za-z0-9@][A-Za-z0-9@._-]*(?::[A-Za-z0-9@][A-Za-z0-9@._-]*)?$/u;
+// Only the released generated-create producer uses a second namespace.
+const sourceIdPattern = /^(?:management:create:broker_generated|[A-Za-z0-9@][A-Za-z0-9@._-]*(?::[A-Za-z0-9@][A-Za-z0-9@._-]*)?)$/u;
 const refPattern = /^[A-Za-z0-9@._-]+(?:\/[A-Za-z0-9@._-]+)*$/u;
 function unavailable(): never {
   throw new ApiError("source_unavailable", 503, "The Secrets Broker inventory is unavailable.");
