@@ -432,3 +432,28 @@ Pair actual unchanged TypeScript for malformed shapes, recursive schema bounds,
 commands, enums, schedules, raw-number parameters, all real catalog manifests and
 retained native refusal-envelope controls. Keep each known remaining domain and
 whole-manifest/discovery authority unqualified until separate complete proof.
+
+
+## N2-R · Bounded output-capture syntax declarations
+
+Validate outputvarregex as a string map with trimmed nonblank unique names,
+JavaScript integer-key ordering and exact retained pattern bytes. Use pinned
+regress0.12.0 only as a syntax constructor, default no-u/no-v flags, UTF-16 pattern
+units and disabled optimization; never execute matches or replace the existing
+Runtime capture engine. Before construction enforce 4096-byte pattern,128-group,
+64 nesting-depth and128-alternative limits, at most32 declarations/32768 pattern
+bytes total, and a closed Node22 group-prefix check. Reject duplicate normalized
+named captures including Unicode escape aliases, and syntax extensions accepted
+by the library but rejected by the pinned Node22 reference.
+
+Retain refusal on ambiguous syntax. In particular the observed valid literal
+astral named-identifier case remains an explicit native refusal, separately from
+canonical comparisons and quota controls. Whole-manifest parity/admission stays
+unqualified. No global serde feature, persisted decoder, runtime regex behavior,
+credential capture, provider export or execution authority changes.
+
+Actual Node22 new RegExp and full-validator differential controls must cover
+legacy escapes, classes, backrefs, assertions, named groups/Unicode aliases,
+closed prefix refusals, bounded generated grammar and all real catalog inputs.
+Bind exact dependency lock and bytes, preserve research disagreements and prove
+existing state decoder behavior. Any further discrepancy remains explicit.
