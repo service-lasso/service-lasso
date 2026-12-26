@@ -11,7 +11,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -485,6 +485,23 @@ assert.equal(replies.length, 3);
 assert.equal(replies[0].error.code, -32700);
 assert.equal(replies[1].error.code, -32700);
 assert.deepEqual(replies[2], { jsonrpc: "2.0", id: 3, result: {} });
+// Transport failure has the existing close semantics. Retirement still requires
+// a confirmed Runtime stop; it does not attest that input was valid.
+const truncated = spawnSync(command, args, {cwd:root, env, input:'{"jsonrpc":"2.0"', encoding:"utf8", timeout:10000});
+assert.equal(truncated.status, 0);
+assert.equal(truncated.stdout, "");
+await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
+const brokenOutput = spawn(command, args, {cwd:root, env, stdio:["pipe","pipe","pipe"]});
+brokenOutput.stdout.destroy();
+brokenOutput.stdin.on("error", () => {});
+brokenOutput.stdin.end('{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
+const brokenExit = await new Promise((resolve, reject) => {
+  const deadline = setTimeout(() => reject(new Error("owned broken-output shutdown timed out")), 10000);
+  brokenOutput.once("error", e => {clearTimeout(deadline); reject(e);});
+  brokenOutput.once("close", (code, signal) => {clearTimeout(deadline); resolve({code,signal});});
+});
+assert.deepEqual(brokenExit, {code:0,signal:null});
+await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
 if (process.platform === "linux") {
   const crashRoot = await mkdtemp(join(tmpdir(), "stdio-native-crash-"));
   const crashWork = join(crashRoot, "workspace");
@@ -510,7 +527,7 @@ if (process.platform === "linux") {
   await client.close();
   const alive = async child => {
     try { return !(await readFile(`/proc/${child}/stat`, "utf8")).split(") ")[1].startsWith("Z "); }
-    catch(e) { if(e.code === "ENOENT") return false; throw e; }
+    catch(e) { if(["ENOENT", "ESRCH"].includes(e.code)) return false; throw e; }
   };
   for(let i=0; i<100 && (await Promise.all([...children].map(alive))).some(Boolean); i++) await wait(50);
   assert.ok(!(await Promise.all([...children].map(alive))).some(Boolean), "owned policy descendant must exit");

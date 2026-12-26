@@ -150,7 +150,7 @@ resolved environment and exact components through the subsequent launch.
 
 ### Integrated direct MCP stdio teardown
 
-A successful direct stdio gateway shutdown must retire only its exact published
+A confirmed successful direct stdio Runtime shutdown must retire only its exact published
 native locator after the real bound stopped checkpoint, while its Runtime still
 holds the workspace lease. This supports consecutive SDK sessions on the same
 workspace. Foreign, replaced or malformed locators and failed stop remain
@@ -158,3 +158,10 @@ retained and refused. Canonical wrapper and ordinary HTTP gateway lifecycle
 remain unchanged. Qualify the actual packaged gateway/policy/custodian bytes
 with the unchanged SDK suite and explicit post-EOF locator absence; preserve the
 observed pre-fix second-launch migration refusal as failed evidence.
+
+The existing stdio transport treats EOF, incomplete/oversized framing and I/O
+closure as end-of-transport, requests owned shutdown and exits zero when Runtime
+shutdown succeeds. Retirement therefore attests a real stopped Runtime, not
+valid transport input. Preserve this compatibility: test truncated input and
+closed output with zero exit plus retired locator, separately from SIGKILL or
+uncertain/failed Runtime shutdown, which retains evidence and refuses reopen.
