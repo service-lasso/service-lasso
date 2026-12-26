@@ -31,6 +31,10 @@ for(const number of ['0.0','65535e0','65535.00000000000000000000001','65535.9999
  const raw='{"id":"svc","name":"Service","description":"Raw endpoint port","endpoints":[{"id":"web","kind":"network","port":{"default":'+number+'}}]}';
  cases.push({name:'raw port '+number,input:JSON.parse(raw),raw});
 }
+for(const number of ['0.9999999999999999','1.9999999999999998','9.999999999999999','10.000000000000001','65534.99999999999','65535.00000000001']) {
+ const raw='{"id":"svc","name":"Service","description":"Raw port boundary","endpoints":[{"id":"web","kind":"network","port":{"default":'+number+'}}]}';
+ cases.push({name:'exact port boundary '+number,input:JSON.parse(raw),raw});
+}
 const catalogInputs=[];
 for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:true})) {
  if(!entry.isDirectory()||entry.name==='.service-lasso-removed')continue;

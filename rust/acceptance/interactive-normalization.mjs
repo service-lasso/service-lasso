@@ -33,6 +33,13 @@ for(const [field,min,max] of [['rows',1,1000],['cols',1,1000],['idleTimeoutMs',6
   cases.push({name:'raw '+field+' '+rawValue,input:JSON.parse(raw),raw});
  }
 }
+// Original lexemes exercise the boundary before any JSON parse/stringify loss.
+for(const n of [1,2,3,10,999,1000]) for(const digits of [15,16,17,18,19,20,25]) for(const delta of [-3,-2,-1,1,2,3]) {
+ const scale=10n**BigInt(digits),integer=BigInt(n)*scale+BigInt(delta);
+ const number=String(integer/scale)+'.'+String(integer%scale).padStart(digits,'0');
+ const raw='{"id":"svc","name":"Service","description":"Raw rounding boundary","terminal":{"enabled":true,"rows":'+number+'}}';
+ cases.push({name:'exact terminal boundary '+number,input:JSON.parse(raw),raw});
+}
 const catalogInputs=[];
 for(const entry of readdirSync(resolve(referenceRoot,'services'),{withFileTypes:true})) {
  if(!entry.isDirectory()||entry.name==='.service-lasso-removed')continue;

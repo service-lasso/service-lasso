@@ -7,7 +7,7 @@ fn run() -> Result<()> {
         .take(4 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 4 * 1024 * 1024, "input limit");
-    let value = lasso_state::decode_bounded_json(&bytes)?;
+    let value = lasso_native::manifest_normalization::decode_manifest(&bytes)?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     ensure!(
         args.is_empty()
