@@ -1409,7 +1409,23 @@ pub struct Request {
     pub offline: bool,
 }
 impl Runtime {
+    /// Collect normal lifecycle and optional numeric facts from the same probe.
+    /// Only the guarded diagnostics adapter consumes the side channel.
+    pub fn diagnostic_list(&mut self) -> Result<Vec<DiagnosticStatus>> {
+        self.order
+            .clone()
+            .into_iter()
+            .map(|id| {
+                let mut http = None;
+                let lifecycle = self.status_observed(&id, &mut http)?;
+                Ok(DiagnosticStatus { lifecycle, http })
+            })
+            .collect()
+    }
     fn status(&mut self, id: &str) -> Result<V> {
+        self.status_observed(id, &mut None)
+    }
+    fn status_observed(&mut self, id: &str, observed: &mut Option<(u16, u16)>) -> Result<V> {
         let installed = self.inventory.services[id].get("artifact").is_none()
             || self.saved.installed.contains_key(id);
         // Read only bounded declared files, never scan the run tree or reload
@@ -1431,7 +1447,7 @@ impl Runtime {
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.healthy(),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.observe_health(observed),"exitCode":s.exit_code}),
         )
     }
     /// Reserve a request before process effects. A lost response never grants
@@ -1895,4 +1911,10 @@ pub fn inspect_stopped_accounting(snapshot: &lasso_state::Snapshot) -> Result<(b
         _ => anyhow::bail!("missing accounting link"),
     };
     Ok((present, saved.queue.is_some()))
+}
+
+/// Never serialize probe evidence as part of ordinary lifecycle state.
+pub struct DiagnosticStatus {
+    pub lifecycle: V,
+    pub http: Option<(u16, u16)>,
 }

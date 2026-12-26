@@ -21,6 +21,11 @@ for(const key of ['HOME','USERPROFILE','XDG_CONFIG_HOME','XDG_STATE_HOME'])proce
 const {startApiServer}=await import('../../dist/server/index.js');
 let ref,child,exit;
 const passed=[];
+const managed=process.argv.includes('--managed-http');
+const marker=join(root,'wrong-status');
+const checks=[{id:'alive',type:'process'},
+  {id:'web',type:'http',url:'http://127.0.0.1:${SERVICE_PORT}/health',expected_status:200},
+  {id:'extra',type:'process',required:false}];
 try{
   const listener=createServer(socket=>socket.destroy());
   listener.listen(0,'127.0.0.1');
@@ -42,7 +47,8 @@ try{
       ...(id==='leaf'?{enabled:false}:{}),
       ...(id==='api'?{serviceorder:10}:{}),
       ...(id==='consumer'?{requires:{java:'>=17'}}:{}),
-      args:['sleep'],env:{PRIVATE_VALUE:sentinel}
+      ...(managed && id==='solo'?{healthchecks:checks}:{}),
+      args:managed && id==='solo'?['diagnostic-http',String(port),marker]:['sleep'],env:{PRIVATE_VALUE:sentinel}
     }));
   }
   ref=await startApiServer({workspaceRoot:join(root,'reference'),servicesRoot:catalog,host:'127.0.0.1',port:0,
@@ -64,6 +70,41 @@ try{
     return JSON.parse(text);
   }
   const diag="/api/diagnostics/dependencies";
+  const command=async action=>{
+    const response=await fetch(api+'/api/services/solo/'+action,{method:'POST',
+      signal:AbortSignal.timeout(5000),headers:{'x-service-lasso-admin-token':admin,
+      'content-type':'application/json'},body:JSON.stringify({confirm:true})});
+    assert.equal(response.status,200);
+    return (await response.json()).state;
+  };
+  if(managed){
+    const {evaluateServiceHealth}=await import('../../dist/runtime/health/evaluateHealth.js');
+    const unavailable=async()=>assert.equal((await read(api,diag,503,observer)).code,'diagnostic_profile_unavailable');
+    await unavailable();
+    const active=await command('start');
+    await read(api,diag,401);
+    await read(api,diag,401,restricted);
+    const manifest={healthchecks:checks.map(c=>c.type==='http'?
+      {...c,url:'http://127.0.0.1:'+port+'/health'}:c),ports:{service:port}};
+    for(const healthy of [true,false]){
+      if(!healthy)await writeFile(marker,'fail');
+      const expected=await evaluateServiceHealth(manifest,{running:true,runtime:{pid:active.pid,ports:manifest.ports}});
+      assert.equal(expected.healthy,healthy);
+      for(const auth of [admin,observer]){
+        const row=(await read(api,diag,200,auth)).diagnostics.services.find(r=>r.id==='solo');
+        assert.deepEqual(row.health,expected);
+      }
+    }
+    await command('stop');
+    await unavailable();
+    let connections=0;
+    listener.on('connection',()=>connections++);
+    listener.listen(port,'127.0.0.1');
+    await once(listener,'listening');
+    try {await unavailable();assert.equal(connections,0);}
+    finally{await new Promise(resolve=>listener.close(resolve));}
+    passed.push('managed-health','status-mismatch','unowned-refusal');
+  }else{
   // The native executable is already present. Seed the same lifecycle fact
   // in the disposable reference store, which defaults to a cold install.
   const {getLifecycleState,setLifecycleState}=await import('../../dist/runtime/lifecycle/store.js');
@@ -75,13 +116,6 @@ try{
   await read(api,diag,401);
   await read(api,diag,401,restricted);
   assert.deepEqual(await read(api,diag+'?view=all',200,observer),expectedDiag);
-  const command=async action=>{
-    const response=await fetch(api+'/api/services/solo/'+action,{method:'POST',
-      signal:AbortSignal.timeout(5000),headers:{'x-service-lasso-admin-token':admin,
-      'content-type':'application/json'},body:JSON.stringify({confirm:true})});
-    assert.equal(response.status,200);
-    return (await response.json()).state;
-  };
   const active=await command('start');
   const service=async()=> (await read(api,diag,200,observer)).diagnostics.services.find(r=>r.id==='solo');
   const running=await service();
@@ -113,6 +147,7 @@ try{
   for(const bad of ['%2F','a%5Cb','%00','%GG','%2540db']){
     await read(api,'/api/dependencies/'+bad+'/dependents',400,admin);
     passed.push(bad);
+  }
   }
 }finally{
   const closed=await Promise.allSettled([ref?.stop(),(async()=>{

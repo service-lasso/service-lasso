@@ -217,6 +217,7 @@ def main():
         if args.scope == "all" or sys.platform.startswith("linux"):
             check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
+        check("managed-http-health", lambda: command("node", HERE / "dependency-http.mjs", BIN, "--managed-http"))
     if args.scope == "all":
         results["packed-embedding"] = consumers.run("packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))

@@ -879,6 +879,41 @@ fn process_checks(m: &V) -> Option<Vec<V>> {
     Some(out)
 }
 
+// Reuse only the current managed probe. A stopped service, ambiguous
+// declaration or missing HTTP response is not a measured status.
+fn managed_checks(m: &V, observation: Option<(u16, u16)>) -> Option<Vec<V>> {
+    let (expected, actual) = observation?;
+    if m["role"] == "provider"
+        || m.get("healthcheck").is_some()
+        || m.get("endpoints").is_some()
+        || m.get("portmapping").is_some()
+        || m["ports"].as_object()?.len() > 128
+        || !lasso_native::fixed_http_profile(m)
+    {
+        return None;
+    }
+    let mut rows = Vec::new();
+    let mut found = false;
+    for c in m["healthchecks"].as_array()? {
+        let kind = c["type"].as_str()?;
+        let id = c.get("id").map_or(Some(kind), V::as_str)?;
+        lasso_native::manifest::part(id).ok()?;
+        match kind {
+            "process" => rows.push(json!({"id":id,"required":c["required"]!=false})),
+            "http"
+                if !found
+                    && c["required"] != false
+                    && c["expected_status"].as_u64().unwrap_or(200) == u64::from(expected) =>
+            {
+                rows.push(json!({"id":id,"required":true,"expected":expected,"actual":actual}));
+                found = true;
+            }
+            _ => return None,
+        }
+    }
+    found.then_some(rows)
+}
+
 fn dependency_profile(
     m: &V,
     running: bool,
@@ -986,18 +1021,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         || (call.method == "GET"
             && call.target.split('?').next() == Some("/api/runtime/capabilities"))
     {
-        let rows = rt.dispatch(Request {
-            action: "list".into(),
-            generation: None,
-            service_id: None,
-            offline: true,
-        })?;
-        for status in rows.as_array().context("status")? {
+        let diagnostic = matches!(call.role, Role::Admin | Role::Observer)
+            && call.method == "GET"
+            && call.target.split('?').next() == Some("/api/diagnostics/dependencies");
+        for observed in rt.diagnostic_list()? {
+            let status = &observed.lifecycle;
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
-            let diagnostic = matches!(call.role, Role::Admin | Role::Observer)
-                && call.method == "GET"
-                && call.target.split('?').next() == Some("/api/diagnostics/dependencies");
             let dependencies = if diagnostic
                 || call.target.split('?').next().is_some_and(|path| {
                     path == "/api/dependencies" || path.starts_with("/api/dependencies/")
@@ -1112,7 +1142,16 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
                 services.last_mut().unwrap()["customIsolation"] = json!(true);
             }
-            if let Some((name, _)) = profile {
+            if diagnostic
+                && status["running"] == true
+                && status["configured"] == true
+                && let Some(checks) = managed_checks(m, observed.http)
+            {
+                let row = services.last_mut().unwrap();
+                row["diagnosticProfile"] = json!("process");
+                row["processChecks"] = V::Array(checks);
+                row["ports"] = m["ports"].clone();
+            } else if let Some((name, _)) = profile {
                 let row = services.last_mut().unwrap();
                 row["diagnosticProfile"] = json!(name);
                 if name == "process"
@@ -2821,6 +2860,39 @@ mod editor_projection_tests {
             assert_eq!(query.decide().unwrap().status, 400);
         }
         runtime.shutdown().unwrap();
+    }
+    #[test]
+    fn managed_http_requires_exact_single_observation_and_complete_valid_shape() {
+        let manifest = json!({"id":"demo","ports":{"service":4091},"healthchecks":[
+          {"type":"process"},{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health"}]});
+        let observed = Some((200, 503));
+        let valid = managed_checks(&manifest, observed).unwrap();
+        assert_eq!(
+            valid[1],
+            json!({"id":"http","required":true,"expected":200,"actual":503})
+        );
+        assert!(managed_checks(&manifest, None).is_none());
+        assert!(managed_checks(&manifest, Some((201, 200))).is_none());
+        for (key, value) in [
+            ("url", json!("http://127.0.0.1:4001/")),
+            ("url", json!("https://example.invalid/")),
+            ("required", json!(false)),
+            ("timeout", json!(0)),
+            ("id", json!("/private")),
+            ("cookies", json!({})),
+        ] {
+            let mut m = manifest.clone();
+            m["healthchecks"][1][key] = value;
+            assert!(managed_checks(&m, observed).is_none());
+        }
+        for tail in [
+            manifest["healthchecks"][1].clone(),
+            json!({"type":"process","command":"private"}),
+        ] {
+            let mut m = manifest.clone();
+            m["healthchecks"].as_array_mut().unwrap().push(tail);
+            assert!(managed_checks(&m, observed).is_none());
+        }
     }
     #[test]
     fn diagnostic_admits_entire_manifest_before_probing() {
