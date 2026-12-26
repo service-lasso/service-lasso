@@ -55,7 +55,12 @@ pub enum DirectStatus {
 }
 
 pub fn valid_direct_input(input: &str) -> bool {
-    !input.trim().is_empty() && !input.contains('\0') && input.encode_utf16().count() <= 2048
+    // ECMAScript trim includes BOM and excludes NEXT LINE.
+    input
+        .chars()
+        .any(|c| c == '\u{85}' || (!c.is_whitespace() && c != '\u{feff}'))
+        && !input.contains('\0')
+        && input.encode_utf16().count() <= 2048
 }
 
 #[derive(Serialize, Deserialize)]

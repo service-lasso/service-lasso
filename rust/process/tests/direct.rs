@@ -43,7 +43,8 @@ fn opt_in_delivery_and_replacement() {
     normal.stop().unwrap();
     let mut owner = OwnedService::start_direct(custodian(), spec("direct-read")).unwrap();
     assert_eq!(owner.direct(None).unwrap(), Available);
-    for bad in ["", " \t\n", "a\0b", &"🌐".repeat(1025)] {
+    assert!(lasso_process::valid_direct_input("\u{85}"));
+    for bad in ["", "\u{feff}", " \t\n", "a\0b", &"🌐".repeat(1025)] {
         assert!(owner.direct(Some(bad)).is_err());
     }
     assert_eq!(
