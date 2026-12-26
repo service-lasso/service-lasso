@@ -14,7 +14,7 @@ const workspaceRoot=join(root,'work'),servicesRoot=join(root,'services');
 const credential=()=>randomBytes(32).toString('hex');
 const admin=credential(),observer=credential();
 const options={native:{bin,admin,observer},workspaceRoot,servicesRoot};
-let clean=true;
+let clean=false;
 try {
   await mkdir(workspaceRoot,{mode:0o700});
   await mkdir(join(servicesRoot,'demo'),{recursive:true});
@@ -34,7 +34,6 @@ try {
     const result=await core[name](options);
     const server=result.apiServer??result;
     let pid,leaf;
-    clean=false;
     try {
       if (name!=='startApiServer') assert.equal(result.mode,'native');
       assert.equal(server.url,'http://127.0.0.1:'+server.port);
@@ -72,7 +71,6 @@ try {
     }
     for(const owned of [pid,leaf]) assert.throws(()=>process.kill(owned,0),{code:'ESRCH'});
     await assert.rejects(fetch(server.url+'/api/services',{signal:AbortSignal.timeout(3000)}),TypeError);
-    clean=true;
   }
   // A valid state envelope with an invalid ledger fails after the ready line.
   const directory=join(workspaceRoot,'.service-lasso/native-state');
@@ -80,7 +78,9 @@ try {
   state.documents['operator-operations-v1']='invalid';
   for(const file of ['accepted.json','state.json']) await writeFile(join(directory,file),JSON.stringify(state));
   await assert.rejects(core.startApiServer(options));
-  console.log(JSON.stringify({ok:true,exports:Object.keys(core),launches:3,revokedAfterRestart:2}));
+  clean=true;
 } finally {
   if(clean) await rm(root,{recursive:true,force:true});
+  else console.error('Retained failed native embedding trial', root);
 }
+console.log(JSON.stringify({ok:true,exports:Object.keys(core),launches:3,revokedAfterRestart:2,trial:process.argv[3]}));

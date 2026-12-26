@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
+import embedding_evidence
 import migration_evidence
 
 HERE = Path(__file__).resolve().parent
@@ -133,7 +134,7 @@ def main():
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
 
-        check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
+        results["embedded"] = embedding_evidence.execute(ROOT, BIN, "embedded")
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
@@ -142,7 +143,7 @@ def main():
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
-        check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
+        results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
         check("core-build", lambda: build("core", "--bins"))
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
