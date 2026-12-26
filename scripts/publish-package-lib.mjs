@@ -17,6 +17,7 @@ import { createReadStream } from "node:fs";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { getNpmCommand } from "./npm-command-lib.mjs";
+import { stagingStage } from "./staging-diagnostics.mjs";
 import {
   createTemporaryOutputRoot,
   ensureBuildOutput,
@@ -402,12 +403,12 @@ export async function stagePublishedPackage({
       const artifactName = getPublishedPackageArtifactName(resolvedVersion);
       const artifactRoot = path.join(outputRoot, artifactName);
 
-      await ensureBuildOutput(repoRoot);
+      await stagingStage("release_build", () => ensureBuildOutput(repoRoot));
       await rm(artifactRoot, { recursive: true, force: true });
       await mkdir(outputRoot, { recursive: true });
 
       for (const relativePath of PUBLISH_FILES) {
-        await copyPublishPath(repoRoot, artifactRoot, relativePath);
+        await stagingStage("package_stage", () => copyPublishPath(repoRoot, artifactRoot, relativePath));
       }
 
       if (scope) {
@@ -443,10 +444,10 @@ export async function stagePublishedPackage({
         lockPath: path.join(repoRoot, "package-lock.json"),
       });
 
-      const packResult = await runNpmCommand(["pack"], {
+      const packResult = await stagingStage("package_pack", () => runNpmCommand(["pack"], {
         cwd: artifactRoot,
         resourceObservation,
-      });
+      }));
 
       const packageArchiveName = packResult.stdout
         .split(/\r?\n/)
@@ -460,7 +461,7 @@ export async function stagePublishedPackage({
 
       const packageArchivePath = path.join(artifactRoot, packageArchiveName);
       await stat(packageArchivePath);
-      if (!scope) await verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath });
+      if (!scope) await stagingStage("package_contract", () => verifyOrdinaryPackedPayload({ repoRoot, packageArchivePath }));
 
       return {
         artifactName,

@@ -400,6 +400,149 @@ fn automatic_restart_obeys_budget_and_stop() {
     assert!(!rt.running("unstable"));
 }
 #[test]
+fn provider_readiness_uses_consumer_arguments_without_provider_daemon() {
+    let stack = Stack::new();
+    put(
+        &stack.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"args":["exit","7"],"env":{"PROVIDER_DECLARED":"yes"}}),
+    );
+    put(
+        &stack.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["@node"]}),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("consumer"));
+    let provider = call(&mut rt, "configure", "@node").unwrap();
+    assert_eq!(provider["healthy"], true);
+    assert_eq!(provider["running"], false);
+    assert!(call(&mut rt, "start", "consumer").unwrap()["running"] == true);
+    assert!(!rt.running("@node"));
+    assert!(rt.running("consumer"));
+    use lasso_native::runtime::RuntimeAction::{Reload, StartAll};
+    let start = rt.runtime_targets(StartAll).unwrap();
+    assert!(!start.iter().any(|id| id == "@node"));
+    let reload = rt.runtime_targets(Reload).unwrap();
+    assert_eq!(reload, ["consumer"]);
+    rt.apply_runtime(rt.revision(), Reload, &reload).unwrap();
+    assert!(!rt.running("@node"));
+    assert!(rt.running("consumer"));
+    rt.shutdown().unwrap();
+    assert!(!rt.running("consumer"));
+}
+
+#[test]
+fn provider_preflight_failure_does_not_start_earlier_dependency() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":tool("fixture"),"depend_on":["db"]}),
+    );
+    put(
+        &s.services,
+        "consumer",
+        json!({"execservice":"@node","args":["sleep"],"depend_on":["db","@node"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "consumer").is_err());
+    assert!(!rt.running("db"));
+    assert!(!rt.running("consumer"));
+    assert!(
+        !s.root
+            .join(".service-lasso/native-state/services/run/db")
+            .exists()
+    );
+}
+
+#[test]
+fn nonexistent_provider_program_is_not_healthy_or_configured() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":s.services.join("absent-executable")}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "configure", "@node").is_err());
+    let status = call(&mut rt, "status", "@node").unwrap();
+    assert_eq!(status["healthy"], false);
+    assert_eq!(status["configured"], false);
+}
+
+#[test]
+fn daemonless_provider_readiness_allows_retry_and_rejects_changed_inputs() {
+    let s = Stack::new();
+    put(
+        &s.services,
+        "@node",
+        json!({"role":"provider","executable":std::env::current_exe().unwrap(),"config":{"files":[{"path":"runtime/abi","content":"approved"}]}}),
+    );
+    put(
+        &s.services,
+        "unstable",
+        json!({"execservice":"@node","args":["--exact","transient_worker"],"depend_on":["@node"],"restartPolicy":{"enabled":true,"onCrash":true,"maxAttempts":3,"backoffSeconds":0}}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "configure", "@node").unwrap();
+    let pid = call(&mut rt, "start", "unstable").unwrap()["pid"].clone();
+    let run = s.root.join(".service-lasso/native-state/services/run");
+    let cwd = run.join("unstable").join(&rt.inventory.digest);
+    let wait_ready = || {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !cwd.join("ready").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait_ready();
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        rt.tick().unwrap();
+        let status = call(&mut rt, "status", "unstable").unwrap();
+        if status["running"] == true && status["pid"] != pid {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("@node"));
+    wait_ready();
+    let reload = lasso_native::runtime::RuntimeAction::Reload;
+    let plans = rt.runtime_targets(reload).unwrap();
+    let revision = rt.revision();
+    let owned_pid = rt.private_output("unstable").unwrap().pid;
+    fs::write(
+        run.join("@node")
+            .join(&rt.inventory.digest)
+            .join("runtime/abi"),
+        "changed",
+    )
+    .unwrap();
+    assert!(rt.apply_runtime(revision, reload, &plans).is_err());
+    assert_eq!(rt.private_output("unstable").unwrap().pid, owned_pid);
+    fs::remove_file(cwd.join("ready")).unwrap();
+    fs::write(cwd.join("fail"), "").unwrap();
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+        rt.tick().unwrap();
+    }
+    for _ in 0..5 {
+        rt.tick().unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!rt.running("unstable"));
+    assert!(!rt.running("@node"));
+    assert!(!cwd.join("ready").exists());
+    rt.shutdown().unwrap();
+}
+
+#[test]
 fn unconfirmed_portless_tree_blocks_reopen() {
     let s = Stack::new();
     let mut rt = s.open().unwrap();
@@ -479,6 +622,53 @@ fn preserve_service_data_across_catalog_changes_and_refuse_config_drift() {
 }
 
 #[test]
+fn sealed_audit_is_required_before_dispatch_and_reopen() {
+    let stack = Stack::new();
+    let mut rt = stack.open().unwrap();
+    for i in 0..33 {
+        rt.record_effect("db", "start", &format!("{i:064x}"), false)
+            .unwrap();
+    }
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    let rows = rt.audit_projection().unwrap();
+    assert_eq!(rows.len(), 33);
+    assert!(
+        rows.iter()
+            .all(|r| r["verified"] == true && r.get("key").is_none())
+    );
+    let state = stack.root.join(".service-lasso/native-state");
+    let path = fs::read_dir(state)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|s| s == "jsonl"))
+        .unwrap();
+    let bytes = fs::read(&path).unwrap();
+    let events = lasso_audit::verify_jsonl(std::str::from_utf8(&bytes).unwrap()).unwrap();
+    assert_eq!(events.len(), 32);
+    assert!(
+        events
+            .iter()
+            .all(|e| e["outcome"] == "failure" && e.get("key").is_none())
+    );
+    fs::write(&path, b"{}\n").unwrap();
+    assert!(rt.audit_projection().is_err());
+    let request = lasso_native::runtime::Request {
+        generation: Some(rt.revision()),
+        action: "start".into(),
+        service_id: Some("db".into()),
+        offline: false,
+    };
+    assert!(rt.dispatch(request).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    assert!(stack.open().is_err());
+    fs::write(&path, &bytes).unwrap();
+    drop(stack.open().unwrap());
+    fs::remove_file(path).unwrap();
+    assert!(stack.open().is_err());
+}
+#[test]
 fn operator_state_shares_lease_and_survives_reopen() {
     let s = Stack::new();
     let mut rt = s.open().unwrap();
@@ -527,6 +717,61 @@ fn unsupported_launch_requirements_block_before_dependency_effects() {
     }
 }
 
+#[test]
+fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let key = "f".repeat(64);
+    let other = "b".repeat(64);
+    let now = "2000-01-01T00:00:00Z";
+    let rows = json!({
+        (key.clone()):{"operation":{"status":"cancelled","outcome":"cancelled","expiresAt":now}},
+        (other.clone()):{"operation":{"status":"unknown_after_crash","outcome":"unknown_after_crash","expiresAt":now}}
+    });
+    rt.commit_operations(rt.revision(), rows).unwrap();
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let orphan = ws.stage_receipts(b"uncommitted").unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.retired_operation(&key));
+    assert_eq!(rt.retire_expired_operations().unwrap(), 1);
+    assert_eq!(rt.retire_expired_operations().unwrap(), 0);
+    assert!(rt.retired_operation(&key));
+    assert!(!rt.retired_operation(&other));
+    assert!(rt.operations().unwrap().unwrap().get(&other).is_some());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let start = serde_json::from_value(
+        json!({"action":"start","serviceId":"db","generation":rt.revision()}),
+    )
+    .unwrap();
+    assert!(rt.execute_once(start, &key).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let index = ws.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
+    let digest = index[0].as_str().unwrap();
+    assert_ne!(orphan, digest);
+    let file = s
+        .root
+        .join(".service-lasso/native-state")
+        .join(format!("receipts-{digest}.json"));
+    drop(ws);
+    #[cfg(unix)]
+    {
+        let prior = file.with_extension("original");
+        fs::rename(&file, &prior).unwrap();
+        std::os::unix::fs::symlink(&prior, &file).unwrap();
+        assert!(s.open().is_err());
+        fs::remove_file(&file).unwrap();
+        fs::rename(&prior, &file).unwrap();
+    }
+    fs::write(&file, b"{}").unwrap();
+    assert!(s.open().is_err());
+    fs::remove_file(file).unwrap();
+    assert!(s.open().is_err());
+}
 #[test]
 fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
     let s = Stack::new();
@@ -585,6 +830,123 @@ fn data_worker() {
     }
     fs::write(".state/ready", b"ok").unwrap();
     thread::sleep(Duration::from_secs(30));
+}
+#[test]
+fn runtime_actions_are_ordered_fenced_and_rollback_new_launches() {
+    use lasso_native::runtime::RuntimeAction::*;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "off",
+        json!({"enabled":false,"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    let planned = rt.runtime_targets(StartAll).unwrap();
+    assert_eq!(planned, ["db", "web"]);
+    let revision = rt.revision();
+    assert!(rt.apply_runtime(revision, StartAll, &planned[1..]).is_err());
+    let held = TcpListener::bind(("127.0.0.1", s.port)).unwrap();
+    assert!(rt.apply_runtime(revision, StartAll, &planned).is_err());
+    assert!(!rt.running("db"));
+    let db = call(&mut rt, "start", "db").unwrap()["pid"].clone();
+    assert!(rt.apply_runtime(revision, StartAll, &planned).is_err());
+    let pending = rt.runtime_targets(StartAll).unwrap();
+    assert_eq!(pending, ["web"]);
+    assert!(rt.apply_runtime(rt.revision(), StartAll, &pending).is_err());
+    assert_eq!(call(&mut rt, "status", "db").unwrap()["pid"], db);
+    drop(held);
+    rt.apply_runtime(rt.revision(), StartAll, &pending).unwrap();
+    assert!(!rt.running("off"));
+    assert!(rt.runtime_targets(StartAll).unwrap().is_empty());
+    let reload = rt.runtime_targets(Reload).unwrap();
+    assert_eq!(reload, planned);
+    let web = call(&mut rt, "status", "web").unwrap()["pid"].clone();
+    rt.apply_runtime(rt.revision(), Reload, &reload).unwrap();
+    assert_ne!(call(&mut rt, "status", "web").unwrap()["pid"], web);
+    assert_ne!(call(&mut rt, "status", "db").unwrap()["pid"], db);
+    let stop = rt.runtime_targets(StopAll).unwrap();
+    assert_eq!(stop, ["web", "db"]);
+    rt.apply_runtime(rt.revision(), StopAll, &stop).unwrap();
+    assert!(!rt.running("db") && !rt.running("web"));
+    s.released();
+}
+
+#[test]
+fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
+    use lasso_native::runtime::RuntimeAction::*;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "auto",
+        json!({"autostart":true,"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("auto"));
+    let rev = rt.revision();
+    rt.apply_runtime(rev, SetAutostart(true), &[]).unwrap();
+    assert!(rt.apply_runtime(rev, SetAutostart(false), &[]).is_err());
+    assert!(rt.autostart_enabled().unwrap());
+    assert!(!rt.running("auto"));
+    rt.shutdown().unwrap();
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.running("auto"));
+    rt.apply_startup().unwrap();
+    assert!(rt.running("auto") && rt.running("db") && !rt.running("web"));
+    call(&mut rt, "stop", "auto").unwrap();
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("auto"));
+    rt.shutdown().unwrap();
+    drop(rt);
+    put(
+        &s.services,
+        "new",
+        json!({"autostart":true,"executable":tool("fixture"),"args":["sleep"]}),
+    );
+    let mut rt = s.open().unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.apply_startup().unwrap();
+    assert!(!rt.running("new") && !rt.running("auto"));
+    rt.apply_runtime(rt.revision(), SetAutostart(false), &[])
+        .unwrap();
+    assert!(!rt.autostart_enabled().unwrap());
+    rt.shutdown().unwrap();
+}
+
+#[test]
+fn stop_all_clears_suspended_intent_before_reopen() {
+    use lasso_native::runtime::RuntimeAction::StopAll;
+    let s = Stack::new();
+    put(
+        &s.services,
+        "unstable",
+        json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"]}),
+    );
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "unstable").unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/unstable")
+        .join(&rt.inventory.digest);
+    fs::write(cwd.join("fail"), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while rt.running("unstable") {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(20));
+        rt.tick().unwrap();
+    }
+    let targets = rt.runtime_targets(StopAll).unwrap();
+    assert_eq!(targets, ["unstable"]);
+    rt.apply_runtime(rt.revision(), StopAll, &targets).unwrap();
+    assert!(rt.runtime_targets(StopAll).unwrap().is_empty());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    assert!(rt.runtime_targets(StopAll).unwrap().is_empty());
+    call(&mut rt, "start", "web").unwrap();
+    call(&mut rt, "stop", "web").unwrap();
+    assert!(!rt.running("db"));
 }
 #[test]
 fn data_root_is_persistent_private_and_reserved() {
@@ -717,6 +1079,96 @@ fn configuration_rejects_unsupported_policy_before_files() {
     );
 }
 
+#[test]
+fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
+    use lasso_catalog::{Candidate, Host, Receipt, resolve};
+    use lasso_native::runtime::ReleaseAction::*;
+    use sha2::{Digest, Sha256};
+    let stack = Stack::new();
+    let id = "pinned";
+    let digest = |data: &[u8]| format!("{:x}", Sha256::digest(data));
+    let new = Candidate {
+        tag: "v2".into(),
+        sha256: digest(b"next"),
+    };
+    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"notify","track":"v2","candidate":new}});
+    m["updates"]["candidate"]["sha256"] = json!(new.sha256.to_ascii_uppercase());
+    put(&stack.services, id, m.clone());
+    let mut rt = stack.open().unwrap();
+    let base = resolve(&m, &Host::current()).unwrap();
+    let cache = rt
+        .physical_root()
+        .join(".service-lasso/native-state/services/artifacts");
+    let mut command = PathBuf::new();
+    for (selection, data) in [
+        (base.clone(), "prior"),
+        (new.selection(&base).unwrap(), "next"),
+    ] {
+        let active = cache.join(digest(&serde_json::to_vec(&selection).unwrap()));
+        let root = active.join("payload");
+        fs::create_dir_all(&root).unwrap();
+        command = root.join("tool");
+        fs::write(&command, data).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&command, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let receipt = Receipt {
+            selection,
+            sha256: digest(data.as_bytes()),
+            size: data.len() as u64,
+            root,
+            command: command.clone(),
+            args: vec![],
+            reused: false,
+            files: [("tool".into(), digest(data.as_bytes()))].into(),
+        };
+        fs::write(
+            active.join("receipt.json"),
+            serde_json::to_vec(&receipt).unwrap(),
+        )
+        .unwrap();
+    }
+    let install = |rt: &mut Runtime| {
+        rt.dispatch(serde_json::from_value(json!({"action":"install","offline":true,"serviceId":id,"generation":rt.revision()})).unwrap())
+    };
+    assert_eq!(install(&mut rt).unwrap()["sha256"], digest(b"prior"));
+    let rev = rt.revision();
+    assert!(rt.release_plan(id, Download).is_err());
+    rt.apply_release(rev, id, Check, true).unwrap();
+    assert!(rt.apply_release(rev, id, Download, true).is_err());
+    assert_eq!(rt.release_status(id).unwrap()["state"], "available");
+    assert!(rt.release_plan(id, Install).is_err());
+    rt.apply_release(rt.revision(), id, Download, true).unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["state"],
+        "downloadedCandidate"
+    );
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["downloadedCandidate"]["tag"],
+        "v2"
+    );
+    fs::write(&command, b"tampered").unwrap();
+    assert!(rt.apply_release(rt.revision(), id, Install, true).is_err());
+    assert_eq!(install(&mut rt).unwrap()["sha256"], digest(b"prior"));
+    fs::write(&command, b"next").unwrap();
+    rt.apply_release(rt.revision(), id, Install, true).unwrap();
+    assert!(rt.release_plan(id, Install).is_err());
+    drop(rt);
+    let mut rt = stack.open().unwrap();
+    assert_eq!(install(&mut rt).unwrap()["sha256"], new.sha256);
+    rt.apply_release(rt.revision(), id, Check, true).unwrap();
+    assert_eq!(
+        rt.release_status(id).unwrap()["lastCheck"]["status"],
+        "latest"
+    );
+    m["artifact"]["source"]["repo"] = json!("other/repo");
+    put(&stack.services, id, m);
+    assert!(rt.apply_release(rt.revision(), id, Check, true).is_err());
+}
 #[cfg(unix)]
 #[test]
 fn configuration_status_rejects_redirected_declarations_and_ancestors() {
@@ -833,4 +1285,113 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     let mut rt = s.open().unwrap();
     rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
     assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+}
+
+#[test]
+fn platform_commandline_overrides_argv_without_a_shell() {
+    let s = Stack::new();
+    let platform = lasso_native::manifest::host().0;
+    let service = |line: &str| {
+        json!({"executable":tool("fixture"),"args":["sleep"],"ports":{"service":s.port},
+      "commandline":{"default":"sleep",(platform):line},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}]})
+    };
+    put(
+        &s.services,
+        "selected",
+        service(r#"leaf "127.0.0.1:${SERVICE_PORT}" "; echo literal""#),
+    );
+    let mut rt = s.open().unwrap();
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    s.released();
+    drop(rt);
+    for line in [
+        "leaf 'unclosed",
+        "leaf ${UNDECLARED}",
+        "leaf ${endpoint.unknown.port}",
+    ] {
+        put(&s.services, "selected", service(line));
+        let mut rt = s.open().unwrap();
+        assert!(call(&mut rt, "start", "selected").is_err());
+        s.released();
+    }
+}
+
+#[test]
+fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
+    let s = Stack::new();
+    let held = listener();
+    let port = held.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "selected", manifest.clone());
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "selected").is_err());
+    drop(held);
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    let _released = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    for (key, value) in [
+        ("bind", json!("0.0.0.0")),
+        ("exposure", json!("public")),
+        ("port", json!({"strategy":"automatic"})),
+    ] {
+        let mut bad = manifest.clone();
+        bad["endpoints"][0][key] = value;
+        assert!(lasso_native::endpoints::allocate(&bad).is_err());
+    }
+}
+
+#[test]
+fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
+    let stack = Stack::new();
+    let target = |args: &str, checks: Value| {
+        json!({"executable":tool("fixture"),"args":[args],
+        "ports":{"service":stack.port},"healthchecks":checks,"depend_on":["db"]})
+    };
+    let tcp =
+        json!({"type":"tcp","port":"${SERVICE_PORT}","retries":3,"interval":75,"start_period":40});
+    put(&stack.services, "web", target("sleep", json!([tcp])));
+    {
+        let mut rt = stack.open().unwrap();
+        let now = Instant::now();
+        assert!(call(&mut rt, "start", "web").is_err());
+        assert!(now.elapsed() >= Duration::from_millis(190));
+        assert!(!rt.running("web") && !rt.running("db"));
+        rt.shutdown().unwrap();
+    }
+    let mut optional = tcp.clone();
+    optional["required"] = json!(false);
+    optional["interval"] = json!(10000);
+    put(
+        &stack.services,
+        "web",
+        target(
+            "sleep",
+            json!([optional,{"type":"process","start_period":60}]),
+        ),
+    );
+    {
+        let mut rt = stack.open().unwrap();
+        let now = Instant::now();
+        assert_eq!(call(&mut rt, "start", "web").unwrap()["healthy"], true);
+        assert!(now.elapsed() >= Duration::from_millis(100));
+        rt.shutdown().unwrap();
+    }
+    put(
+        &stack.services,
+        "web",
+        target(
+            "exit",
+            json!([{"type":"process","required":false,"start_period":250}]),
+        ),
+    );
+    let mut rt = stack.open().unwrap();
+    assert!(call(&mut rt, "start", "web").is_err());
+    assert!(!rt.running("web") && !rt.running("db"));
+    rt.shutdown().unwrap();
 }

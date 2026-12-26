@@ -11,6 +11,7 @@ export interface OperatorV2ServiceInput {
   installed?: boolean;
   configured?: boolean;
   healthStatus?: OperatorV2Service["healthStatus"];
+  updateStatus?: import("../runtime/updates/check.js").ServiceUpdateStatus | "not_checked" | "unknown";
   providerRole?: "provider" | "service";
   dependencies?: Array<{ fromServiceId: string; toServiceId: string; kind: string; state: string }>;
   endpoints?: Array<{ label: string; protocol: string; port: number | null; availability: OperatorV2Availability }>;
@@ -222,7 +223,7 @@ export function buildOperatorV2Service(input: OperatorV2ServiceInput): OperatorV
     configured: input.configured === true ? "yes" : input.configured === false ? "no" : "unknown",
     running: input.running === true ? "yes" : input.running === false ? "no" : "unknown",
     healthStatus: input.healthStatus ?? "unknown",
-    updateStatus: "not_checked",
+    updateStatus: input.updateStatus ?? "not_checked",
     inboxUnread: input.inboxUnread ?? null,
     queuePending: input.queuePending ?? null,
     capabilityIds: ["read_overview", "read_detail"],
@@ -504,6 +505,7 @@ export function operatorV2ActionToGuarded(actionId: string): string | null {
     service_reload: "service_reload",
     update_check: "update_check",
     update_download: "update_download",
+    update_install: "update_install",
     setup_step_run: "setup_step_run",
     service_recovery_doctor: "service_recovery_doctor",
     declared_action_run: "declared_action_run",
@@ -527,6 +529,7 @@ export function operatorV2ActionFromPhrase(phrase: string | null): string | null
     "service-reload": true,
     "update-check": true,
     "update-download": true,
+    "update-install": true,
     "setup-step-run": true,
     "service-recovery-doctor": true,
     "declared-action-run": true,
