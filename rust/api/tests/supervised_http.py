@@ -71,6 +71,19 @@ passed = False
 try:
     subprocess.run([binary / ("state-fixture" + suffix), work, "create"], env=env, check=True,
                    stdout=subprocess.DEVNULL, timeout=10)
+    for mode in ("start-v1", "resume-v1"):
+        for command in [
+            ["--prepare-editor", services, root / "editor", work],
+            ["--prepare-broker-workspace", root / "broker"],
+            ["--enroll-broker-workspace", work],
+        ]:
+            before = snapshot()
+            trial = subprocess.run([args[0], *command], cwd=root, capture_output=True, input=b"",
+                                   timeout=10, env=dict(env, LASSO_SUPERVISED_HTTP=mode))
+            assert trial.returncode == 1 and not trial.stdout
+            assert b"supervised HTTP requires a dedicated workspace" in trial.stderr
+            assert snapshot() == before and not (root / "editor").exists() and not (root / "broker").exists()
+            refused += 1
     child = launch(first)
     deny(second + first)
     child.kill()
