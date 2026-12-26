@@ -1,5 +1,9 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub use control::{
+    admit_prior_after_stop, instance_catalog_id, native_bound_stopped, native_quiescent,
+};
 mod actions;
+mod control;
 pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
 pub mod metrics;
@@ -142,13 +146,44 @@ impl Runtime {
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    /// Acquire and validate linked journal readers under the native lease
-    /// before any desired service is recovered. The caller keeps their leases.
+    pub fn open_custody(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+    ) -> Result<Self> {
+        Self::open_custody_checked(root, services, custodian, writable, custody, |_| Ok(()))
+            .map(|(runtime, _)| runtime)
+    }
+    /// Validate linked readers under the runtime lease before reconciliation.
     pub fn open_checked<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, writable, None, admit)
+    }
+    /// Admit the exact parent-held command lock and validate linked readers.
+    pub fn open_custody_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        custody.admitted(root)?;
+        Self::open_profile(root, services, custodian, writable, Some(custody), admit)
+    }
+    fn open_profile<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: Option<&lasso_state::CommandCustody>,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
         ensure!(
@@ -182,13 +217,22 @@ impl Runtime {
         if sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
-                ensure!(
-                    e?.file_name() == "native-state",
-                    "legacy state requires migration"
-                )
+                let name = e?.file_name();
+                if name == "workspace-command.lock" {
+                    custody
+                        .ok_or_else(|| anyhow::anyhow!("explicit native command custody required"))?
+                        .admitted(root)?;
+                } else {
+                    ensure!(name == "native-state", "legacy state requires migration");
+                }
             }
         }
         let mut workspace = Workspace::open(root)?;
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
+        control::validate(&workspace)?;
+        lasso_state::read_native_instance(root)?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
@@ -267,7 +311,13 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         let readers = admit(&runtime)?;
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
