@@ -1,5 +1,6 @@
 # Project Intent
 
+Development #2339 extends stopped database rehearsal to the catalog Echo TUI with its own isolated data path under SPEC-2339.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
