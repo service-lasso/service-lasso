@@ -13,6 +13,7 @@ pub(in crate::runtime) struct SelectedSetup {
     pending: VecDeque<Prepared>,
     active: Option<Active>,
     cancelled: bool,
+    uncertain: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetupState {
@@ -43,6 +44,7 @@ impl Runtime {
             pending: tasks.into(),
             active: None,
             cancelled: false,
+            uncertain: false,
         });
         Ok(())
     }
@@ -55,10 +57,19 @@ impl Runtime {
         Ok(())
     }
     pub fn advance_selected_setup(&mut self) -> SetupState {
+        self.advance_with(OwnedTask::start)
+    }
+    fn advance_with(&mut self, start: Starter) -> SetupState {
         let Some(mut run) = self.setup_task.take() else {
             return SetupState::Unknown;
         };
-        let state = run.advance_inner(self).unwrap_or(SetupState::Failed);
+        // Loss of custody is irreversible for this supervisor, even during drain.
+        let state = if run.uncertain {
+            SetupState::Unknown
+        } else {
+            run.advance_inner(self, start).unwrap_or(SetupState::Failed)
+        };
+        run.uncertain = state == SetupState::Unknown;
         if matches!(state, SetupState::Pending | SetupState::Unknown) {
             self.setup_task = Some(run);
         }
@@ -85,8 +96,9 @@ impl Runtime {
         }
     }
 }
+type Starter = fn(&Path, LaunchSpec, Duration) -> std::result::Result<OwnedTask, TaskFailure>;
 impl SelectedSetup {
-    fn advance_inner(&mut self, rt: &mut Runtime) -> Result<SetupState> {
+    fn advance_inner(&mut self, rt: &mut Runtime, start: Starter) -> Result<SetupState> {
         if let Some(active) = &mut self.active {
             let outcome = match active.controller.poll() {
                 Ok(TaskState::Running) => return Ok(SetupState::Pending),
@@ -127,7 +139,7 @@ impl SelectedSetup {
             return Ok(SetupState::Pending);
         }
         literal_arguments(&task.spec)?;
-        let controller = match OwnedTask::start(&rt.custodian, task.spec, task.timeout) {
+        let controller = match start(&rt.custodian, task.spec, task.timeout) {
             Ok(t) => t,
             Err(TaskFailure::Rejected) => return Ok(SetupState::Failed),
             Err(_) => return Ok(SetupState::Unknown),
@@ -137,5 +149,44 @@ impl SelectedSetup {
             outputs: task.outputs,
         });
         Ok(SetupState::Pending)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn uncertain_start_quarantines_last_and_intermediate_steps() {
+        for step in ["first", "after"] {
+            let d = tempfile::tempdir().unwrap();
+            let root = d.path().join("workspace");
+            drop(lasso_state::create_private_workspace(&root).unwrap());
+            let services = d.path().join("services");
+            let folder = services.join("demo");
+            std::fs::create_dir_all(&folder).unwrap();
+            let exe = std::env::current_exe().unwrap();
+            let pin = format!("{:x}", Sha256::digest(std::fs::read(&exe).unwrap()));
+            let manifest = serde_json::json!({"id":"demo","name":"demo","executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+                "first":{"executable":exe,"args":["task-first"]},
+                "after":{"executable":exe,"args":["task-next"],"depend_on":["first"]}
+            }}});
+            std::fs::write(folder.join("service.json"), manifest.to_string()).unwrap();
+            let mut rt = Runtime::open(&root, &services, &exe).unwrap();
+            let binding = rt.setup_binding("demo", step).unwrap();
+            rt.begin_selected_setup("demo", step, &binding).unwrap();
+            assert_eq!(
+                rt.advance_with(|_, _, _| Err(TaskFailure::WorkerUnavailable)),
+                SetupState::Unknown
+            );
+            assert_eq!(
+                rt.advance_with(|_, _, _| panic!("advanced after loss of custody")),
+                SetupState::Unknown
+            );
+            rt.cancel_selected_setup().unwrap();
+            assert_eq!(rt.advance_selected_setup(), SetupState::Unknown);
+            assert!(rt.drain_setup().is_err());
+            assert!(rt.begin_selected_setup("demo", step, &binding).is_err());
+            assert!(rt.shutdown().is_err());
+        }
     }
 }
