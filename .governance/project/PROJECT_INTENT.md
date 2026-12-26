@@ -37,6 +37,8 @@ Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1
 
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
+
+Native direct stdin remains opt-in and tied to owned process lifetime (#2476, SPEC-2476 D1–D2).
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.

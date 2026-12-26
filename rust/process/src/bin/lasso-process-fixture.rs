@@ -18,6 +18,25 @@ fn sleep() {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("direct-read") => loop {
+            let mut line = String::new();
+            let bytes = std::io::stdin().read_line(&mut line).unwrap();
+            if bytes == 0 {
+                break;
+            }
+            assert!(line.ends_with('\n'));
+            println!("length={bytes}");
+        },
+        Some("direct-idle") => sleep(),
+        #[cfg(target_os = "linux")]
+        Some("direct-close") => {
+            unsafe {
+                libc::close(0);
+            }
+            println!("closed");
+            sleep();
+        }
+
         Some("tree" | "tree-delayed") => {
             if args[1] == "tree-delayed" {
                 thread::sleep(Duration::from_millis(250));
