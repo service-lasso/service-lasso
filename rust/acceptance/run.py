@@ -17,6 +17,7 @@ import migration_evidence
 import protected_snapshot
 import admin_evidence
 import store_evidence
+import history_receipts
 import prior_schedule_reader
 import client_inputs
 
@@ -136,12 +137,14 @@ def scheduled_checks(results):
             for name in names:
                 results[name] = suite_receipts.execute(
                     name, HERE / (name + ".mjs"), BIN, ROOT, prior, "--linked-actions", sys.executable)
+            for name in history_receipts.READERS:
+                results[name] = history_receipts.execute(name, HERE, BIN, ROOT, prior)
             if pair != [prior_schedule_reader.identities(p) for p in (prior, BIN)]:
                 raise ValueError("reader changed")
             results["schedule-readers"] = {"ok":True, "priorRevision":prior_schedule_reader.REVISION,
                                            "prior":pair[0], "candidate":pair[1]}
     except (OSError, ValueError, subprocess.SubprocessError, prior_schedule_reader.tarfile.TarError) as exc:
-        for name in (*names, "schedule-readers"):
+        for name in (*names, *history_receipts.READERS, "schedule-readers"):
             results[name] = {"ok":False, "error":type(exc).__name__}
 
 
@@ -191,7 +194,9 @@ def main():
     if args.scope == "all":
         results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))
-        for suite in ("config", "history-http", "service-reload", "removal", "action-forms",
+        for name in history_receipts.CASES:
+            results[name] = history_receipts.execute(name, HERE, BIN, ROOT)
+        for suite in ("config", "dependency-http", "service-reload", "removal", "action-forms",
                       "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",
                       "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
             check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))

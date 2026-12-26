@@ -12,23 +12,26 @@ import run
 
 
 class ScheduleReaders(unittest.TestCase):
+    @patch("run.history_receipts.execute", return_value={"ok": True})
     @patch("run.suite_receipts.execute")
     @patch("run.prior_schedule_reader.build", return_value=Path("/prior"))
     @patch("run.prior_schedule_reader.identities")
-    def test_changed_and_identical_readers_block_both_receipts(self, ids, build, execute):
+    def test_changed_and_identical_readers_block_both_receipts(self, ids, build, execute, history):
         prior, current, changed = ({"lasso-gateway": c * 64} for c in "abc")
         execute.return_value = {"ok": True}
         for values in ([prior, prior], [prior, current, prior, changed]):
             ids.side_effect = values
             results = {}
             run.scheduled_checks(results)
-            for name in ("scheduled-api", "calendar-api", "schedule-readers"):
+            for name in ("scheduled-api", "calendar-api", *run.history_receipts.READERS, "schedule-readers"):
                 self.assertFalse(results[name]["ok"])
 
     @patch("run.prior_schedule_reader.build", side_effect=OSError("private-marker"))
     def test_missing_reader_never_falls_back(self, build):
         results = {}
         run.scheduled_checks(results)
+        for name in run.history_receipts.READERS:
+            self.assertFalse(results[name]["ok"])
         self.assertFalse(results["calendar-api"]["ok"])
         self.assertFalse(results["scheduled-api"]["ok"])
         self.assertNotIn("private-marker", json.dumps(results))

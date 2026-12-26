@@ -2,11 +2,36 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  lstat,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { fixture } from "./http-fixtures.mjs";
 const bin = process.argv[2];
+const compatible = process.argv[4] === "--compatible";
+assert.ok(
+  process.argv.length <= 4 || (compatible && process.argv.length === 5),
+);
+if (process.argv[3]) assert.ok(isAbsolute(process.argv[3]));
+async function snapshot(dir) {
+  const files = {};
+  for (const name of (await readdir(dir)).sort()) {
+    const path = join(dir, name);
+    const info = await lstat(path);
+    assert.ok(info.isDirectory() || info.isFile());
+    files[name] = info.isDirectory()
+      ? await snapshot(path)
+      : await readFile(path);
+  }
+  return files;
+}
 assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
 const root = await mkdtemp(join(tmpdir(), "lasso-config-"));
 const admin = randomBytes(32).toString("hex"),
@@ -172,14 +197,17 @@ try {
     (await call(base.slice(0, -1), 200)).summary.definitionRevision;
   const restore = list + "/" + second.revisions[0].revisionId + "/restore/";
   // A successful login commits an audit generation. Issue the peer session before the tested grant.
-  const auth = await fetch(api + "/api/runtime/auth/local", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ method: "token", token: admin }),
-  });
-  assert.equal(auth.status, 200);
-  const other = (await auth.json()).session.token;
-  assert.ok(other && other !== admin);
+  let other;
+  if (!compatible) {
+    const auth = await fetch(api + "/api/runtime/auth/local", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ method: "token", token: admin }),
+    });
+    assert.equal(auth.status, 200);
+    other = (await auth.json()).session.token;
+    assert.ok(other && other !== admin);
+  }
   const expectedRevision = await definition();
   assert.ok(expectedRevision);
   await call(restore + "preview", 409, { expectedRevision: "stale" });
@@ -203,14 +231,14 @@ try {
   const wrong = list + "/" + row.revisionId + "/restore/execute";
   await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
   await call(wrong, 409, proof);
-  await call(execute, 409, proof, other);
+  if (!compatible) await call(execute, 409, proof, other);
   assert.equal((await call(list, 200)).currentHash, old.currentHash);
   const accepted = await call(execute, 200, proof);
   assert.equal(accepted.operation.actionId, "service_configure");
   assert.equal(accepted.operation.status, "succeeded");
   const op = "/api/operator/v2/operations/" + accepted.operation.operationId;
   assert.deepEqual((await call(op, 200)).operation, accepted.operation);
-  await call(op, 404, undefined, other);
+  if (!compatible) await call(op, 404, undefined, other);
   await call(wrong, 409, proof);
   assert.deepEqual(await call(execute, 200, proof), accepted);
   const restored = await call(list, 200);
@@ -222,7 +250,39 @@ try {
   );
   assert.equal(await child.close(), true);
   child = null;
-  if (process.argv[3]) {
+  if (process.argv[3] && !compatible) {
+    const previous = process.argv[3];
+    const before = await snapshot(root);
+    const denied = spawnSync(
+      join(previous, "lasso-gateway"),
+      [
+        workspace,
+        catalog,
+        join(previous, "lasso-process-custodian"),
+        join(previous, "lasso-api"),
+      ],
+      {
+        env: { ...identity, LASSO_WRITABLE_CATALOG: "1" },
+        timeout: 10000,
+        encoding: "utf8",
+      },
+    );
+    assert.equal(denied.error, undefined);
+    assert.equal(denied.signal, null);
+    assert.equal(denied.status, 1);
+    assert.equal(denied.stdout, "");
+    assert.match(
+      denied.stderr,
+      /^Error: unknown field `login_audit`, expected /,
+    );
+    assert.ok(
+      (await import("node:util")).isDeepStrictEqual(
+        before,
+        await snapshot(root),
+      ),
+      "prior reader changed durable files",
+    );
+  } else if (compatible) {
     const previous = process.argv[3];
     child = fixture(
       join(previous, "lasso-gateway"),
@@ -261,7 +321,11 @@ console.log(
     ok: true,
     history: true,
     restore: true,
-    previousReader: Boolean(process.argv[3]),
+    previousReader: compatible,
+    peerDenied: !compatible,
+    auditRefusedUnchanged: Boolean(process.argv[3]) && !compatible,
+    backups: 4,
+    replay: true,
     diff: true,
     drift: true,
     stale: true,

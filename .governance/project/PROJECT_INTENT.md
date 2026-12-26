@@ -1937,3 +1937,5 @@ Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 #2379 · Qualify Core, API, CLI, MCP and TUI together with unattended recovery, verified catalog acquisition and rollback.
 
 Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.

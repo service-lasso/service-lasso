@@ -2203,3 +2203,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I4.
 
 Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
