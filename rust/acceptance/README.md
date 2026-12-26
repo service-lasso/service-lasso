@@ -88,6 +88,12 @@ configuration and lifecycle identities and terminal operation inspection.
 The catalog fixture exercises an existing verified cache entry. It does
 not qualify a cold download, a release channel or a production workspace.
 
+For #2304, full mode stages and installs an ordinary tarball under an
+empty private consumer. The test checks the catalog-only package gates,
+compiles native and legacy TypeScript calls against installed declarations,
+then reruns the six-export proof using package resolution in that consumer.
+It requires the same host binaries as the workspace test. No registry write
+or published release is involved.
 The contracts scope exercises authenticated GET /api/dependencies and
 GET /api/dependencies/{id}/dependents against real reference and native
 listeners. Compare complete response bodies, including shortest paths
