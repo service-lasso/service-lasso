@@ -115,8 +115,6 @@ pub fn authorize(q: &Query) -> Option<Decision> {
         q.reject(400, "invalid_body")
     } else if action == "install" && q.body["confirm"] != true {
         q.reject(409, "confirmation_required")
-    } else if action == "install" && q.body["force"] == true {
-        q.reject(409, "force_unavailable")
     } else {
         q.response(200, json!({"updateRoute":action,"id":id}))
     })
