@@ -82,7 +82,7 @@ pub fn parse(target: &str) -> Option<Selection> {
             return None;
         }
         let q = fields.remove("q").or_else(|| fields.remove("query"))?;
-        let value = q.trim();
+        let value = q.trim_matches(lasso_operator_logs::js_whitespace);
         if value.is_empty()
             || value.chars().any(char::is_control)
             || value.encode_utf16().count() > 200
@@ -119,7 +119,10 @@ fn source(window: Option<&Window>, stream: &str) -> V {
 }
 
 fn bounded(text: &str, service: &str, workspace: Option<&str>) -> (String, bool) {
-    let (mut text, mut truncated) = lasso_operator_logs::redact_line(text, service, workspace);
+    let (text, truncated) = lasso_operator_logs::redact_line(text, service, workspace);
+    truncate(text, truncated)
+}
+fn truncate(mut text: String, mut truncated: bool) -> (String, bool) {
     let mut units = 0;
     for (at, c) in text.char_indices() {
         units += c.len_utf16();
@@ -163,9 +166,12 @@ impl Selection {
                 Stream::Stderr => kind != "stdout",
             });
         let entries:Vec<_>=events.enumerate().map(|(i,event)| {
-            let (text,truncated)=bounded(&event.text,service_root,workspace);
+            let (message,short)=bounded(&event.text,service_root,workspace);
+            let (text,cut)=if kind=="default" {
+                truncate(json!({"level":event.stream,"message":message}).to_string(),false)
+            }else{(message.clone(),false)};
             json!({"source":{"kind":"current","path":kind,"lineNumber":i+1},"stream":event.stream,
-                "message":text,"text":text,"truncated":truncated})
+                "message":message,"text":text,"truncated":short||cut})
         }).collect();
         let total = entries.len();
         if let Some(query) = &self.query {
@@ -179,10 +185,11 @@ impl Selection {
             let mut matches = Vec::new();
             while next < total && matches.len() < self.limit {
                 let entry = &entries[next];
-                if entry["message"]
-                    .as_str()
-                    .is_some_and(|s| s.to_lowercase().contains(&needle))
-                {
+                if ["message", "text"].iter().any(|&field| {
+                    entry[field]
+                        .as_str()
+                        .is_some_and(|s| s.to_lowercase().contains(&needle))
+                }) {
                     matches.push(entry);
                 }
                 next += 1;
@@ -230,16 +237,25 @@ mod tests {
         let w = cap.snapshot();
         let (_, page) = read("/api/logs/read?service=a&limit=2", &w);
         assert!(!page.to_string().contains(&w.source));
-        assert_eq!(page["lines"], json!(["alert", "alpha two"]));
+        assert_eq!(page["entries"][0]["message"], "alert");
+        assert_eq!(page["entries"][1]["message"], "alpha two");
         assert_eq!(page["entries"][0]["source"]["lineNumber"], 2);
         assert_eq!(page["nextCursor"], "1");
         assert_eq!(
-            read("/api/logs/read?service=a&cursor=1", &w).1["lines"],
-            json!(["Alpha one"])
+            read("/api/logs/read?service=a&cursor=1", &w).1["entries"][0]["message"],
+            "Alpha one"
         );
         let (_, err) = read("/api/logs/read?service=a&source=stderr", &w);
         assert_eq!(err["totalLines"], 1);
         assert_eq!(err["entries"][0]["stream"], "stderr");
+        assert!(parse("/api/logs/search?service=a&q=%EF%BB%BF").is_none());
+        assert_eq!(
+            read("/api/logs/search?service=a&q=%EF%BB%BFalpha%EF%BB%BF", &w).1["matches"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
         let (_, first) = read("/api/logs/search?service=a&q=ALPHA&limit=1", &w);
         assert_eq!(first["nextCursor"], "1");
         let (_, last) = read("/api/logs/search?service=a&query=alpha&cursor=1", &w);
