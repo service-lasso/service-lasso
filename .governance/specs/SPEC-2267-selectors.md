@@ -137,3 +137,14 @@ with empty PATH, retain failure roots and require confirmed owner shutdown befor
 removal. Record current-develop HTTP behavior separately from later composed
 transport; generated payloads prove neither released runtime distribution nor
 general exports. No HTTP product wiring or new authority is implied.
+
+G4-B local Linux / Node22.23.2 proof passes for all three selected providers:
+12 consuming CLI successes and three Observer refusals, 12 fixture admissions
+refused, six receipt/payload tamper operations failed without another launch,
+positive and failed receipts survive same-root read/replay/reopen. Fresh ready
+files independently verify alias identity and consumer overrides with no child
+PATH. Candidate and CLI bytes are pinned before/after. The exact CLI source was
+archived from d0837fbe and built in an isolated target. CI checks out that exact
+source for a Linux job; hosted and newer composed-transport outcomes remain open.
+The initializer refuses a missing marker, unsupported provider, dangling workspace
+symlink and existing initialized workspace before adoption.
