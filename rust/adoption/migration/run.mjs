@@ -154,8 +154,8 @@ async function gateway(reopened=false){
     assert.deepEqual(await metaCall('PATCH',admin,200,patch,'metadata-replay'),createServiceMetaResponse(id,{id,...after}));
     await metaCall('PATCH',admin,409,{favorite:true},'metadata-replay');
     assert.deepEqual(await metaCall('GET',observer,200),{services:[{id,...after}]});
-    if(reopened)return;
-    for(const verb of ['start','stop']){
+    // Exercise a second complete cycle after the native owner reopens.
+    for(const verb of (reopened?['start','restart','stop']:['start','stop'])){
       const response=await fetch(api+'/api/services/migration-demo/'+verb,{method:'POST',headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN,'content-type':'application/json'},body:'{"confirm":true}',signal:AbortSignal.timeout(10000)});
       assert.equal(response.status,200,await response.text());
       if(verb==='start')assert.match(run('export-runtime',1,['0']),/workspace lease is already held/);
@@ -282,10 +282,10 @@ try{
     const bytes=await readFile(output);
     const stored=await readStoredState(previous);
     assert.deepEqual(stored.runtime,{schemaVersion:'service-lasso.runtime-state.v1',running:false,
-      pid:null,generationId:null,lastAction:'stop',actionHistory:['start','stop']});
+      pid:null,generationId:null,lastAction:'stop',actionHistory:['start','stop','start','restart','stop']});
     const old=parseLifecycleState({serviceRoot:previous,manifest:{id:'migration-demo'}},stored);
     assert.equal(old.running,false);assert.equal(old.runtime.pid,null);
-    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,['start','stop']);
+    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,['start','stop','start','restart','stop']);
     run('export-runtime',1,[revision]);
     assert.deepEqual(await readFile(output),bytes);
     assert.deepEqual(await readers(),before);
