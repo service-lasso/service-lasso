@@ -10,14 +10,21 @@ Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generatio
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
 
+Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
+
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
+
+Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 
+
+- #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
@@ -1897,6 +1904,8 @@ confirmed short-lived input authority, bounded output and real native proof.
 retain-data Core contract for removing a stopped service from active discovery.
 CLI and TUI adopt the contract separately through the operator v2 parity plan.
 
+Development #2424 / SPEC-2424 M1-M2 preserves native catalog verification on shared qualification runners.
+
 Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
 envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
@@ -1914,6 +1923,8 @@ Production-format qualification requires both supported migration and rollback r
 Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
+Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled actions to verified authority.
+
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
 ### #2366 · Certificate validity
@@ -1922,4 +1933,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
-- #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
+### #2444 · Transition safety
+Keep previous configuration writers out of native state under SPEC-2444 G1–G2.

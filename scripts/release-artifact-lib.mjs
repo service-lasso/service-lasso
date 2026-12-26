@@ -472,7 +472,7 @@ export async function createReleaseZipArchive(
   return archivePath;
 }
 
-export async function verifyReleaseZipArchive({ archivePath, artifactName, requireCatalog = false }) {
+export async function verifyReleaseZipArchive({ archivePath, artifactName, requireCatalog = false, releaseMetadataToken }) {
   const extractionRoot = await mkdtemp(
     path.join(os.tmpdir(), "service-lasso-release-zip-"),
   );
@@ -552,7 +552,7 @@ export async function verifyReleaseZipArchive({ archivePath, artifactName, requi
       verifiedEntrypoints,
       verifiedCorePackageFiles: RELEASE_CORE_PACKAGE_FILES,
       verifiedOperatorTools,
-      ...(requireCatalog && process.platform === "win32" ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extractedRoot }) } : {}),
+      ...(requireCatalog && process.platform === "win32" ? { stableOperatorVersions: await verifyStableOperatorVersions({ releaseMetadataToken, artifactRoot: extractedRoot }) } : {}),
       cli,
     };
   } finally {
@@ -579,14 +579,14 @@ export async function extractPlatformReleaseArchive({ archivePath, artifactName,
   }
 }
 
-export async function verifyPlatformReleaseArchive({ archivePath, artifactName, platform, requireCatalog = false }) {
+export async function verifyPlatformReleaseArchive({ archivePath, artifactName, platform, requireCatalog = false, releaseMetadataToken }) {
   const extracted = await stagingStage("archive_unpack", () => extractPlatformReleaseArchive({ archivePath, artifactName, platform }));
   try {
     return {
       archivePath,
       platform,
       ...(await stagingStage("archive_contract", () => verifyArchiveOperatorMetadata({ artifactRoot: extracted.extractedRoot, requireCatalog }))),
-      ...(requireCatalog && platform === process.platform ? { stableOperatorVersions: await verifyStableOperatorVersions({ artifactRoot: extracted.extractedRoot }) } : {}),
+      ...(requireCatalog && platform === process.platform ? { stableOperatorVersions: await verifyStableOperatorVersions({ releaseMetadataToken, artifactRoot: extracted.extractedRoot }) } : {}),
     };
   } finally {
     await extracted.cleanup();
@@ -773,6 +773,7 @@ export async function stageBundledReleaseArtifact({
 
 export async function verifyStagedArtifact({
   repoRoot,
+  releaseMetadataToken,
   artifactRoot,
   archivePath,
   version,
@@ -803,7 +804,7 @@ export async function verifyStagedArtifact({
       `${artifactName}-win32.zip`,
     ),
     artifactName,
-    requireCatalog: !scope,
+    requireCatalog: !scope, releaseMetadataToken,
   }));
 
   const platformArchiveVerifications = await Promise.all(
@@ -811,7 +812,7 @@ export async function verifyStagedArtifact({
       archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${platform}.tar.gz`),
       artifactName,
       platform,
-      requireCatalog: !scope,
+      requireCatalog: !scope, releaseMetadataToken,
     })),
   );
 
@@ -915,6 +916,7 @@ export async function verifyStagedArtifact({
 
 export async function verifyBundledStagedArtifact({
   repoRoot,
+  releaseMetadataToken,
   artifactRoot,
   archivePath,
   version,
@@ -1007,7 +1009,7 @@ export async function verifyBundledStagedArtifact({
     await verifyOperatorCatalog({ artifactRoot: stagedRoot });
     const verifications = await Promise.all(HISTORICAL_RELEASE_PLATFORMS.map(platform => verifyPlatformReleaseArchive({
       archivePath: path.join(path.dirname(stagedArchivePath), `${artifactName}-${platform}.${platform === "win32" ? "zip" : "tar.gz"}`),
-      artifactName, platform, requireCatalog: true,
+      artifactName, platform, requireCatalog: true, releaseMetadataToken,
     })));
     stableOperatorVersions = verifications.find(row => row.platform === process.platform)?.stableOperatorVersions;
     if (!Array.isArray(stableOperatorVersions) || stableOperatorVersions.length !== 2) throw stagingViolation("bundled_versions_complete", new Error("bundled stable GA native version proof is incomplete"));
@@ -1067,7 +1069,7 @@ async function verifyArchiveOperatorMetadata({ artifactRoot, requireCatalog }) {
 
 // Install through the extracted Core's existing provider flow. The caller owns
 // the extracted root, including its newly acquired .state, through settlement.
-export async function installCatalogOperator({ artifactRoot, id }) {
+export async function installCatalogOperator({ artifactRoot, id, releaseMetadataToken }) {
   const load = relative => import(pathToFileURL(path.join(artifactRoot, "dist", "runtime", relative)).href);
   const [{ discoverServices }, { createServiceRegistry }, { installService }, { resetLifecycleState }] = await Promise.all([
     load("discovery/discoverServices.js"), load("manager/DependencyGraph.js"), load("lifecycle/actions.js"), load("lifecycle/store.js"),
@@ -1078,7 +1080,7 @@ export async function installCatalogOperator({ artifactRoot, id }) {
   const registry = createServiceRegistry(services);
   resetLifecycleState();
   try {
-    const first = await stagingStage("native_install", () => installService(service, registry, { workspaceRoot: path.join(artifactRoot, ".qualification-workspace") }));
+    const first = await stagingStage("native_install", () => installService(service, registry, { releaseMetadataToken, workspaceRoot: path.join(artifactRoot, ".qualification-workspace") }));
     if (!first.ok) throw stagingViolation("client_first_ok", new Error("catalog provider install failed"));
     const installed = first.state.installArtifacts.artifact;
     if (!installed?.checksum || installed.checksum.expected !== installed.checksum.actual) throw stagingViolation("client_checksum", new Error("catalog provider checksum proof absent"));
@@ -1097,10 +1099,10 @@ export async function installCatalogOperator({ artifactRoot, id }) {
   } finally { resetLifecycleState(); }
 }
 
-export async function verifyStableOperatorVersions({ artifactRoot }) {
+export async function verifyStableOperatorVersions({ artifactRoot, releaseMetadataToken }) {
   const result = [];
   for (const [id, pin] of [["@cli", CURRENT_CLI_RELEASE], ["@tui", CURRENT_TUI_RELEASE]]) {
-    const installed = await stagingStage("native_install", () => installCatalogOperator({ artifactRoot, id }));
+    const installed = await stagingStage("native_install", () => installCatalogOperator({ artifactRoot, id, releaseMetadataToken }));
     const version = (await stagingStage("native_execution", () => runCommand(installed.executable, ["--version"], { cwd: installed.artifact.extractedPath }))).stdout.trim();
     const expected = id === "@tui" ? `${pin.version} ${pin.targetCommit}` : pin.version;
     if (version !== expected) throw stagingViolation("client_version_matches", new Error("catalog native executable version differs from source pin"));
