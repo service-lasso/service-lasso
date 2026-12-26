@@ -172,3 +172,25 @@ extra path fields, drive/UNC/parent traversal, enum whitespace and real catalog
 manifests. Keep native physical-root/alias admission untouched. No files are
 opened, logs tailed, routes enabled or runtime capability granted. Retain prior
 primitive proofs and native host workflow wiring.
+
+N2-E exact db70060a7abd9f0fa50e6b0db2e72e4f943c68f2 passed 259 paired
+comparisons (110 accepted, 149 refused), retained all prior primitive proofs and
+locked build/strict Clippy, and received distinct bounded review.
+
+## N2-F · Files-root declaration metadata
+
+Normalize optional files objects: optional strict enabled boolean and optional
+roots array. Require unique case-sensitive IDs matching ASCII letter then
+letters/digits/underscore/colon/hyphen, nonblank trimmed labels and paths, default
+read-only or exact read-only/read-write mode and optional strict hidden/protected
+booleans. Ignore unknown fields as the reference does. Match host-specific
+Node path.isAbsolute (POSIX versus Windows) and parent-segment refusal over both
+slash forms while preserving the original trimmed path spelling.
+
+This is lexical metadata parsing only, with no file root opening, symlink
+resolution, authorization, mutation or capability advertisement. Stricter native
+physical path admission remains unchanged. Pair both host workflows against the
+actual host Node reference, including drive-relative/absolute, slash/backslash
+rooted paths, exact versus similar parent segments, enums and boolean types,
+duplicate/trimmed/case-distinct IDs and real catalog manifests. Retain earlier
+primitive proofs and keep whole-manifest admission false.
