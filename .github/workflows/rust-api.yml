@@ -111,6 +111,7 @@ jobs:
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"

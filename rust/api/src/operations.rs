@@ -416,12 +416,13 @@ impl Operations {
         }
         let expires = stamp(120);
         let plan = nonce()?;
-        let effect = if action == "configure" {
-            "materialize_config".to_owned()
-        } else {
-            format!("{action}_runtime")
+        // Execution verbs and MCP tool names are not public operator IDs.
+        let public = b["actionId"].as_str().unwrap();
+        let Some(effect) = lasso_api::operator::preview_effect(public, id) else {
+            return Ok(reject(400, "invalid_request"));
         };
-        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let phrase = format!("confirm {} {}", public.replace('_', "-"), nonce()?);
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":phrase,"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {
