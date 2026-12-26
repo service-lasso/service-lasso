@@ -334,20 +334,23 @@ async function lostReply(isSetup) {
   const target=isSetup?"setup":"demo";
   const expected=isSetup?"xx":"x";
   let lost;
+  const original=randomBytes(32);
   for (const crash of [true, false]) {
     const owner = spawn(
       tool("lasso-gateway"),
       [work, catalog, tool("lasso-process-custodian"), tool("lasso-api")],
-      { env, stdio: "pipe" },
+      {env:{...env,LASSO_SUPERVISED_HTTP:crash?"start-v1":"resume-v1"},stdio:"pipe"},
     );
     const closed = once(owner, "close");
+    owner.stdin.write(crash?original:Buffer.concat([randomBytes(32),original]));
     let error = "";
     owner.stderr.on("data", (b) => {
       error = (error + b).slice(-4096);
     });
     const lines = createInterface({ input: owner.stdout });
     try {
-      const [line] = await bounded(once(lines, "line"), 20000, []);
+      const [line] = await bounded(Promise.race([once(lines,"line"),closed.then(()=>[])]),20000,[]);
+      assert.ok(line,"supervised gateway exited before readiness");
       const url = new URL(JSON.parse(line).api);
       assert.equal(url.hostname, "127.0.0.1");
       assert.equal(url.protocol, "http:");

@@ -154,6 +154,30 @@ impl Runtime {
         self.workspace.retire_native_instance(expected)?;
         Ok(())
     }
+    pub fn publish_supervised_instance(
+        &mut self,
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        api: &str,
+        prior: Option<&lasso_state::HttpContinuation>,
+    ) -> Result<NativeInstance> {
+        if let Some(proof) = prior {
+            proof.recheck(&self.workspace, &self.inventory.root)?;
+        } else {
+            ensure!(
+                lasso_state::read_native_instance(&self.workspace_root)?.is_none(),
+                "unexpected existing locator"
+            );
+        }
+        let id = lasso_state::HttpContinuation::owner_id(
+            key,
+            admin,
+            &self.workspace.native_workspace_id()?,
+            &instance_catalog_id(&self.inventory)?,
+            api,
+        );
+        self.publish_instance(&id, api)
+    }
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {

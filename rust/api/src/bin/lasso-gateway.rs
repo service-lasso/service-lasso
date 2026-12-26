@@ -2262,6 +2262,42 @@ pub async fn serve(
         Err(std::env::VarError::NotPresent) => false,
         Err(e) => return Err(e.into()),
     };
+    // A dedicated retained HTTP parent supplies a fixed private frame
+    // before handing stdin back to the usual EOF lifetime watcher.
+    let mut continuation = None;
+    let mut supervised = None;
+    if let Some(mode) = std::env::var_os("LASSO_SUPERVISED_HTTP") {
+        ensure!(
+            !validate_only
+                && !stdio_enabled
+                && !broker_profile
+                && !writable
+                && args.len() == 4
+                && [
+                    "LASSO_NATIVE_BINDING_PIPE",
+                    "LASSO_NATIVE_COMMAND_NONCE",
+                    "LASSO_NATIVE_COMMAND_PARENT",
+                    "LASSO_OWNED_BROKER_CATALOG",
+                    "LASSO_OWNED_BROKER_CACHE"
+                ]
+                .iter()
+                .all(|k| std::env::var_os(k).is_none())
+                && (mode == "start-v1" || mode == "resume-v1"),
+            "invalid supervised HTTP profile"
+        );
+        let mut key = [0u8; 32];
+        std::io::Read::read_exact(&mut std::io::stdin().lock(), &mut key)?;
+        ensure!(key != [0; 32], "invalid owner material");
+        if mode == "resume-v1" {
+            let mut old = [0u8; 32];
+            std::io::Read::read_exact(&mut std::io::stdin().lock(), &mut old)?;
+            ensure!(old != [0; 32] && old != key, "invalid owner rotation");
+            continuation = Some(lasso_state::HttpContinuation::verify(
+                &args[0], &args[1], &old, &admin,
+            )?);
+        }
+        supervised = Some(key);
+    }
     if validate_only {
         return Ok(());
     }
@@ -2370,6 +2406,8 @@ pub async fn serve(
                     admit,
                 )?
             }
+        } else if let Some(proof) = continuation.as_ref() {
+            Runtime::open_continuation_checked(&args[0], &args[1], &args[2], proof, admit)?
         } else if let Some(custody) = &custody {
             Runtime::open_custody_checked(&args[0], &args[1], &args[2], writable, custody, admit)?
         } else {
@@ -2379,7 +2417,18 @@ pub async fn serve(
         // Generated Broker workspaces have a separate enrollment owner and
         // no ordinary lifecycle checkpoint until setup has completed.
         if !rt.broker_profile() {
-            let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
+            let instance = if let Some(key) = supervised {
+                let record = rt.publish_supervised_instance(
+                    &key,
+                    &admin,
+                    &format!("http://{origin}"),
+                    continuation.as_ref(),
+                )?;
+                session.supervised_id(&record)?;
+                record
+            } else {
+                rt.publish_instance(session.id(), &format!("http://{origin}"))?
+            };
             session.bind(instance.clone())?;
             if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
                 println!(

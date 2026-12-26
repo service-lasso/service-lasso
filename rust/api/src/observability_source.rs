@@ -402,6 +402,14 @@ impl Session {
     pub fn native(&self) -> Option<&lasso_state::NativeInstance> {
         self.native.as_ref()
     }
+    pub fn supervised_id(&mut self, record: &lasso_state::NativeInstance) -> Result<()> {
+        anyhow::ensure!(
+            self.native.is_none() && record.api == self.api,
+            "supervised session mismatch"
+        );
+        self.id = record.instance_id.clone();
+        Ok(())
+    }
     pub fn bind(&mut self, record: lasso_state::NativeInstance) -> Result<()> {
         anyhow::ensure!(
             record.instance_id == self.id && record.api == self.api,

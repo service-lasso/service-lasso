@@ -229,6 +229,7 @@ def main():
         if not live_continuity:
             check("mcp-http-continuity", lambda: command("node", HERE / "http-continuity.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
+        check("supervised-http", lambda: command(sys.executable, "-B", "rust/api/tests/supervised_http.py", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
         results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)
         check("workflow-scheduling", lambda: command(

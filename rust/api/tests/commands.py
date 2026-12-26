@@ -69,17 +69,25 @@ for i in range(5):
 body = dict(confirm=True, params={"slot": 1}, payload={"slot": 2, "private": private})
 
 
-def launch():
+def launch(*, supervised=False, previous=None):
     global owner, api
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(PATH="", SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer)
+    if supervised:
+        env["LASSO_SUPERVISED_HTTP"] = "resume-v1" if previous else "start-v1"
     owner = subprocess.Popen([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=root)
+    if supervised:
+        key = secrets.token_bytes(32)
+        owner.stdin.write(key + (previous or b""))
+        owner.stdin.flush()
     ready = queue.Queue()
     threading.Thread(target=lambda: ready.put(owner.stdout.readline(8192)), daemon=True).start()
     event = json.loads(ready.get(timeout=15))
     assert event["event"] == "ready"
     api = urlsplit(event["api"])
+    if supervised:
+        return key
 
 
 def stop(crash=False, uncertain=False):
@@ -181,14 +189,14 @@ try:
     file.write_bytes(original)
     assert effects.read_bytes().count(b"effect") == 3
     stop()
-    launch()
+    key = launch(supervised=True)
     assert post("capture", "accepted") == result
     dropped = post("hold", "interrupted", drop=True)
     until(lambda: effects.read_bytes().count(b"effect") == 4)
     dropped.close()
     assert request(lookup, "interrupted")["state"] == "claimed"
     stop(crash=True)
-    launch()
+    launch(supervised=True, previous=key)
     assert request(lookup, "interrupted")["state"] == "uncertain"
     post("hold", "interrupted", status=503)
     assert effects.read_bytes() == b"effect\n"*4

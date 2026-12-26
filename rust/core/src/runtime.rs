@@ -185,6 +185,7 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
     })
 }
 enum StartupBroker<'a> {
+    Continuation(&'a lasso_state::HttpContinuation),
     Custody(&'a lasso_state::CommandCustody),
     Direct,
     Protected(Option<BrokerProbe>),
@@ -228,6 +229,22 @@ impl Runtime {
             custodian,
             false,
             StartupBroker::Protected(probe),
+            admit,
+        )
+    }
+    pub fn open_continuation_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        proof: &lasso_state::HttpContinuation,
+        admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            StartupBroker::Continuation(proof),
             admit,
         )
     }
@@ -305,13 +322,20 @@ impl Runtime {
         broker_source: StartupBroker<'_>,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
+        let continuation = if let StartupBroker::Continuation(proof) = &broker_source {
+            Some(*proof)
+        } else {
+            None
+        };
         let custody = if let StartupBroker::Custody(c) = &broker_source {
             Some(*c)
         } else {
             None
         };
         let (mut profile, attach, mut connector) = match broker_source {
-            StartupBroker::Direct | StartupBroker::Custody(_) => (None, None, None),
+            StartupBroker::Direct | StartupBroker::Custody(_) | StartupBroker::Continuation(_) => {
+                (None, None, None)
+            }
             StartupBroker::Protected(probe) => (Some(probe), None, None),
             StartupBroker::Managed(f) => (Some(None), Some(f), None),
             StartupBroker::Consumer(c) => (Some(None), None, Some(*c)),
@@ -354,7 +378,11 @@ impl Runtime {
                         .ok_or_else(|| anyhow::anyhow!("explicit native command custody required"))?
                         .admitted(root)?;
                 } else {
-                    ensure!(name == "native-state", "legacy state requires migration");
+                    ensure!(
+                        name == "native-state"
+                            || (continuation.is_some() && name == "native-instance.json"),
+                        "legacy state requires migration"
+                    );
                 }
             }
         }
@@ -386,7 +414,10 @@ impl Runtime {
             }
             ws
         } else {
-            let ws = Workspace::open(root)?;
+            let ws = match continuation {
+                Some(proof) => proof.acquire(root, services)?,
+                None => Workspace::open(root)?,
+            };
             ensure!(
                 ws.read("broker-enrollment")?.is_none(),
                 "generated workspace requires explicit Broker profile"
@@ -400,6 +431,10 @@ impl Runtime {
         lasso_state::read_native_instance(root)?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
+        ensure!(
+            continuation.is_none() || had_lifecycle,
+            "supervised lifecycle missing"
+        );
         let mut saved: Saved = match saved_value {
             Some(value) => serde_json::from_value(value)?,
             None => Saved {
@@ -494,6 +529,9 @@ impl Runtime {
         runtime.verify_coverage(&coverage)?;
         if let Some(custody) = custody {
             custody.admitted(root)?;
+        }
+        if let Some(proof) = continuation {
+            proof.recheck(&runtime.workspace, services)?;
         }
         let unresolved_doctor = runtime.recover_doctors()?;
         runtime.recover_commands()?;

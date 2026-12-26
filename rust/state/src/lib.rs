@@ -24,8 +24,8 @@ pub use broker::enrollment::{
     create_broker_workspace_with, open_generated_broker_workspace,
 };
 pub use native_instance::{
-    NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
-    read_native_instance,
+    HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
+    native_possession_message, read_native_instance,
 };
 #[cfg(windows)]
 mod windows;

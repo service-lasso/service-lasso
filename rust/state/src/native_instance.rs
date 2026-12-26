@@ -156,6 +156,73 @@ pub fn native_lease_available(path: &Path) -> Result<bool> {
     verify_directories(path, &root, &sl, &state)?;
     Ok(available)
 }
+/// One supervised HTTP incarnation. Never persisted or printed.
+pub struct HttpContinuation {
+    previous: NativeInstance,
+}
+
+impl HttpContinuation {
+    /// The existing random owner identifier doubles as a commitment to
+    /// a fresh, high-entropy parent-held value and the exact physical lane.
+    pub fn owner_id(
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        workspace: &str,
+        services: &str,
+        api: &str,
+    ) -> String {
+        let mut hash = Sha256::new();
+        hash.update(b"service-lasso.supervised-http.v1\0");
+        hash.update(key);
+        hash.update(admin);
+        for field in [workspace, services, api] {
+            hash.update(field.as_bytes());
+            hash.update([0]);
+        }
+        format!("native-owner-{}", &format!("{:x}", hash.finalize())[..32])
+    }
+    pub fn verify(path: &Path, services: &Path, key: &[u8; 32], admin: &[u8; 32]) -> Result<Self> {
+        let previous = read_native_instance(path)?.ok_or(Error::UnsafePath)?;
+        if previous.services_id != native_catalog_id(services)?
+            || previous.instance_id
+                != Self::owner_id(
+                    key,
+                    admin,
+                    &previous.workspace_id,
+                    &previous.services_id,
+                    &previous.api,
+                )
+        {
+            return Err(Error::UnsafePath);
+        }
+        Ok(Self { previous })
+    }
+    pub fn recheck(&self, ws: &Workspace, services: &Path) -> Result<()> {
+        ws.verify()?;
+        let sl = io::child(&ws.root, ".service-lasso", false)?;
+        if io::read_private(&sl, PENDING)?.is_some()
+            || ws.native_workspace_id()? != self.previous.workspace_id
+            || native_catalog_id(services)? != self.previous.services_id
+            || read_native_instance(&ws.path)?.as_ref() != Some(&self.previous)
+            || io::read_private(&sl, NAME)?.as_deref()
+                != Some(
+                    serde_json::to_vec(&self.previous)
+                        .map_err(|_| Error::Corrupt)?
+                        .as_slice(),
+                )
+        {
+            return Err(Error::UnsafePath);
+        }
+        Ok(())
+    }
+    pub fn acquire(&self, path: &Path, services: &Path) -> Result<Workspace> {
+        let ws = Workspace::acquire(path, false, Some(&self.previous.workspace_id))?;
+        self.recheck(&ws, services)?;
+        ws.recover()?;
+        self.recheck(&ws, services)?;
+        Ok(ws)
+    }
+}
 impl Workspace {
     pub fn native_workspace_id(&self) -> Result<String> {
         self.verify()?;
