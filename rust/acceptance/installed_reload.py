@@ -1,7 +1,11 @@
 """#2546 · Actual pinned Rust packages, disposable keyboard reload only."""
 import http.client
 import json
+import os
+import signal
+import time
 import platform
+from installed_recovery import Custody, children, worker
 from pathlib import Path
 import secrets
 import shutil
@@ -38,7 +42,33 @@ def request(port, admin, path, body=None):
         client.close()
 
 
-def visit(root, installed, tui, fixture, cols, rows):
+def keyboard(args, home, env, custody, image):
+    # A new session bounds cleanup to this disposable test and its terminal.
+    proc = subprocess.Popen(args, cwd=home, env=env, start_new_session=True,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        until = time.monotonic() + 10
+        while proc.poll() is None and time.monotonic() < until:
+            pids = children(proc.pid)
+            if pids:
+                pid, = pids
+                if os.path.samefile(f"/proc/{pid}/exe", args[-1]):
+                    custody.hold(pid, "terminal", image)
+                    break
+            time.sleep(.01)
+        else:
+            raise ValueError("unobserved terminal")
+        stdout, stderr = proc.communicate(timeout=45)
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+    finally:
+        if proc.poll() is None:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+        proc.stdout.close()
+        proc.stderr.close()
+
+
+def visit(root, installed, tui, fixture, cols, rows, hashes, earlier, custody):
     home = root / str(cols)
     home.mkdir(mode=0o700)
     (home / "tmp").mkdir(mode=0o700)
@@ -62,8 +92,10 @@ def visit(root, installed, tui, fixture, cols, rows):
         env=dict(env, SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=secrets.token_hex(32),
                  LASSO_MCP_READ_TOKEN=secrets.token_hex(32)))
     try:
-        api, port, _ = ready(owner)
-        request(port, admin, "/api/services/missing/start", {"confirm": True})
+        api, port, first = ready(owner)
+        custody.hold(owner.pid, "launcher", hashes["service-lasso"])
+        prior = request(port, admin, "/api/services/missing/start", {"confirm": True})
+        worker(owner, first, hashes, earlier, prior["state"]["pid"])
         path = "/api/operator/v2/services/missing/lifecycle-availability"
         grants = request(port, admin, path)["data"]["mutationBindings"]
         missing, = [b for b in grants if b["actionId"] == "service_reload"]
@@ -73,15 +105,16 @@ def visit(root, installed, tui, fixture, cols, rows):
         request(port, admin, "/api/services/missing/stop", {"confirm": True})
         pid = request(port, admin, "/api/services/demo/start", {"confirm": True})["state"]["pid"]
         require(type(pid) is int and pid > 0, "actual supervised owner")
+        worker(owner, first, hashes, custody, pid)
         runs = work / ".service-lasso/native-state/services/run/demo"
         run, = [p for p in runs.iterdir() if len(p.name) == 64 and p.is_dir()]
         data = run / "data"
         with (data / "first").open("xb") as output:
             output.write(b"ok")
         require(not (data / "effects").exists(), "unexpected prior effect")
-        trial = subprocess.run(
+        trial = keyboard(
             [sys.executable, "-E", "-B", "-s", root / "reload_core.py", tui],
-            cwd=home, capture_output=True, timeout=45,
+            home=home, custody=custody, image=hashes["tui"],
             env=dict(env, RELOAD_TEST_ORIGIN=api, RELOAD_TEST_ADMIN_TOKEN=admin,
                      RELOAD_TEST_SERVICE="demo", RELOAD_TEST_COLUMNS=str(cols),
                      RELOAD_TEST_ROWS=str(rows)))
@@ -130,7 +163,12 @@ def run(pins, repo):
         get_test_sources(root, repo, pins["tui"]["revision"])
         results = []
         for cols, rows in [(80, 24), (120, 36)]:
-            results.append(visit(root, installed, Path(tui["path"]), installed / fixture, cols, rows))
+            hashes = {k: digest(v) for k, v in payload.items()}
+            hashes.update(fixture=digest(binary), tui=tui["sha256"])
+            with Custody() as earlier, Custody() as custody:
+                result = visit(root, installed, Path(tui["path"]), installed / fixture,
+                               cols, rows, hashes, earlier, custody)
+            results.append(result)
             require(all(read(installed / k, LIMIT) == v for k, v in payload.items())
                     and digest(read(Path(tui["path"]), LIMIT)) == tui["sha256"], "changed image")
     except BaseException:
