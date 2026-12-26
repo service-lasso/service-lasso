@@ -37,17 +37,24 @@ fn command_custody_contention(error: &(dyn std::error::Error + 'static)) -> bool
         acquisition |= error
             .downcast_ref::<LaunchFailure>()
             .is_some_and(|e| e.phase == "command-custody");
-        contended |= error.downcast_ref::<lasso_state::Error>().is_some_and(|e| {
-            matches!(e,
-            lasso_state::Error::Busy | lasso_state::Error::Io(_) if match e {
+        contended |= error
+            .downcast_ref::<lasso_state::Error>()
+            .is_some_and(|e| match e {
                 lasso_state::Error::Busy => true,
                 lasso_state::Error::Io(io) => io.kind() == std::io::ErrorKind::AlreadyExists,
                 _ => false,
-            })
-        });
+            });
         next = error.source();
     }
     acquisition && contended
+}
+fn retry_start(
+    error: &(dyn std::error::Error + 'static),
+    emitted: bool,
+    now: Instant,
+    deadline: Instant,
+) -> bool {
+    !emitted && now < deadline && command_custody_contention(error)
 }
 fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
     let mut next = Some(error);
@@ -481,15 +488,7 @@ fn start(
             stop_mode,
         ) {
             Ok(status) => return Ok(status),
-            Err(error)
-                if !emitted
-                    && Instant::now() < deadline
-                    && (options
-                        .workspace
-                        .join(".service-lasso/workspace-command.lock")
-                        .exists()
-                        || command_custody_contention(error.as_ref())) =>
-            {
+            Err(error) if retry_start(error.as_ref(), emitted, Instant::now(), deadline) => {
                 std::thread::sleep(Duration::from_millis(50))
             }
             Err(error) if emitted => return Err(error),
@@ -673,6 +672,30 @@ mod tests {
         let error = launch_at::<()>("command-custody", Err("Busy AlreadyExists PRIVATE".into()))
             .unwrap_err();
         assert!(!command_custody_contention(error.as_ref()));
+    }
+    #[test]
+    fn command_name_cannot_authorize_later_phase_retry_or_extend_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let name = root.path().join("workspace-command.lock");
+        std::fs::write(&name, b"foreign command evidence").unwrap();
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(3);
+        for phase in [
+            "owner-launch",
+            "gateway-spawn",
+            "ready-selection",
+            "ready-services",
+            "prior-retirement",
+        ] {
+            let error = launch_at::<()>(phase, Err(lasso_state::Error::Busy.into())).unwrap_err();
+            assert!(!retry_start(error.as_ref(), false, now, deadline));
+        }
+        let error =
+            launch_at::<()>("command-custody", Err(lasso_state::Error::Busy.into())).unwrap_err();
+        assert!(retry_start(error.as_ref(), false, now, deadline));
+        assert!(!retry_start(error.as_ref(), true, now, deadline));
+        assert!(!retry_start(error.as_ref(), false, deadline, deadline));
+        assert_eq!(std::fs::read(name).unwrap(), b"foreign command evidence");
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {
