@@ -128,7 +128,7 @@ refuses control/bidi display text rather than reflecting it. This is a native
 safety divergence, not a claim of complete canonical text admission.
 
 The paired command proof covers 29 actual previous/native invocations, including
-13 exact rendered outputs (two blocked reports with exit 1) and 16 parse/read
+15 exact rendered outputs (two blocked reports with exit 1) and 14 parse/read
 refusals. It binds canonical source/compiled/native hashes, Node version and the
 clean exact native source revision; all generated input metadata and bytes are
 unchanged. Linux CI consumes this path after the existing complete discovery

@@ -34,7 +34,7 @@ try {
   if(name==='empty')continue;
   if(name==='blocked') {
    const dir=join(path,'consumer');await mkdir(dir,{mode:0o700});
-   await writeFile(join(dir,'service.json'),JSON.stringify({id:'consumer',name:'Consumer',execservice:'@node'}));continue;
+   await writeFile(join(dir,'service.json'),JSON.stringify({id:'consumer',name:'Consumer',depend_on:['@node'],execservice:'@node'}));continue;
   }
   for(const child of await readdir(catalog,{withFileTypes:true})) {
    if(!child.isDirectory()||child.name==='.service-lasso-removed')continue;
