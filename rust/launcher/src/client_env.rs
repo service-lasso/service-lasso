@@ -82,3 +82,92 @@ pub fn credentials(child: &mut Command, args: &[String], client: &str) {
         }
     }
 }
+
+fn safe_origin(raw: &str) -> bool {
+    let Some(authority) = raw
+        .strip_prefix("http://")
+        .or_else(|| raw.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    if authority
+        .strip_suffix('/')
+        .unwrap_or(authority)
+        .bytes()
+        .any(|b| b.is_ascii_control() || b.is_ascii_whitespace() || b"/\\?#@".contains(&b))
+    {
+        return false;
+    }
+    let Ok(u) = url::Url::parse(raw) else {
+        return false;
+    };
+    let Some(host) = u.host() else { return false };
+    u.port() != Some(0)
+        && (u.scheme() == "https"
+            || match host {
+                url::Host::Domain(s) => s == "localhost",
+                url::Host::Ipv4(ip) => ip.is_loopback(),
+                url::Host::Ipv6(ip) => {
+                    ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v| v.is_loopback())
+                }
+            })
+}
+pub fn validate_origin(client: &str, args: &[String]) -> Result<()> {
+    let (flags, key): (&[&str], _) = if client == "cli" {
+        (&["--core-url"], "SERVICE_LASSO_CORE_URL")
+    } else {
+        (&["--api", "-api"], "SERVICE_LASSO_API_URL")
+    };
+    let mut supplied = None;
+    for (i, s) in args.iter().enumerate() {
+        let (flag, inline) = s
+            .split_once('=')
+            .map_or((s.as_str(), None), |(k, v)| (k, Some(v)));
+        if flags.contains(&flag) {
+            if supplied.is_some() {
+                return Err("repeated origin".into());
+            }
+            supplied = Some(
+                inline
+                    .or_else(|| args.get(i + 1).map(String::as_str))
+                    .ok_or("missing origin")?,
+            );
+        }
+    }
+    let fallback = env::var(key).ok();
+    if supplied
+        .or(fallback.as_deref())
+        .is_some_and(|s| !safe_origin(s))
+    {
+        return Err("invalid client origin".into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn direct_origin_must_be_private_or_tls() {
+        for s in [
+            "http://localhost:123",
+            "http://[::1]",
+            "https://example.invalid/",
+            "http://127.0.0.1:123",
+        ] {
+            assert!(safe_origin(s));
+        }
+        for s in [
+            "http://remote.invalid",
+            "http://localhost:0",
+            "https://u@example.invalid",
+            "file:///tmp",
+            "https://a/../",
+            "https://a?token=1",
+            "http://127.0.0.1#x",
+            "http://",
+        ] {
+            assert!(!safe_origin(s));
+        }
+    }
+}

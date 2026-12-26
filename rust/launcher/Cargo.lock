@@ -1062,6 +1062,7 @@ dependencies = [
  "lasso-catalog",
  "lasso-state",
  "libc",
+ "url",
 ]
 
 [[package]]

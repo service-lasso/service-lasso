@@ -110,6 +110,9 @@ fn run() -> Result<ExitCode> {
     if !offline && !explicit(&client, &args) {
         return Err("explicit connection required".into());
     }
+    if !offline {
+        client_env::validate_origin(&client, &args)?;
+    }
     let services = root("SERVICE_LASSO_SERVICES_ROOT", "services")?;
     let bytes = manifest(&services, id)?;
     let definition = lasso_state::decode_bounded_json(&bytes)?;

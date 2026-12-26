@@ -7,7 +7,7 @@ Active Development under #2383 and #2379. Preserve SPEC-2177 metadata-only npm.
    follow the current checkout contract and explicit SERVICE_LASSO overrides.
    Until instance discovery is integrated, reject implicit target selection.
    Never fall back to a PATH client. Unknown commands and unsafe targets fail
-   before acquisition. Do not replace the installed default in this slice.
+   before acquisition. Validate direct HTTP(S) origins here and leave named profile validation to the owning client. Do not replace the installed default in this slice.
 2. Resolve the exact enabled provider from the selected trusted services root.
    Reject redirection, ambiguous metadata, channel, wrong repo, unpinned version,
    unexpected command or launcher arguments, missing platform and digest.

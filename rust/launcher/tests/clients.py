@@ -78,6 +78,9 @@ def trial():
     for client in ("cli","tui"):
         run(client,"--help",code=1)
         run(client,code=1)
+    run("cli","--core-url","http://remote.invalid","instance","status",code=1,extra={"SERVICE_LASSO_CORE_TOKEN":"private-test-canary"})
+    run("tui","--api=https://u@example.invalid",code=1)
+    run("cli","--core-url",code=1)
     assert not workspace.exists()
     if args.published:
         assert b".service-lasso-cli" in run("cli","--core-url","http://127.0.0.1:1","config","path")

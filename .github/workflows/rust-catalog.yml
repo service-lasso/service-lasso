@@ -41,6 +41,7 @@ jobs:
         run: |
           cargo fmt --manifest-path rust/launcher/Cargo.toml --check
           cargo clippy --locked --manifest-path rust/launcher/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path rust/launcher/Cargo.toml
           cargo build --locked --manifest-path rust/launcher/Cargo.toml
       - name: Verify generated native clients without PATH
         if: runner.os == 'Linux'
