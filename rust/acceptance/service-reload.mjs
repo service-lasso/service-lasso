@@ -213,10 +213,8 @@ try {
   await call(execute, 409, stale);
   const live = await lifecycle("start");
   assert.equal(await pid(), live.pid);
-  const proof = await preview();
-  assert.equal(stale.expectedRevision, proof.expectedRevision);
-  await call(execute, 409, stale);
-  await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
+  const beforeLogin = await preview();
+  // A successful login commits an audit generation. Issue the peer session before the tested grant.
   const login = await fetch(api + "/api/runtime/auth/local", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -224,6 +222,12 @@ try {
   });
   assert.equal(login.status, 200);
   const other = (await login.json()).session.token;
+  await call(execute, 409, beforeLogin);
+  assert.equal(await pid(), live.pid);
+  const proof = await preview();
+  assert.equal(stale.expectedRevision, proof.expectedRevision);
+  await call(execute, 409, stale);
+  await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
   await call(execute, 409, proof, other);
   const runs = join(work, ".service-lasso/native-state/services/run/demo");
   const ids = (await readdir(runs)).filter((n) => /^[a-f0-9]{64}$/.test(n));

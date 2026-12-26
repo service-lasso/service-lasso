@@ -180,6 +180,14 @@ try {
   const base = services + "demo/",
     execute = base + "execute";
   await call(base + "action-form", 401, undefined, null);
+  // A successful login commits an audit generation. Issue the peer session before the tested grant.
+  const login = await fetch(api + "/api/runtime/auth/local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method: "token", token: admin }),
+  });
+  assert.equal(login.status, 200);
+  const other = (await login.json()).session.token;
   const form = await call(base + "action-form", 200);
   const stepForm = await call(services + "setup/setup-form", 200);
   assert.equal(form.actions.length, 7);
@@ -234,13 +242,6 @@ try {
   }
   const approval = await preview(form, "write");
   await call(execute, 409, { ...approval, confirmationResponse: "wrong" });
-  const login = await fetch(api + "/api/runtime/auth/local", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ method: "token", token: admin }),
-  });
-  assert.equal(login.status, 200);
-  const other = (await login.json()).session.token;
   await call(execute, 409, approval, other);
   const accepted = await call(execute, 200, approval);
   const completed = await terminal(accepted.operation, "succeeded");

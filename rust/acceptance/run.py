@@ -14,6 +14,7 @@ import migration_evidence
 import admin_evidence
 import store_evidence
 import prior_schedule_reader
+import client_inputs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -168,7 +169,7 @@ def main():
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
-        check("fleet-http-client", lambda: command("node", HERE / "fleet.mjs", BIN))
+        client_inputs.run_consumers(check, ROOT, BIN)
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
@@ -177,10 +178,20 @@ def main():
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
-        check("core-build", lambda: build("core", "--bins"))
+        check("core-build", lambda: build("core", "--bins", "--example", "broker-fixture"))
+        for suite in ("config", "history-http", "service-reload", "removal", "action-forms",
+                      "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",
+                      "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
+            check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
+        if sys.platform == "linux":
+            for suite in ("doctor-broker", "broker-effects"):
+                check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
+            for case in ("direct_stdin", "session_fleet"):
+                check(case, lambda name=case: command(
+                    sys.executable, "-B", ROOT / "rust/api/tests" / (name + ".py"), BIN))
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
-        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined"))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
         results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)

@@ -171,6 +171,15 @@ try {
   const definition = async () =>
     (await call(base.slice(0, -1), 200)).summary.definitionRevision;
   const restore = list + "/" + second.revisions[0].revisionId + "/restore/";
+  // A successful login commits an audit generation. Issue the peer session before the tested grant.
+  const auth = await fetch(api + "/api/runtime/auth/local", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method: "token", token: admin }),
+  });
+  assert.equal(auth.status, 200);
+  const other = (await auth.json()).session.token;
+  assert.ok(other && other !== admin);
   const expectedRevision = await definition();
   assert.ok(expectedRevision);
   await call(restore + "preview", 409, { expectedRevision: "stale" });
@@ -194,14 +203,6 @@ try {
   const wrong = list + "/" + row.revisionId + "/restore/execute";
   await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
   await call(wrong, 409, proof);
-  const auth = await fetch(api + "/api/runtime/auth/local", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ method: "token", token: admin }),
-  });
-  assert.equal(auth.status, 200);
-  const other = (await auth.json()).session.token;
-  assert.ok(other && other !== admin);
   await call(execute, 409, proof, other);
   assert.equal((await call(list, 200)).currentHash, old.currentHash);
   const accepted = await call(execute, 200, proof);
