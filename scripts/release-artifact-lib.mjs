@@ -1088,7 +1088,8 @@ export async function installCatalogOperator({ artifactRoot, id, releaseMetadata
     const archiveDigest = createHash("sha256").update(await readFile(installed.archivePath)).digest("hex");
     if (archiveDigest !== definition.sha256 || installed.checksum.actual !== definition.sha256) throw stagingViolation("client_archive_pin", new Error("catalog installed archive differs from platform pin"));
     const before = await stat(installed.archivePath);
-    const second = await stagingStage("native_reuse", () => installService(service, registry, { workspaceRoot: path.join(artifactRoot, ".qualification-workspace") }));
+    // Checksum asset discovery still resolves metadata on a warm archive.
+    const second = await stagingStage("native_reuse", () => installService(service, registry, { releaseMetadataToken, workspaceRoot: path.join(artifactRoot, ".qualification-workspace") }));
     if (!second.ok) throw stagingViolation("client_reuse_ok", new Error("catalog provider repeat install failed"));
     const reused = second.state.installArtifacts.artifact;
     const after = await stat(reused.archivePath);
