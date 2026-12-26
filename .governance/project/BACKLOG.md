@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2494 under #2268 covers bounded file readiness and supervision proofs in SPEC-2494 F1-F2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
