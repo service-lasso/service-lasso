@@ -12,6 +12,7 @@ mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod queue_http;
 pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
@@ -178,6 +179,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if queue_http::classified(self) {
+            return Ok(if queue_http::permitted(self) {
+                self.response(200, json!({"queueReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if service_meta::route(self).is_some() {
             return Ok(self.response(200, json!({"serviceMeta":true})));
         }
@@ -304,6 +312,7 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }

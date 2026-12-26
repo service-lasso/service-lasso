@@ -154,8 +154,8 @@ A confirmed successful direct stdio Runtime shutdown must retire only its exact 
 native locator after the real bound stopped checkpoint, while its Runtime still
 holds the workspace lease. This supports consecutive SDK sessions on the same
 workspace. Foreign, replaced or malformed locators and failed stop remain
-retained and refused. Canonical wrapper and ordinary HTTP gateway lifecycle
-remain unchanged. Qualify the actual packaged gateway/policy/custodian bytes
+retained and refused. Canonical wrapper retirement remains separate; unwrapped HTTP and stdio
+owners retire only their own exact locator. Qualify the actual packaged gateway/policy/custodian bytes
 with the unchanged SDK suite and explicit post-EOF locator absence; preserve the
 observed pre-fix second-launch migration refusal as failed evidence.
 
@@ -165,3 +165,14 @@ shutdown succeeds. Retirement therefore attests a real stopped Runtime, not
 valid transport input. Preserve this compatibility: test truncated input and
 closed output with zero exit plus retired locator, separately from SIGKILL or
 uncertain/failed Runtime shutdown, which retains evidence and refuses reopen.
+
+
+### Unwrapped HTTP ownership continuation
+
+The complete API integration suite exposed the same clean-reopen defect for
+unwrapped HTTP gateways. Extend exact stopped-owner retirement to every gateway
+without canonical command custody; preserve canonical wrapper retirement. Keep
+all current integration tests unchanged. Prove consecutive clean HTTP and stdio
+reopen, actual owner loss preserving locator bytes, uncertain shutdown refusal
+and a successor locator left untouched. The lease and actual bound stopped
+checkpoint remain mandatory regardless of transport input outcome.
