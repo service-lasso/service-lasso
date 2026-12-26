@@ -1935,3 +1935,5 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 #2379 · Qualify Core, API, CLI, MCP and TUI together with unattended recovery, verified catalog acquisition and rollback.
+
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.

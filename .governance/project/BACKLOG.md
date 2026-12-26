@@ -2201,3 +2201,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
 #2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I4.
+
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
