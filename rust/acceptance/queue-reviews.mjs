@@ -17,6 +17,7 @@ import { createServer } from "node:net";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 import { bounded, fixture } from "./http-fixtures.mjs";
+import { operatorV2ActionFromPhrase } from "../../dist/server/operator-v2.js";
 import { projectQueue } from "../../dist/server/operator-v2-projections.js";
 const bin = process.argv[2];
 assert.ok(isAbsolute(bin));
@@ -207,7 +208,14 @@ try {
     expectedRevision: fresh.sourceRevision,
   });
   assert.deepEqual(plan.effects, ["start_runtime", "acknowledge_queue"]);
+  assert.equal(plan.actionId, "queue_plan_execute");
+  assert.match(plan.confirmation.phraseKey, /^confirm queue-plan-execute [0-9a-f]{32}$/);
+  assert.equal(operatorV2ActionFromPhrase(plan.confirmation.phraseKey), plan.actionId);
   const body = submission(plan);
+  await call(exec, 409, {
+    ...body,
+    confirmationResponse: body.confirmationResponse.replace("-execute ", " "),
+  });
   await call(exec, 409, { ...body, confirmationResponse: "wrong" });
   await call(exec, 403, body, observer);
   const accepted = await call(exec, 200, body);

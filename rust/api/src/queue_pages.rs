@@ -336,7 +336,7 @@ impl Operations {
             }
             let plan = format!("queue-plan-{}", nonce()?);
             let expires = &page.expires;
-            let preview = json!({"planId":plan,"serviceId":row["serviceId"],"actionId":"queue_plan_execute","definitionRevision":q.digest,"expectedRevision":revision,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":[row["serviceId"]],"effects":[effect,"acknowledge_queue"],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm queue-plan {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+            let preview = json!({"planId":plan,"serviceId":row["serviceId"],"actionId":"queue_plan_execute","definitionRevision":q.digest,"expectedRevision":revision,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":[row["serviceId"]],"effects":[effect,"acknowledge_queue"],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm queue-plan-execute {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
             self.plans.insert(
                 plan,
                 Plan {
