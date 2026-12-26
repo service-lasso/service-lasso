@@ -718,6 +718,61 @@ fn unsupported_launch_requirements_block_before_dependency_effects() {
 }
 
 #[test]
+fn retirement_rejects_ambiguous_effects_and_corrupt_committed_history() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    let key = "f".repeat(64);
+    let other = "b".repeat(64);
+    let now = "2000-01-01T00:00:00Z";
+    let rows = json!({
+        (key.clone()):{"operation":{"status":"cancelled","outcome":"cancelled","expiresAt":now}},
+        (other.clone()):{"operation":{"status":"unknown_after_crash","outcome":"unknown_after_crash","expiresAt":now}}
+    });
+    rt.commit_operations(rt.revision(), rows).unwrap();
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let orphan = ws.stage_receipts(b"uncommitted").unwrap();
+    drop(ws);
+    let mut rt = s.open().unwrap();
+    assert!(!rt.retired_operation(&key));
+    assert_eq!(rt.retire_expired_operations().unwrap(), 1);
+    assert_eq!(rt.retire_expired_operations().unwrap(), 0);
+    assert!(rt.retired_operation(&key));
+    assert!(!rt.retired_operation(&other));
+    assert!(rt.operations().unwrap().unwrap().get(&other).is_some());
+    drop(rt);
+    let mut rt = s.open().unwrap();
+    let start = serde_json::from_value(
+        json!({"action":"start","serviceId":"db","generation":rt.revision()}),
+    )
+    .unwrap();
+    assert!(rt.execute_once(start, &key).is_err());
+    assert!(!rt.running("db"));
+    drop(rt);
+    let ws = lasso_state::Workspace::open(&s.root).unwrap();
+    let index = ws.read("lifecycle-v1").unwrap().unwrap()["retired_segments"].clone();
+    let digest = index[0].as_str().unwrap();
+    assert_ne!(orphan, digest);
+    let file = s
+        .root
+        .join(".service-lasso/native-state")
+        .join(format!("receipts-{digest}.json"));
+    drop(ws);
+    #[cfg(unix)]
+    {
+        let prior = file.with_extension("original");
+        fs::rename(&file, &prior).unwrap();
+        std::os::unix::fs::symlink(&prior, &file).unwrap();
+        assert!(s.open().is_err());
+        fs::remove_file(&file).unwrap();
+        fs::rename(&prior, &file).unwrap();
+    }
+    fs::write(&file, b"{}").unwrap();
+    assert!(s.open().is_err());
+    fs::remove_file(file).unwrap();
+    assert!(s.open().is_err());
+}
+#[test]
 fn operator_capacity_accounts_for_other_records_without_poisoning_owner() {
     let s = Stack::new();
     let mut ws = lasso_state::Workspace::open(&s.root).unwrap();
@@ -1054,6 +1109,11 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
         fs::create_dir_all(&root).unwrap();
         command = root.join("tool");
         fs::write(&command, data).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&command, fs::Permissions::from_mode(0o600)).unwrap();
+        }
         let receipt = Receipt {
             selection,
             sha256: digest(data.as_bytes()),
@@ -1225,6 +1285,65 @@ fn declared_setup_orders_checks_outputs_and_refuses_unbound_inputs() {
     let mut rt = s.open().unwrap();
     rt.apply_setup(rt.revision(), id, "finish", &hash).unwrap();
     assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+}
+
+#[test]
+fn platform_commandline_overrides_argv_without_a_shell() {
+    let s = Stack::new();
+    let platform = lasso_native::manifest::host().0;
+    let service = |line: &str| {
+        json!({"executable":tool("fixture"),"args":["sleep"],"ports":{"service":s.port},
+      "commandline":{"default":"sleep",(platform):line},"healthchecks":[{"type":"tcp","port":"${SERVICE_PORT}"}]})
+    };
+    put(
+        &s.services,
+        "selected",
+        service(r#"leaf "127.0.0.1:${SERVICE_PORT}" "; echo literal""#),
+    );
+    let mut rt = s.open().unwrap();
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    s.released();
+    drop(rt);
+    for line in [
+        "leaf 'unclosed",
+        "leaf ${UNDECLARED}",
+        "leaf ${endpoint.unknown.port}",
+    ] {
+        put(&s.services, "selected", service(line));
+        let mut rt = s.open().unwrap();
+        assert!(call(&mut rt, "start", "selected").is_err());
+        s.released();
+    }
+}
+
+#[test]
+fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
+    let s = Stack::new();
+    let held = listener();
+    let port = held.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "selected", manifest.clone());
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "selected").is_err());
+    drop(held);
+    assert_eq!(call(&mut rt, "start", "selected").unwrap()["healthy"], true);
+    call(&mut rt, "stop", "selected").unwrap();
+    let _released = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    for (key, value) in [
+        ("bind", json!("0.0.0.0")),
+        ("exposure", json!("public")),
+        ("port", json!({"strategy":"automatic"})),
+    ] {
+        let mut bad = manifest.clone();
+        bad["endpoints"][0][key] = value;
+        assert!(lasso_native::endpoints::allocate(&bad).is_err());
+    }
 }
 
 #[test]

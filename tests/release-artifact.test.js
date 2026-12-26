@@ -1,3 +1,4 @@
+import { diagnoseStagingCase, stagingAssertion, stagingAssertionAsync, stagingStage } from "../scripts/staging-diagnostics.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -20,58 +21,58 @@ const repoRoot = path.resolve(
   "..",
 );
 
-test("bounded release artifact can be staged and verified", async () => {
+test("bounded release artifact can be staged and verified", async () => diagnoseStagingCase("bounded_artifact", async () => {
   const outputRoot = await createTemporaryOutputRoot();
 
   try {
-    const staged = await stageReleaseArtifact({
+    const staged = await stagingStage("release_stage", () => stageReleaseArtifact({
       repoRoot,
       outputRoot,
-    });
+    }));
 
-    assert.match(staged.artifactName, /^service-lasso-[0-9A-Za-z.-]+$/);
-    assert.equal(staged.manifest.entrypoints.runtime, "dist/index.js");
-    assert.equal(
+    stagingAssertion("bounded_root_name", () => assert.match(staged.artifactName, /^service-lasso-[0-9A-Za-z.-]+$/));
+    stagingAssertion("bounded_runtime_entry", () => assert.equal(staged.manifest.entrypoints.runtime, "dist/index.js"));
+    stagingAssertion("bounded_core_entry", () => assert.equal(
       staged.manifest.entrypoints.corePackage,
       "packages/core/index.js",
-    );
-    await assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" });
+    ));
+    await stagingAssertionAsync("bounded_no_tools", () => assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" }));
     for (const id of ["@cli", "@tui"]) {
       const source = await readFile(path.join(repoRoot, "services", id, "service.json"), "utf8");
-      assert.equal(await readFile(path.join(staged.artifactRoot, "services", id, "service.json"), "utf8"), source);
-      await assert.rejects(stat(path.join(staged.artifactRoot, "services", id, ".state")), { code: "ENOENT" });
+      await stagingAssertionAsync("bounded_catalog_copy", async () => assert.equal(await readFile(path.join(staged.artifactRoot, "services", id, "service.json"), "utf8"), source));
+      await stagingAssertionAsync("bounded_no_state", () => assert.rejects(stat(path.join(staged.artifactRoot, "services", id, ".state")), { code: "ENOENT" }));
     }
-    assert.deepEqual(
+    stagingAssertion("bounded_archives", () => assert.deepEqual(
       staged.platformArchives.map((archive) => archive.archiveName),
       [
         `${staged.artifactName}-win32.zip`,
         `${staged.artifactName}-linux.tar.gz`,
         `${staged.artifactName}-darwin.tar.gz`,
       ],
-    );
+    ));
     for (const archive of staged.platformArchives) {
       await stat(archive.archivePath);
     }
-    assert.equal(staged.archiveSBOMs.length, 4);
+    stagingAssertion("bounded_sbom_count", () => assert.equal(staged.archiveSBOMs.length, 4));
     for (const sbom of staged.archiveSBOMs) {
-      await stat(sbom.sbomPath);
-      assert.match(sbom.sha256, /^[a-f0-9]{64}$/);
+      await stagingAssertionAsync("bounded_sbom_file", () => stat(sbom.sbomPath));
+      stagingAssertion("bounded_sbom_hash", () => assert.match(sbom.sha256, /^[a-f0-9]{64}$/));
     }
 
-    const verified = await verifyStagedArtifact({
+    const verified = await stagingStage("bounded_verification", () => verifyStagedArtifact({
       repoRoot,
       artifactRoot: staged.artifactRoot,
       archivePath: staged.archivePath,
       bootPort: 18182,
-    });
+    }));
 
-    assert.equal(verified.artifactName, staged.artifactName);
-    assert.deepEqual(verified.zipVerification.verifiedOperatorTools.providers.map((tool) => tool.id), ["@cli", "@tui"]);
-    assert.deepEqual(verified.platformArchiveVerifications.map((verification) => verification.platform).sort(), ["darwin", "linux"]);
+    stagingAssertion("bounded_verified_name", () => assert.equal(verified.artifactName, staged.artifactName));
+    stagingAssertion("bounded_verified_clients", () => assert.deepEqual(verified.zipVerification.verifiedOperatorTools.providers.map((tool) => tool.id), ["@cli", "@tui"]));
+    stagingAssertion("bounded_verified_platforms", () => assert.deepEqual(verified.platformArchiveVerifications.map((verification) => verification.platform).sort(), ["darwin", "linux"]));
   } finally {
     await rm(outputRoot, { recursive: true, force: true });
   }
-});
+}));
 
 
 test("ordinary catalog staging removes acquired state and rejects pin drift or payloads", async () => {
@@ -99,18 +100,18 @@ test("ordinary catalog staging removes acquired state and rejects pin drift or p
   } finally { await rm(artifactRoot, { recursive: true, force: true }); }
 });
 
-test("bundled outer archive retains client metadata and clean provider native acquisition", async () => {
+test("bundled outer archive retains client metadata and clean provider native acquisition", async () => diagnoseStagingCase("bundled_artifact", async () => {
   const outputRoot = await createTemporaryOutputRoot();
   try {
     // Baseline service downloads are independent of the client distribution contract.
-    const staged = await stageBundledReleaseArtifact({ repoRoot, outputRoot, serviceIds: [] });
-    await assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" });
-    assert.equal(staged.manifest.operatorToolsManifest, undefined);
-    const verified = await verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [] });
-    assert.equal(verified.stableOperatorVersions.length, 2);
-    assert.ok(verified.stableOperatorVersions.every(row => row.reused && /^[a-f0-9]{64}$/.test(row.archiveSha256)));
+    const staged = await stagingStage("release_stage", () => stageBundledReleaseArtifact({ repoRoot, outputRoot, serviceIds: [] }));
+    await stagingAssertionAsync("bundled_no_tools", () => assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" }));
+    stagingAssertion("bundled_no_manifest_tools", () => assert.equal(staged.manifest.operatorToolsManifest, undefined));
+    const verified = await stagingStage("bundled_verification", () => verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [] }));
+    stagingAssertion("bundled_versions_count", () => assert.equal(verified.stableOperatorVersions.length, 2));
+    stagingAssertion("bundled_reused_digests", () => assert.ok(verified.stableOperatorVersions.every(row => row.reused && /^[a-f0-9]{64}$/.test(row.archiveSha256))));
   } finally { await rm(outputRoot, { recursive: true, force: true }); }
-});
+}));
 
 
 test("retained archive verification cannot opt out by omitting its receipt declaration", async () => {
