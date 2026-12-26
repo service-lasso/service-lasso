@@ -13,6 +13,26 @@ use std::{
     io::Write,
     path::Path,
 };
+fn state_bytes(root: &Path) -> Result<BTreeMap<std::path::PathBuf, Vec<u8>>> {
+    fn visit(path: &Path, rows: &mut BTreeMap<std::path::PathBuf, Vec<u8>>) -> Result<()> {
+        for entry in fs::read_dir(path)? {
+            let entry = entry?;
+            let meta = entry.path().symlink_metadata()?;
+            ensure!(!meta.file_type().is_symlink(), "fixture state alias");
+            if meta.is_dir() {
+                visit(&entry.path(), rows)?;
+            } else if meta.is_file() {
+                rows.insert(entry.path(), fs::read(entry.path())?);
+            } else {
+                anyhow::bail!("fixture special state member");
+            }
+        }
+        Ok(())
+    }
+    let mut rows = BTreeMap::new();
+    visit(&root.join(".service-lasso"), &mut rows)?;
+    Ok(rows)
+}
 fn fixture_signer(root: &Path) -> Result<Ed25519KeyPair> {
     let path = root.join(".qualification-signer.pkcs8");
     let raw = if path.try_exists()? {
@@ -73,7 +93,7 @@ fn main() -> Result<()> {
         bundle_enabled: true,
         policy: lasso_updater::Policy::default(),
     };
-    let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
+    let mut store = bundle::Store::open_pre_enrolled(root, trust.clone(), enrollment.clone())?;
     if matches!(args[5].as_str(), "inspect-runtime" | "remove-runtime") {
         drop(store);
         let mut workspace = lasso_state::Workspace::open(root)?;
@@ -216,6 +236,114 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
+        if args[5] == "prepare-management" {
+            store.record_runtime_intent(&mut prepared)?;
+            let mut owner = Some(store);
+            let (mut reopened, captured) =
+                execution::run_owned(prepared, root, |mut prepared, channel, captured| {
+                    owner
+                        .as_mut()
+                        .unwrap()
+                        .record_runtime_capture(&mut prepared, captured)?;
+                    let tag = prepared.profile().tag()?;
+                    let directory = prepared.directory().to_path_buf();
+                    drop(prepared);
+                    drop(owner.take());
+                    let mut next =
+                        bundle::Store::open_pre_enrolled(root, trust.clone(), enrollment.clone())?;
+                    let before = state_bytes(root)?;
+                    ensure!(
+                        next.reopen_runtime(channel, &"0".repeat(64)).is_err(),
+                        "unknown runtime reopened"
+                    );
+                    ensure!(
+                        next.reopen_runtime(channel, "invalid").is_err(),
+                        "malformed runtime tag accepted"
+                    );
+                    let unknown = directory.join("unknown");
+                    fs::write(&unknown, b"retained test member")?;
+                    ensure!(
+                        next.reopen_runtime(channel, &tag).is_err(),
+                        "unknown payload accepted"
+                    );
+                    fs::remove_file(unknown)?;
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let metadata = directory.join("core-provenance.json");
+                        let original = fs::read(&metadata)?;
+                        fs::set_permissions(&metadata, fs::Permissions::from_mode(0o600))?;
+                        ensure!(
+                            next.reopen_runtime(channel, &tag).is_err(),
+                            "metadata mode drift accepted"
+                        );
+                        let mut changed = original.clone();
+                        changed[0] ^= 1;
+                        fs::write(&metadata, &changed)?;
+                        fs::set_permissions(&metadata, fs::Permissions::from_mode(0o400))?;
+                        ensure!(
+                            next.reopen_runtime(channel, &tag).is_err(),
+                            "metadata byte drift accepted"
+                        );
+                        fs::set_permissions(&metadata, fs::Permissions::from_mode(0o600))?;
+                        fs::write(&metadata, &original)?;
+                        fs::set_permissions(&metadata, fs::Permissions::from_mode(0o400))?;
+                        let held_original = root.join(".management-original");
+                        fs::rename(&metadata, &held_original)?;
+                        fs::write(&metadata, &original)?;
+                        fs::set_permissions(&metadata, fs::Permissions::from_mode(0o400))?;
+                        ensure!(
+                            next.reopen_runtime(channel, &tag).is_err(),
+                            "same-byte replacement accepted"
+                        );
+                        fs::remove_file(&metadata)?;
+                        fs::rename(held_original, metadata)?;
+                    }
+                    let (mut reopened, fresh) = next.reopen_runtime(channel, &tag)?;
+                    ensure!(
+                        fresh.binding() == captured.binding(),
+                        "fresh management binding changed"
+                    );
+                    ensure!(
+                        next.retire_runtime(&mut reopened, &fresh).is_err(),
+                        "live runtime retired"
+                    );
+                    ensure!(
+                        next.reopen_runtime(channel, &"0".repeat(64)).is_err(),
+                        "unknown runtime reopened"
+                    );
+                    channel
+                        .shutdown()
+                        .map_err(|_| anyhow::anyhow!("controlled management shutdown refused"))?;
+                    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while !fresh.bound_stopped().unwrap_or(false) {
+                        ensure!(
+                            std::time::Instant::now() < deadline,
+                            "controlled management stop deadline"
+                        );
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    ensure!(
+                        next.reopen_runtime(channel, &tag).is_err(),
+                        "stopped/unavailable runtime reopened as live"
+                    );
+                    ensure!(
+                        state_bytes(root)? == before,
+                        "management/refusal changed durable state"
+                    );
+                    owner = Some(next);
+                    Ok(reopened)
+                })?;
+            let retired = owner
+                .as_mut()
+                .unwrap()
+                .retire_runtime(&mut reopened, &captured)?;
+            println!(
+                "{}",
+                serde_json::json!({"classification":"generated-live-management-handle-release-only", "retired":retired,"productionAdmission":false,"selectionAuthorized":false})
+            );
+            return Ok(());
+        }
         if args[5] == "prepare-runtime-intent" {
             store.record_runtime_intent(&mut prepared)?;
             println!("{}", serde_json::json!({"phase":"RuntimeIntent"}));

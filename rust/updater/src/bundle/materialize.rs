@@ -150,6 +150,61 @@ impl Store {
         guard.check()?;
         Ok(())
     }
+    pub(super) fn reopen_prepared_profile(
+        &self,
+        profile: &ArtifactProfile,
+    ) -> Result<Materialization> {
+        let records: BTreeMap<String, Record> = self
+            .document(KEY)?
+            .map(serde_json::from_value)
+            .transpose()?
+            .ok_or_else(|| anyhow::anyhow!("prepared custody missing"))?;
+        ensure!(records.len() <= 8, "prepared custody capacity");
+        let encoded = profile.encoded()?;
+        let matching = records
+            .iter()
+            .filter(|(_, record)| {
+                record
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.encoded().is_ok_and(|value| value == encoded))
+            })
+            .collect::<Vec<_>>();
+        ensure!(matching.len() == 1, "prepared custody unknown or ambiguous");
+        let (nonce, record) = matching[0];
+        let verified = verify(&self.trust, &record.envelope, false)?;
+        let (original, contents) = self.retained_archive(&verified.release().sha256)?;
+        ensure!(
+            record.complete
+                && crate::hex(nonce, 64)
+                && profile.directory() == self.lease.files.runtime_path(nonce)
+                && profile.release_fingerprint()
+                    == crate::digest(record.envelope.payload.as_bytes())
+                && record.files.keys().eq(verified.release().files.keys())
+                && original.envelope().payload == record.envelope.payload
+                && contents.runtime_qualified(),
+            "prepared runtime custody changed"
+        );
+        let guard = ArtifactGuard::acquire(profile.clone())?;
+        let files = Files::open(profile.directory())?;
+        let held = record
+            .files
+            .iter()
+            .map(|(name, id)| files.read_runtime(name, id, &verified.release().files[name]))
+            .collect::<Result<Vec<_>>>()?;
+        let mut prepared = Materialization {
+            envelope: record.envelope.clone(),
+            profile: profile.clone(),
+            files,
+            identities: record.files.clone(),
+            held,
+            release: verified.release().clone(),
+            guard: Some(guard),
+            _installation: Rc::clone(&self.lease),
+        };
+        prepared.check()?;
+        Ok(prepared)
+    }
     /// Prepare a fresh private copy from current enrolled-key retained bytes.
     /// Existing incomplete preparations are preserved and never replayed/deleted.
     pub fn materialize_retained(&mut self, sha: &str) -> Result<Materialization> {

@@ -33,11 +33,70 @@ fn readiness(mut reader: impl BufRead) -> Result<serde_json::Value> {
     );
     Ok(value)
 }
+enum Prepared<'a> {
+    Borrowed(&'a mut Materialization),
+    Owned(Option<Box<Materialization>>),
+}
+impl std::ops::Deref for Prepared<'_> {
+    type Target = Materialization;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Borrowed(value) => value,
+            Self::Owned(value) => value.as_ref().unwrap(),
+        }
+    }
+}
+impl std::ops::DerefMut for Prepared<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        match self {
+            Self::Borrowed(value) => value,
+            Self::Owned(value) => value.as_mut().unwrap(),
+        }
+    }
+}
 pub fn run(
     prepared: &mut Materialization,
     root: &Path,
     mut on_capture: impl FnMut(
         &mut Materialization,
+        &lasso_native::native_socket::Captured,
+    ) -> Result<()>,
+) -> Result<lasso_native::native_socket::Captured> {
+    run_inner(
+        &mut Prepared::Borrowed(prepared),
+        root,
+        |prepared, _, captured| on_capture(prepared, captured),
+    )
+}
+pub fn run_owned(
+    prepared: Materialization,
+    root: &Path,
+    mut on_capture: impl FnMut(
+        Materialization,
+        &mut lasso_native::native_socket::Verified,
+        &lasso_native::native_socket::Captured,
+    ) -> Result<Materialization>,
+) -> Result<(Materialization, lasso_native::native_socket::Captured)> {
+    let mut prepared = Prepared::Owned(Some(Box::new(prepared)));
+    let captured = run_inner(&mut prepared, root, |slot, channel, captured| {
+        let Prepared::Owned(value) = slot else {
+            unreachable!()
+        };
+        let original = value.take().unwrap();
+        *value = Some(Box::new(on_capture(*original, channel, captured)?));
+        Ok(())
+    })?;
+    let Prepared::Owned(Some(prepared)) = prepared else {
+        unreachable!()
+    };
+    Ok((*prepared, captured))
+}
+fn run_inner(
+    prepared: &mut Prepared<'_>,
+    root: &Path,
+    mut on_capture: impl FnMut(
+        &mut Prepared<'_>,
+        &mut lasso_native::native_socket::Verified,
         &lasso_native::native_socket::Captured,
     ) -> Result<()>,
 ) -> Result<lasso_native::native_socket::Captured> {
@@ -165,7 +224,7 @@ pub fn run(
     let captured = channel
         .capture(&prepared.profile().tag()?)
         .map_err(|_| anyhow::anyhow!("controlled owner readback refused"))?;
-    on_capture(prepared, &captured)?;
+    on_capture(prepared, &mut channel, &captured)?;
     drop(channel);
     drop(child.0.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(20);

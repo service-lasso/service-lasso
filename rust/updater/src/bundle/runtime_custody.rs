@@ -66,6 +66,36 @@ impl Store {
         );
         Ok(())
     }
+    /// Reopen only a complete recorded live owner. The verified channel performs
+    /// a fresh same-socket capture here; a caller's saved receipt cannot suffice.
+    /// This operation changes no durable state and grants no launch/selection.
+    pub fn reopen_runtime(
+        &self,
+        channel: &mut lasso_native::native_socket::Verified,
+        tag: &str,
+    ) -> Result<(Materialization, Captured)> {
+        ensure!(crate::hex(tag, 64), "invalid runtime profile tag");
+        let ledger = self.runtime_ledger()?;
+        let row = ledger
+            .rows
+            .get(tag)
+            .ok_or_else(|| anyhow::anyhow!("runtime custody unknown"))?;
+        ensure!(
+            !row.retiring && row.binding.is_some(),
+            "runtime custody unavailable"
+        );
+        let mut prepared = self.reopen_prepared_profile(&row.profile)?;
+        self.runtime_prepared(&mut prepared)?;
+        let captured = channel
+            .capture(tag)
+            .map_err(|_| anyhow::anyhow!("fresh runtime capture unavailable"))?;
+        ensure!(
+            row.binding.as_ref() == Some(captured.binding()),
+            "runtime owner changed"
+        );
+        prepared.check()?;
+        Ok((prepared, captured))
+    }
     /// Record intent before child creation. This does not authorize execution.
     /// An intent left without a live capture remains uncertain and is not replayed.
     pub fn record_runtime_intent(&mut self, prepared: &mut Materialization) -> Result<()> {

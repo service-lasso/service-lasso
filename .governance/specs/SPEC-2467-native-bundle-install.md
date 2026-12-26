@@ -401,3 +401,17 @@ accounting, retirement intent, payload/mode/name drift and unknown intent. A
 separate process-exit/management proof must distinguish library handle release
 from actual installer death. This slice adds no production flags, trust/default
 change, runtime adoption or prior-reader qualification claim.
+
+
+B3e first library slice accepts a verified channel rather than a saved opaque
+capture: reopening itself requests a fresh authenticated instance readback, then
+compares the complete recorded binding. The generated controller drops both
+original preparation and installation handles while actual canonical descendants
+still hold lifetime custody, reopens management, refuses live retirement, performs
+authenticated stop and retires the exact six members. Negative cases cover
+unknown/malformed tags, extra inventory, byte/mode drift, same-byte replacement
+and stopped/unavailable capture. Installation document bytes remain unchanged
+through reopening and refusals. This is handle-release evidence only; actual
+installer process-death, unknown-intent/retirement interruption and host-qualified
+management proofs remain outstanding. No runtime or prior-reader adoption is
+asserted.
