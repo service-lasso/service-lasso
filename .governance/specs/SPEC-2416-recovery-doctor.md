@@ -73,3 +73,19 @@ test custody. The new reader remains fenced before and after that known owner
 is cancelled and its listener disappears. This proves preservation, not execution
 support in the old reader. API actor binding, committed-history projection,
 fault injection, Broker composition and protected delivery remain pending.
+
+Review hardening reserves pending record bytes in the actual committed document,
+then releases that padding for terminal/unknown status and counter expansion.
+Admission checks both the 65,536-byte doctor document and complete 256-KiB native
+snapshot with generation headroom. Tests fill each distinct quota and prove
+refusal before process effects or generation writes. Terminal count/status
+contradictions and non-hex doctor commitments fail closed on reopen. Aggregate
+preflight hashing is capped at 32 MiB, with one hash per repeated program path,
+instead of 32 separate 512-MiB reads before each step. Supported larger or file
+input backends remain explicitly unavailable until separately qualified.
+
+A real final CandidateSynced write failure prevents committed or same-owner
+success replay; reopening retains unknown custody without repeating the process.
+Seven focused native tests, strict all-target Clippy and formatting pass. The
+explicit pinned old-reader preservation test passes separately; subprocess kill
+matrix and HTTP integration remain pending.

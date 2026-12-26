@@ -367,3 +367,210 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     assert_eq!(fixture.count(), 1);
     drop(reopened);
 }
+
+static FAILED_STATE: OnceLock<PathBuf> = OnceLock::new();
+static FINAL_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn fail_final_commit(phase: &str) {
+    use std::sync::atomic::Ordering;
+    if phase == "doctor_finalizing" {
+        FINAL_ARMED.store(true, Ordering::SeqCst);
+    }
+    if phase == "doctor_persistence:CandidateSynced" && FINAL_ARMED.swap(false, Ordering::SeqCst) {
+        fs::create_dir(FAILED_STATE.get().unwrap().join("journal.json")).unwrap();
+    }
+}
+#[test]
+fn real_failed_final_write_never_replays_uncommitted_success() {
+    let fixture = Fixture::new(json!([step("success", "block")]));
+    let mut runtime = fixture.open();
+    let mut run = begin(&mut runtime);
+    let state = fixture.workspace.join(".service-lasso/native-state");
+    FAILED_STATE.set(state.clone()).unwrap();
+    runtime.observe(fail_final_commit);
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match runtime.poll_doctor(&mut run) {
+            Err(_) => break,
+            Ok(None) => {
+                assert!(Instant::now() < end);
+                thread::sleep(Duration::from_millis(10));
+            }
+            Ok(Some(_)) => panic!("uncommitted terminal result escaped"),
+        }
+    }
+    assert_eq!(fixture.count(), 1);
+    assert!(
+        !runtime
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .is_ok_and(|r| r.is_some_and(|r| r.status == "succeeded"))
+    );
+    assert!(runtime.poll_doctor(&mut run).is_err());
+    assert!(runtime.doctor_binding("fixture").is_err());
+    drop(run);
+    drop(runtime);
+    fs::remove_dir(state.join("journal.json")).unwrap();
+    let reopened = fixture.open();
+    assert_eq!(
+        reopened
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .unwrap()
+            .unwrap()
+            .status,
+        "unknown_after_crash"
+    );
+    assert!(reopened.doctor_binding("fixture").is_err());
+    assert_eq!(fixture.count(), 1);
+}
+
+#[test]
+fn terminal_record_and_total_workspace_capacity_are_reserved_before_admission() {
+    for document_limit in [true, false] {
+        let fixture = Fixture::new(json!([step("success", "block")]));
+        let mut runtime = fixture.open();
+        if document_limit {
+            let mut run = begin(&mut runtime);
+            finish(&mut runtime, &mut run);
+        }
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        let mut workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        if document_limit {
+            let mut ledger = workspace.read("doctor-runs-v1").unwrap().unwrap();
+            let mut template = ledger.as_object().unwrap().values().next().unwrap().clone();
+            template["serviceId"] = json!("f".repeat(128));
+            for n in 0..128u64 {
+                let key = format!("{n:064x}");
+                ledger[&key] = template.clone();
+                if serde_json::to_vec(&ledger).unwrap().len() > 65_536 {
+                    ledger.as_object_mut().unwrap().remove(&key);
+                    break;
+                }
+            }
+            template["serviceId"] = json!("f");
+            let final_key = "e".repeat(64);
+            ledger[&final_key] = template;
+            if serde_json::to_vec(&ledger).unwrap().len() > 65_536 {
+                ledger.as_object_mut().unwrap().remove(&final_key);
+            }
+            assert!(
+                ledger.as_object().unwrap().len() < 128,
+                "exercise byte quota rather than record quota"
+            );
+            workspace
+                .commit(
+                    workspace.generation().unwrap(),
+                    vec![lasso_state::Change::put("doctor-runs-v1", ledger)],
+                )
+                .unwrap();
+        } else {
+            let mut projected = workspace.snapshot().unwrap();
+            projected.generation += 1;
+            let mut chunks = vec!["x".repeat(2048); 120];
+            projected
+                .documents
+                .insert("doctor-quota-fixture".into(), json!(chunks));
+            let mut remaining =
+                lasso_state::MAX_NATIVE_BYTES - 128 - serde_json::to_vec(&projected).unwrap().len();
+            for chunk in &mut chunks {
+                let added = remaining.min(4096 - chunk.len());
+                chunk.push_str(&"x".repeat(added));
+                remaining -= added;
+            }
+            assert_eq!(remaining, 0);
+            workspace
+                .commit(
+                    workspace.generation().unwrap(),
+                    vec![lasso_state::Change::put(
+                        "doctor-quota-fixture",
+                        json!(chunks),
+                    )],
+                )
+                .unwrap();
+        }
+        drop(workspace);
+        let mut runtime = fixture.open();
+        let before = runtime.revision();
+        let count = fixture.count();
+        let binding = runtime.doctor_binding("fixture").unwrap();
+        assert!(
+            runtime
+                .begin_doctor(
+                    before,
+                    "fixture",
+                    &binding,
+                    &"f".repeat(64),
+                    &"b".repeat(64)
+                )
+                .is_err()
+        );
+        assert_eq!(runtime.revision(), before);
+        assert_eq!(fixture.count(), count);
+    }
+}
+
+#[test]
+fn repeated_programs_share_preflight_digest_budget_and_distinct_bytes_are_bounded() {
+    let fixture = Fixture::new(json!(vec![step("success", "block"); 32]));
+    let mut runtime = fixture.open();
+    assert!(runtime.doctor_binding("fixture").is_ok());
+    assert_eq!(fixture.count(), 0);
+    runtime.shutdown().unwrap();
+    drop(runtime);
+    let path = fixture.service.join("service.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut declarations = Vec::new();
+    for name in ["program-one", "program-two"] {
+        let binary = fixture.service.join(name);
+        fs::copy(program(), &binary).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_len(20 * 1024 * 1024)
+            .unwrap();
+        let mut declaration = step("success", "block");
+        declaration["command"] = json!(binary);
+        declarations.push(declaration);
+    }
+    manifest["doctor"]["steps"] = json!(declarations);
+    fs::write(path, manifest.to_string()).unwrap();
+    let mut runtime = fixture.open();
+    assert!(runtime.doctor_binding("fixture").is_err());
+    assert_eq!(fixture.count(), 0);
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn contradictory_terminal_counts_and_nonhex_binding_fail_closed_on_reopen() {
+    let fixture = Fixture::new(json!([step("success", "block")]));
+    let mut runtime = fixture.open();
+    let mut run = begin(&mut runtime);
+    finish(&mut runtime, &mut run);
+    runtime.shutdown().unwrap();
+    drop(runtime);
+    let original = {
+        let workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        workspace.read("doctor-runs-v1").unwrap().unwrap()
+    };
+    for changes in [
+        json!({"completedSteps":0}),
+        json!({"status":"failed","blocked":false}),
+        json!({"status":"prepared"}),
+        json!({"binding":format!("doctor-{}","z".repeat(64))}),
+    ] {
+        let mut document = original.clone();
+        for (key, value) in changes.as_object().unwrap() {
+            document[&"a".repeat(64)][key] = value.clone();
+        }
+        let mut workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        workspace
+            .commit(
+                workspace.generation().unwrap(),
+                vec![lasso_state::Change::put("doctor-runs-v1", document)],
+            )
+            .unwrap();
+        drop(workspace);
+        assert!(Runtime::open(&fixture.workspace, &fixture.catalog, &fixture.custodian).is_err());
+        assert_eq!(fixture.count(), 1);
+    }
+}

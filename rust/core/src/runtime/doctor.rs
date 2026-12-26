@@ -4,6 +4,7 @@ use lasso_process::task::{Completion, OwnedTask, TaskState};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 const KEY: &str = "doctor-runs-v1";
+const MAX_DIGEST_BYTES: u64 = 32 * 1024 * 1024;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct DoctorResult {
@@ -18,6 +19,8 @@ pub struct DoctorResult {
     pub failed_steps: u64,
     pub timed_out_steps: u64,
     pub blocked: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    capacity: String,
 }
 type Ledger = BTreeMap<String, DoctorResult>;
 pub struct DoctorRun {
@@ -44,19 +47,40 @@ fn hex(value: &str) -> bool {
 fn unfinished(status: &str) -> bool {
     matches!(status, "prepared" | "running" | "unknown_after_crash")
 }
+fn reserved(ledger: &Ledger) -> Ledger {
+    let mut result = ledger.clone();
+    for record in result.values_mut() {
+        record.capacity = if matches!(record.status.as_str(), "prepared" | "running") {
+            let used = record.status.len()
+                + record.completed_steps.to_string().len()
+                + record.failed_steps.to_string().len()
+                + record.timed_out_steps.to_string().len()
+                + record.blocked.to_string().len();
+            "r".repeat(128 - used)
+        } else {
+            String::new()
+        };
+    }
+    result
+}
 
 impl Runtime {
     fn doctor_ledger(&self) -> Result<Ledger> {
         let ledger: Ledger =
             serde_json::from_value(self.workspace.read(KEY)?.unwrap_or(json!({})))?;
         ensure!(ledger.len() <= 128, "doctor ledger limit");
+        ensure!(
+            serde_json::to_vec(&ledger)?.len() <= 65_536,
+            "doctor ledger bytes limit"
+        );
         for (key, r) in &ledger {
             part(&r.service_id)?;
             ensure!(
                 hex(key)
                     && hex(&r.scope)
                     && r.binding.starts_with("doctor-")
-                    && r.binding.len() == 71,
+                    && r.binding.len() == 71
+                    && hex(&r.binding[7..]),
                 "invalid doctor binding"
             );
             ensure!(
@@ -78,6 +102,31 @@ impl Runtime {
                     && r.timed_out_steps <= r.failed_steps,
                 "invalid doctor counts"
             );
+            ensure!(
+                r.capacity.len() <= 128 && r.capacity.bytes().all(|b| b == b'r'),
+                "invalid doctor capacity"
+            );
+            ensure!(
+                matches!(r.status.as_str(), "prepared" | "running") || r.capacity.is_empty(),
+                "invalid terminal doctor capacity"
+            );
+            match r.status.as_str() {
+                "prepared" => ensure!(
+                    r.completed_steps == 0 && !r.blocked,
+                    "invalid prepared doctor counts"
+                ),
+                "running" => ensure!(
+                    r.completed_steps < r.step_count && !r.blocked,
+                    "invalid running doctor counts"
+                ),
+                "succeeded" => ensure!(
+                    r.completed_steps == r.step_count && !r.blocked,
+                    "invalid succeeded doctor counts"
+                ),
+                "failed" => ensure!(r.blocked, "invalid failed doctor counts"),
+                "cancelled" => ensure!(!r.blocked, "invalid cancelled doctor counts"),
+                _ => (),
+            }
             for at in [&r.at, &r.finished_at] {
                 ensure!(
                     at.len() == 24 && chrono::DateTime::parse_from_rfc3339(at).is_ok(),
@@ -89,15 +138,28 @@ impl Runtime {
     }
     fn commit_doctor(&mut self, ledger: &Ledger, phase: &str) -> Result<()> {
         ensure!(!self.blocked, "workspace recovery required");
-        let value = serde_json::to_value(ledger)?;
+        let value = serde_json::to_value(reserved(ledger))?;
         ensure!(
             serde_json::to_vec(&value)?.len() <= 65_536,
             "doctor ledger bytes limit"
         );
-        match self
-            .workspace
-            .commit(self.revision, vec![Change::put(KEY, value)])
-        {
+        let observe = self.observer;
+        match self.workspace.commit_observed(
+            self.revision,
+            vec![Change::put(KEY, value)],
+            |phase| {
+                let name = match phase {
+                    lasso_state::CommitPhase::CandidateSynced => {
+                        "doctor_persistence:CandidateSynced"
+                    }
+                    lasso_state::CommitPhase::JournalSynced => "doctor_persistence:JournalSynced",
+                    lasso_state::CommitPhase::Published => "doctor_persistence:Published",
+                    lasso_state::CommitPhase::Accepted => "doctor_persistence:Accepted",
+                    lasso_state::CommitPhase::Cleaned => "doctor_persistence:Cleaned",
+                };
+                observe(name);
+            },
+        ) {
             Ok(revision) => self.revision = revision,
             Err(error) => {
                 self.blocked = true;
@@ -169,8 +231,20 @@ impl Runtime {
                 failed_steps: 0,
                 timed_out_steps: 0,
                 blocked: false,
+                capacity: String::new(),
             },
         );
+        let mut projected = self.workspace.snapshot()?;
+        projected.generation = u64::MAX;
+        projected
+            .documents
+            .insert(KEY.into(), serde_json::to_value(reserved(&ledger))?);
+        ensure!(
+            serde_json::to_vec(&projected)?.len() <= lasso_state::MAX_NATIVE_BYTES,
+            "doctor terminal capacity unavailable"
+        );
+        // Pending records occupy their future terminal/unknown bytes now. The
+        // fixed-size padding shrinks as counters grow and disappears at terminal.
         self.commit_doctor(&ledger, "doctor_prepared")?;
         Ok(DoctorRun {
             key: key.into(),
@@ -231,6 +305,7 @@ impl Runtime {
         }
         if !matches!(record.status.as_str(), "prepared" | "running") {
             record.finished_at = stamp();
+            (self.observer)("doctor_finalizing");
             self.commit_doctor(&ledger, "doctor_completed")?;
             return Ok(self.doctor_ledger()?.remove(&run.key));
         }
@@ -249,7 +324,10 @@ impl Runtime {
         record.status = "running".into();
         self.commit_doctor(&ledger, "doctor_launch_intent")?;
         match OwnedTask::start(&self.custodian, step.spec, step.timeout) {
-            Ok(task) => run.task = Some(task),
+            Ok(task) => {
+                run.task = Some(task);
+                (self.observer)("doctor_task_admitted");
+            }
             Err(_) => {
                 let record = ledger.get_mut(&run.key).unwrap();
                 record.status = "unknown_after_crash".into();
@@ -344,6 +422,8 @@ impl Runtime {
         plain(&root, true)?;
         let mut total = 0u64;
         let mut steps = Vec::new();
+        let mut digested = 0u64;
+        let mut files = BTreeMap::<PathBuf, String>::new();
         let mut hash = Sha256::new();
         hash.update(serde_json::to_vec(&(
             "native-doctor-v1",
@@ -376,17 +456,27 @@ impl Runtime {
             ensure!(program.is_absolute(), "explicit doctor program required");
             plain(&program, false)?;
             setup::native_program(&program)?;
-            let file = fs::File::open(&program)?;
-            let length = file.metadata()?.len();
-            ensure!(
-                (1..=512 * 1024 * 1024).contains(&length),
-                "doctor program size limit"
-            );
-            let mut executable = Sha256::new();
-            ensure!(
-                std::io::copy(&mut file.take(length + 1), &mut executable)? == length,
-                "doctor program changed"
-            );
+            let executable = if let Some(digest) = files.get(&program) {
+                digest.clone()
+            } else {
+                let file = fs::File::open(&program)?;
+                let length = file.metadata()?.len();
+                digested = digested
+                    .checked_add(length)
+                    .context("doctor digest overflow")?;
+                ensure!(
+                    length > 0 && digested <= MAX_DIGEST_BYTES,
+                    "doctor aggregate digest limit"
+                );
+                let mut executable = Sha256::new();
+                ensure!(
+                    std::io::copy(&mut file.take(length + 1), &mut executable)? == length,
+                    "doctor program changed"
+                );
+                let digest = format!("{:x}", executable.finalize());
+                files.insert(program.clone(), digest.clone());
+                digest
+            };
             let cwd = declared_cwd(&root, step.cwd.as_deref())?;
             let config = Config::with_root(&json!({"id":id,"env":step.env}), Some(&root))?;
             let spec = LaunchSpec {
@@ -402,12 +492,7 @@ impl Runtime {
             };
             setup::literal_arguments(&spec)?;
             spec.validate()?;
-            hash.update(serde_json::to_vec(&(
-                format!("{:x}", executable.finalize()),
-                &spec,
-                seconds,
-                policy,
-            ))?);
+            hash.update(serde_json::to_vec(&(executable, &spec, seconds, policy))?);
             steps.push(PreparedStep {
                 spec,
                 timeout: Duration::from_secs(seconds),
