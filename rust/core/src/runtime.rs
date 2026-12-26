@@ -138,13 +138,11 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false, None)
+        Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true, None)
+        Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    /// Explicit private launcher custody; ordinary native callers cannot admit
-    /// the otherwise legacy-only command lock name.
     pub fn open_custody(
         root: &Path,
         services: &Path,
@@ -152,16 +150,39 @@ impl Runtime {
         writable: bool,
         custody: &lasso_state::CommandCustody,
     ) -> Result<Self> {
-        custody.admitted(root)?;
-        Self::open_profile(root, services, custodian, writable, Some(custody))
+        Self::open_custody_checked(root, services, custodian, writable, custody, |_| Ok(()))
+            .map(|(runtime, _)| runtime)
     }
-    fn open_profile(
+    /// Validate linked readers under the runtime lease before reconciliation.
+    pub fn open_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, writable, None, admit)
+    }
+    /// Admit the exact parent-held command lock and validate linked readers.
+    pub fn open_custody_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        custody.admitted(root)?;
+        Self::open_profile(root, services, custodian, writable, Some(custody), admit)
+    }
+    fn open_profile<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
         custody: Option<&lasso_state::CommandCustody>,
-    ) -> Result<Self> {
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -286,6 +307,10 @@ impl Runtime {
         if let Some(custody) = custody {
             custody.admitted(root)?;
         }
+        let readers = admit(&runtime)?;
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
@@ -302,7 +327,7 @@ impl Runtime {
             }
         }
         runtime.persist("generation_committed", None)?;
-        Ok(runtime)
+        Ok((runtime, readers))
     }
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {

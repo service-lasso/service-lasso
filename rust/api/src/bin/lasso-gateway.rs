@@ -164,6 +164,8 @@ struct Call {
 }
 struct OwnerIdentity<'a> {
     custody: Option<&'a lasso_state::CommandCustody>,
+    operations: operations::Operations,
+    scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
     session: observability_source::Session,
 }
@@ -812,10 +814,10 @@ fn actor(
         binding,
         session,
         custody,
+        mut operations,
+        mut scheduled,
     } = identity;
     let mut next = Instant::now();
-    let mut operations = operations::Operations::open(&mut rt)?;
-    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -1261,13 +1263,16 @@ async fn main() -> Result<()> {
             )?),
             _ => anyhow::bail!("incomplete native command custody"),
         };
-        let mut rt = if let Some(custody) = &custody {
-            Runtime::open_custody(&args[0], &args[1], &args[2], writable, custody)?
-        } else if writable {
-            Runtime::open_writable(&args[0], &args[1], &args[2])?
-        } else {
-            Runtime::open(&args[0], &args[1], &args[2])?
+        let admit = |rt: &Runtime| {
+            operations::Operations::load(rt)?;
+            lasso_api::scheduled::Scheduled::open(rt)
         };
+        let (mut rt, scheduled) = if let Some(custody) = &custody {
+            Runtime::open_custody_checked(&args[0], &args[1], &args[2], writable, custody, admit)?
+        } else {
+            Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
+        };
+        let operations = operations::Operations::open(&mut rt)?;
         let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
         session.bind(instance.clone())?;
         if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
@@ -1306,6 +1311,8 @@ async fn main() -> Result<()> {
                 binding,
                 session,
                 custody: custody.as_ref(),
+                operations,
+                scheduled,
             },
         )
     });

@@ -280,6 +280,31 @@ mod tests {
             lasso_state::CommandCustody::receive(&workspace, &"a".repeat(32), std::process::id())
                 .unwrap();
         drop(parent);
+        let before = Workspace::open(&workspace).unwrap().snapshot().unwrap();
+        let called = std::sync::atomic::AtomicBool::new(false);
+        assert!(
+            Runtime::open_custody_checked(
+                &workspace,
+                &services,
+                &custodian,
+                false,
+                &owner,
+                |_| -> Result<()> {
+                    called.store(true, std::sync::atomic::Ordering::SeqCst);
+                    assert!(matches!(
+                        Workspace::open(&workspace),
+                        Err(lasso_state::Error::Busy)
+                    ));
+                    anyhow::bail!("linked reader rejected fixture")
+                }
+            )
+            .is_err()
+        );
+        assert!(called.load(std::sync::atomic::Ordering::SeqCst));
+        assert_eq!(
+            before,
+            Workspace::open(&workspace).unwrap().snapshot().unwrap()
+        );
         let mut runtime =
             Runtime::open_custody(&workspace, &services, &custodian, false, &owner).unwrap();
         runtime.shutdown().unwrap();
