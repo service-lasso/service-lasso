@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2548 under #2287 covers stopped action return in SPEC-2548 L1-L2.
+
 Development #2547 under #2268 covers terminal and policy evidence in SPEC-2547 A1-A2.
 Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
