@@ -2176,3 +2176,5 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
+
+#2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.

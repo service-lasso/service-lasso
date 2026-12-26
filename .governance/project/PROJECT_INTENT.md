@@ -16,6 +16,8 @@ Development #2286 / SPEC-2286 qualifies protected credential and operator ledger
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
+Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
+
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 SPEC-2333 verifies that external workflow triggers retain their source without creating duplicate native recurrence.
