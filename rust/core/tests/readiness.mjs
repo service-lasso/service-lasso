@@ -4,6 +4,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:net';
+import {createServer as httpServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {createInterface} from 'node:readline';
@@ -12,7 +13,8 @@ import {waitForServiceReadiness} from '../../../dist/runtime/health/waitForReadi
 const binary=resolve(process.argv[2]),bin=dirname(binary);
 const tool=name=>join(bin,name+(process.platform==='win32'?'.exe':''));
 const sentinel='private-variable-2493';
-for (const [required,retries,attempts,selector,ready=false,file] of [
+for (const [required,retries,attempts,selector,ready=false,file,httpTimeout] of [
+  [true,1,1,null,false,null,180],[true,1,1,null,true,null,2000],
   [true,3,3],[false,3,1,null,true],[true,0,1],
   [true,3,1,' ${ HEALTH_VALUE } ',true],[true,3,1,'SERVICE_ID',true],
   [true,2,2,'BLANK'],[true,2,2,'AMBIENT_ONLY'],[false,3,1,'ABSENT',true],
@@ -41,9 +43,26 @@ for (const [required,retries,attempts,selector,ready=false,file] of [
       manifest.config={files:[{path:'runtime/ready',content}]};
       manifest.healthchecks=[{type:'file',file,required,retries,interval:70,start_period:40,timeout:100}];
     }
+    let server;
+    if(httpTimeout){
+      manifest.args=['delayed-http',String(port)];
+      manifest.healthchecks=[{type:'http',url:'http://127.0.0.1:'+port+'/health',required,
+        interval:70,retries,start_period:350,timeout:httpTimeout}];
+      server=httpServer((_req,res)=>setTimeout(()=>res.end(),700));
+      server.listen(port,'127.0.0.1');
+      await once(server,'listening');
+    }
     const manifestPath=join(serviceRoot,'service.json');
     await writeFile(manifestPath,JSON.stringify(manifest));
-    const reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath});
+    let reference;
+    try {
+      reference=await waitForServiceReadiness({manifest,serviceRoot,manifestPath});
+    } finally {
+      if(server) {
+        server.closeAllConnections();
+        await new Promise(done=>server.close(done));
+      }
+    }
     assert.equal(reference.attempts,attempts);
     assert.equal(reference.ready,ready);
     const child=spawn(binary,['supervise',workspace,catalog,tool('lasso-process-custodian')],
@@ -59,7 +78,7 @@ for (const [required,retries,attempts,selector,ready=false,file] of [
       const result=await reply;
       assert.ok(!JSON.stringify(result).includes(sentinel),'raw variable exposed');
       assert.ok(!JSON.stringify(result).includes('private-content-2494'));
-      assert.equal(result.ok,reference.ready);
+      assert.equal(result.ok,reference.ready,JSON.stringify({httpTimeout,result}));
       if(result.ok)assert.equal(result.result.healthy,true);
       else assert.match(result.error,/required health check failed/);
       assert.ok(performance.now()-started>=40+(attempts-1)*70);
@@ -76,4 +95,4 @@ for (const [required,retries,attempts,selector,ready=false,file] of [
     else console.error('Retained private readiness fixture',root);
   }
 }
-console.log('PASS ordered TCP, file and local variable readiness, optional failure and bounded retry parity');
+console.log('PASS delayed HTTP, ordered TCP, file and local variable readiness, optional failure and bounded retry parity');
