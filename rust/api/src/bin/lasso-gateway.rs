@@ -728,6 +728,15 @@ fn actor(
         if Instant::now() >= next {
             rt.tick()?;
             if !fenced && engine.child.try_wait()?.is_none() {
+                operations.dispatch_due(&mut rt, engine.epoch, |q| {
+                    let name = &q.body["params"]["name"];
+                    engine.extended
+                        && engine.decide(q).is_ok_and(|d| {
+                            d.status == 200
+                                && d.effect.is_none()
+                                && d.result == json!({"guardedTool":name})
+                        })
+                })?;
                 scheduled.tick(&mut rt, &schedule_binding, |q| {
                     let mut q = q.clone();
                     q.epoch = engine.epoch;
