@@ -482,7 +482,7 @@ fn process_checks(m: &V) -> Option<Vec<V>> {
         return Some(vec![]);
     };
     let checks = raw.as_array()?;
-    if checks.len() > 32 {
+    if !lasso_native::process_health_profile(checks) {
         return None;
     }
     let mut out = Vec::new();
@@ -1376,13 +1376,17 @@ mod editor_projection_tests {
     use super::*;
     #[test]
     fn diagnostic_admits_entire_manifest_before_probing() {
+        let bounded = json!({"healthchecks":vec![json!({"type":"process"});16]});
+        assert_eq!(process_checks(&bounded).unwrap().len(), 16);
         let mut huge = json!({"ports":{}});
         for i in 0..129 {
             huge["ports"][format!("p{i}")] = json!(1234);
         }
         for m in [
             huge,
-            json!({"ports":{"a":123},"healthchecks":vec![json!({"type":"process"});33]}),
+            json!({"ports":{"a":123},"healthchecks":vec![json!({"type":"process"});17]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","retries":999999}]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","command":"untrusted"}]}),
             json!({"ports":{"a":123},"healthchecks":[{"type":"process"},{"type":"tcp"}]}),
             json!({"ports":{"a":123},"healthchecks":[{"type":"process","id":"../secret"}]}),
             json!({"ports":{"a":123},"healthchecks":[{"type":"process","required":"false"}]}),
