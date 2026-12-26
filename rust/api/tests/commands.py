@@ -66,12 +66,12 @@ def launch():
     api = urlsplit(event["api"])
 
 
-def stop(crash=False):
+def stop(crash=False, uncertain=False):
     if crash:
         owner.kill()
     owner.stdin.close()
     code = owner.wait(timeout=20)
-    assert (code != 0) == crash
+    assert (code != 0) == (crash or uncertain)
 
 
 def request(path, key=None, data=None, status=200, token=admin, drop=False):
@@ -170,9 +170,21 @@ try:
     assert request(lookup, "interrupted")["state"] == "uncertain"
     post("hold", "interrupted", status=503)
     assert effects.read_bytes() == b"effect\n"*4
-    stop()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+        jobs = []
+        for i in range(3):
+            peer = "peer" + str(i)
+            jobs.append(pool.submit(request, "/api/services/" + peer + "/actions/hold/runs",
+                                    "retry-" + peer, body))
+            until(lambda: any(f.read_bytes().count(b"effect") == 2 for f in (directory.parents[2] / peer).glob("*/data/effects")))
+        request("/api/services/peer4/actions/hold/runs", "capacity", body, status=409)
+        assert not (directory.parents[2] / "peer4").exists()
+        for i in range(3):
+            request(lookup + "/cancel", "retry-peer" + str(i), {"confirm": True}, status=202)
+        assert all(job.result(timeout=10)["run"]["nativeCompletion"] == "cancelled" for job in jobs)
+    stop(uncertain=True)
     shutil.rmtree(root)
-    print(json.dumps(dict(ok=True, effects=4, cancellation=True, ownerLoss=True, replay=True)))
+    print(json.dumps(dict(ok=True, demoEffects=4, uncertainReserved=True, cancellation=True, ownerLoss=True, replay=True)))
 except BaseException:
     if owner is not None and owner.poll() is None:
         owner.stdin.close()

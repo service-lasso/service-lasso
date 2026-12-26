@@ -40,6 +40,12 @@ fn valid_hash(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 impl Journal {
+    fn reserved(&self) -> usize {
+        self.rows
+            .values()
+            .filter(|row| matches!(row.outcome, Outcome::Claimed | Outcome::Uncertain))
+            .count()
+    }
     pub(super) fn open(ws: &Workspace, saved: &Saved) -> Result<Self> {
         let document = ws.read(JOURNAL)?;
         let (value, seal) = match (document, &saved.actions_epoch) {
@@ -186,6 +192,7 @@ impl Runtime {
             self.poll_commands()?;
             thread::sleep(Duration::from_millis(10));
         }
+        ensure!(self.commands.reserved() == 0, "command cleanup uncertain");
         Ok(())
     }
     pub fn claim_command(
@@ -212,7 +219,7 @@ impl Runtime {
             return Ok(());
         }
         ensure!(
-            self.commands.live.len() < MAX_ACTIVE
+            self.commands.reserved() < MAX_ACTIVE
                 && self.commands.rows.len() < MAX_RUNS
                 && !self.commands.rows.values().any(|r| r.service == service
                     && matches!(r.outcome, Outcome::Claimed | Outcome::Uncertain)),

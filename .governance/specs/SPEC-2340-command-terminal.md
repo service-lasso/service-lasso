@@ -86,3 +86,7 @@ must not copy input bodies or action environment into policy worker frames.
 The fixed selector by-key on both status and cancellation resolves the
 authenticated caller's original Idempotency-Key header so a disconnected
 caller can recover the run ID. Without that header this selector is refused.
+
+Each claimed or uncertain row reserves a global command slot, even without
+a live controller. Drain remaining services on shutdown and report unresolved
+custody as an error. Never infer confirmed cleanup from an empty live map.
