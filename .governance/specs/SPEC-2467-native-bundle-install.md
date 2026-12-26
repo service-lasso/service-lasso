@@ -491,3 +491,21 @@ reviewed exact composition of current readers with required lifetime hooks and
 matching closed build provenance is still needed to advance installed runtime
 qualification. No trust metadata or candidate bytes were rewritten to bypass
 that admission boundary.
+
+### B3e controlled installer kill
+
+Extend generated management proof with an explicit test-only paused preparer
+after its bounded private readiness/capture frame. The controller retains its
+canonical lifetime pipe, acquires a pidfd before verifying the preparer's exact
+parent/executable/digest, and kills only that owned preparer via the pidfd.
+Confirm SIGKILL exit before fresh management; retain the existing subreaper,
+canonical pidfd/executable verification, same-socket recapture and stopped
+retirement requirements. The paused fixture must not read or close the inherited
+canonical pipe and must never become a product execution mode.
+
+Test completed custody, unknown intent and missing custody after actual kill.
+Completed custody permits only the already-scoped fresh management and controlled
+stop/retirement. Unknown/missing refuses without modifying installation files
+or identities and retains uncertain evidence after confirmed canonical cleanup.
+Keep existing normal-exit cases green, exact archive/fixture/source pins and
+private-frame secrecy. No recovery, selection, migration or adoption grant follows.
