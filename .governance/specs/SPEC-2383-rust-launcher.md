@@ -106,3 +106,20 @@ Mismatched, live, malformed or foreign pending state stays fenced. The ordinary
 gateway protocol remains unchanged unless its parent explicitly negotiates this
 private binding event. EOF, signals and confirmed shutdown all require the same
 safe retirement before the installed previous launcher can reuse the workspace.
+
+Canonical start/restart must retain the legacy-visible fixed
+`workspace-command.lock` for the actual gateway lifetime. Its existing legacy
+PID/nonce/time fields remain readable by the actual TypeScript contender; native
+custody additionally binds physical workspace and a closed protocol marker.
+The wrapper owns creation until the verified child obtains custody. The gateway
+must use the same legacy recovery sentinel to fence handoff before any runtime
+admission, then replace only its captured record with its own actual PID.
+Existing, malformed, foreign or recovering locks refuse native mutation; no stale
+PID adoption is permitted. Wrapper loss must leave a live gateway's exclusion
+intact. A private exact custody proof may admit this one otherwise legacy-named
+file before native journal validation and reconciliation; ordinary open wrappers
+must retain their existing refusal. Native stop/start inspection authenticates
+the current owner rather than bypassing the lifetime lock. Restart reacquires
+only after confirmed stopped owner exit and exact owned lock retirement. Prove
+actual legacy contention in both directions, creation/readiness and wrapper-loss
+windows, foreign replacement preservation and previous-reader continuity.
