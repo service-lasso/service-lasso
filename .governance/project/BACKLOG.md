@@ -2134,6 +2134,8 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
 
+Core #2425 maps SPEC-2425 J1-J3 to journal checks before startup and rollback.
+
 Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
 
 - #2040 — run the complete isolated Linux suite as a develop CI gate (SPEC-007).

@@ -140,10 +140,10 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false, None)
+        Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true, None)
+        Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
     pub fn open_broker(
         root: &Path,
@@ -151,15 +151,36 @@ impl Runtime {
         custodian: &Path,
         probe: Option<BrokerProbe>,
     ) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false, Some(probe))
+        Self::open_broker_checked(root, services, custodian, probe, |_| Ok(())).map(|(rt, _)| rt)
     }
-    fn open_profile(
+    pub fn open_broker_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, false, Some(probe), admit)
+    }
+    pub fn open_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, writable, None, admit)
+    }
+    /// Acquire and validate linked journal readers under the native lease
+    /// before any desired service is recovered. The caller keeps their leases.
+    fn open_profile<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
         profile: Option<Option<BrokerProbe>>,
-    ) -> Result<Self> {
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
         let broker_profile = profile.is_some();
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
@@ -296,11 +317,12 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        let readers = admit(&runtime)?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
         if broker_profile && runtime.broker_pristine() {
-            return Ok(runtime);
+            return Ok((runtime, readers));
         }
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
@@ -315,7 +337,7 @@ impl Runtime {
             }
         }
         runtime.persist("generation_committed", None)?;
-        Ok(runtime)
+        Ok((runtime, readers))
     }
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {

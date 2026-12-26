@@ -165,6 +165,8 @@ struct Call {
     reply: oneshot::Sender<(u16, V)>,
 }
 struct OwnerIdentity {
+    operations: operations::Operations,
+    scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
     session: observability_source::Session,
 }
@@ -812,10 +814,13 @@ fn actor(
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity,
 ) -> Result<()> {
-    let OwnerIdentity { binding, session } = identity;
+    let OwnerIdentity {
+        binding,
+        session,
+        mut operations,
+        mut scheduled,
+    } = identity;
     let mut next = Instant::now();
-    let mut operations = operations::Operations::open(&mut rt)?;
-    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -1224,14 +1229,18 @@ async fn main() -> Result<()> {
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = if broker_profile {
+        let admit = |rt: &Runtime| {
+            operations::Operations::load(rt)?;
+            lasso_api::scheduled::Scheduled::open(rt)
+        };
+        let (mut rt, scheduled) = if broker_profile {
             ensure!(
                 !writable && args.len() == 4,
                 "unsupported Broker profile combination"
             );
             let target = std::env::var("LASSO_BROKER_STATUS_TARGET").ok();
             let token = std::env::var("LASSO_BROKER_STATUS_TOKEN").ok();
-            Runtime::open_broker(
+            Runtime::open_broker_checked(
                 &args[0],
                 &args[1],
                 &args[2],
@@ -1242,12 +1251,12 @@ async fn main() -> Result<()> {
                         token,
                         status: setup_http::probe,
                     }),
+                admit,
             )?
-        } else if writable {
-            Runtime::open_writable(&args[0], &args[1], &args[2])?
         } else {
-            Runtime::open(&args[0], &args[1], &args[2])?
+            Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
         };
+        let operations = operations::Operations::open(&mut rt)?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1268,7 +1277,12 @@ async fn main() -> Result<()> {
             channel,
             rx,
             stop,
-            OwnerIdentity { binding, session },
+            OwnerIdentity {
+                binding,
+                session,
+                operations,
+                scheduled,
+            },
         )
     });
     let app = Router::new()

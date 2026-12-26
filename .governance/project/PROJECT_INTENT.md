@@ -1868,6 +1868,8 @@ permission_denied while preserving genuine dependency blockers and guards.
 Development #2039 addresses setup and log assertions seen in the complete macOS
 suite using owned fixtures and exact-revision evidence under SPEC-007 AC-7H.
 
+Development #2425 / SPEC-2425 J1-J3 requires linked journal compatibility before service recovery and readiness.
+
 Development #2040 adds the full Linux isolated test suite as a develop integration gate under SPEC-007.
 
 Development #2080 restores the hosted macOS Broker secret-files lane following
