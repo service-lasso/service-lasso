@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2582 under #2454 covers prepared supervisor startup in SPEC-2582 C1-C2.
+
 Development #2581 under #2249 covers HTTP MCP discovery in SPEC-2581 M1-M2.
 
 Development #2580 under #2248 covers local login responses in SPEC-2580 A1-A2.
