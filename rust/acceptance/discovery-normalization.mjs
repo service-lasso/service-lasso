@@ -25,6 +25,7 @@ async function trial(name,seed,safety=false){
  const p=join(root,name);mkdirSync(p);writeFileSync(join(p,'DISCOVERY-QUALIFICATION'),'generated-manifest-discovery-v1\n');seed(p);
  const before=snapshot(p);let expected=null;
  try{if(safety!=='native-only')expected=(await discoverServices(p)).map(row=>({...row,manifestPath:relative(p,row.manifestPath).split('\\').join('/'),serviceRoot:relative(p,row.serviceRoot).split('\\').join('/')}));}catch{}
+ if(expected)expected=JSON.parse(JSON.stringify(expected));
  if(['empty','all-shipped','locale-order','provenance','removed-custody'].includes(name))assert.ok(expected,name+' positive reference');
  const result=spawnSync(native,[p],{env:{PATH:''},encoding:'utf8',timeout:5000,maxBuffer:8*1024*1024});
  assert.equal(result.error,undefined,name+' bounded native process');assert.equal(result.signal,null,name+' signal');
