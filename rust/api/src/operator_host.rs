@@ -277,6 +277,7 @@ pub fn direct(headers: &HeaderMap) -> bool {
 pub async fn dispatch(app: &App, path: &str, body: V, role: Role) -> Response {
     let (reply, rx) = oneshot::channel();
     let call = Call {
+        browser: false,
         stdio: false,
         catalog: None,
         manifest: None,

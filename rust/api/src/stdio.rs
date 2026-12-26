@@ -107,6 +107,7 @@ impl Profile {
     fn request(&self, tx: &mpsc::SyncSender<super::Work>, role: Role, body: &V) -> Result<V> {
         let (reply, rx) = oneshot::channel();
         tx.try_send(super::Work::Request(Box::new(Call {
+            browser: false,
             catalog: None,
             inventory: None,
             manifest: None,

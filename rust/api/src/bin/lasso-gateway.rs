@@ -197,6 +197,7 @@ enum Work {
     },
 }
 struct Call {
+    browser: bool,
     stdio: bool,
     catalog: Option<CatalogData>,
     manifest: Option<Vec<u8>>,
@@ -599,6 +600,7 @@ async fn handler(
             .try_send(Work::Request(Box::new(Call {
                 catalog: catalog.take(),
                 manifest: manifest.take(),
+                browser: viewer.is_none() && session_role.is_some(),
                 stdio: false,
                 inventory: inventory.take(),
                 role,
@@ -1265,6 +1267,10 @@ fn actor(
         if call.reply.is_closed() {
             continue;
         }
+        if call.browser && public.sessions.role(&call.actor) != Some(call.role) {
+            let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+            continue;
+        }
         #[cfg(target_os = "linux")]
         if let Some(host) = managed.as_mut()
             && (call.method == "@private"
@@ -1388,6 +1394,10 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
+                    if call.browser && public.sessions.role(&call.actor) != Some(call.role) {
+                        let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        continue;
+                    }
                     if (coop || (!command_route && lasso_api::scheduled::route(&q)))
                         && q.role == Role::Admin
                         && !schedule_current(&q.binding)
@@ -2004,6 +2014,7 @@ mod editor_projection_tests {
         let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
         let (reply, _) = oneshot::channel();
         let call = Call {
+            browser: false,
             stdio: false,
             catalog: None,
             manifest: None,
