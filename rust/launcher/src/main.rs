@@ -223,3 +223,15 @@ fn run() -> Result<ExitCode> {
 fn main() -> ExitCode {
     run().unwrap_or_else(|_|{eprintln!("Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release.");ExitCode::FAILURE})
 }
+
+// Generated test paths must begin beneath the physical host temporary directory.
+// This never canonicalizes or admits a production caller's supplied workspace.
+#[cfg(test)]
+fn owned_test_root() -> tempfile::TempDir {
+    let parent = std::env::temp_dir();
+    #[cfg(target_os = "macos")]
+    let parent = parent
+        .canonicalize()
+        .expect("existing physical temporary parent");
+    tempfile::tempdir_in(parent).expect("owned test temporary root")
+}

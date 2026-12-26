@@ -720,7 +720,7 @@ mod tests {
     }
     #[test]
     fn command_name_cannot_authorize_later_phase_retry_or_extend_budget() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::owned_test_root();
         let name = root.path().join("workspace-command.lock");
         std::fs::write(&name, b"foreign command evidence").unwrap();
         let now = Instant::now();
@@ -744,7 +744,7 @@ mod tests {
     }
     #[test]
     fn retired_names_do_not_complete_cleanup_until_captured_lease_is_released() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::owned_test_root();
         let workspace = root.path().join("workspace");
         drop(lasso_state::create_private_workspace(&workspace).unwrap());
         let services = root.path().join("services");
