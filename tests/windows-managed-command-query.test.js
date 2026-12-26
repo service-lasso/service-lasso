@@ -14,13 +14,13 @@ test('actual Windows managed startup keeps command-query probe separate from cus
  const owned=await mkdtemp(path.join(tmpdir(),'lasso-command-query-native-'));const old=process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';let confirmed=false;
  try{
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),probe=path.join(owned,'CommandQueryProbe.exe');
-  execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/main:ServiceLassoCommandQueryProbe',`/out:${probe}`,path.resolve('src/runtime/process/windows-process-inspector.cs'),path.resolve('tests/windows-command-query-probe.cs')],{timeout:15000,windowsHide:true});
+  try{execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/main:ServiceLassoCommandQueryProbe',`/out:${probe}`,path.resolve('src/runtime/process/windows-process-inspector.cs'),path.resolve('tests/windows-command-query-probe.cs')],{timeout:15000,windowsHide:true});}catch{assert.fail('qualification compiler refused; no raw arguments or output emitted');}
   for(let iteration=1;iteration<=12;iteration++){
    const {tempRoot,servicesRoot,workspaceRoot}=await makeTempServicesRoot('service-lasso-command-query-start-');let clean=false;
    try{
     await writeExecutableFixtureService(servicesRoot,'command-query-service');const [service]=await discoverServices(servicesRoot);let observations=null;
     setManagedProcessEnrollmentHookForTests(child=>{
-     const raw=execFileSync(probe,[String(child.pid)],{timeout:5000,windowsHide:true,encoding:'utf8',maxBuffer:65536});const value=JSON.parse(raw);assert.deepEqual(Object.keys(value).sort(),['qualificationOnly','rows']);assert.equal(value.qualificationOnly,true);assert.ok(Array.isArray(value.rows)&&value.rows.length>=1&&value.rows.length<=65);
+     let raw;try{raw=execFileSync(probe,[String(child.pid)],{timeout:5000,windowsHide:true,encoding:'utf8',maxBuffer:65536});}catch{assert.fail('native query probe failed before producing a bounded observation');}let value;try{value=JSON.parse(raw);}catch{assert.fail('native query probe emitted invalid JSON');}assert.deepEqual(Object.keys(value).sort(),['qualificationOnly','rows']);assert.equal(value.qualificationOnly,true);assert.ok(Array.isArray(value.rows)&&value.rows.length>=1&&value.rows.length<=65);
      for(const row of value.rows){assert.deepEqual(Object.keys(row).sort(),['architecture','heldHandleState','imageClass','query','subject']);assert.ok(['root','descendant'].includes(row.subject));assert.ok(['target_node','console_host','managed_launcher','other','unknown'].includes(row.imageClass));assert.ok(categories.has(row.query));assert.ok(['still_active_or_259','exit_query_failed','confirmed_exited','unknown'].includes(row.heldHandleState));assert.ok(['same','cross','unknown'].includes(row.architecture));}observations=value;
     });
     let failed=false;
