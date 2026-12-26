@@ -21,6 +21,8 @@ Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancella
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
+Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
+
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
