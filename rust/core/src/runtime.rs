@@ -861,7 +861,21 @@ impl Runtime {
     }
     fn stop(&mut self, id: &str) -> Result<()> {
         let targets = self.stop_targets(id)?;
+        // An exited dependency may no longer have a live process in the release
+        // set. Retain its suspension only while another desired root needs it.
+        let released = self.inventory.order(id)?;
+        let mut retained = BTreeSet::new();
+        for root in &self.saved.desired {
+            if root != id {
+                retained.extend(self.inventory.order(root)?);
+            }
+        }
         self.saved.desired.remove(id);
+        for key in released {
+            if !retained.contains(&key) {
+                self.saved.suspended.remove(&key);
+            }
+        }
         self.persist("stopping", Some(id))?;
         for key in targets {
             self.terminate(&key)?;

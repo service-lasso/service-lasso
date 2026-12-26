@@ -1395,3 +1395,68 @@ fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     assert!(!rt.running("web") && !rt.running("db"));
     rt.shutdown().unwrap();
 }
+
+#[test]
+fn explicit_release_retires_only_obsolete_suspension() {
+    use lasso_native::runtime::RuntimeAction::{SetAutostart, StopAll};
+    for fleet in [false, true] {
+        let s = Stack::new();
+        put(
+            &s.services,
+            "auto",
+            json!({"autostart":true,"executable":tool("fixture"),"args":["sleep"]}),
+        );
+        put(
+            &s.services,
+            "transient-db",
+            json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"]}),
+        );
+        for id in ["left", "right"] {
+            put(
+                &s.services,
+                id,
+                json!({"depend_on":["transient-db"],"executable":tool("fixture"),"args":["sleep"]}),
+            );
+        }
+        let mut rt = s.open().unwrap();
+        rt.apply_runtime(rt.revision(), SetAutostart(true), &[])
+            .unwrap();
+        for id in ["left", "right"] {
+            call(&mut rt, "start", id).unwrap();
+        }
+        let dir = s
+            .root
+            .join(".service-lasso/native-state/services/run/transient-db")
+            .join(&rt.inventory.digest);
+        fs::write(dir.join("fail"), "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while rt.running("transient-db") {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+            rt.tick().unwrap();
+        }
+        assert!(call(&mut rt, "stop", "transient-db").is_err());
+        call(&mut rt, "stop", "left").unwrap();
+        drop(rt);
+        let mut rt = s.open().unwrap();
+        rt.apply_startup().unwrap();
+        assert!(!rt.running("right") && !rt.running("transient-db") && !rt.running("auto"));
+        assert_eq!(rt.runtime_targets(StopAll).unwrap(), ["right"]);
+        if fleet {
+            let targets = rt.runtime_targets(StopAll).unwrap();
+            rt.apply_runtime(rt.revision(), StopAll, &targets).unwrap();
+        } else {
+            call(&mut rt, "stop", "right").unwrap();
+        }
+        rt.shutdown().unwrap();
+        drop(rt);
+        let mut rt = s.open().unwrap();
+        rt.apply_startup().unwrap();
+        assert!(
+            rt.running("auto"),
+            "released dependency still suppresses startup (fleet={fleet})"
+        );
+        assert!(!rt.running("right") && !rt.running("transient-db"));
+        rt.shutdown().unwrap();
+    }
+}
