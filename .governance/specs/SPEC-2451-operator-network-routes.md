@@ -130,3 +130,23 @@ process and performs cursor/source/empty checks. The callback grants no API
 capability and supplies no UI/effect/listener proof by itself. TUI #374 owns actual
 keyboard80/120 consumption and its independent result. Runtime binaries are frozen
 under _verification/rust-ga-2379/2451/5d652c80-binaries with exact hashes/limits.
+
+## Signed consuming keyboard checkpoint
+
+TUI #374 signed public source 6ffd9706fc24b89aa09b30abfdff3eb9a35aaae9
+adds the actual collection_native.py keyboard proof, SHA256
+b47330fbddb7390b832aec631d2b1f2ddfaf4889bb82f79de55a6edc78666103.
+The immutable native TUI binary abb089f has SHA256
+d2745118b3c74773b17df00afde569440746b657c1ff5d254ed6600940d0bedf.
+Against the generated immutable Core5d source and trusted9e callback, Network and
+Routes passed at80x24 and120x36 with restored PTYs and no mutation requests.
+Each Core collection contains30 rows. Network displays31 including its existing
+separate Host traffic row; Routes displays30. The controller still verifies
+unchanged launch count and stop/restart/source/actor fences after the UI callback.
+Evidence: _verification/tui374/logs/network-keyboard.log and hashed import-only
+recipes in _verification/tui374/native-collections/network-recipes.json.
+This invocation truthfully reports referenceCases0 and unchangedGoReadersfalse;
+the26-case TypeScript and actual Go proofs above are separate retained runs.
+The UI result proves metadata consumption, not listeners, proxy health, the
+general resolver or lifecycle effects. Integrated transport and hosted CI remain
+pending; this checkpoint does not qualify an integrated release candidate.
