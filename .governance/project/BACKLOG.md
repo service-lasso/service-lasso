@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2570 under #2261 covers guarded local certificate setup in SPEC-2570 G1-G3.
+
 Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
 Development #2564 under #2384 covers installed Linux architecture in SPEC-2564 L1-L2.
 
