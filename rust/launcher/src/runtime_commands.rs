@@ -246,23 +246,15 @@ fn stop(options: &Options) -> Result<Value> {
                     );
                 }
             }
-            channel.shutdown()?;
+            channel.request_shutdown()?;
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
-                if lasso_state::read_native_instance(&options.workspace)?
-                    .as_ref()
-                    .is_some_and(|current| current != &record)
-                {
-                    return Err("native instance changed during shutdown".into());
-                }
-                if lasso_state::native_lease_available(&options.workspace)?
-                    && lasso_native::runtime::native_bound_stopped(
-                        &options.workspace,
-                        &options.services,
-                        &record,
-                    )?
-                {
+                if crate::native_socket::shutdown_progress(
+                    &options.workspace,
+                    &options.services,
+                    &record,
+                )? {
                     let address = record.api.strip_prefix("http://").unwrap().parse().unwrap();
                     if std::net::TcpStream::connect_timeout(&address, Duration::from_millis(200))
                         .is_err()

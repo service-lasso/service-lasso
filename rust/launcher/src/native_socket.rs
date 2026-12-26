@@ -267,7 +267,8 @@ impl Verified {
         self.locator(true)?;
         Ok(value)
     }
-    pub fn shutdown(&mut self) -> Result<()> {
+    /// Accept one bound request; caller must confirm stopped checkpoint/listener.
+    pub fn request_shutdown(&mut self) -> Result<()> {
         self.locator(true)?;
         let body = json!({"confirm":true,"instanceId":self.record.instance_id,"workspaceId":self.record.workspace_id,"servicesId":self.record.services_id});
         let (status, value, _) = exchange(
@@ -279,20 +280,66 @@ impl Verified {
             Some(&body),
         )?;
         require(status == 202 && value == json!({"ok":true,"action":"shutdown","accepted":true}))?;
-        match lasso_state::read_native_instance(&self.workspace)? {
-            Some(_) => self.locator(false),
+        let observed = capture_shutdown_locator(&self.workspace)?;
+        self.shutdown_observation(observed)
+    }
+    fn shutdown_observation(&self, observed: Option<NativeInstance>) -> Result<()> {
+        match observed {
+            Some(record) => require(
+                record == self.record
+                    && lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
+            ),
             None => {
-                require(
-                    lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
-                )?;
-                require(lasso_state::native_lease_available(&self.workspace)?)?;
-                require(lasso_native::runtime::native_bound_stopped(
-                    &self.workspace,
-                    &self.services,
-                    &self.record,
-                )?)
+                // A contending verified wrapper may be retiring this exact record.
+                // The caller still must confirm stopped state and listener closure.
+                let _ = bound_stopped(&self.workspace, &self.services, &self.record)?;
+                Ok(())
             }
         }
+    }
+}
+
+fn capture_shutdown_locator(workspace: &Path) -> Result<Option<NativeInstance>> {
+    match lasso_state::read_native_instance(workspace) {
+        Ok(value) => Ok(value),
+        // Exact retirement may remove the named file after it was opened.
+        // None is pending evidence only, never authority for completed shutdown.
+        Err(lasso_state::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+/// Observe a successor immediately, even while it retains the workspace lease.
+/// Only the following bound open may establish actual completion.
+pub(super) fn shutdown_progress(
+    workspace: &Path,
+    services: &Path,
+    record: &NativeInstance,
+) -> Result<bool> {
+    if let Some(observed) = capture_shutdown_locator(workspace)? {
+        require(observed == *record)?;
+    }
+    bound_stopped(workspace, services, record)
+}
+
+/// An observation never substitutes for acquiring the captured workspace lease.
+/// Only typed contention is pending; unsafe/corrupt/foreign state remains fatal.
+pub(super) fn bound_stopped(
+    workspace: &Path,
+    services: &Path,
+    record: &NativeInstance,
+) -> Result<bool> {
+    match lasso_native::runtime::native_bound_stopped(workspace, services, record) {
+        Ok(stopped) => Ok(stopped),
+        Err(error)
+            if error
+                .downcast_ref::<lasso_state::Error>()
+                .is_some_and(|e| matches!(e, lasso_state::Error::Busy)) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -369,6 +416,77 @@ mod tests {
     fn response(reader: &mut BufReader<TcpStream>, value: &Value) {
         let body = value.to_string();
         write!(reader.get_mut(),"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n{body}",body.len()).unwrap();
+    }
+    #[test]
+    fn bound_stop_waits_for_real_lease_and_rejects_foreign_or_empty_state() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let mut runtime = lasso_native::runtime::Runtime::open(
+            &workspace,
+            &services,
+            &std::env::current_exe().unwrap(),
+        )
+        .unwrap();
+        let record = runtime
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        runtime.shutdown().unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        drop(runtime);
+        assert!(bound_stopped(&workspace, &services, &record).unwrap());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(bound_stopped(&workspace, &services, &foreign).is_err());
+        let contender =
+            lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        assert!(!shutdown_progress(&workspace, &services, &record).unwrap());
+        let mut successor = record.clone();
+        successor.instance_id = format!("native-owner-{}", "c".repeat(32));
+        contender.publish_native_instance(&successor).unwrap();
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        assert!(shutdown_progress(&workspace, &services, &record).is_err());
+        contender.retire_native_instance(&successor).unwrap();
+        drop(contender);
+        assert!(shutdown_progress(&workspace, &services, &record).unwrap());
+
+        std::fs::rename(&workspace, root.path().join("original")).unwrap();
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        assert!(bound_stopped(&workspace, &services, &record).is_err());
+    }
+    #[test]
+    fn captured_ack_locator_survives_its_exact_retirement_without_a_second_read() {
+        let (_root, lease, workspace, services, record, listener) = fixture();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (_peer, _) = listener.accept().unwrap();
+        let selected = Verified {
+            reader: BufReader::new(stream),
+            record: record.clone(),
+            workspace: workspace.clone(),
+            services: services.clone(),
+            token: TOKEN.into(),
+            host: record.api.clone(),
+        };
+        let observed = lasso_state::read_native_instance(&workspace).unwrap();
+        lease.retire_native_instance(&record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert!(selected.shutdown_observation(observed).is_ok());
+        assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        drop(lease);
+        assert!(bound_stopped(&workspace, &services, &record).is_err());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(selected.shutdown_observation(Some(foreign)).is_err());
     }
     #[test]
     fn valid_possession_and_credential_use_share_one_socket() {
