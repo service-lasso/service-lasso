@@ -533,9 +533,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         for status in rows.as_array().context("status")? {
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
-            let dependencies = if call.target.split('?').next().is_some_and(|path| {
-                path == "/api/dependencies" || path.starts_with("/api/dependencies/")
-            }) {
+            let diagnostic = matches!(call.role, Role::Admin | Role::Observer)
+                && call.method == "GET"
+                && call.target.split('?').next() == Some("/api/diagnostics/dependencies");
+            let dependencies = if diagnostic
+                || call.target.split('?').next().is_some_and(|path| {
+                    path == "/api/dependencies" || path.starts_with("/api/dependencies/")
+                }) {
                 json!(
                     rt.inventory
                         .graph
@@ -549,14 +553,15 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                     .unwrap_or_default()
                     .into()
             };
-            let occupied = if call.role == Role::McpReader
-                && status["running"] != true
-                && ((call.body["method"] == "tools/call"
-                    && call.body["params"]["name"] == "service_lasso_dependency_status")
-                    || (call.body["method"] == "resources/read"
-                        && call.body["params"]["uri"]
-                            .as_str()
-                            .is_some_and(|s| s.ends_with("/dependencies"))))
+            let occupied = if status["running"] != true
+                && (diagnostic
+                    || (call.role == Role::McpReader
+                        && ((call.body["method"] == "tools/call"
+                            && call.body["params"]["name"] == "service_lasso_dependency_status")
+                            || (call.body["method"] == "resources/read"
+                                && call.body["params"]["uri"]
+                                    .as_str()
+                                    .is_some_and(|s| s.ends_with("/dependencies"))))))
             {
                 m["ports"]
                     .as_object()
@@ -636,6 +641,29 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             }
             if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
                 services.last_mut().unwrap()["customIsolation"] = json!(true);
+            }
+            if diagnostic {
+                let simple = m.get("ports").is_none_or(|p| {
+                    p.as_object().is_some_and(|ports| {
+                        ports.len() <= 128
+                            && ports.iter().all(|(name, port)| {
+                                name.len() <= 128
+                                    && !name.is_empty()
+                                    && name
+                                        .bytes()
+                                        .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+                                    && port.as_u64().is_some_and(|n| (1..=65535).contains(&n))
+                            })
+                    })
+                }) && m.get("portmapping").is_none()
+                    && m.get("healthchecks").is_none()
+                    && m.get("endpoints").is_none()
+                    && m.get("healthcheck").is_none_or(|h| h["type"] == "process");
+                if simple {
+                    let provider = m["role"] == "provider" && m.get("healthcheck").is_none();
+                    services.last_mut().unwrap()["diagnosticProfile"] =
+                        json!(if provider { "provider" } else { "process" });
+                }
             }
             if let Some(port) = occupied {
                 services.last_mut().unwrap()["occupiedPort"] = json!(port);
