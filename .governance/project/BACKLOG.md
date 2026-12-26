@@ -2172,6 +2172,10 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
 - #2359 — SPEC-2359 RS1–RS3. Read-only operator resource samples for the Rust TUI.
 
+- #2416 — SPEC-2416 DR1–DR5. Supervised native doctor declarations, exact grants,
+  cancellable tasks and durable redacted history; depends on #2415 read projection
+  and coordinated #2340 task wiring. No execution parity claimed before proof.
+
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
