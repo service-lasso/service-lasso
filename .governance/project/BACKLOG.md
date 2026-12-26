@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2535 under #2379 covers stopped metrics and queue validation in SPEC-2535 C1-C2.
+
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
