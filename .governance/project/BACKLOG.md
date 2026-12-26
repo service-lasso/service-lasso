@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2530 under #2379 covers stopped enrollment evidence in SPEC-2530 B1-B2.
+
 Development #2527 under #2379 covers cold acceptance order in SPEC-2527 C1-C2.
 
 Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
