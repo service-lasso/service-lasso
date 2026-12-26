@@ -1,5 +1,6 @@
 # Project Intent
 
+Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
