@@ -39,7 +39,7 @@ test("v2 Broker GET uses real legacy management HTTP and pages closed rows; fail
               outcome: "ready",
               results: ["alpha", "beta"].map((name) => ({
                 ref: `service/example/example.${name}`,
-                sourceId: "local-store",
+                sourceId: name === "alpha" ? "broker-generated:@example" : "management:edit",
                 state: "present",
                 value: "PRIVATE_VALUE_SENTINEL",
                 metadata: { refHash: "PRIVATE_HASH_SENTINEL", prefix: "PRIVATE_PREFIX_SENTINEL" },
@@ -88,11 +88,13 @@ test("v2 Broker GET uses real legacy management HTTP and pages closed rows; fail
     assert.equal(first.status, 200);
     assert.equal(first.body.data.rows.length, 1);
     assert.ok(first.body.data.nextCursor);
+    assert.equal(first.body.data.rows[0].provider, "broker-generated:@example");
     assert.deepEqual(first.body.data.rows[0].serviceIds, ["inventory-consumer"]);
     const second = await read(`?limit=1&cursor=${encodeURIComponent(first.body.data.nextCursor)}`);
     assert.equal(second.status, 200);
     assert.notEqual(second.body.data.rows[0].ref, first.body.data.rows[0].ref);
     assert.equal(second.body.data.nextCursor, null);
+    assert.equal(second.body.data.rows[0].provider, "management:edit");
     assert.deepEqual(Object.keys(first.body.data.rows[0]).sort(), [
       "namespace",
       "provider",
