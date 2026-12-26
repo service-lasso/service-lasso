@@ -107,6 +107,11 @@ impl History {
         }).collect();
         json!(events)
     }
+    pub fn observed_update(&self, id: &str) -> Option<V> {
+        self.updates
+            .contains_key(id)
+            .then(|| self.update_status(id))
+    }
     pub fn update_status(&self, id: &str) -> V {
         let (at, ok) = self
             .updates

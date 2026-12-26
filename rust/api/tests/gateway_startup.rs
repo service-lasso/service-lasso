@@ -1,0 +1,247 @@
+//! SPEC-2383 L2383-3: actual owner startup and teardown, no policy substitution.
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{BufRead, BufReader, Read, Write},
+    net::TcpStream,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+const ADMIN: &str = "isolated-startup-owner-00000000000000000";
+const OBSERVER: &str = "isolated-startup-reader-0000000000000000";
+fn tool(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_BIN_EXE_lasso-gateway")).with_file_name(format!(
+        "lasso-process-{name}{}",
+        std::env::consts::EXE_SUFFIX
+    ))
+}
+struct Owner {
+    child: std::process::Child,
+    root: Option<tempfile::TempDir>,
+}
+impl Owner {
+    fn wait(&mut self) -> bool {
+        let until = Instant::now() + Duration::from_secs(12);
+        while Instant::now() < until {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                return status.success();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+}
+impl Drop for Owner {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        if !self.wait() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            if let Some(root) = self.root.take() {
+                eprintln!("unconfirmed teardown retained {:?}", root.keep());
+            }
+        }
+    }
+}
+fn launch(skip: bool) -> (Owner, String) {
+    launch_options(skip, &[])
+}
+fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
+    let root = tempfile::tempdir().unwrap();
+    let services = root.path().join("services");
+    fs::create_dir_all(services.join("demo")).unwrap();
+    fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","autostart":true,"executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
+    let workspace = root.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&workspace).unwrap());
+    let mut runtime =
+        lasso_native::runtime::Runtime::open(&workspace, &services, &tool("custodian")).unwrap();
+    runtime
+        .apply_runtime(
+            runtime.revision(),
+            lasso_native::runtime::RuntimeAction::SetAutostart(true),
+            &[],
+        )
+        .unwrap();
+    runtime.shutdown().unwrap();
+    drop(runtime);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
+    cmd.env_clear()
+        .env("PATH", "")
+        .env("SERVICE_LASSO_API_TOKEN", ADMIN)
+        .env("LASSO_OBSERVER_TOKEN", OBSERVER);
+    #[cfg(windows)]
+    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    cmd.arg(workspace)
+        .arg(services)
+        .arg(tool("custodian"))
+        .arg(env!("CARGO_BIN_EXE_lasso-api"));
+    if skip {
+        cmd.arg("--noautostart");
+    }
+    cmd.args(extra);
+    let child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut owner = Owner {
+        child,
+        root: Some(root),
+    };
+    let output = owner.child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in BufReader::new(output).lines() {
+            let Ok(line) = line else { return };
+            let _ = tx.send(line);
+        }
+    });
+    let ready: Value =
+        serde_json::from_str(&rx.recv_timeout(Duration::from_secs(15)).unwrap()).unwrap();
+    let host = ready["api"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("http://")
+        .unwrap()
+        .to_string();
+    (owner, host)
+}
+fn running(host: &str) -> u64 {
+    let mut stream = TcpStream::connect(host).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    write!(stream,"GET /api/dashboard HTTP/1.1\r\nHost: {host}\r\nx-service-lasso-admin-token: {ADMIN}\r\nConnection: close\r\n\r\n").unwrap();
+    let mut raw = String::new();
+    stream.read_to_string(&mut raw).unwrap();
+    assert!(raw.starts_with("HTTP/1.1 200"));
+    let body = raw.split_once("\r\n\r\n").unwrap().1;
+    serde_json::from_str::<Value>(body).unwrap()["summary"]["servicesRunning"]
+        .as_u64()
+        .unwrap()
+}
+#[test]
+fn startup_opt_out_is_launch_local_and_eof_closes_actual_owner() {
+    for (skip, expected) in [(false, 1), (true, 0)] {
+        let (mut owner, host) = launch(skip);
+        assert_eq!(running(&host), expected);
+        owner
+            .child
+            .stdin
+            .as_mut()
+            .unwrap()
+            .write_all(b"interactive input\n")
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(150));
+        assert_eq!(running(&host), expected);
+        drop(owner.child.stdin.take());
+        assert!(owner.wait());
+        assert!(TcpStream::connect(&host).is_err());
+        let workspace = owner.root.as_ref().unwrap().path().join("workspace");
+        let state = lasso_state::Workspace::open(&workspace).unwrap();
+        assert_eq!(
+            state.read("runtime-startup-v1").unwrap().unwrap()["enabled"],
+            true
+        );
+    }
+}
+#[cfg(unix)]
+#[test]
+fn terminate_and_interrupt_complete_owned_teardown() {
+    for signal in [libc::SIGTERM, libc::SIGINT] {
+        let (mut owner, host) = launch(false);
+        assert_eq!(running(&host), 1);
+        assert_eq!(unsafe { libc::kill(owner.child.id() as i32, signal) }, 0);
+        assert!(owner.wait());
+        assert!(TcpStream::connect(&host).is_err());
+    }
+}
+
+fn shutdown_body(owner: &Owner) -> Value {
+    let record =
+        lasso_state::read_native_instance(&owner.root.as_ref().unwrap().path().join("workspace"))
+            .unwrap()
+            .unwrap();
+    json!({"confirm":true,"instanceId":record.instance_id,"workspaceId":record.workspace_id,"servicesId":record.services_id})
+}
+fn post_shutdown(host: &str, token: &str, body: &Value) -> Option<u16> {
+    let mut socket = TcpStream::connect(host).ok()?;
+    socket
+        .set_read_timeout(Some(Duration::from_secs(6)))
+        .unwrap();
+    let body = body.to_string();
+    write!(socket,"POST /api/runtime/actions/shutdown HTTP/1.1\r\nHost: {host}\r\nx-service-lasso-admin-token: {token}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).ok()?;
+    let mut raw = String::new();
+    socket.read_to_string(&mut raw).ok()?;
+    raw.split_whitespace().nth(1)?.parse().ok()
+}
+#[test]
+fn shutdown_binds_instance_and_serializes_concurrent_admission() {
+    let (mut owner, host) = launch(false);
+    let body = shutdown_body(&owner);
+    let workspace = owner.root.as_ref().unwrap().path().join("workspace");
+    assert!(!lasso_state::native_lease_available(&workspace).unwrap());
+    assert_eq!(post_shutdown(&host, "unknown", &body), Some(401));
+    assert_eq!(post_shutdown(&host, OBSERVER, &body), Some(403));
+    for bad in [
+        json!({"confirm":true}),
+        json!({"confirm":false,"instanceId":body["instanceId"],"workspaceId":body["workspaceId"],"servicesId":body["servicesId"]}),
+        json!({"confirm":true,"instanceId":"native-owner-00000000000000000000000000000000","workspaceId":body["workspaceId"],"servicesId":body["servicesId"]}),
+    ] {
+        assert_eq!(post_shutdown(&host, ADMIN, &bad), Some(409));
+        assert_eq!(running(&host), 1);
+    }
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(3));
+    let requests: Vec<_> = (0..2)
+        .map(|_| {
+            let gate = gate.clone();
+            let host = host.clone();
+            let body = body.clone();
+            std::thread::spawn(move || {
+                gate.wait();
+                post_shutdown(&host, ADMIN, &body)
+            })
+        })
+        .collect();
+    gate.wait();
+    let statuses: Vec<_> = requests.into_iter().map(|r| r.join().unwrap()).collect();
+    assert_eq!(
+        statuses.iter().filter(|s| **s == Some(202)).count(),
+        1,
+        "{statuses:?}"
+    );
+    assert!(owner.wait());
+    assert!(lasso_state::native_lease_available(&workspace).unwrap());
+    let state = lasso_state::Workspace::open(&workspace).unwrap();
+    let ledger = state.read("runtime-control-v1").unwrap().unwrap();
+    assert_eq!(ledger["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(ledger["rows"][0]["instanceId"], body["instanceId"]);
+}
+#[test]
+fn reused_port_rejects_previous_instance_and_releases_both_leases() {
+    let (mut first, host) = launch(false);
+    let old = shutdown_body(&first);
+    let workspace = first.root.as_ref().unwrap().path().join("workspace");
+    drop(first.child.stdin.take());
+    assert!(first.wait());
+    assert!(lasso_state::native_lease_available(&workspace).unwrap());
+    let port = host.rsplit_once(':').unwrap().1.to_string();
+    let (mut second, reused) = launch_options(
+        false,
+        &[
+            "--port".into(),
+            port,
+            "--port-policy".into(),
+            "fixed".into(),
+        ],
+    );
+    assert_eq!(reused, host);
+    assert_eq!(post_shutdown(&reused, ADMIN, &old), Some(409));
+    assert_eq!(running(&reused), 1);
+    assert_eq!(
+        post_shutdown(&reused, ADMIN, &shutdown_body(&second)),
+        Some(202)
+    );
+    assert!(second.wait());
+}

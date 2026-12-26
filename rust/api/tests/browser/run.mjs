@@ -4,7 +4,7 @@ import {spawn, execFileSync} from 'node:child_process';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, isAbsolute} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
@@ -20,6 +20,12 @@ try {
   execFileSync('npm', ['install', '--prefix', tooling, '--ignore-scripts', '--no-audit', '--no-fund', 'playwright@1.66.1'], {stdio:'inherit'});
   process.env.PLAYWRIGHT_BROWSERS_PATH = join(root, 'browsers');
   execFileSync(process.execPath, [join(tooling,'node_modules/playwright/cli.js'), 'install', 'chromium'], {stdio:'inherit'});
+  if (process.argv[3] === '--combined') {
+    for (const suite of ['operator-login', 'managed-provisioning']) {
+      const script = fileURLToPath(new URL(`../../../acceptance/${suite}.mjs`, import.meta.url));
+      execFileSync(process.execPath, [script, bin, tooling, ...process.argv.slice(4)], {stdio:'inherit', timeout:240000});
+    }
+  }
   const {chromium} = await import(pathToFileURL(join(tooling,'node_modules/playwright/index.mjs')));
   const work = join(root,'work'), services = join(root,'services');
   await mkdir(work, {mode:0o700});
@@ -50,7 +56,7 @@ try {
   };
   const request = (path, method='GET', token=null) => page.evaluate(async ({path,method,token})=>{
     const r=await fetch(path,{method,headers:{'x-service-lasso-admin-token':token??window.sessionToken}});
-    return {status:r.status,body:await r.text()};
+    return {status:r.status,body:await r.text(),cacheControl:r.headers.get("cache-control")};
   },{path,method,token});
   assert.equal((await request('/api/services','GET','invalid')).status,401);
   assert.equal(await login(credential()),'401');
@@ -61,7 +67,11 @@ try {
   assert.equal(read.status,200);
   assert.ok(read.body.includes('demo'));
   assert.equal((await request('/api/services/demo/start','POST')).status,403);
-  assert.equal((await request('/api/runtime/auth/logout','POST')).status,200);
+  for (const expected of [200,401]) {
+    const logout = await request('/api/runtime/auth/logout','POST');
+    assert.equal(logout.status,expected);
+    assert.equal(logout.cacheControl,'no-store');
+  }
   assert.equal((await request('/api/services','GET',observerSession)).status,401);
   assert.equal(await login(admin),'200');
   assert.equal((await request('/api/services')).status,200);

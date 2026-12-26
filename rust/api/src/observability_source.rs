@@ -380,6 +380,7 @@ pub fn network(id: &str, manifest: &V) -> Option<V> {
 }
 
 pub struct Session {
+    native: Option<lasso_state::NativeInstance>,
     id: String,
     api: String,
     started: String,
@@ -389,14 +390,37 @@ impl Session {
         let mut bytes = [0u8; 16];
         getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("session identity unavailable"))?;
         Ok(Self {
+            native: None,
             id: format!("native-owner-{:032x}", u128::from_be_bytes(bytes)),
             api,
             started: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         })
     }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn native(&self) -> Option<&lasso_state::NativeInstance> {
+        self.native.as_ref()
+    }
+    pub fn supervised_id(&mut self, record: &lasso_state::NativeInstance) -> Result<()> {
+        anyhow::ensure!(
+            self.native.is_none() && record.api == self.api,
+            "supervised session mismatch"
+        );
+        self.id = record.instance_id.clone();
+        Ok(())
+    }
+    pub fn bind(&mut self, record: lasso_state::NativeInstance) -> Result<()> {
+        anyhow::ensure!(
+            record.instance_id == self.id && record.api == self.api,
+            "native session mismatch"
+        );
+        self.native = Some(record);
+        Ok(())
+    }
     fn view(&self, revision: u64) -> V {
-        let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("CARGO_PKG_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
-        json!({"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
+        let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("SERVICE_LASSO_BUILD_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
+        json!({"nativeBinding":self.native,"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
     }
 }
 const LIMIT: usize = 32768;
@@ -421,16 +445,21 @@ fn network_collection(items: &BTreeMap<String, V>) -> Result<(Option<V>, &'stati
     });
     Ok((Some(json!({"services":rows})), "available"))
 }
-pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
+pub fn project(rt: &mut Runtime, kind: &str, session: &Session) -> Result<V> {
     // A current-owner view requires revalidation of the held native root/lease.
     rt.operations()?;
     let (value, reason) = match kind {
         "runtime-instance" => (Some(session.view(rt.revision())), "available"),
         "network" => network_collection(&rt.inventory.services)?,
-        // No producer binding exists in this baseline. It cannot establish pristine
-        // provenance or distinguish a missing source from a damaged source.
-        // Never seed counters or classify uninitialized state from this read.
-        "lifetime-metrics" | "operator-inbox" => (None, "source_unavailable"),
+        "lifetime-metrics" if rt.metrics_pristine() => (None, "producer_uninitialized"),
+        "lifetime-metrics" => match rt.metrics_collection() {
+            Ok(v) => (Some(v), "available"),
+            Err(_) => (None, "source_unavailable"),
+        },
+        "operator-inbox" => match rt.inbox_counts() {
+            Ok(v) => (Some(v), "available"),
+            Err(_) => (None, "source_unavailable"),
+        },
         _ => (None, "source_unavailable"),
     };
     if serde_json::to_vec(&value)?.len() > LIMIT {

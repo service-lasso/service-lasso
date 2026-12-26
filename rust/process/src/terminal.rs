@@ -38,6 +38,10 @@ impl OwnedTerminal {
         }
         Ok(Self(service))
     }
+    /// Ordinary status excludes the private screen stream.
+    pub fn status(&mut self) -> io::Result<super::Snapshot> {
+        self.0.status()
+    }
     pub fn read(&mut self) -> io::Result<Screen> {
         let snapshot = self.0.request(Request::Screen)?;
         Ok(Screen {
@@ -53,6 +57,9 @@ impl OwnedTerminal {
     pub fn input(&mut self, bytes: &[u8]) -> io::Result<()> {
         validate_input(bytes)?;
         self.0.request(Request::Input(bytes.to_vec())).map(drop)
+    }
+    pub fn stop_snapshot(&mut self) -> io::Result<crate::Snapshot> {
+        self.0.stop_snapshot()
     }
     pub fn stop(&mut self) -> io::Result<()> {
         self.0.stop()

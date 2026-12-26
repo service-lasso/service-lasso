@@ -17,8 +17,60 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
-fn traverse(path: &Path) -> Result<Dir> {
-    if !path.is_absolute() {
+pub(crate) fn traverse(path: &Path) -> Result<Dir> {
+    traverse_namespace(path, false)
+}
+
+// Canonical catalog identity only. Workspaces retain ordinary Disk-only input.
+pub(crate) fn catalog_root(path: &Path) -> Result<Dir> {
+    #[cfg(windows)]
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && let std::path::Prefix::VerbatimDisk(drive) = prefix.kind()
+    {
+        let mut parts = path.components();
+        parts.next();
+        if !drive.is_ascii_alphabetic() || parts.next() != Some(Component::RootDir) {
+            return Err(Error::UnsafePath);
+        }
+        let mut ordinary = std::path::PathBuf::from(format!("{}:\\", char::from(drive)));
+        for part in parts {
+            let Component::Normal(name) = part else {
+                return Err(Error::UnsafePath);
+            };
+            let text = name.to_str().ok_or(Error::UnsafePath)?;
+            let stem = text
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
+            if text.ends_with('.')
+                || text.ends_with(' ')
+                || text.contains(['/', '\\', ':'])
+                || matches!(
+                    stem.as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+                )
+                || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                    && stem.len() == 4
+                    && stem.as_bytes()[3].is_ascii_digit())
+            {
+                return Err(Error::UnsafePath);
+            }
+            ordinary.push(name);
+        }
+        let exact = traverse_namespace(path, true)?;
+        let selected = traverse(&ordinary)?;
+        if !same(&exact.dir_metadata()?, &selected.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        return Ok(exact);
+    }
+    traverse(path)
+}
+
+fn traverse_namespace(path: &Path, canonical_catalog: bool) -> Result<Dir> {
+    if !path.is_absolute() || canonical_catalog && !cfg!(windows) {
         return Err(Error::UnsafePath);
     }
     let mut anchor = std::path::PathBuf::new();
@@ -27,7 +79,10 @@ fn traverse(path: &Path) -> Result<Dir> {
         match component {
             Component::Prefix(prefix) => {
                 #[cfg(windows)]
-                if !matches!(prefix.kind(), std::path::Prefix::Disk(_)) {
+                if !matches!(prefix.kind(), std::path::Prefix::Disk(_))
+                    && !(canonical_catalog
+                        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
+                {
                     return Err(Error::UnsafePath);
                 }
                 anchor.push(prefix.as_os_str());
@@ -44,6 +99,27 @@ fn traverse(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
+/// Metadata-only readiness. Never follow redirected parents or leaves.
+pub fn service_file_present(root: &Path, relative: &str) -> bool {
+    let mut parts = relative.split('/').rev();
+    let Some(name) = parts.next().filter(|s| safe_name(s)) else {
+        return false;
+    };
+    let Ok(mut dir) = traverse(root) else {
+        return false;
+    };
+    for part in parts.rev() {
+        if !safe_name(part) {
+            return false;
+        }
+        let Ok(child) = dir.open_dir_nofollow(part) else {
+            return false;
+        };
+        dir = child;
+    }
+    dir.symlink_metadata(name).is_ok_and(|meta| regular(&meta))
+}
+
 pub(crate) fn create_private(path: &Path) -> Result<()> {
     let parent = traverse(path.parent().ok_or(Error::UnsafePath)?)?;
     let name = path.file_name().ok_or(Error::UnsafePath)?;
@@ -52,7 +128,7 @@ pub(crate) fn create_private(path: &Path) -> Result<()> {
     sync_dir(&parent)
 }
 
-fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
+pub(crate) fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
     #[cfg(windows)]
     {
         Ok(Dir::from_std_file(crate::windows::create(
@@ -130,6 +206,12 @@ pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
 }
 
 pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, create, create)
+}
+pub(crate) fn open_existing_write(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, false, true)
+}
+fn open_mode(dir: &Dir, name: &str, create: bool, write: bool) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
@@ -142,7 +224,7 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
         let mut options = OpenOptions::new();
         options
             .read(true)
-            .write(create)
+            .write(write)
             .follow(FollowSymlinks::No)
             .nonblock(true);
         dir.open_with(name, &options).map_err(Error::Io)
@@ -262,7 +344,7 @@ fn windows_owner(file: &std::fs::File) -> Result<()> {
     crate::windows::validate(file)
 }
 
-fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+pub(crate) fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }

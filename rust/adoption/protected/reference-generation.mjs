@@ -66,8 +66,9 @@ export async function generate(root,bin,peer,build){
     assert.ok(auth.verifyLocalSecret(token)&&auth.verifyPassword(password)&&!auth.verifyLocalSecret(oldToken));
     const serviceRoot=path.join(services,'protected-demo');await mkdir(path.join(serviceRoot,'data'),{recursive:true,mode:0o700});
     await writeFile(path.join(serviceRoot,'data/first'),'ok',{mode:0o600});
-    await writeFile(path.join(serviceRoot,'service.json'),JSON.stringify({id:'protected-demo',name:'Protected handover demo',description:'Generated receipt fixture',enabled:true,autostart:false,
-      executable:path.join(bin,'lasso-process-fixture'),args:['capture'],actions:{'append-once':{description:'Append one owned effect',command:path.join(bin,'lasso-process-fixture'),args:['task-next']}}}),{mode:0o600});
+    const manifest=JSON.stringify({id:'protected-demo',name:'Protected handover demo',description:'Generated receipt fixture',enabled:true,autostart:false,
+      executable:path.join(bin,'lasso-process-fixture'),args:['capture'],actions:{'append-once':{description:'Append one owned effect',command:path.join(bin,'lasso-process-fixture'),args:['task-next']}}});
+    await writeFile(path.join(serviceRoot,'service.json'),manifest,{mode:0o600});
     runtime=await startApiServer({workspaceRoot:workspace,servicesRoot:services,port:0,autostart:false,monitor:false,updateScheduler:false});
     const call=async(route,body,credential=token)=>{
       const r=await fetch(runtime.url+route,{method:body===undefined?'GET':'POST',headers:{'x-service-lasso-admin-token':credential,...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
@@ -112,7 +113,7 @@ export async function generate(root,bin,peer,build){
     assert.ok(ledger.operations.some(record=>record.status==='running')&&ledger.operations.some(record=>record.status==='succeeded'));
     assert.equal(await readFile(path.join(serviceRoot,'data/effects'),'utf8'),'x');
 
-    return {workspace,services,serviceRoot,checks:['real protected runtime writer/reader','production Broker initialization/readiness','real hashed local auth with revoked token denial','typed-confirmed actual reference HTTP action','one real native leaf append and replay denial','actual reference recovery history','real durable active claim interrupted before dispatch'],secrets:sensitive};
+    return {workspace,services,serviceRoot,replay:{execute,operationId,manifest},checks:['real protected runtime writer/reader','production Broker initialization/readiness','real hashed local auth with revoked token denial','typed-confirmed actual reference HTTP action','one real native leaf append and replay denial','actual reference recovery history','real durable active claim interrupted before dispatch'],secrets:sensitive};
   } finally {
     await runtime?.stop();
     if(broker.exitCode===null)broker.kill('SIGTERM');

@@ -57,8 +57,10 @@ fn row(q: &Query, s: &V, now: &str) -> V {
         "dependencies":dependencies,"dependents":dependents,
         "environmentVariables":[],"recentLogs":[],"actions":[]
     });
-    if s["customIsolation"] != true {
-        record["isolation"] = json!({"declaredMode":"direct","effectiveMode":"direct","require":"none","workspace":[],"limitsEnforced":false,"degradeReasons":[],"startBlocked":false});
+    if let Ok(policy) =
+        lasso_native::isolation::status(s.get("customIsolation").unwrap_or(&json!({})))
+    {
+        record["isolation"] = policy;
     }
     record
 }

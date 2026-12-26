@@ -1,0 +1,86 @@
+name: Native Core launcher distribution
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/launcher/**
+      - rust/api/**
+      - rust/core/**
+      - rust/process/**
+      - rust/state/**
+      - rust/catalog/**
+      - rust/updater/**
+      - rust/audit/**
+      - rust/broker/**
+      - rust/engine/**
+      - rust/operator-logs/**
+      - rust/workflows/**
+      - .github/workflows/rust-launcher.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Native Core package (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x64, triple: x86_64-unknown-linux-gnu, suffix: ''}
+          - {os: ubuntu-24.04-arm, target: linux-arm64, triple: aarch64-unknown-linux-gnu, suffix: ''}
+          - {os: macos-15, target: darwin-arm64, triple: aarch64-apple-darwin, suffix: ''}
+          - {os: macos-15-intel, target: darwin-x64, triple: x86_64-apple-darwin, suffix: ''}
+          - {os: windows-11-arm, target: win32-arm64, triple: aarch64-pc-windows-msvc, suffix: '.exe'}
+          - {os: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc, suffix: '.exe'}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Validate native build identity
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python3 -B rust/launcher/packaging/host.py '${{ matrix.target }}' '${{ matrix.triple }}' '${{ matrix.suffix }}' "$REVISION"
+          rustup target add '${{ matrix.triple }}'
+      - name: Locked source and startup checks
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/core2383-check-target
+        run: |
+          cargo test --locked --manifest-path rust/launcher/Cargo.toml
+          cargo clippy --locked --manifest-path rust/launcher/Cargo.toml --all-targets -- -D warnings
+          cargo fmt --manifest-path rust/launcher/Cargo.toml --check
+          CARGO_TARGET_DIR="$RUNNER_TEMP/startup-target" cargo build --locked --manifest-path rust/process/Cargo.toml
+          CARGO_TARGET_DIR="$RUNNER_TEMP/startup-target" cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway_startup
+      - name: Build through the product distribution path
+        run: |
+          python3 -B rust/launcher/packaging/build.py --expected-target '${{ matrix.target }}' --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --output "$RUNNER_TEMP/core2383-package" --target-dir "$RUNNER_TEMP/core2383-product-target"
+      - name: Verify archive and exercise actual native owner
+        run: |
+          PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/core2383-package/candidate.json"))["sha256"])')
+          python3 -B rust/launcher/packaging/qualify.py --directory "$RUNNER_TEMP/core2383-package" --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --target '${{ matrix.target }}' --archive-sha256 "$PIN" --fixture "$RUNNER_TEMP/core2383-product-target/${{ matrix.triple }}/release/lasso-process-fixture${{ matrix.suffix }}" > "$RUNNER_TEMP/core2383-package/qualification.json"
+      - name: Qualify canonical lifecycle from exact archive
+        shell: bash
+        run: |
+          PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/core2383-package/candidate.json"))["sha256"])')
+          python3 -B rust/launcher/packaging/lifecycle.py --directory "$RUNNER_TEMP/core2383-package" --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --target '${{ matrix.target }}' --archive-sha256 "$PIN" --fixture "$RUNNER_TEMP/core2383-product-target/${{ matrix.triple }}/release/lasso-process-fixture${{ matrix.suffix }}" > "$RUNNER_TEMP/core2383-package/lifecycle.json"
+      - name: Retain generated qualification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: core-launcher-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/core2383-package/candidate.json
+            ${{ runner.temp }}/core2383-package/SHA256SUMS.txt
+            ${{ runner.temp }}/core2383-package/*.tar.gz
+            ${{ runner.temp }}/core2383-package/qualification.json
+            ${{ runner.temp }}/core2383-package/lifecycle.json
+          if-no-files-found: error
+          retention-days: 14
