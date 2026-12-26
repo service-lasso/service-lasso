@@ -12,8 +12,8 @@ Do not count a cross-build, missing runner, omitted host, or developer
 archive as installed release evidence. No publication or default switch.
 
 ## M3 · Native locked checkpoint evidence
-Windows exclusive byte locks prevent reading an active workspace lease or
-the demo custodian marker. During live refusal checks bind only these two
+Windows exclusive byte locks prevent reading an active workspace lease, workflow owner lock or
+the demo custodian marker. During live refusal checks bind only these three
 exact generated paths to regular, single-link, non-redirected file identity,
 expected length, timestamps and continued lock contention. Require full
 hashes for every other file and the stopped checkpoint. Refuse missing,
