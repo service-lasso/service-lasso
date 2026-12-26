@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
+import echo_inventory
 import os
 from pathlib import Path
 import pty
@@ -175,6 +176,7 @@ try:
         assert migrate(capture) == {"archived": True, "owner": "legacy"}
     assert old.read_bytes() == retired and old.stat().st_mode & 0o077 == 0
     migrate("echo-import", "no configured Echo")
+    controls = echo_inventory.challenge(migrate, "echo-tui-import", legacy, backup, runtime, False)
     imported = migrate("echo-tui-import")
     assert imported == migrate("echo-tui-import")
     assert imported["digest"] == sha256(original).hexdigest()
@@ -212,6 +214,7 @@ try:
     assert current.read_bytes() == generated and current.stat().st_mode & 0o077 == 0
     accepted = rows(runtime / "echo.sqlite")
     assert len(accepted) > len(history) and accepted[:len(history)] == history
+    controls += echo_inventory.challenge(migrate, "echo-tui-return", runtime, backup, returned, True)
     (backup / "echo.sqlite").write_bytes(b"changed")
     migrate("echo-tui-return", "source or backup drift")
     assert not (returned / "echo.sqlite").exists()
@@ -233,7 +236,7 @@ try:
     assert (backup / "echo.sqlite").read_bytes() == original
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), retiredSnapshots=2, snapshotRefusals=7, refusals=4, previousOwnerReadback=True, qualified=False)))
+                          previousOwnerRows=len(after), inventoryRefusals=controls, retiredSnapshots=2, snapshotRefusals=7, refusals=4, previousOwnerReadback=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
