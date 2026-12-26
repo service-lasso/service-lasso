@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 if not __debug__ or len(sys.argv) not in (3,4):raise SystemExit('assertions, binaries, guard fixture and optional --required needed')
 binary,fixture=map(lambda p:Path(p).resolve(strict=True),sys.argv[1:3]);required=sys.argv[3:]==['--required']
-root=Path(tempfile.mkdtemp(prefix='native-artifact-members-',dir=Path.home()));root.chmod(0o700);owner=None;worker_fd=None;passed=False
+root=Path(tempfile.mkdtemp(prefix='native-artifact-members-',dir=Path.home()));root.chmod(0o700);owner=None;worker_fd=None;custodian_fd=None;passed=False
 mini={k:v for k,v in os.environ.items() if k in ['SystemRoot','SYSTEMROOT','TEMP','TMP']};mini['PATH']=''
 admin,observer=secrets.token_hex(32),secrets.token_hex(32)
 folder=root/'control';folder.mkdir(mode=0o700);profile=folder/'profile.json';subprocess.run([fixture,'create',folder,profile],env=mini,check=True,stdout=subprocess.DEVNULL)
@@ -44,16 +44,16 @@ def close():
   assert owner.wait(timeout=20)==0
   owner.stdout.close();owner.stderr.close();owner=None
 
-def request():
+def request(path='/api/health',body=None):
  c=http.client.HTTPConnection(api.hostname,api.port,timeout=2)
  try:
-  c.request('GET','/api/health',headers={'Authorization':'Bearer '+admin});r=c.getresponse();r.read(262144);return r.status==200
+  c.request('GET' if body is None else 'POST',path,body=None if body is None else json.dumps(body),headers={'Authorization':'Bearer '+admin,'Content-Type':'application/json'});r=c.getresponse();r.read(262144);return r.status==200
  finally:c.close()
 
 def retire(ok):
  p=subprocess.run([fixture,'retire',profile,folder/'unused'],env=mini,capture_output=True,timeout=10);assert (p.returncode==0)==ok
 
-def current_api():
+def current_component(name):
  assert sys.platform=='linux'
  children={raw for path in Path(f'/proc/{owner.pid}/task').glob('*/children') for raw in path.read_text().split()}
  for raw in children:
@@ -62,10 +62,10 @@ def current_api():
   except ProcessLookupError:continue
   try:
    parent=int(Path(f'/proc/{pid}/stat').read_text().rsplit(')',1)[1].split()[1]);exe=Path(f'/proc/{pid}/exe').resolve(strict=True)
-   if parent==owner.pid and exe==tool('api'):return fd
+   if parent==owner.pid and exe==tool(name):return fd
   except (FileNotFoundError,ProcessLookupError):pass
   os.close(fd)
- raise AssertionError('actual API child unavailable')
+ raise AssertionError('actual owned component unavailable')
 try:
  if required:
   before=list(work.iterdir())
@@ -90,9 +90,18 @@ try:
    rejected=root/('rejected-'+label);rejected.mkdir(mode=0o700)
    p=subprocess.run([tool('gateway'),rejected,catalog,tool('process-custodian'),wrapper],env=env(),input=b'',capture_output=True,timeout=15)
    assert p.returncode and not p.stdout, 'gateway admitted '+label+' child custody'
+ if sys.platform=='linux':
+  demo=catalog/'demo';demo.mkdir(mode=0o700);effect=root/'external-effect.json';program=root/'external.py'
+  program.write_text('import os,time,json\nfrom pathlib import Path\nPath('+repr(str(effect))+').write_text(json.dumps({"privateProfileAbsent":"SERVICE_LASSO_BUNDLE_CUSTODY" not in os.environ}))\ntime.sleep(60)\n')
+  (demo/'service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(Path(sys.executable).resolve(strict=True)),'args':[str(program)]}))
  start();assert request();record=json.loads((work/'.service-lasso/native-instance.json').read_text());assert record['artifactTag']==tag;retire(False)
  if sys.platform=='linux':
-  worker_fd=current_api();signal.pidfd_send_signal(worker_fd,signal.SIGKILL);os.close(worker_fd);worker_fd=None
+  assert request('/api/services/demo/start',{'confirm':True})
+  deadline=time.monotonic()+10
+  while not effect.exists() and time.monotonic()<deadline:time.sleep(.01)
+  assert json.loads(effect.read_text())=={'privateProfileAbsent':True}
+  custodian_fd=current_component('process-custodian')
+  worker_fd=current_component('api');signal.pidfd_send_signal(worker_fd,signal.SIGKILL);os.close(worker_fd);worker_fd=None
   end=time.monotonic()+15
   while time.monotonic()<end:
    try:
@@ -100,13 +109,18 @@ try:
    except (OSError,http.client.HTTPException):pass
    time.sleep(.05)
   else:raise AssertionError('policy restart deadline')
-  worker_fd=current_api();signal.pidfd_send_signal(worker_fd,signal.SIGSTOP)
+  worker_fd=current_component('api');signal.pidfd_send_signal(worker_fd,signal.SIGSTOP)
+  signal.pidfd_send_signal(custodian_fd,signal.SIGSTOP)
   owner.kill();owner.wait(timeout=10);owner.stdin.close();owner.stdout.close();owner.stderr.close();owner=None
   retire(False)
   signal.pidfd_send_signal(worker_fd,signal.SIGCONT);assert select.select([worker_fd],[],[],10)[0];os.close(worker_fd);worker_fd=None
+  retire(False)
+  signal.pidfd_send_signal(custodian_fd,signal.SIGCONT);assert select.select([custodian_fd],[],[],10)[0];os.close(custodian_fd);custodian_fd=None
  close();retire(True);passed=True
- print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,canonicalRuntime=canonical.exists(),policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',selectionAuthorized=False)))
+ print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,canonicalRuntime=canonical.exists(),policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',actualServiceHandoff=sys.platform=='linux',externalProfileAbsent=sys.platform=='linux',selectionAuthorized=False)))
 finally:
+ if custodian_fd is not None:
+  signal.pidfd_send_signal(custodian_fd,signal.SIGCONT);os.close(custodian_fd)
  if worker_fd is not None:
   signal.pidfd_send_signal(worker_fd,signal.SIGCONT);os.close(worker_fd)
  if owner and owner.poll() is None:close()

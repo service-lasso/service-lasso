@@ -169,3 +169,12 @@ ancestor chain, matching the existing launch contract. All members refuse an
 omitted required profile before effects; policy-child omitted/mismatched profiles
 also refuse readiness. This does not prove installed selection or live service
 handoff, and the source-built archive remains productionAdmission=false.
+
+B3a live service proof now starts an actual controlled service through the native
+HTTP service owner and packaged custodian. The policy worker restarts while the
+service remains owned. After gateway loss, independently held policy and custodian
+pidfds prove that retirement remains refused first for both children, then for
+the custodian alone after the policy worker exits; only custodian cleanup and exit
+allow retirement. The external service records that the private custody profile
+was not propagated into its sanitized environment. This is Linux generated
+qualification; installed selection and physical Windows/macOS proof remain open.
