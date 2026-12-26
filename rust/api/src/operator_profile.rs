@@ -78,6 +78,9 @@ impl Profile {
         w.acknowledge_operator(&profile.0, token, password)?;
         Ok(())
     }
+    pub fn into_hashes(self) -> OperatorHashes {
+        self.0
+    }
     pub fn pending(&self) -> bool {
         !self.0.credentials_acknowledged
     }
