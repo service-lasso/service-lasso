@@ -6,10 +6,16 @@ publish = false
 
 [dependencies]
 lasso-state = { path = "../../state" }
+lasso-native = { path = "../../core" }
 anyhow = "1"
 serde_json = "1"
 sha2 = "0.10"
+
+[target.'cfg(target_os = "linux")'.dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled","serialize"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

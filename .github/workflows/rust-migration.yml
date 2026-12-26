@@ -20,8 +20,15 @@ permissions:
   contents: read
 jobs:
   migration:
-    name: Linux production-format migration rehearsal
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    name: Production-format migration rehearsal (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 25
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/.tmp/migration-target
@@ -46,7 +53,16 @@ jobs:
         shell: bash
         run: |
           cargo test --locked --manifest-path rust/api/Cargo.toml --test gateway
-          node rust/adoption/migration/run.mjs "$CARGO_TARGET_DIR/debug"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            # Regress aliased temporary ancestry even on hosts without 8.3 names.
+            ln -s "$RUNNER_TEMP" "$GITHUB_WORKSPACE/.tmp/migration-temp-alias"
+            export TMPDIR="$GITHUB_WORKSPACE/.tmp/migration-temp-alias"
+          fi
+          node rust/adoption/migration/run.mjs "$(node -p "require('node:path').resolve(process.env.CARGO_TARGET_DIR, 'debug')")"
+      - name: Rehearse Linux startup and Echo database handover
+        if: runner.os == 'Linux'
+        run: |
+          node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
           python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
       - name: Rehearse private local certificate transfer and renewal
         if: runner.os == 'Linux'
