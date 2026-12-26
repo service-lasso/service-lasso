@@ -60,7 +60,7 @@ pub fn parse(data: &[u8]) -> Result<Vec<Entry>> {
             "unknown catalog publisher"
         );
         let selection = &item["defaultVersionPolicy"];
-        let policy = |k: &str| selection.get(k).unwrap_or(&defaults["versionPolicy"][k]);
+        let fallback = &defaults["versionPolicy"];
         let pattern = item
             .get("releaseAsset")
             .or_else(|| defaults.get("releaseAsset"))
@@ -72,8 +72,11 @@ pub fn parse(data: &[u8]) -> Result<Vec<Entry>> {
             name: text(item, "displayName")?.into(),
             category: text(item, "category")?.into(),
             repo: format!("service-lasso/{name}"),
-            latest: policy("selector") == "latest-release",
-            allow_preview: policy("allowPrerelease") == true,
+            latest: selection["selector"] == "latest-release"
+                || fallback["selector"] == "latest-release",
+            allow_preview: selection["allowPrerelease"]
+                .as_bool()
+                .unwrap_or(fallback["allowPrerelease"] == true),
             pattern: regex::RegexBuilder::new(pattern)
                 .size_limit(65536)
                 .build()?,
@@ -122,13 +125,20 @@ impl Entry {
                 .unwrap_or_default()
                 .to_owned()
         };
+        // Match selectDefaultRelease: when there are no stable versions, consider
+        // non-draft previews. Drafts never qualify as public release sources.
+        let previews = self.allow_preview
+            || !releases.iter().any(|v| {
+                v["draft"] != true && v["prerelease"] != true && v["tag_name"].is_string()
+            });
         let chosen = releases
             .iter()
             .filter(|v| {
                 v["draft"] != true
-                    && (self.allow_preview || v["prerelease"] != true)
+                    && (previews || v["prerelease"] != true)
                     && v["tag_name"].is_string()
             })
+            .rev()
             .max_by(|a, b| {
                 let rank = if self.latest {
                     Ordering::Equal
@@ -188,8 +198,15 @@ impl Entry {
         pin: Option<&str>,
         bytes: &[u8],
     ) -> Result<Resolved> {
-        let package =
-            Package::inspect(bytes).map_err(|_| anyhow::anyhow!("invalid package archive"))?;
+        let package = Package::inspect(bytes).map_err(|e| match e.to_string().as_str() {
+            "service manifest missing" => anyhow::anyhow!("service manifest missing"),
+            "ambiguous service manifest" => anyhow::anyhow!("ambiguous service manifest"),
+            "package entry limit" | "expanded package size limit" | "package size limit" => {
+                anyhow::anyhow!("package size limit")
+            }
+            "reserved package path" => anyhow::anyhow!("reserved package path"),
+            _ => anyhow::anyhow!("invalid package archive"),
+        })?;
         ensure!(
             pin.is_none_or(|sha| sha == package.digest()),
             "asset bytes changed"
@@ -237,6 +254,51 @@ mod tests {
         data[3]["assets"][1]["browser_download_url"] =
             json!("https://github.com/other/repo/releases/download/v10.3/pkg-1.zip");
         assert!(select(&data).is_err());
+    }
+    #[test]
+    fn selection_inherits_reference_defaults_and_falls_back_to_public_previews() {
+        let mut data = index_data();
+        data["defaults"]["versionPolicy"] =
+            json!({"selector":"latest-release","allowPrerelease":true});
+        let mut pre = feed("v1");
+        pre["prerelease"] = json!(true);
+        pre["published_at"] = json!("2026-12-25T00:00:00Z");
+        let mut stable = feed("v3");
+        stable["published_at"] = json!("2026-11-25T00:00:00Z");
+        for selector in ["latest-semver", "other"] {
+            data["entries"][0]["defaultVersionPolicy"] =
+                json!({"selector":selector,"allowPrerelease":0});
+            let entries = parse(&serde_json::to_vec(&data).unwrap()).unwrap();
+            assert_eq!(
+                entries[0]
+                    .select(&serde_json::to_vec(&[&stable, &pre]).unwrap())
+                    .unwrap()
+                    .0,
+                "v1"
+            );
+        }
+        data["entries"][0]["defaultVersionPolicy"]["allowPrerelease"] = json!(false);
+        let entries = parse(&serde_json::to_vec(&data).unwrap()).unwrap();
+        assert_eq!(
+            entries[0]
+                .select(&serde_json::to_vec(&[&stable, &pre]).unwrap())
+                .unwrap()
+                .0,
+            "v3"
+        );
+        assert_eq!(
+            entries[0]
+                .select(&serde_json::to_vec(&[&pre]).unwrap())
+                .unwrap()
+                .0,
+            "v1"
+        );
+        pre["draft"] = json!(true);
+        assert!(
+            entries[0]
+                .select(&serde_json::to_vec(&[&pre]).unwrap())
+                .is_err()
+        );
     }
     #[test]
     fn ambiguous_and_foreign_entries_refused() {
