@@ -477,6 +477,45 @@ fn display(value: &V, fallback: &str) -> String {
     }
     text.to_owned()
 }
+fn dependency_profile(
+    m: &V,
+    running: bool,
+    mut probe: impl FnMut(u16) -> bool,
+) -> Option<(&'static str, Option<u64>)> {
+    let simple = m.get("ports").is_none_or(|p| {
+        p.as_object().is_some_and(|ports| {
+            ports.len() <= 128
+                && ports.iter().all(|(name, port)| {
+                    name.len() <= 128
+                        && !name.is_empty()
+                        && name
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
+                        && port.as_u64().is_some_and(|n| (1..=65535).contains(&n))
+                })
+        })
+    }) && m.get("portmapping").is_none()
+        && m.get("healthchecks").is_none()
+        && m.get("endpoints").is_none()
+        && m.get("healthcheck").is_none_or(|h| h["type"] == "process");
+
+    if !simple {
+        return None;
+    }
+    let provider = m["role"] == "provider" && m.get("healthcheck").is_none();
+    let occupied = if running {
+        None
+    } else {
+        m["ports"]
+            .as_object()
+            .into_iter()
+            .flat_map(|o| o.values())
+            .filter_map(V::as_u64)
+            .find(|n| probe(*n as u16))
+    };
+    Some((if provider { "provider" } else { "process" }, occupied))
+}
+
 fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
@@ -553,15 +592,23 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                     .unwrap_or_default()
                     .into()
             };
-            let occupied = if status["running"] != true
-                && (diagnostic
-                    || (call.role == Role::McpReader
-                        && ((call.body["method"] == "tools/call"
-                            && call.body["params"]["name"] == "service_lasso_dependency_status")
-                            || (call.body["method"] == "resources/read"
-                                && call.body["params"]["uri"]
-                                    .as_str()
-                                    .is_some_and(|s| s.ends_with("/dependencies"))))))
+            let profile = if diagnostic {
+                dependency_profile(m, status["running"] == true, |port| {
+                    std::net::TcpListener::bind(("127.0.0.1", port)).is_err()
+                })
+            } else {
+                None
+            };
+            let occupied = if diagnostic {
+                profile.and_then(|p| p.1)
+            } else if status["running"] != true
+                && (call.role == Role::McpReader
+                    && ((call.body["method"] == "tools/call"
+                        && call.body["params"]["name"] == "service_lasso_dependency_status")
+                        || (call.body["method"] == "resources/read"
+                            && call.body["params"]["uri"]
+                                .as_str()
+                                .is_some_and(|s| s.ends_with("/dependencies")))))
             {
                 m["ports"]
                     .as_object()
@@ -573,7 +620,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             } else {
                 None
             };
-            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":if diagnostic && profile.is_none(){serde_json::Map::new()}else{m["ports"].as_object().cloned().unwrap_or_default()},"providerRequirements":[],"lifecycle":status}));
             let path = call.target.split('?').next().unwrap_or("");
             if call.method == "GET"
                 && (path == "/api/updates"
@@ -642,28 +689,8 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
                 services.last_mut().unwrap()["customIsolation"] = json!(true);
             }
-            if diagnostic {
-                let simple = m.get("ports").is_none_or(|p| {
-                    p.as_object().is_some_and(|ports| {
-                        ports.len() <= 128
-                            && ports.iter().all(|(name, port)| {
-                                name.len() <= 128
-                                    && !name.is_empty()
-                                    && name
-                                        .bytes()
-                                        .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
-                                    && port.as_u64().is_some_and(|n| (1..=65535).contains(&n))
-                            })
-                    })
-                }) && m.get("portmapping").is_none()
-                    && m.get("healthchecks").is_none()
-                    && m.get("endpoints").is_none()
-                    && m.get("healthcheck").is_none_or(|h| h["type"] == "process");
-                if simple {
-                    let provider = m["role"] == "provider" && m.get("healthcheck").is_none();
-                    services.last_mut().unwrap()["diagnosticProfile"] =
-                        json!(if provider { "provider" } else { "process" });
-                }
+            if let Some((name, _)) = profile {
+                services.last_mut().unwrap()["diagnosticProfile"] = json!(name);
             }
             if let Some(port) = occupied {
                 services.last_mut().unwrap()["occupiedPort"] = json!(port);
@@ -1317,6 +1344,35 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod editor_projection_tests {
     use super::*;
+    #[test]
+    fn diagnostic_admits_entire_manifest_before_probing() {
+        let mut huge = json!({"ports":{}});
+        for i in 0..129 {
+            huge["ports"][format!("p{i}")] = json!(1234);
+        }
+        for m in [
+            huge,
+            json!({"ports":{"a":123,"z":65536}}),
+            json!({"ports":{"a":123,"z!":1}}),
+            json!({"ports":{"a":123},"healthcheck":{"type":"tcp"}}),
+            json!({"ports":{"a":123},"portmapping":{}}),
+            json!({"ports":{"a":123},"endpoints":[]}),
+        ] {
+            assert_eq!(
+                dependency_profile(&m, false, |_| panic!("unsupported manifest probed")),
+                None
+            );
+        }
+        let valid = json!({"ports":{"a":123},"role":"provider"});
+        assert_eq!(
+            dependency_profile(&valid, true, |_| panic!("running service probed")),
+            Some(("provider", None))
+        );
+        assert_eq!(
+            dependency_profile(&valid, false, |port| port == 123),
+            Some(("provider", Some(123)))
+        );
+    }
     #[test]
     fn raw_editor_body_never_crosses_policy_boundary() {
         let root = tempfile::tempdir().unwrap();
