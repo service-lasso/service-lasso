@@ -1,5 +1,6 @@
 # Project Intent
 
+Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
