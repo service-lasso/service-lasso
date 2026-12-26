@@ -3,13 +3,29 @@ use super::LIMIT;
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, value::RawValue};
+#[derive(Clone)]
 pub(super) struct Whole(f64);
-impl Serialize for Whole {
+#[derive(Clone)]
+pub(super) struct Finite(f64);
+pub(super) fn finite(v: Option<&Value>) -> Result<Option<Finite>> {
+    v.map(|v| {
+        let n = v.as_f64().context("finite number required")?;
+        ensure!(n.is_finite(), "finite number required");
+        Ok(Finite(n))
+    })
+    .transpose()
+}
+impl Serialize for Finite {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let mut buffer = ryu_js::Buffer::new();
         let raw = RawValue::from_string(buffer.format(self.0).to_owned())
             .map_err(serde::ser::Error::custom)?;
         raw.serialize(serializer)
+    }
+}
+impl Serialize for Whole {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        Finite(self.0).serialize(serializer)
     }
 }
 pub(super) fn whole(v: Option<&Value>, min: u32) -> Result<Option<Whole>> {

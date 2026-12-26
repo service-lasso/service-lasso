@@ -21,12 +21,18 @@ fn run() -> Result<()> {
             || args == ["endpoints"]
             || args == ["policies"]
             || args == ["hooks"]
-            || args == ["isolation"],
+            || args == ["isolation"]
+            || args == ["health"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["health"] {
+        println!(
+            "{}",
+            serde_json::to_string(&lasso_native::manifest_normalization::health(&value)?)?
+        );
     } else if args == ["isolation"] {
         println!(
             "{}",

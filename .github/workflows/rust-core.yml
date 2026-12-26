@@ -17,6 +17,7 @@ on:
       - rust/acceptance/policy-normalization.mjs
       - rust/acceptance/hook-normalization.mjs
       - rust/acceptance/isolation-normalization.mjs
+      - rust/acceptance/health-normalization.mjs
       - src/runtime/discovery/**
       - package-lock.json
       - tsconfig.json
@@ -85,6 +86,7 @@ jobs:
           node rust/acceptance/policy-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/hook-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/isolation-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/health-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
