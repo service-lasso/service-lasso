@@ -8,8 +8,23 @@ fn run() -> Result<()> {
         .read_to_end(&mut bytes)?;
     ensure!(bytes.len() <= 4 * 1024 * 1024, "input limit");
     let value = lasso_state::decode_bounded_json(&bytes)?;
-    let header = lasso_native::manifest_normalization::header(&value)?;
-    println!("{}", serde_json::to_string(&header)?);
+    let args = std::env::args().skip(1).collect::<Vec<_>>();
+    ensure!(
+        args.is_empty() || args == ["artifact"],
+        "unknown primitive mode"
+    );
+    if args.is_empty() {
+        let header = lasso_native::manifest_normalization::header(&value)?;
+        println!("{}", serde_json::to_string(&header)?);
+    } else {
+        ensure!(value.is_object(), "metadata object required");
+        let artifact = lasso_native::manifest_normalization::artifact(value.get("artifact"))?;
+        let mut output = serde_json::json!({});
+        if let Some(artifact) = artifact {
+            output["artifact"] = serde_json::to_value(artifact)?;
+        }
+        println!("{output}");
+    }
     Ok(())
 }
 fn main() -> std::process::ExitCode {

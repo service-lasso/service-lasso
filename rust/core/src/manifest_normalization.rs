@@ -1,6 +1,8 @@
-//! Canonical metadata primitives only. A Header never validates a whole manifest
-//! or grants filesystem, discovery, execution, catalog or writer authority.
+//! Canonical metadata primitives only. Results never validate a whole manifest
+//! or grant filesystem, discovery, execution, catalog or writer authority.
+mod artifact;
 use anyhow::{Context, Result, ensure};
+pub use artifact::{ArtifactMetadata, artifact};
 use serde::Serialize;
 use serde_json::Value;
 
