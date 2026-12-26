@@ -1,7 +1,10 @@
 //! Bounded private files for the generated certificate rehearsal.
 //! The external standard-format reader checks key and certificate identity.
 use super::*;
-use std::{collections::BTreeMap, os::unix::fs::MetadataExt};
+use std::{
+    collections::BTreeMap,
+    os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
+};
 
 const FILES: [&str; 5] = [
     "rootCA.pem",
@@ -37,10 +40,11 @@ fn snapshot(dir: &Path) -> Result<Store> {
 }
 fn copy(dir: &Path, dest: &Path, store: &Store) -> Result<()> {
     let stage = dest.with_extension("pending");
-    fs::create_dir(&stage)?;
+    fs::DirBuilder::new().mode(0o700).create(&stage)?;
     for (name, bytes) in store {
         let mut output = OpenOptions::new()
             .create_new(true)
+            .mode(0o600)
             .write(true)
             .open(stage.join(name))?;
         output.write_all(bytes)?;

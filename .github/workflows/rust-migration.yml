@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/catalog/**
       - rust/adoption/migration/**
       - services/**/service.json
       - rust/state/**

@@ -74,7 +74,7 @@ def snapshot(store):
 
 def transfer(stage, denial=None):
     proc = subprocess.run([bins / "lasso-migration-rehearsal", root, stage],
-                          timeout=12, capture_output=True, env={"PATH": ""})
+                          timeout=12, umask=0o022, capture_output=True, env={"PATH": ""})
     if denial:
         assert proc.returncode == 1 and denial.encode() in proc.stderr, "unexpected refusal"
         assert not returned.exists()
