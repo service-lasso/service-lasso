@@ -12,6 +12,7 @@ pub mod metrics;
 mod orchestration;
 mod setup;
 pub use setup::SetupState;
+mod direct;
 pub mod terminal;
 
 mod network;
@@ -1065,7 +1066,7 @@ impl Runtime {
                             .unwrap()
                             .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
                     }
-                    return Err(e.into());
+                    return Err(e);
                 }
             };
         self.persist("process_spawned", Some(id))?;
@@ -1345,7 +1346,21 @@ impl Runtime {
                 && key.bytes().all(|b| b.is_ascii_hexdigit()),
             "invalid audit fields"
         );
-        let row = json!({"at":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision});
+        self.record_observation(id, action, key, ok, None)
+    }
+    // Settlement records already observed outcomes and grants no new effect.
+    fn record_observation(
+        &mut self,
+        id: &str,
+        action: &str,
+        key: &str,
+        ok: bool,
+        metadata: Option<V>,
+    ) -> Result<()> {
+        let mut row = json!({"at":chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"serviceId":id,"action":action,"key":key,"ok":ok,"revision":self.revision});
+        if let Some(value) = metadata {
+            row["metadata"] = value;
+        }
         if let Err(error) = self.saved.history.append(&self.workspace, &row) {
             self.blocked = true;
             return Err(error);
@@ -1353,7 +1368,7 @@ impl Runtime {
         if action == "restart" {
             self.history.restart(id, ok);
         }
-        if !ok && action != "update" {
+        if !ok && !matches!(action, "update" | "service.stdin.write") {
             // The immutable accepted effect identity makes replay a no-op.
             use sha2::{Digest, Sha256};
             let identity = format!(
@@ -1594,6 +1609,7 @@ fn validate_policy(v: &V) -> Result<()> {
 }
 fn validate_service_policy(v: &V) -> Result<()> {
     terminal::validate(v)?;
+    direct::validate(v)?;
     crate::provider::aliases(v)?;
     broker_consumer::validate(v)?;
     for field in [
@@ -1605,7 +1621,6 @@ fn validate_service_policy(v: &V) -> Result<()> {
         "doctor",
         "setup",
         "outputvarregex",
-        "stdin",
         "healthcheck",
     ] {
         ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");

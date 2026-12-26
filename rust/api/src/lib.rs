@@ -9,6 +9,7 @@ mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
+pub mod direct;
 pub mod discovery;
 pub mod doctor;
 pub mod fleet;
@@ -168,6 +169,9 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if direct::claimed(&self.target) {
+            return Ok(direct::policy(self));
         }
         if self.target.starts_with("/api/native/v3/workflows/")
             || scheduled::route(self)

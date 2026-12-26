@@ -56,6 +56,38 @@ fn main() {
                 .unwrap();
             sleep();
         }
+        Some("direct-read") => loop {
+            if let Some(gate) = args.get(3) {
+                while std::path::Path::new(gate).exists() {
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            let mut line = String::new();
+            let bytes = std::io::stdin().read_line(&mut line).unwrap();
+            if bytes == 0 {
+                break;
+            }
+            assert!(line.ends_with('\n'));
+            if let Some(marker) = args.get(2) {
+                let mut file = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(marker)
+                    .unwrap();
+                writeln!(file, "{bytes}").unwrap();
+            }
+            println!("length={bytes}");
+        },
+        Some("direct-idle") => sleep(),
+        #[cfg(target_os = "linux")]
+        Some("direct-close") => {
+            unsafe {
+                libc::close(0);
+            }
+            println!("closed");
+            sleep();
+        }
+
         Some("tree" | "tree-delayed") => {
             if args[1] == "tree-delayed" {
                 thread::sleep(Duration::from_millis(250));
@@ -98,7 +130,7 @@ fn main() {
             std::io::stdout().write_all(&[b'x'; 8192]).unwrap();
             std::io::stdout().flush().unwrap();
         }
-        Some("task-output-tree") => {
+        Some("task-output-tree" | "task-owned-tree") => {
             Command::new(std::env::current_exe().unwrap())
                 .arg("leaf")
                 .arg(&args[2])
@@ -111,6 +143,9 @@ fn main() {
             }
             println!("parent-output");
             std::io::stdout().flush().unwrap();
+            if args[1] == "task-owned-tree" {
+                sleep();
+            }
         }
         #[cfg(target_os = "linux")]
         Some("pty") => {
@@ -212,6 +247,10 @@ fn main() {
                 .unwrap();
             marker.write_all(b"x").unwrap();
         }
+        #[cfg(unix)]
+        Some("task-signal") => unsafe {
+            libc::kill(std::process::id() as i32, libc::SIGKILL);
+        },
         Some("task-success") => (),
         Some("broker-step") => {
             std::fs::write("data/first", b"ok").unwrap();
@@ -249,6 +288,16 @@ fn main() {
                 thread::sleep(Duration::from_millis(20));
             }
             std::process::exit(9);
+        }
+        Some("metrics-lines") => {
+            for _ in 0..1001 {
+                println!("record");
+            }
+            std::io::stdout().write_all(b"\n\r\n \nlast").unwrap();
+            std::io::stderr().write_all(b"\n\r\nerror\r\n\r").unwrap();
+            std::io::stdout().flush().unwrap();
+            std::io::stderr().flush().unwrap();
+            sleep();
         }
         Some("capture") => {
             print!("split ");

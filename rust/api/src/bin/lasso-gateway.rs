@@ -45,6 +45,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use lasso_api::wire::{self, read_frame};
+#[path = "../direct_http.rs"]
+mod direct_http;
 use lasso_api::{Decision, Query, Role};
 use lasso_native::runtime::{Request, Runtime};
 use serde_json::{Value as V, json};
@@ -965,7 +967,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::doctor::claimed(&call.target, &call.body) {
+        body: if lasso_api::direct::claimed(&call.target) {
+            V::Null
+        } else if lasso_api::doctor::claimed(&call.target, &call.body) {
             json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
         } else if call.target.starts_with("/api/operator/v2/services/")
             && call.body["actionId"] == "service_remove_retain_data"
@@ -1503,6 +1507,11 @@ fn actor(
             let _ = call.reply.send((503, json!({"error":code})));
             continue;
         }
+        if lasso_api::direct::claimed(&q.target) {
+            q.binding = public.binding(&binding, q.role, &call.actor);
+            q.services.clear();
+            q.body = V::Null;
+        }
         let limit = engine.limit();
         let frame = serde_json::to_vec(&q)?;
         if frame.len() >= limit {
@@ -1521,6 +1530,16 @@ fn actor(
                         && !schedule_current(&q.binding)
                     {
                         let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        continue;
+                    }
+                    if lasso_api::direct::claimed(&q.target) {
+                        let reply = if public.current(&binding, &q) {
+                            direct_http::respond(&mut rt, &q, &d, &call.body)
+                                .unwrap_or_else(|_| (503, json!({"error":"stdin_unavailable"})))
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        };
+                        let _ = call.reply.send(reply);
                         continue;
                     }
                     if coop {

@@ -50,6 +50,10 @@ pub(super) enum Process {
 impl Process {
     pub(super) fn start(custodian: &Path, spec: LaunchSpec, service: &V) -> Result<Self> {
         match declaration(service)? {
+            #[cfg(target_os = "linux")]
+            None if direct::enabled(service) => {
+                Ok(Self::Ordinary(OwnedService::start_direct(custodian, spec)?))
+            }
             None => Ok(Self::Ordinary(OwnedService::start(custodian, spec)?)),
             #[cfg(target_os = "linux")]
             Some(d) => {

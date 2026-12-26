@@ -14,7 +14,19 @@ fn event(row: &V) -> V {
     let ok = row["ok"] == true;
     let outcome = if ok { "success" } else { "failure" };
     let action = row["action"].as_str().unwrap_or_default();
-    json!({"id":id,"correlationId":id,"relatedRevisionId":rev,"chainId":"native-runtime","source":"native-runtime","timestamp":row["at"],"actor":"native-owner","action":action,"subject":row["serviceId"],"serviceId":row["serviceId"],"outcome":outcome,"statusCode":if ok {200}else{409},"summary":format!("{action} {outcome}"),"reason":null})
+    let mut event = json!({"id":id,"correlationId":id,"relatedRevisionId":rev,"chainId":"native-runtime","source":"native-runtime","timestamp":row["at"],"actor":"native-owner","action":action,"subject":row["serviceId"],"serviceId":row["serviceId"],"outcome":outcome,"statusCode":if ok {200}else{409},"summary":format!("{action} {outcome}"),"reason":null});
+    if action == "service.stdin.write" {
+        // The native chain permits lowercase ASCII keys only. Keep the
+        // public field spelling on the corresponding runtime receipt.
+        let metadata = &row["metadata"];
+        let mut fields = json!({"policy":metadata["policy"],"provider":metadata["provider"]});
+        if ok {
+            fields["bytelength"] = metadata["byteLength"].clone();
+            fields["newlineappended"] = metadata["newlineAppended"].clone();
+        }
+        event["metadata"] = fields;
+    }
+    event
 }
 impl History {
     pub(super) fn verified(&self, w: &Workspace) -> Result<(String, Vec<V>)> {
