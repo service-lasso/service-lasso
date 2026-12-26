@@ -111,3 +111,19 @@ API strict all-target Clippy pass. Uncertain outcomes report `restarted: null`,
 preserving lack of knowledge about an interrupted process rather than asserting
 that no restart occurred. The ten tests and real HTTP journey passed again after
 that adjustment.
+
+Intermediate review identified a post-intent/pre-stop guard failure leaving the
+old owner live and the operation prepared. The controller now retains private
+owned PID/launch-lifetime evidence, restores original desired/unsuspended intent
+only when the same owned process is still proven, and commits `refused`; otherwise
+it records `uncertain` without retrying effects. Local refusal audit writes use
+the common state-recording implementation, while normal public effect recording
+retains its Broker guard. Replay reads committed workspace records, refuses
+nonterminal or blocked owners and does not reexecute uncertain outcomes.
+
+Twelve native tests and the real HTTP journey pass after this fix. Controlled
+declaration drift after durable `managed_prepared` proves unchanged old PID,
+restored intent and a subsequent valid preview. A real final-commit write failure
+after CandidateSynced proves same-process replay cannot expose in-memory success;
+reopen records uncertain and does not relaunch. This is controlled I/O failure
+evidence, not a claim about exhausting the host filesystem.

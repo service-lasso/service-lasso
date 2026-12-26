@@ -11,6 +11,7 @@ pub(super) const KEY: &str = "managed-updates-v1";
 #[serde(rename_all = "snake_case")]
 pub(super) enum Phase {
     Prepared,
+    Refused,
     Stopped,
     Installed,
     Restarting,
@@ -23,7 +24,7 @@ impl Phase {
     fn terminal(&self) -> bool {
         matches!(
             self,
-            Self::Succeeded | Self::Restored | Self::Failed | Self::Uncertain
+            Self::Succeeded | Self::Restored | Self::Failed | Self::Uncertain | Self::Refused
         )
     }
 }
@@ -33,6 +34,8 @@ pub(super) struct Record {
     target: String,
     binding: String,
     request: String,
+    owner: u32,
+    lifetime: u64,
     prior: String,
     candidate: String,
     restart: bool,
@@ -51,6 +54,10 @@ pub(super) fn load(ws: &Workspace) -> Result<BTreeMap<String, Record>> {
     ensure!(rows.len() <= 128, "managed update limit");
     for (key, record) in &rows {
         part(&record.target)?;
+        ensure!(
+            record.owner > 0 && record.lifetime > 0,
+            "invalid managed owner binding"
+        );
         ensure!(
             hex(key)
                 && hex(&record.binding)
@@ -97,7 +104,9 @@ impl Runtime {
             );
         }
         ensure!(
-            self.saved.desired.contains(id) && !self.retry.contains_key(id),
+            self.saved.desired.contains(id)
+                && !self.retry.contains_key(id)
+                && !self.saved.suspended.contains(id),
             "managed update requires stable desired owner"
         );
         let content = self.managed_release_content(id, force)?;
@@ -128,9 +137,12 @@ impl Runtime {
     }
     pub fn managed_update_result(&self, key: &str, id: &str, binding: &str) -> Result<Option<V>> {
         ensure!(hex(key) && hex(binding), "invalid managed update key");
-        let Some(record) = self.managed_updates.get(key) else {
+        ensure!(!self.blocked, "managed owner requires recovery");
+        let committed = load(&self.workspace)?;
+        let Some(record) = committed.get(key) else {
             return Ok(None);
         };
+        ensure!(record.phase.terminal(), "managed outcome not committed");
         ensure!(
             record.target == id && record.binding == binding,
             "managed update replay conflict"
@@ -146,12 +158,18 @@ impl Runtime {
     }
     pub fn managed_request_result(&self, key: &str, id: &str, request: &str) -> Result<Option<V>> {
         ensure!(hex(key) && hex(request), "invalid managed request binding");
-        let Some(record) = self.managed_updates.get(key) else {
+        ensure!(!self.blocked, "managed owner requires recovery");
+        let committed = load(&self.workspace)?;
+        let Some(record) = committed.get(key) else {
             return Ok(None);
         };
         ensure!(
             record.target == id && record.request == request,
             "managed request replay conflict"
+        );
+        ensure!(
+            record.phase != Phase::Uncertain,
+            "uncertain managed operation cannot replay"
         );
         self.managed_update_result(key, id, &record.binding)
     }
@@ -169,7 +187,10 @@ impl Runtime {
         ensure!(hex(request), "invalid managed request binding");
         if let Some(record) = self.managed_updates.get(key) {
             ensure!(
-                record.force == force && record.restart == restart && record.request == request,
+                record.force == force
+                    && record.restart == restart
+                    && record.request == request
+                    && record.phase != Phase::Uncertain,
                 "managed replay input conflict"
             );
         }
@@ -185,7 +206,21 @@ impl Runtime {
             "managed update input drift"
         );
         let (prior, candidate) = self.managed_release_content(id, force)?;
+        let owner = self
+            .live
+            .get_mut(id)
+            .context("managed owner missing")?
+            .process
+            .status()?;
+        ensure!(owner.running, "managed owner exited");
+        let lifetime = *self
+            .saved
+            .launches
+            .get(id)
+            .context("managed lifetime missing")?;
         let record = Record {
+            owner: owner.pid,
+            lifetime,
             target: id.into(),
             binding: binding.into(),
             request: request.into(),
@@ -214,8 +249,13 @@ impl Runtime {
         self.saved.suspended.insert(id.into());
         self.persist("managed_prepared", Some(id))?;
         // stop_targets can release unrelated orphans: use the one owned handle.
-        self.broker_effect_allowed()?;
-        self.validate_current()?;
+        if self
+            .broker_effect_allowed()
+            .and_then(|_| self.validate_current())
+            .is_err()
+        {
+            return self.refuse_managed_before_stop(key, id, binding);
+        }
         if self.terminate(id).is_err() {
             return self.finish_managed(key, id, binding, Phase::Uncertain, "managed_uncertain");
         }
@@ -268,6 +308,41 @@ impl Runtime {
             }
         }
         self.finish_managed(key, id, binding, Phase::Succeeded, "managed_succeeded")
+    }
+    fn refuse_managed_before_stop(&mut self, key: &str, id: &str, binding: &str) -> Result<V> {
+        let record = self
+            .managed_updates
+            .get(key)
+            .context("managed intent missing")?
+            .clone();
+        let same = self
+            .live
+            .get_mut(id)
+            .and_then(|live| live.process.status().ok())
+            .is_some_and(|owner| {
+                owner.running
+                    && owner.pid == record.owner
+                    && self.saved.owners.get(id) == Some(&record.owner)
+                    && self.saved.launches.get(id) == Some(&record.lifetime)
+            });
+        let phase = if same {
+            self.saved.desired.insert(id.into());
+            self.saved.suspended.remove(id);
+            Phase::Refused
+        } else {
+            Phase::Uncertain
+        };
+        self.managed_updates.get_mut(key).unwrap().phase = phase;
+        // This records a confirmed refusal/uncertainty, never a Broker effect.
+        let outcome = self
+            .inbox_fact("managed_prestop_refused", id, inbox::Fact::UpdateFailed)
+            .and_then(|_| self.record_effect_state(id, "update", key, false));
+        if outcome.is_err() {
+            self.blocked = true;
+        }
+        outcome?;
+        self.managed_update_result(key, id, binding)?
+            .context("managed result missing")
     }
     fn managed_custody_released(&self, id: &str) -> Result<()> {
         part(id)?;
@@ -334,15 +409,23 @@ impl Runtime {
         phase: Phase,
         event: &str,
     ) -> Result<V> {
+        self.broker_effect_allowed()?;
         let success = phase == Phase::Succeeded;
         self.managed_updates
             .get_mut(key)
             .context("managed operation missing")?
             .phase = phase;
-        if !success {
-            self.inbox_fact(event, id, inbox::Fact::UpdateFailed)?;
+        let outcome = (|| -> Result<()> {
+            if !success {
+                self.inbox_fact(event, id, inbox::Fact::UpdateFailed)?;
+            }
+            (self.observer)("managed_finalizing");
+            self.record_effect_state(id, "update", key, success)
+        })();
+        if outcome.is_err() {
+            self.blocked = true;
         }
-        self.record_effect(id, "update", key, success)?;
+        outcome?;
         self.managed_update_result(key, id, binding)?
             .context("managed result missing")
     }

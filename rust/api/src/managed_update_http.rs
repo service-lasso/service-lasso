@@ -150,7 +150,7 @@ impl Managed {
         ]));
         match rt.managed_request_result(&key, &id, &request) {
             Ok(Some(result)) => return Ok((200, json!({"replayed":true,"result":result}))),
-            Err(_) => return Ok(denied("idempotency_conflict")),
+            Err(_) => return Ok(denied("managed_replay_unavailable")),
             _ => (),
         }
         let confirmation = b["confirmationId"].as_str().unwrap();

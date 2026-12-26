@@ -589,3 +589,145 @@ fn dependency_targets_and_hook_declaration_drift_never_gain_managed_authority() 
     assert_eq!(action(&mut rt, "status")["pid"], before);
     action(&mut rt, "stop");
 }
+
+static PRESTOP_DRIFT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+fn drift_after_managed_prepare(phase: &str) {
+    if phase == "managed_prepared" {
+        let file = PRESTOP_DRIFT.get().unwrap();
+        let mut value: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        value["name"] = json!("Changed declaration");
+        fs::write(file, value.to_string()).unwrap();
+    }
+}
+#[test]
+fn pre_stop_refusal_restores_original_intent_and_never_leaves_prepared_replay() {
+    let f = Fixture::new("install", true, false, false);
+    let mut rt = f.staged();
+    let old = action(&mut rt, "start")["pid"].clone();
+    let file = f.catalog.join("fixture/service.json");
+    let original = fs::read(&file).unwrap();
+    PRESTOP_DRIFT.set(file.clone()).unwrap();
+    let binding = rt.managed_update_binding("fixture", false, true).unwrap();
+    let key = hash("prestop refused");
+    let request = hash("request");
+    rt.observe(drift_after_managed_prepare);
+    let result = rt
+        .apply_managed_update(
+            rt.revision(),
+            &key,
+            "fixture",
+            &binding,
+            &request,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(result["status"], "refused");
+    assert_eq!(result["restarted"], false);
+    assert_eq!(action(&mut rt, "status")["pid"], old);
+    assert_eq!(
+        rt.managed_request_result(&key, "fixture", &request)
+            .unwrap()
+            .unwrap(),
+        result
+    );
+    fs::write(file, original).unwrap();
+    assert!(rt.managed_update_binding("fixture", false, true).is_ok());
+    let before = rt.revision();
+    assert_eq!(
+        rt.apply_managed_update(
+            before,
+            &key,
+            "fixture",
+            &binding,
+            &request,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
+        )
+        .unwrap(),
+        result
+    );
+    assert_eq!(rt.revision(), before);
+    assert_eq!(action(&mut rt, "status")["pid"], old);
+    action(&mut rt, "stop");
+}
+static FINAL_STATE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+static FINAL_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn fail_final_commit(phase: &str) {
+    use std::sync::atomic::Ordering;
+    if phase == "managed_finalizing" {
+        FINAL_ARMED.store(true, Ordering::SeqCst);
+    }
+    if phase == "persistence:CandidateSynced" && FINAL_ARMED.swap(false, Ordering::SeqCst) {
+        fs::create_dir(FINAL_STATE.get().unwrap().join("journal.json")).unwrap();
+    }
+}
+#[test]
+fn failed_final_persist_never_replays_uncommitted_success_in_the_same_owner() {
+    let f = Fixture::new("install", true, false, false);
+    let mut rt = f.staged();
+    action(&mut rt, "start");
+    let state = f.root.join(".service-lasso/native-state");
+    FINAL_STATE.set(state.clone()).unwrap();
+    let binding = rt.managed_update_binding("fixture", false, true).unwrap();
+    let key = hash("final persist failure");
+    let request = hash("request");
+    rt.observe(fail_final_commit);
+    assert!(
+        rt.apply_managed_update(
+            rt.revision(),
+            &key,
+            "fixture",
+            &binding,
+            &request,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
+        )
+        .is_err()
+    );
+    assert!(rt.managed_update_result(&key, "fixture", &binding).is_err());
+    assert!(
+        rt.managed_request_result(&key, "fixture", &request)
+            .is_err()
+    );
+    assert!(
+        rt.apply_managed_update(
+            rt.revision(),
+            &key,
+            "fixture",
+            &binding,
+            &request,
+            ManagedUpdateOptions {
+                force: false,
+                restart: true
+            }
+        )
+        .is_err()
+    );
+    let durable: Value =
+        serde_json::from_slice(&fs::read(state.join("state.json")).unwrap()).unwrap();
+    assert_ne!(
+        durable["documents"]["managed-updates-v1"][&key]["phase"],
+        "succeeded"
+    );
+    drop(rt);
+    fs::remove_dir(state.join("journal.json")).unwrap();
+    let mut rt = f.open();
+    let result = rt
+        .managed_update_result(&key, "fixture", &binding)
+        .unwrap()
+        .unwrap();
+    assert_eq!(result["status"], "uncertain");
+    assert!(result["restarted"].is_null());
+    assert!(
+        rt.managed_request_result(&key, "fixture", &request)
+            .is_err()
+    );
+    assert_eq!(action(&mut rt, "status")["running"], false);
+}
