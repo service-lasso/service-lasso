@@ -1,5 +1,6 @@
 # Backlog
 
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
@@ -2125,6 +2126,8 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 
 
 ## Core #1925 ordinary Windows fixture portability
+
+- [ ] #2458 · SPEC-2458 Q1/W1/W2/P1: await actual supervision finalization before cleanup and independently qualify Windows restart/readiness, without weakening gates.
 
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
 

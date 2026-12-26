@@ -134,11 +134,15 @@ async function postJson(url, body) {
   const result = { response, body: await response.json() };
   if (!response.ok) {
     try {
-      const startRoute = new URL(url).pathname.match(/^\/api\/services\/([^/]+)\/start$/u);
-      if (startRoute) {
+      const route = new URL(url).pathname.match(/^\/api\/services\/([^/]+)\/(start|restart|stop)$/u);
+      if (route) {
+        // Stop failures must not inherit a stale start/restart trace, and raw
+        // API error text may contain command material. Keep this projection closed.
         console.error(lifecycleFailureDiagnostic({
           httpStatus: response.status,
-          state: getLifecycleState(decodeURIComponent(startRoute[1])),
+          ...(route[2] === "stop" ? {} : {state: getLifecycleState(decodeURIComponent(route[1]))}),
+          apiErrorCode: result.body?.error,
+          action: route[2],
         }));
       }
     } catch {
@@ -174,6 +178,13 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
   const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot(`service-lasso-launcher-payload-${protocolCase}-`);
   const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, "echo-service");
   let apiServer;
+  let stage = "setup";
+  const report = (error) => console.error(JSON.stringify({
+    kind: "native-payload-fixture-failure",
+    protocolCase,
+    stage,
+    diagnostic: JSON.parse(lifecycleFailureDiagnostic({ error })),
+  }));
   try {
     process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = path.join(tempRoot, "instances.json");
     process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH = path.join(tempRoot, "ports.json");
@@ -236,15 +247,19 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
       return child;
     });
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
+    stage = "start_request";
     const start = await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
+    stage = "public_diagnostic";
     const diagnostic = await collectStartupFailure(apiServer.url, "echo-service");
     assert.equal(diagnostic.observations[0].attemptStatus, "failed");
     assert.equal(diagnostic.observations[0].launcherPayloadFailureBoundary, expectedBoundary);
     assert.ok(diagnostic.observations[0].events.some((event) => event.failurePhase === "launcher_payload_validation"));
     assert.equal(JSON.stringify(diagnostic).includes("SERVICE_LASSO_MANAGED_LAUNCH_PAYLOAD"), false);
     assert.equal(JSON.stringify(diagnostic).includes(tempRoot), false);
+    stage = "managed_finalization";
     await waitForManagedProcessFinalization("echo-service", Date.now() + 10_000);
+    stage = "retained_ownership";
     const retained = await findProcessOwnership(workspaceRoot, "service", "echo-service");
     // These fixtures perturb the public diagnostic stream after the native
     // launcher has begun its failure path, so that stream cannot prove whether
@@ -252,9 +267,18 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
     // if enrollment did win, preserve its recovery metadata as a stopped owner.
     assertNoLiveRetainedOwnership(retained, "echo-service");
     assert.equal(hasManagedProcess("echo-service"), false, `${protocolCase} retained a managed process after native rejection.`);
+  } catch (error) {
+    report(error);
+    throw error;
   } finally {
     setManagedProcessSpawnerForTests(null);
-    await apiServer?.stop();
+    stage = "server_cleanup";
+    try {
+      await apiServer?.stop();
+    } catch (error) {
+      report(error);
+      throw error;
+    }
     await stopManagedProcess("echo-service", 10_000).catch(() => null);
     if (priorInstanceRegistryPath === undefined) delete process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH;
     else process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = priorInstanceRegistryPath;
@@ -367,9 +391,10 @@ async function readProcessTreePids(pidFilePath) {
   });
 }
 
-async function waitForProcessesStopped(pids, timeoutMs = 3_000) {
+async function waitForProcessesStopped(pids, timeoutMs = 3_000, deadlineMs) {
   await waitFor(async () => {
-    const inspections = await Promise.all(pids.map((pid) => inspectProcess(pid)));
+    const inspections = await Promise.all(pids.map((pid) =>
+      inspectProcess(pid, deadlineMs === undefined ? undefined : { deadlineMs })));
     return inspections.every((inspection) => inspection.status === "not_running");
   }, timeoutMs);
 }
@@ -3573,6 +3598,25 @@ test("managed unexpected root exit terminates the remaining verified process tre
   let childPid = null;
   let grandchildPid = null;
   let primaryError;
+  let stage = "managed_start";
+  const report = (error, at) => console.error(JSON.stringify({
+    kind: "managed-root-exit-fixture-failure",
+    stage: at,
+    diagnostic: JSON.parse(lifecycleFailureDiagnostic({ error })),
+  }));
+  const retain = async (at) => {
+    const checkpoint = {
+      ownerIssue: 2458,
+      fixtureId: createHash("sha256").update(tempRoot).digest("hex"),
+      stage: at,
+      primaryStage: stage,
+      managedRecordRetained: hasManagedProcess("managed-root-exit-service"),
+    };
+    await writeFile(path.join(tempRoot, "failure-checkpoint.json"),
+      JSON.stringify(checkpoint), { mode: 0o600 }).catch(() => null);
+    console.error(JSON.stringify({ kind: "managed-root-exit-fixture-retained",
+      fixtureId: checkpoint.fixtureId, stage: at }));
+  };
 
   try {
     const [service] = await discoverServices(servicesRoot);
@@ -3581,24 +3625,31 @@ test("managed unexpected root exit terminates the remaining verified process tre
       executionPlan: createDirectExecutionPlan(service.manifest),
       workspaceRoot,
     });
+    stage = "fixture_receipt";
     const pids = await readProcessTreePids(pidFilePath);
     childPid = pids.childPid;
     grandchildPid = pids.grandchildPid;
 
+    stage = "root_kill";
     assert.equal(process.kill(handle.pid, "SIGKILL"), true);
+    stage = "verified_tree_exit";
     await waitForProcessesStopped([handle.pid, childPid, grandchildPid], 12_000);
+    stage = "managed_finalization";
     await waitForManagedProcessFinalization("managed-root-exit-service", Date.now() + 12_000);
     assert.equal(hasManagedProcess("managed-root-exit-service"), false);
+    stage = "retained_ownership";
     const stoppedOwnership = await findProcessOwnership(workspaceRoot, "service", "managed-root-exit-service");
     assert.equal(stoppedOwnership.lifecycleState, "stopped");
     assert.equal(stoppedOwnership.pid, null);
   } catch (error) {
     primaryError = error;
+    report(error, stage);
     if (error instanceof ManagedProcessEnrollmentContainmentError) {
       handle = error.handle;
     }
     throw error;
   } finally {
+    const cleanupDeadline = Date.now() + 12_000;
     try {
       // Startup can fail after spawning the fixture but before returning a handle.
       // Read only this fixture's receipt; do not discover unrelated host processes.
@@ -3613,12 +3664,19 @@ test("managed unexpected root exit terminates the remaining verified process tre
       const cleanupPids = [handle?.pid, childPid, grandchildPid]
         .filter((pid) => Number.isInteger(pid) && pid > 0);
       forceCleanupProcesses(cleanupPids);
-      await waitForProcessesStopped(cleanupPids, 12_000);
+      await waitForProcessesStopped(cleanupPids,
+        Math.max(0, cleanupDeadline - Date.now()), cleanupDeadline);
+      await waitForManagedProcessFinalization("managed-root-exit-service", cleanupDeadline);
+      assert.equal(hasManagedProcess("managed-root-exit-service"), false,
+        "cleanup must not erase a retained managed owner");
       // Keep live ownership and the fixture if convergence fails. Recursive
       // removal of a live Windows fixture can hide the primary error for minutes.
       resetLifecycleState();
-      await removeTempRoot(tempRoot);
+      if (primaryError === undefined) await removeTempRoot(tempRoot);
+      else await retain("primary_failure");
     } catch (cleanupError) {
+      report(cleanupError, "cleanup");
+      await retain("cleanup_failure");
       if (primaryError !== undefined) {
         throw new AggregateError([primaryError, cleanupError],
           "Managed root-exit assertion and owned fixture cleanup both failed.");

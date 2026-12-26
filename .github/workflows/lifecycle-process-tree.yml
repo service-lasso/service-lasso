@@ -50,3 +50,30 @@ jobs:
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-test-instances.json
         run: node --test --test-concurrency=1 tests/process-ownership.test.js tests/lifecycle-actions.test.js tests/lifecycle-start-concurrency.test.js tests/start-serialization.test.js tests/process-tree-exit-race.test.js tests/managed-process-deadline.test.js tests/windows-tree-inspection-diagnostics.test.js tests/windows-tree-attempt-correlation.test.js tests/windows-tree-control-snapshot.test.js tests/windows-filtered-lifecycle.test.js tests/windows-confirmed-exit.test.js tests/real-admin-browser-rollback-fixture.test.js
+
+  supervision-reliability:
+    name: supervision-reliability (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Repeat actual supervision and independent Windows failure cases
+        shell: pwsh
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-quiescence-instances.json
+        run: |
+          1..3 | ForEach-Object {
+            Write-Host "Bounded supervision proof iteration $_"
+            node --test --test-concurrency=1 --test-name-pattern='backoff records the next restart time|API restart preserves and can stop truthful replacement|whole-runtime shutdown reports safe service|Windows acknowledgement containment retains launching|AC-4BJ[.]9b fails closed for duplicate|start blocks on a failed required healthchecks item and names the check id|managed unexpected root exit terminates the remaining verified process tree' tests/lifecycle-actions.test.js tests/process-ownership.test.js
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
