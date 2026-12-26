@@ -124,6 +124,10 @@ impl Runtime {
     pub fn input_terminal(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {
         Ok(self.terminal_owner(handle)?.input(bytes)?)
     }
+    /// Explicit operator-v2 bounded input only; legacy input retains its bound.
+    pub fn input_terminal_v2(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {
+        Ok(self.terminal_owner(handle)?.input_v2(bytes)?)
+    }
     pub fn resize_terminal(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {
         Ok(self.terminal_owner(handle)?.resize(rows, cols)?)
     }

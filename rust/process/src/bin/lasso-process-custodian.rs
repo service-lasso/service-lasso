@@ -272,7 +272,12 @@ fn run() -> io::Result<()> {
                 return Ok(());
             }
             #[cfg(target_os = "linux")]
-            Ok(Ok(action @ (Request::Screen | Request::Input(_) | Request::Resize(_, _)))) => {
+            Ok(Ok(
+                action @ (Request::Screen
+                | Request::Input(_)
+                | Request::InputV2(_)
+                | Request::Resize(_, _)),
+            )) => {
                 let pty = terminal
                     .as_mut()
                     .ok_or_else(|| io::Error::other("terminal not enabled"))?;
@@ -280,6 +285,20 @@ fn run() -> io::Result<()> {
                 match action {
                     Request::Screen => (state.stdout, state.stdout_dropped) = pty.read()?,
                     Request::Input(bytes) if state.running => pty.input(&bytes)?,
+                    Request::InputV2(mut bytes) if state.running => {
+                        let result = pty.input_v2(&bytes);
+                        bytes.fill(0);
+                        if result.is_err() {
+                            write_frame(
+                                &mut writer,
+                                &Reply {
+                                    snapshot: None,
+                                    error: Some("terminal_v2_input_incomplete".into()),
+                                },
+                            )?;
+                            continue;
+                        }
+                    }
                     Request::Resize(rows, cols) if state.running => pty.resize(rows, cols)?,
                     _ => return Err(io::Error::other("terminal stopped")),
                 }

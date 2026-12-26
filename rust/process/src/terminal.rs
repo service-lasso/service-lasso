@@ -50,6 +50,13 @@ impl OwnedTerminal {
             running: snapshot.running,
         })
     }
+    /// One explicitly authorized operator-v2 frame. Other interfaces retain 4096.
+    pub fn input_v2(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if !(1..=48_000).contains(&bytes.len()) {
+            return Err(failure("invalid terminal v2 input length"));
+        }
+        self.0.request(Request::InputV2(bytes.to_vec())).map(drop)
+    }
     pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
         dimensions(rows, cols)?;
         self.0.request(Request::Resize(rows, cols)).map(drop)

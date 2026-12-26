@@ -111,3 +111,40 @@ fn undrained_input_cannot_wedge_teardown() {
     assert!(owner.stop().is_err());
     assert!(start.elapsed() < Duration::from_secs(6));
 }
+
+#[test]
+fn v2_single_native_request_preserves_all_bytes_and_legacy_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = spec();
+    launch.cwd = root.path().into();
+    launch.args = vec!["pty-v2".into()];
+    let mut owner = OwnedTerminal::start(custodian(), launch, 24, 80).unwrap();
+    until(&mut owner, "v2-ready");
+    assert!(owner.input(&[0; 4097]).is_err());
+    assert!(owner.input_v2(&[]).is_err());
+    assert!(owner.input_v2(&vec![0; 48_001]).is_err());
+    let bytes: Vec<u8> = (0..48_000).map(|n| (n % 251) as u8).collect();
+    owner.input_v2(&bytes).unwrap();
+    until(&mut owner, "v2-received");
+    assert_eq!(
+        std::fs::read(root.path().join("v2-input-receipt")).unwrap(),
+        bytes
+    );
+    let status = owner.status().unwrap();
+    assert!(status.running && status.stdout.is_empty() && status.stderr.is_empty());
+    owner.stop().unwrap();
+}
+#[test]
+fn v2_backpressure_refusal_retains_custody_for_read_resize_and_stop() {
+    let mut owner = OwnedTerminal::start(custodian(), spec(), 24, 80).unwrap();
+    until(&mut owner, "size=24x80");
+    owner.input(b"pause\n").unwrap();
+    until(&mut owner, "paused");
+    let start = Instant::now();
+    assert!(owner.input_v2(&vec![b'x'; 48_000]).is_err());
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert!(owner.status().unwrap().running);
+    owner.resize(30, 90).unwrap();
+    owner.read().unwrap();
+    owner.stop().unwrap();
+}

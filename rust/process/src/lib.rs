@@ -74,6 +74,7 @@ pub enum Request {
     LaunchTerminal(Box<LaunchSpec>, u16, u16),
     #[cfg(target_os = "linux")]
     Input(Vec<u8>),
+    InputV2(Vec<u8>),
     #[cfg(target_os = "linux")]
     Resize(u16, u16),
     #[cfg(target_os = "linux")]
@@ -381,6 +382,8 @@ impl OwnedService {
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
+        let v2_input = matches!(&request, Request::InputV2(_));
+        let mut known_v2_refusal = false;
         let result = (|| {
             if Instant::now() >= deadline {
                 return Err(failure("custody response deadline"));
@@ -398,13 +401,14 @@ impl OwnedService {
                 return Err(failure("custody response deadline"));
             }
             if let Some(error) = reply.error {
+                known_v2_refusal = v2_input && error == "terminal_v2_input_incomplete";
                 return Err(failure(error));
             }
             reply
                 .snapshot
                 .ok_or_else(|| failure("missing custody snapshot"))
         })();
-        if result.is_err() {
+        if result.is_err() && !known_v2_refusal {
             self.poisoned = true;
             self.input.take();
         }

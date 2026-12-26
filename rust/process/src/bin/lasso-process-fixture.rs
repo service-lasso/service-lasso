@@ -170,6 +170,31 @@ fn main() {
             }
         }
         #[cfg(target_os = "linux")]
+        Some("pty-v2") => {
+            use std::io::Read;
+            unsafe {
+                let mut mode: libc::termios = std::mem::zeroed();
+                assert_eq!(libc::tcgetattr(0, &mut mode), 0);
+                libc::cfmakeraw(&mut mode);
+                assert_eq!(libc::tcsetattr(0, libc::TCSANOW, &mode), 0);
+            }
+            println!("v2-ready");
+            std::io::stdout().flush().unwrap();
+            let mut bytes = vec![0u8; 48_000];
+            std::io::stdin().read_exact(&mut bytes).unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open("v2-input-receipt")
+                .unwrap();
+            file.write_all(&bytes).unwrap();
+            file.sync_all().unwrap();
+            bytes.fill(0);
+            println!("v2-received");
+            std::io::stdout().flush().unwrap();
+            sleep();
+        }
+        #[cfg(target_os = "linux")]
         Some("pty") => {
             use std::io::IsTerminal;
             assert!(

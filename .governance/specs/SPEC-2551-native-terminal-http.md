@@ -78,3 +78,13 @@ shared wiring with root and exact client contracts with tui372. Signed immediate
 pushes, distinct exact-head review, actual required/applicable hosted gates,
 normal eligible merge and postmerge issue/board/worktree closure remain required.
 Unsupported host/declaration/session policies remain explicit refusals and gaps.
+
+## Native input foundation checkpoint
+
+The separate InputV2 request retains the original Input bound. A closed,
+synchronized incomplete-input reply keeps the custody channel usable for status,
+resize, reads and stop; all other request failures retain existing poisoning.
+Real Linux PTYs prove full ordered single-frame delivery, a shorter actual prefix
+under backpressure, and peer interruption without complete acceptance. Process
+45 tests and strict all-target lint pass. Existing Core terminal3 pass, catalog
+Echo remains ignored in this scoped run. HTTP/client qualification is not present.
