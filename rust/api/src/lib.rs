@@ -22,6 +22,7 @@ pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
 pub mod queue_http;
+pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
@@ -134,7 +135,7 @@ impl Query {
         );
         let path = self.target.split('?').next().unwrap_or("");
         if self.method == "GET" && path == "/api/health" {
-            return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("CARGO_PKG_VERSION")}})));
+            return Ok(self.response(200,json!({"service":"service-lasso","status":"ok","mode":"development","api":{"status":"up","version":env!("SERVICE_LASSO_BUILD_VERSION")}})));
         }
         if self.method == "GET" && path == "/api/runtime/capabilities" {
             return Ok(self.response(200, discovery::capabilities(&self.services)));
@@ -144,6 +145,9 @@ impl Query {
         }
         if let Some(decision) = doctor::decide(self) {
             return Ok(decision);
+        }
+        if runtime_control::route(&self.method, &self.target) {
+            return Ok(runtime_control::authorize(self));
         }
         if matches!(
             self.role,

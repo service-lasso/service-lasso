@@ -2,6 +2,8 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod command_custody;
+pub use command_custody::CommandCustody;
 mod broker;
 #[cfg(unix)]
 mod catalog_detach;
@@ -15,10 +17,15 @@ mod io;
 pub use io::service_file_present;
 mod json;
 mod legacy;
+mod native_instance;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
     create_broker_workspace_with, open_generated_broker_workspace,
+};
+pub use native_instance::{
+    NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
+    read_native_instance,
 };
 #[cfg(windows)]
 mod windows;
@@ -131,18 +138,23 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let workspace = Self::acquire(path, true)?;
-        workspace.recover()?;
-        Ok(workspace)
+        Self::open_mode(path.as_ref(), true, None)
     }
-
+    /// Recover an existing native namespace; never creates or adopts one.
+    pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, None)
+    }
+    /// Fence physical replacement before any namespace creation or recovery.
+    pub fn open_bound(path: impl AsRef<Path>, expected_workspace: &str) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, Some(expected_workspace))
+    }
     /// Inspect only an existing, fully committed generation while holding the
     /// normal exclusive lease. Never finish or discard an interrupted write.
     pub fn inspect_committed<T>(
         path: impl AsRef<Path>,
         inspect: impl FnOnce(&Snapshot) -> T,
     ) -> Result<T> {
-        let ws = Self::acquire(path, false)?;
+        let ws = Self::acquire(path.as_ref(), false, None)?;
         for name in ["candidate.json", "journal.json", "accepted.tmp"] {
             if io::read(&ws.state, name)?.is_some() {
                 return Err(Error::Corrupt);
@@ -159,12 +171,27 @@ impl Workspace {
         Ok(result)
     }
 
-    fn acquire(path: impl AsRef<Path>, create: bool) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+    fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let workspace = Self::acquire(path, create, expected)?;
+        workspace.recover()?;
+        Ok(workspace)
+    }
+    fn acquire(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let path = path.to_path_buf();
         let root = io::root(&path)?;
+        if expected
+            .is_some_and(|id| native_instance::root_identity(&root).ok().as_deref() != Some(id))
+        {
+            return Err(Error::UnsafePath);
+        }
         let service = io::child(&root, ".service-lasso", create)?;
         let state = io::child(&service, "native-state", create)?;
-        let lease = io::open(&state, "lease", create)?.into_std();
+        let lease = if create {
+            io::open(&state, "lease", true)?
+        } else {
+            io::open_existing_write(&state, "lease")?
+        }
+        .into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()

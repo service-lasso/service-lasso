@@ -17,7 +17,7 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
-fn traverse(path: &Path) -> Result<Dir> {
+pub(crate) fn traverse(path: &Path) -> Result<Dir> {
     if !path.is_absolute() {
         return Err(Error::UnsafePath);
     }
@@ -151,6 +151,12 @@ pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
 }
 
 pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, create, create)
+}
+pub(crate) fn open_existing_write(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, false, true)
+}
+fn open_mode(dir: &Dir, name: &str, create: bool, write: bool) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
@@ -163,7 +169,7 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
         let mut options = OpenOptions::new();
         options
             .read(true)
-            .write(create)
+            .write(write)
             .follow(FollowSymlinks::No)
             .nonblock(true);
         dir.open_with(name, &options).map_err(Error::Io)

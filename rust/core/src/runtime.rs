@@ -8,6 +8,10 @@ mod actions;
 pub mod commands;
 mod service_reload;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
+pub use control::{
+    admit_prior_after_stop, instance_catalog_id, native_bound_stopped, native_quiescent,
+};
+mod control;
 pub mod inbox;
 mod inbox_review;
 pub mod metrics;
@@ -181,6 +185,7 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
     })
 }
 enum StartupBroker<'a> {
+    Custody(&'a lasso_state::CommandCustody),
     Direct,
     Protected(Option<BrokerProbe>),
     Managed(&'a mut AttachBroker<'a>),
@@ -226,6 +231,19 @@ impl Runtime {
             admit,
         )
     }
+    pub fn open_custody(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+    ) -> Result<Self> {
+        Self::open_custody_checked(root, services, custodian, writable, custody, |_| {
+            Ok(((), Default::default()))
+        })
+        .map(|(runtime, _)| runtime)
+    }
+    /// Validate linked readers under the runtime lease before reconciliation.
     pub fn open_checked<T>(
         root: &Path,
         services: &Path,
@@ -239,6 +257,25 @@ impl Runtime {
             custodian,
             writable,
             StartupBroker::Direct,
+            admit,
+        )
+    }
+    /// Admit the exact parent-held command lock and validate linked readers.
+    pub fn open_custody_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+        admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Self, T)> {
+        custody.admitted(root)?;
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            writable,
+            StartupBroker::Custody(custody),
             admit,
         )
     }
@@ -268,8 +305,13 @@ impl Runtime {
         broker_source: StartupBroker<'_>,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
+        let custody = if let StartupBroker::Custody(c) = &broker_source {
+            Some(*c)
+        } else {
+            None
+        };
         let (mut profile, attach, mut connector) = match broker_source {
-            StartupBroker::Direct => (None, None, None),
+            StartupBroker::Direct | StartupBroker::Custody(_) => (None, None, None),
             StartupBroker::Protected(probe) => (Some(probe), None, None),
             StartupBroker::Managed(f) => (Some(None), Some(f), None),
             StartupBroker::Consumer(c) => (Some(None), None, Some(*c)),
@@ -306,10 +348,14 @@ impl Runtime {
         if !broker_profile && sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
-                ensure!(
-                    e?.file_name() == "native-state",
-                    "legacy state requires migration"
-                )
+                let name = e?.file_name();
+                if name == "workspace-command.lock" {
+                    custody
+                        .ok_or_else(|| anyhow::anyhow!("explicit native command custody required"))?
+                        .admitted(root)?;
+                } else {
+                    ensure!(name == "native-state", "legacy state requires migration");
+                }
             }
         }
         let mut workspace = if let Some(probe) = &mut profile {
@@ -347,6 +393,11 @@ impl Runtime {
             );
             ws
         };
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
+        control::validate(&workspace)?;
+        lasso_state::read_native_instance(root)?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
@@ -436,8 +487,14 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         let (readers, coverage) = admit(&runtime)?;
         runtime.verify_coverage(&coverage)?;
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         let unresolved_doctor = runtime.recover_doctors()?;
         runtime.recover_commands()?;
         runtime.recover_managed_updates();
