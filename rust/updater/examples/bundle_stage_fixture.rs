@@ -76,7 +76,7 @@ fn main() -> Result<()> {
     let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
     if matches!(
         args[5].as_str(),
-        "status" | "rollback" | "execute-selected" | "remove-selection"
+        "status" | "rollback" | "execute-selected" | "remove-selection" | "select-retained"
     ) {
         if args[5] == "remove-selection" {
             drop(store);
@@ -86,10 +86,16 @@ fn main() -> Result<()> {
                 revision,
                 vec![lasso_state::Change::delete("core-bundle-selection-v1")],
             )?;
+            println!(
+                "{}",
+                serde_json::json!({"removed":true,"selectionAuthorized":false})
+            );
             return Ok(());
         }
         let selected = if args[5] == "rollback" {
             store.rollback(true)?
+        } else if args[5] == "select-retained" {
+            store.select(&release.sha256, true)?
         } else {
             store.selected()?
         };

@@ -1181,6 +1181,7 @@ async fn main() -> Result<()> {
             args.len() == 4,
             "expected --prepare-editor SOURCE NEW_CATALOG FRESH_WORKSPACE"
         );
+        let _artifact = lasso_state::ArtifactGuard::from_env()?;
         lasso_native::runtime::prepare_catalog(&args[1], &args[2], &args[3])?;
         println!("{}", json!({"prepared":true}));
         return Ok(());

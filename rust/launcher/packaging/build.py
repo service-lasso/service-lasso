@@ -30,6 +30,7 @@ def clean(revision):
 def build(output,target_dir,expected_target,revision,version,installer_qualification=False):
  if observed()!=expected_target:raise ValueError('matching_native_host_required')
  if not re.fullmatch('[0-9a-f]{40}',revision)or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9.+-]{0,127}',version):raise ValueError('invalid_build_identity')
+ if installer_qualification and not re.fullmatch('[0-9][A-Za-z0-9.+-]{0,95}',version):raise ValueError('invalid_bundle_version')
  clean(revision)
  output=output.absolute();target_dir=target_dir.absolute()
  if output.exists()or '..'in output.parts or '..'in target_dir.parts or output.is_relative_to(ROOT)or target_dir.is_relative_to(ROOT):raise ValueError('external_fresh_output_required')

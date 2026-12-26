@@ -68,15 +68,25 @@ def current_component(name):
  raise AssertionError('actual owned component unavailable')
 try:
  if required:
+  editor_catalog=root/'editor-catalog';editor_workspace=root/'editor-workspace'
+  editor_source=root/'editor-source';(editor_source/'demo').mkdir(parents=True,mode=0o700);(editor_source/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(tool('process-fixture')),'args':['sleep']}))
+  p=subprocess.run([tool('gateway'),'--prepare-editor',editor_source,editor_catalog,editor_workspace],env=env(False),capture_output=True,timeout=10)
+  assert p.returncode and b'required artifact lifetime custody is unavailable' in p.stderr and not p.stdout and not editor_catalog.exists() and not editor_workspace.exists()
+  editor_workspace.mkdir(mode=0o700)
+  p=subprocess.run([tool('gateway'),'--prepare-editor',editor_source,editor_catalog,editor_workspace],env=env(),capture_output=True,timeout=10)
+  assert p.returncode==0 and json.loads(p.stdout)=={'prepared':True} and editor_catalog.is_dir() and editor_workspace.is_dir()
   before=list(work.iterdir())
   p=subprocess.run([tool('gateway'),work,catalog,tool('process-custodian'),tool('api')],env=env(False),input=b'',capture_output=True,timeout=10)
   assert p.returncode and not p.stdout and list(work.iterdir())==before
-  for name,args in [('api',['1']),('process-custodian',[])]:
-   p=subprocess.run([tool(name),*args],env=mini,input=b'',capture_output=True,timeout=10);assert p.returncode
+  for name,args in [('api',['1'])]:
+   p=subprocess.run([tool(name),*args],env=mini,input=b'',capture_output=True,timeout=10);assert p.returncode and b'required artifact lifetime custody is unavailable' in p.stderr
+  launch={'Launch':{'program':str(tool('process-fixture')),'lease_path':None,'args':['sleep'],'cwd':str(root),'env':{},'ports':[],'health':None,'log_capacity':1024,'startup_timeout_ms':1500}}
+  p=subprocess.run([tool('process-custodian')],env=mini,input=(json.dumps(launch)+'\n').encode(),capture_output=True,timeout=10);assert p.returncode and json.loads(p.stdout)=={'snapshot':None,'error':'required artifact lifetime custody is unavailable'}
  else:
   start(False);assert request();close();work=root/'profile-workspace';work.mkdir(mode=0o700)
  canonical=binary/('service-lasso'+('.exe' if os.name=='nt' else ''))
- if canonical.exists():
+ canonical_qualified=canonical.exists() and (binary/'core-components.json').is_file() and (binary/'core-provenance.json').is_file()
+ if canonical_qualified:
   private_payload=root/'payload';shutil.copytree(binary,private_payload);private_payload.chmod(0o700);canonical=private_payload/canonical.name
   if required:
    p=subprocess.run([canonical,'serve','--workspace-root',work,'--services-root',catalog,'--noautostart'],env=env(False),input=b'',capture_output=True,timeout=10);assert p.returncode and not p.stdout and not list(work.iterdir())
@@ -117,7 +127,7 @@ try:
   retire(False)
   signal.pidfd_send_signal(custodian_fd,signal.SIGCONT);assert select.select([custodian_fd],[],[],10)[0];os.close(custodian_fd);custodian_fd=None
  close();retire(True);passed=True
- print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,canonicalRuntime=canonical.exists(),policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',actualServiceHandoff=sys.platform=='linux',externalProfileAbsent=sys.platform=='linux',selectionAuthorized=False)))
+ print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,editorPreparationGuard=required,canonicalRuntime=canonical_qualified,policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',actualServiceHandoff=sys.platform=='linux',externalProfileAbsent=sys.platform=='linux',selectionAuthorized=False)))
 finally:
  if custodian_fd is not None:
   signal.pidfd_send_signal(custodian_fd,signal.SIGCONT);os.close(custodian_fd)

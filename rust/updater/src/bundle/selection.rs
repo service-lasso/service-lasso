@@ -46,6 +46,7 @@ pub struct Selected {
     pub current: Option<Release>,
     pub prior: Option<Release>,
     pub pending: bool,
+    pub last_trial: Option<String>,
 }
 enum Trial {
     Accepted,
@@ -145,6 +146,21 @@ impl Store {
             state.current.is_some() || state.prior.is_none(),
             "orphan prior selection"
         );
+        ensure!(
+            state.pending.is_none() || state.last_trial.is_none(),
+            "ambiguous pending trial state"
+        );
+        ensure!(
+            state.current.is_some() || !matches!(state.last_trial, Some(LastTrial::Accepted)),
+            "accepted selection missing current"
+        );
+        ensure!(
+            state.prior.as_ref().is_none_or(|p| state
+                .current
+                .as_ref()
+                .is_some_and(|c| c.payload != p.payload)),
+            "duplicate current and prior selection"
+        );
         for envelope in [&state.current, &state.prior].into_iter().flatten() {
             let verified = verify(&self.trust, envelope, false)?;
             let (retained, contents) = self.retained_archive(&verified.release().sha256)?;
@@ -187,6 +203,14 @@ impl Store {
                 .map(|e| verify(&self.trust, e, false).map(|v| v.release().clone()))
                 .transpose()?,
             pending: state.pending.is_some(),
+            last_trial: state.last_trial.map(|value| {
+                match value {
+                    LastTrial::Accepted => "accepted",
+                    LastTrial::Rejected => "rejected",
+                    LastTrial::SpawnFailed => "spawn_failed",
+                }
+                .into()
+            }),
         })
     }
     pub fn materialize_selected(&mut self) -> Result<Materialization> {

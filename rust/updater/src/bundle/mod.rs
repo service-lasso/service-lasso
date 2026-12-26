@@ -103,7 +103,7 @@ fn validate(r: &Release, trust: &Trust) -> Result<()> {
             && r.version.starts_with(|c: char| c.is_ascii_digit())
             && r.version
                 .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b".+-_".contains(&c)),
+                .all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c)),
         "invalid bundle version"
     );
     ensure!(

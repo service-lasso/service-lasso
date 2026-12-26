@@ -323,3 +323,31 @@ fn mixed_case_reserved_bundle_names_are_prior_custody_evidence() {
         assert_eq!(workspace.generation().unwrap(), 0);
     }
 }
+
+#[test]
+fn qualified_version_spelling_matches_product_packaging() {
+    let fixture = Fixture::new();
+    for (version, accepted) in [
+        ("1".to_owned(), true),
+        ("1.0.0+fixture".to_owned(), true),
+        (format!("1{}", "x".repeat(95)), true),
+        (format!("1{}", "x".repeat(96)), false),
+        ("1_bad".to_owned(), false),
+        ("next".to_owned(), false),
+    ] {
+        let mut value = fixture.offer.clone();
+        value["version"] = json!(version);
+        let name = format!(
+            "service-lasso-{version}-{}.tar.gz",
+            value["target"].as_str().unwrap()
+        );
+        value["archiveName"] = json!(name);
+        value["url"] = json!(format!(
+            "https://github.com/service-lasso/service-lasso/releases/download/{version}/{name}"
+        ));
+        assert_eq!(
+            bundle::verify_offer(&fixture.trust, &fixture.sign(&value)).is_ok(),
+            accepted
+        );
+    }
+}

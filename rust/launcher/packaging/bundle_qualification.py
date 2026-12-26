@@ -7,7 +7,7 @@ ROOT=packaging.ROOT
 
 def run(a):
  if packaging.observed()!=a.expected_target:raise ValueError('matching_native_host_required')
- if packaging.tool(['git','rev-parse','HEAD'])!=a.qualification_source_revision:raise ValueError('qualification_source_mismatch')
+ packaging.clean(a.qualification_source_revision)
  held=verify(a.directory,a.version,a.source_revision,a.expected_target,a.archive_sha256)
  provenance=json.loads(held['core-provenance.json'][0])
  if provenance.get('artifactCustody')!={'protocol':1,'required':True}:raise ValueError('required_lifetime_protocol_missing')
@@ -35,7 +35,7 @@ def run(a):
   with (evidence/(name+'.log')).open('xb')as log:subprocess.run(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
   receipts[name]=packaging.digest((evidence/(name+'.log')).read_bytes())
  if pins!={name:packaging.digest(path.read_bytes())for name,path in fixtures.items()}or packaging.digest(archive.read_bytes())!=a.archive_sha256:raise ValueError('qualification_input_changed')
- if packaging.tool(['git','rev-parse','HEAD'])!=a.qualification_source_revision:raise ValueError('qualification_source_changed')
+ packaging.clean(a.qualification_source_revision)
  result={'classification':'generated-product-native-bundle-qualification','productionAdmission':False,'selectionAuthorized':False,'qualificationSourceRevision':a.qualification_source_revision,'sourceRevision':a.source_revision,'version':a.version,'target':a.expected_target,'archiveSha256':a.archive_sha256,'fixtureDigests':pins,'receiptDigests':receipts}
  (evidence/'qualification.json').write_text(json.dumps(result));return result
 if __name__=='__main__':

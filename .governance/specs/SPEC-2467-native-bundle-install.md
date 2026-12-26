@@ -259,3 +259,28 @@ the remaining reader, captured owner, stopped checkpoint or lease evidence neede
 for any runtime replacement. Generated two-version fixtures may explicitly use
 the already reviewed canonical execution controller after selection and must
 retain all productionAdmission/selection-authority limits in their receipts.
+
+Custody audit found the gateway's early `--prepare-editor` write branch preceded
+the runtime guard. It now acquires and holds the profile before preparation.
+Ordinary optional mode remains unchanged; required mode refuses missing custody
+before catalog/workspace creation. Offline journal inspection and validation-only
+modes remain separate. The older b793/98f generated archives prove only their
+exercised runtime entrypoints and are not claimed as complete write-path custody
+qualification; fixed archives require the additional preparation refusal proof.
+
+Installer-qualified version spelling uses the closed bundle identity grammar:
+1–96 ASCII characters, leading digit, then letters, digits, dot, plus or hyphen.
+The product builder refuses unsupported qualified versions before any build or
+output creation; ordinary standalone build labels retain their existing scope.
+
+B3c generated proof passed fourteen cases against the exact b793 and 98f runtime
+archives, with five canonical executions: native v1/v2/v1 reuse on the same
+captured stopped workspace, plus successful native prior use after informational
+mismatch and OS spawn refusal. It covers unchanged floor 2 on rollback, repeated
+selection, stale/expired offers, four interruption phases, missing selection
+evidence, prior bundle-owner refusal, prior tampering before rollback and after
+trial, post-trial expiry, concurrent-owner exclusion and pending-state refusal.
+Synthetic rejected/spawn candidates are explicitly generated fault material, not
+claimed clean product builds. Original input archive identities remain pinned.
+Complete fixed-archive write-path custody and supported-host qualification remain
+outstanding; archive-reference selection grants no runtime/reader adoption.
