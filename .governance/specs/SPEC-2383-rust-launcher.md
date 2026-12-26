@@ -176,3 +176,22 @@ all current integration tests unchanged. Prove consecutive clean HTTP and stdio
 reopen, actual owner loss preserving locator bytes, uncertain shutdown refusal
 and a successor locator left untouched. The lease and actual bound stopped
 checkpoint remain mandatory regardless of transport input outcome.
+
+### Windows canonical catalog namespace
+
+Hosted native Windows job160711812031 at645e20cc failed six control fixtures
+during publication: Inventory canonicalization produces a VerbatimDisk catalog
+path while strict workspace traversal accepts ordinary Disk prefixes only.
+Correct only physical catalog identity lookup, preserving Inventory/Saved path
+spelling and the existing workspace traversal boundary. For canonical local
+extended-drive catalogs, traverse both the exact and equivalent ordinary drive
+spellings without following reparse components and require equal held physical
+identities, then recheck before returning the identity.
+
+Reject UNC/device/relative/parent paths and ambiguous component spellings; do not
+strip arbitrary prefixes or normalize stored authority. Workspace opening must
+continue refusing extended namespace input. Prove ordinary/canonical identity
+equality, alias and malformed namespace refusals with a healthy positive control
+after each, plus all publication/shutdown/retirement controls. Actual Windows
+execution is required; Linux proofs alone do not qualify this correction. No
+credential, locator, lease, lifecycle or reader trust rule is relaxed.
