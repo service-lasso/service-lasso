@@ -33,8 +33,8 @@ try {
   await writeFile(join(path,'DISCOVERY-QUALIFICATION'),'generated-manifest-discovery-v1\n');
   if(name==='empty')continue;
   if(name==='blocked') {
-   const dir=join(path,'consumer');await mkdir(dir,{mode:0o700});
-   await writeFile(join(dir,'service.json'),JSON.stringify({id:'consumer',name:'Consumer',depend_on:['@node'],execservice:'@node'}));continue;
+   const dir=join(path,'node-sample-service');await mkdir(dir,{mode:0o700});
+   await writeFile(join(dir,'service.json'),await readFile(join(catalog,'node-sample-service','service.json')));continue;
   }
   for(const child of await readdir(catalog,{withFileTypes:true})) {
    if(!child.isDirectory()||child.name==='.service-lasso-removed')continue;
