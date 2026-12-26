@@ -131,5 +131,10 @@ pub(super) fn projection(v: &Value) -> Result<String> {
         }
     }
     ensure!(all.is_empty(), "unmapped qualification field");
-    render(&Value::Object(out))
+    let result = render(&Value::Object(out))?;
+    ensure!(
+        result.len() <= 4 * 1024 * 1024,
+        "qualification output limit"
+    );
+    Ok(result)
 }
