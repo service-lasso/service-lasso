@@ -98,3 +98,10 @@ HTTP) were retained and corrected before the passing run.
 
 All of these remain disposable composition evidence, not integrated candidate
 proof. Own-branch modules remain unexported until the two dependencies land.
+The native proof source is staged under `rust/core/tests/fixtures/managed_update.rs`
+so Cargo does not run dependency-requiring tests before integration. The actual
+HTTP journey is staged at `rust/acceptance/managed-update.mjs`; workflow invocation
+and production module exports are deferred together. Their passing composition
+commands are `cargo test --manifest-path rust/core/Cargo.toml --locked --test
+managed_update` and `node rust/acceptance/managed-update.mjs <isolated-bin>`.
+The HTTP proof includes credential rotation after durable replay/reopen.

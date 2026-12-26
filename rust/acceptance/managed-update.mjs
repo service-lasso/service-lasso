@@ -1,0 +1,101 @@
+// Real Admin HTTP confirmation and process-backed managed update; generated roots only.
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,isAbsolute} from 'node:path';
+import {createHash,randomBytes} from 'node:crypto';
+import {fixture} from './http-fixtures.mjs';
+const bin=process.argv[2];
+assert.ok(bin && isAbsolute(bin));
+const root=await mkdtemp(join(tmpdir(),'lasso-managed-update-'));
+const work=join(root,'native'),catalog=join(root,'catalog');
+const hash=value=>createHash('sha256').update(value).digest('hex');
+const token=()=>randomBytes(32).toString('hex');
+const admin=token(),observer=token(),updates=token();
+const env={PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_UPDATE_TOKEN:updates};
+for(const key of Object.keys(process.env))if(/^(SERVICE_LASSO_|LASSO_)/.test(key))delete process.env[key];
+for(const key of ['HOME','USERPROFILE','XDG_CONFIG_HOME','XDG_STATE_HOME'])process.env[key]=root;
+let owner,origin,passed=false;
+const bodySecrets=[root,admin,observer,updates];
+async function request(path,body,status=200,credential=admin){
+  const response=await fetch(origin+path,{method:body===undefined?'GET':'POST',headers:{...(credential?{'x-service-lasso-admin-token':credential}:{}),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(40000)});
+  const text=await response.text();
+  assert.equal(response.status,status,path+' '+text);
+  for(const secret of bodySecrets)assert.ok(!text.includes(secret),'private response');
+  return JSON.parse(text);
+}
+const post=(path,body,status=200,credential=admin)=>request('/api/services/pinned/'+path,body,status,credential);
+try{
+  await mkdir(join(catalog,'pinned'),{recursive:true});
+  await writeFile(join(root,'UPDATE-HTTP-FIXTURE'),'generated-update-http-v1\n');
+  execFileSync(join(bin,'examples/update-http-fixture'),[work],{stdio:'inherit'});
+  const bytes=await readFile(join(bin,'lasso-process-fixture'));
+  const prior=hash('managed prior archive'),next=hash('managed next archive');
+  const source={type:'github-release',repo:'fixture/catalog',tag:'v1'};
+  const platform={command:'tool',args:['sleep'],assetName:'fixture.zip',archiveType:'zip',sha256:prior};
+  await writeFile(join(catalog,'pinned/service.json'),JSON.stringify({id:'pinned',name:'Pinned',version:'1',artifact:{kind:'archive',source,platforms:{default:platform}},updates:{mode:'install',track:'v2',candidate:{tag:'v2',sha256:next}}}));
+  let nextCommand,nextReceipt,originalReceipt;
+  for(const [tag,sha256] of [['v1',prior],['v2',next]]){
+    const selection={service_id:'pinned',version:'1',host:{platform:process.platform,arch:process.arch},platform_key:'default',repo:source.repo,tag,asset_name:'fixture.zip',archive_type:'zip',asset_url:null,sha256,checksum_asset:null,command:'tool',args:['sleep']};
+    const active=join(work,'.service-lasso/native-state/services/artifacts',hash(JSON.stringify(selection)));
+    const payload=join(active,'payload'),command=join(payload,'tool');
+    await mkdir(payload,{recursive:true,mode:0o700});
+    await writeFile(command,bytes,{mode:0o600});
+    const receipt={selection,sha256,size:bytes.length,root:payload,command,args:['sleep'],reused:false,files:{tool:hash(bytes)}};
+    await writeFile(join(active,'receipt.json'),JSON.stringify(receipt));
+    if(tag==='v2'){nextCommand=command;nextReceipt=join(active,'receipt.json');originalReceipt=receipt;}
+  }
+  owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);
+  origin=await owner.ready;
+  await post('install',{confirm:true});
+  await post('start',{confirm:true});
+  await request('/api/updates/check',{serviceId:'pinned'});
+  await post('update/download',{});
+  for(const [credential,status] of [[null,401],[observer,403],[updates,401]]){
+    await post('update/managed/preview',{restart:true},status,credential);
+  }
+  await post('update/install',{confirm:true,force:true},409);
+  const preview=await post('update/managed/preview',{restart:true});
+  assert.deepEqual(preview.targets,['pinned']);
+  assert.deepEqual(preview.effects,['stop_owned_target','install_verified_candidate','start_verified_target']);
+  const args={confirmationId:preview.confirmation.id,confirmationPhrase:preview.confirmation.phrase,expectedBinding:preview.confirmation.expectedBinding,idempotencyKey:token()};
+  for(const [credential,status] of [[null,401],[observer,403],[updates,401]]){
+    await post('update/managed/execute',args,status,credential);
+  }
+  await post('update/managed/execute',{...args,confirmationPhrase:'wrong'},409);
+  await post('update/managed/execute',{...args,force:true},400);
+  // A coherent payload/receipt change keeps the claimed archive digest, but
+  // must still invalidate the exact candidate confirmed by the Admin.
+  await writeFile(nextCommand,'altered candidate');
+  await writeFile(nextReceipt,JSON.stringify({...originalReceipt,files:{tool:hash('altered candidate')}}));
+  await post('update/managed/execute',args,409);
+  assert.equal((await request('/api/services/pinned/updates')).update.state,'downloadedCandidate');
+  await writeFile(nextCommand,bytes);
+  await writeFile(nextReceipt,JSON.stringify(originalReceipt));
+  const approved=await post('update/managed/preview',{restart:true});
+  const execute={confirmationId:approved.confirmation.id,confirmationPhrase:approved.confirmation.phrase,expectedBinding:approved.confirmation.expectedBinding,idempotencyKey:token()};
+  const result=await post('update/managed/execute',execute);
+  assert.deepEqual(result,{replayed:false,result:{serviceId:'pinned',status:'succeeded',restarted:true}});
+  assert.deepEqual(await post('update/managed/execute',execute),{...result,replayed:true});
+  await post('update/managed/execute',{...execute,confirmationPhrase:'different'},409);
+  assert.equal((await request('/api/services/pinned/updates')).update.state,'installed');
+  assert.equal(await owner.close(),true);owner=null;
+  owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);
+  origin=await owner.ready;
+  assert.deepEqual(await post('update/managed/execute',execute),{...result,replayed:true});
+  assert.equal(await owner.close(),true);owner=null;
+  const rotated=token();bodySecrets.push(rotated);env.SERVICE_LASSO_API_TOKEN=rotated;
+  owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);
+  origin=await owner.ready;
+  await post('update/managed/execute',execute,401,admin);
+  await post('update/managed/execute',execute,409,rotated);
+  assert.equal((await request('/api/services/pinned/updates',undefined,200,rotated)).update.state,'installed');
+  await post('stop',{confirm:true},200,rotated);
+  passed=true;
+}finally{
+  if(owner)assert.equal(await owner.close(),true,'managed listener shutdown');
+  if(passed)await rm(root,{recursive:true,force:true});
+  else console.error('Retained generated managed-update evidence at '+root);
+}
+console.log('PASS actual Admin managed preview/execute/replay/reopen, denied roles, ordinary live force refusal, changed receipt and confirmation denial; generated local native processes only');
