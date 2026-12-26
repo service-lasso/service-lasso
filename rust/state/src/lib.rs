@@ -163,21 +163,33 @@ impl Workspace {
         Ok(())
     }
 
-    fn current(&self) -> Result<Snapshot> {
-        match io::read(&self.state, "state.json")? {
-            Some(bytes) => decode_snapshot(&bytes),
-            None => Ok(Snapshot::default()),
-        }
-    }
-
     /// Reopen recovery never rolls back an accepted generation. A fully staged
     /// but unpublished generation is discarded. Ambiguous/corrupt journals block.
     pub fn recover(&self) -> Result<()> {
+        self.recovered_head().map(|_| ())
+    }
+
+    // Keep the validated bytes local to one recovery. Never cache across
+    // operations or use length, timestamp or generation as identity.
+    fn recovered_head(&self) -> Result<(Option<Vec<u8>>, Snapshot)> {
         self.verify()?;
-        let head = self.current()?;
-        let accepted = match io::read(&self.state, "accepted.json")? {
-            Some(bytes) => decode_snapshot(&bytes)?,
-            None => Snapshot::default(),
+        let raw = io::read(&self.state, "state.json")?;
+        let head = raw
+            .as_deref()
+            .map(decode_snapshot)
+            .transpose()?
+            .unwrap_or_default();
+        let receipt = io::read(&self.state, "accepted.json")?;
+        let independent;
+        let accepted = if raw == receipt {
+            &head
+        } else {
+            independent = receipt
+                .as_deref()
+                .map(decode_snapshot)
+                .transpose()?
+                .unwrap_or_default();
+            &independent
         };
         if let Some(bytes) = io::read(&self.state, "journal.json")? {
             let value = json::parse_journal(&bytes)?;
@@ -192,7 +204,7 @@ impl Workspace {
             if head != journal.before && head != journal.after {
                 return Err(Error::Corrupt);
             }
-            if accepted != journal.before && accepted != head {
+            if accepted != &journal.before && accepted != &head {
                 return Err(Error::Corrupt);
             }
             self.accept(&head)?;
@@ -200,7 +212,7 @@ impl Workspace {
             io::remove(&self.state, "candidate.json")?;
             io::remove(&self.state, "journal.json")?;
         } else {
-            if accepted != head {
+            if accepted != &head {
                 return Err(Error::Corrupt);
             }
             io::remove(&self.state, "accepted.tmp")?;
@@ -209,7 +221,7 @@ impl Workspace {
                 io::remove(&self.state, "candidate.json")?;
             }
         }
-        Ok(())
+        Ok((raw, head))
     }
 
     fn accept(&self, head: &Snapshot) -> Result<()> {
@@ -222,8 +234,11 @@ impl Workspace {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> {
-        self.recover()?;
-        self.current()
+        let (raw, head) = self.recovered_head()?;
+        if io::read(&self.state, "state.json")? != raw {
+            return Err(Error::Corrupt);
+        }
+        Ok(head)
     }
     pub fn generation(&self) -> Result<u64> {
         Ok(self.snapshot()?.generation)
@@ -249,8 +264,7 @@ impl Workspace {
         changes: Vec<Change>,
         mut observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
-        self.recover()?;
-        let before = self.current()?;
+        let before = self.snapshot()?;
         if expected_generation != before.generation {
             return Err(Error::Conflict {
                 expected: expected_generation,

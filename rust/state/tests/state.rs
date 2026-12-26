@@ -369,3 +369,38 @@ fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
     );
     assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
 }
+
+#[test]
+fn accepted_bytes_are_validated_per_call_even_near_capacity() {
+    let root = temp();
+    let mut ws = Workspace::open(root.path()).unwrap();
+    let payload = json!(vec!["x".repeat(3950); 64]);
+    ws.commit(0, vec![Change::put("existing", payload.clone())])
+        .unwrap();
+    let path = native(&root, "state.json");
+    let receipt = native(&root, "accepted.json");
+    let original = fs::read(&path).unwrap();
+    assert_eq!(ws.read("existing").unwrap(), Some(payload.clone()));
+    let mut equivalent = original.clone();
+    equivalent.push(b' ');
+    write(&receipt, &equivalent).unwrap();
+    assert_eq!(ws.read("existing").unwrap(), Some(payload));
+    let mut mismatch = original.clone();
+    let offset = mismatch.windows(16).position(|w| w == [b'x'; 16]).unwrap();
+    mismatch[offset] = b'y';
+    write(&receipt, &mismatch).unwrap();
+    assert!(ws.snapshot().is_err());
+    assert!(
+        ws.commit(1, vec![Change::put("another", json!(1))])
+            .is_err()
+    );
+    assert_eq!(fs::read(&path).unwrap(), original);
+    write(&receipt, &original).unwrap();
+    assert_eq!(ws.generation().unwrap(), 1);
+    for bad in [b"{".as_slice(), br#"{"generation":1,"generation":1}"#] {
+        write(&path, bad).unwrap();
+        write(&receipt, bad).unwrap();
+        assert!(ws.snapshot().is_err());
+        assert_eq!(fs::read(&path).unwrap(), bad);
+    }
+}
