@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
 import { owningResourceObservations, ownedCommandStderr, relayOwningResourceObservations, runCommand } from "../scripts/mcp-product-acceptance-lib.mjs";
+import { stagingStage } from "../scripts/staging-diagnostics.mjs";
 const prefix = "[owning-resource-observation] ";
 const decode = text => text.split("\n").filter(line => line.startsWith(prefix)).map(line => JSON.parse(line.slice(prefix.length)));
 
@@ -113,7 +114,7 @@ test("entire scoped verifier owns nested staging, installation, consumer relay a
     });
     const scope = Object.freeze({ fixture: "private-policy" });
     const stageContext = {
-      path, withPackageStageLock: lock, consumeReleaseMetadataToken: () => "private-token", getPublishedPackageArtifactName: () => "fixture-package",
+      path, stagingStage, withPackageStageLock: lock, consumeReleaseMetadataToken: () => "private-token", getPublishedPackageArtifactName: () => "fixture-package",
       ensureBuildOutput: async () => {}, rm: async () => {}, mkdir: async () => {}, PUBLISH_FILES: [], copyPublishPath: async () => {},
       stageOperatorTools: async options => assert.equal(options.scope, scope), verifyRetainedOperatorTools: async () => {},
       writePublishScaffold: async () => ({ artifactKind: "fixture" }), writeArtifactSBOM: async () => {}, stat: async () => {},

@@ -1,6 +1,6 @@
 # Production-format migration rehearsal
 
-Development #2247, SPEC-2202 R1/R4/R7. This unattended Linux controller generates
+Development #2247, SPEC-2202 R1/R4/R7. This unattended Linux and Windows controller generates
 all fixtures, starts/stops the real reference owner, and invokes Rust for every
 import, native edit and restore. No source workspace argument, account,
 credential, installed service or manual fixture setup is needed.
@@ -54,9 +54,43 @@ The same controller runs in `rust-migration.yml`; a failure preserves its genera
 root and prints its path. Successful roots are removed by their owner.
 
 This bounded format does not qualify arbitrary service databases, credential
-stores, operator ledgers, all native lifecycle state translation, Windows migration,
+stores, operator ledgers, all native lifecycle state translation,
 or native API metadata mutation parity. Those gaps remain in #2202/#2209 acceptance.
 It does not authorize live cutover, publication, deployment or release promotion.
+
+### Metadata API trial (#2297)
+
+The refusal-only subprocess now verifies GET /api/services/meta and
+PATCH /api/services/migration-demo/meta over real loopback HTTP. The
+native supervisor binds the imported single-service fixture to its
+generated catalog. It records only authenticated attribution, changed
+field names and a scoped replay digest. The harness reopens the gateway,
+replays the original request and reads the newest edit with the previous
+TypeScript reader from an isolated exported copy. The separate general
+rollback check must still reject unmapped native lifecycle writes.
+This only proves the declared metadata format. Numeric coordinates
+outside the bounded integer migration schema cannot be exported. The
+runtime API accepts finite coordinates. Ledger capacity is 128 keyed
+mutations before explicit reconciliation. No live state is read.
+
+On Windows use a local drive and pass the absolute debug directory to Node.
+The driver uses Windows PowerShell to restrict each new temporary root to
+the current account and verify the protected ACL before writing fixtures.
+It exercises a junction and a hard link without requiring symlink privileges.
+The two hosted jobs run independently. Only a successful native job supplies
+execution evidence for that host. Cross-compilation checks compilation alone.
+
+### Startup preference handover (#2287, requires native orchestration #2259)
+
+Run `node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"`
+after the same build. The rehearsal uses the actual Linux private settings
+envelope written by the previous runtime. An initial clean supervisor stop
+establishes a fresh destination without importing a PID. Explicit approval
+is bound to the exact input, generated root and catalog. It is a test
+confirmation, never a substitute for live operator approval. Verify a real
+autostarted process, disable through a native generation-checked write,
+reopen, and resume an interrupted export to a separate reader directory.
+Only this preference is translated. No live handover or general rollback.
 
 ### Echo database rehearsal (#2285)
 
@@ -75,3 +109,17 @@ binary. This does not prove an entire previous Core version can be restored.
 The report inventories catalog data path declarations. Only the
 echo-service events database is covered. Echo JSON files, echo-tui launch,
 OpenObserve, trust material and Broker stores require separate evidence.
+
+### OpenObserve local disk (#2343)
+
+On Linux x64 the migration workflow builds the catalog example
+`migration_store` and runs `openobserve.py` with the absolute debug
+directory. The controller creates fresh private roots, fetches the exact
+release, verifies offline reuse and runs three sequential owners. The
+stopped copy includes metadata, SQLite sidecars and the service WAL.
+A lease excludes active controlled writers. The driver verifies original
+and new records through the released HTTP reader before and after return.
+The file inventory is bounded to 512 MiB, 2048 entries and 16 levels.
+Any interrupted copy stays private for inspection. This exercise covers
+generated single-owner storage only. Live custody, remote storage and
+other versions remain unqualified.
