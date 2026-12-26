@@ -555,6 +555,16 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 None
             };
             services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":m["ports"].as_object().cloned().unwrap_or_default(),"providerRequirements":[],"lifecycle":status}));
+            let path = call.target.split('?').next().unwrap_or("");
+            if call.method == "GET"
+                && (path == "/api/updates"
+                    || (path.starts_with("/api/services/") && path.ends_with("/updates")))
+            {
+                services.last_mut().unwrap()["update"] = rt
+                    .release_status(id)
+                    .unwrap_or_else(|| rt.update_status(id));
+            }
+
             if call.role == Role::McpReader && call.target == "/api/mcp" {
                 let params = &call.body["params"];
                 let resource = params["uri"].as_str().unwrap_or("").replace("%40", "@");
@@ -669,6 +679,67 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         },
     })
 }
+fn update_http(rt: &mut Runtime, q: &Query, action: &str, id: Option<String>) -> Result<(u16, V)> {
+    use lasso_native::runtime::{ReleaseAction, inbox::Fact};
+    let target = if action == "check" {
+        q.body["serviceId"].as_str().map(str::to_owned)
+    } else {
+        id
+    };
+    let mut ids = if let Some(id) = target {
+        vec![id]
+    } else {
+        rt.inventory.services.keys().cloned().collect()
+    };
+    ids.sort_by(|a, b| lasso_engine_prototype::locale(a, b));
+    if ids.iter().any(|id| !rt.inventory.services.contains_key(id)) {
+        return Ok((404, json!({"error":"unknown_service"})));
+    }
+    if rt.inbox_counts().is_err() {
+        return Ok((503, json!({"error":"inbox_unavailable"})));
+    }
+    let act = match action {
+        "check" => ReleaseAction::Check,
+        "download" => ReleaseAction::Download,
+        _ => ReleaseAction::Install,
+    };
+    let mut checked = Vec::new();
+    for id in ids {
+        // The supervisor owns both the generation and candidate selection. No URL
+        // or path from a remote body enters acquisition or replacement.
+        let success = rt.apply_release(rt.revision(), &id, act, false).is_ok();
+        rt.record_effect(&id, "update", &q.request_id, success)?;
+        if !success {
+            let correlation = format!("{:x}", Sha256::digest(format!("{}:{id}", q.request_id)));
+            rt.observe_inbox_fact(rt.revision(), &correlation, Fact::UpdateFailed)?;
+            return Ok((409, json!({"error":"update_rejected"})));
+        }
+        let state = rt.release_status(&id).unwrap_or(V::Null);
+        let Some(public) = lasso_api::update_http::row(&json!({"id":id,"update":state})) else {
+            return Ok((503, json!({"error":"update_state_unavailable"})));
+        };
+        let update = public["update"].clone();
+        let result = json!({"serviceId":id,"status":update["lastCheck"]["status"],"checkedAt":update["lastCheck"]["checkedAt"],
+            "reason":update["lastCheck"]["reason"],"available":update["available"],"provenance":null});
+        if action == "check" {
+            checked.push(json!({"serviceId":id,"result":result,"recommendedAction":if state["available"].is_null(){"none"}else{"download"},"update":update}));
+        } else if action == "download" {
+            return Ok((
+                200,
+                json!({"action":"download","serviceId":id,"result":result,"update":update,"archivePath":null}),
+            ));
+        } else {
+            return Ok((
+                200,
+                json!({"action":"install","serviceId":id,"update":update,"state":{"installed":true,"running":false},
+                "forced":false,"stoppedForInstall":false,"restartRequired":false,"restartedAfterInstall":false,
+                "rollbackReadiness":{"status":"blocked","checks":[{"id":"backup_availability","status":"blocked","reason":"A restorable prior snapshot is unavailable.","evidence":{"available":false}}],"blocked":["backup_availability"],"warnings":[]}}),
+            ));
+        }
+    }
+    Ok((200, json!({"action":"check","services":checked})))
+}
+
 fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)> {
     let Some(e) = d.effect else {
         return Ok((d.status, d.result));
@@ -867,6 +938,20 @@ fn actor(
                                 200,
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
+                        }
+                    } else if let Some((action, id)) = lasso_api::update_http::mutation(&q) {
+                        let expected =
+                            lasso_api::update_http::authorize(&q).expect("classified update route");
+                        if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else if q.role != Role::Admin
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != expected.result
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else {
+                            update_http(&mut rt, &q, action, id)?
                         }
                     } else if lasso_api::scheduled::route(&q) {
                         if d.status == 200
