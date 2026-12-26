@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { brokerTrial } from "./broker-trial.mjs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import {publicSecurity,referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
+import {loginProjection,publicSecurity,referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
 import { fixture } from "./http-fixtures.mjs";
 const trial = await brokerTrial(process.argv.slice(4));
 const bin = resolve(process.argv[2]),
@@ -169,7 +169,7 @@ try {
     }),
   );
   stage = "reference first run";
-  const {projection,security} = await referenceJourney(root,services);
+  const {projection,security,logins} = await referenceJourney(root,services);
   await start();
   const fresh = (await request(setup, 200)).setup;
   assert.equal(fresh.state, "setup_required");
@@ -217,7 +217,9 @@ try {
   await request(login, 400, { ...password, username: "other" });
   await request(login, 403, password, null, { origin: "http://127.0.0.1:1" });
   await request(inventory, 401);
-  const session = (await request(login, 200, password)).session.token;
+  const login0 = await request(login, 200, password);
+  assert.deepEqual(loginProjection(login0,identity),logins[0]);
+  const session = login0.session.token;
   assert.ok(session && session !== identity.token);
   await request(inventory, 200, undefined, session);
   await request(logout, 200, {}, session);
@@ -238,7 +240,9 @@ try {
   assert.ok(notes.some(note=>note.includes("First-run provisioning requires a managed local Broker")));
   assert.equal(capabilities.features.providerConnections,false);
   const local = { method: "token", token: identity.token };
-  const before = (await request(login, 200, local)).session.token;
+  const login1 = await request(login, 200, local);
+  assert.deepEqual(loginProjection(login1,identity),logins[1]);
+  const before = login1.session.token;
   assert.ok(before !== session);
   assert.equal(await child.close(), true);
   child = null;
@@ -249,7 +253,9 @@ try {
   await request(inventory, 401, undefined, before);
   denied(await request(first, 404), identity);
   denied(await request(ack, 404, {}), identity);
-  const next = (await request(login, 200, password)).session.token;
+  const login2 = await request(login, 200, password);
+  assert.deepEqual(loginProjection(login2,identity),logins[2]);
+  const next = login2.session.token;
   await request(inventory, 200, undefined, next);
   await request(bootstrap, 409, {});
   const state = join(work, ".service-lasso");

@@ -149,8 +149,17 @@ impl Host {
             .check(w, &live)?;
         Ok(live)
     }
-    pub fn validate_login(&mut self, rt: &Runtime) -> Result<()> {
-        rt.with_enrolled_operator(|w| self.current(w).map(|_| ()))
+    pub(super) fn login_profile(&mut self, rt: &Runtime) -> Result<super::LoginProfile> {
+        rt.with_enrolled_operator(|w| {
+            self.current(w)?;
+            let binding = self
+                .binding
+                .as_ref()
+                .ok_or_else(|| anyhow!("binding missing"))?;
+            Ok(super::LoginProfile {
+                acknowledged: Some(binding.row.credentials_acknowledged),
+            })
+        })
     }
     fn status(&mut self, rt: &Runtime, role: Role) -> Result<V> {
         let initialized = rt.broker_setup_state()? == BrokerSetupState::Initialized;
@@ -242,7 +251,10 @@ impl Host {
                         Some("token") if b.as_object().is_some_and(|o|o.len()==2) && b["token"].as_str().is_some_and(|s|!s.trim().is_empty())=>bool::from(binding.token.ct_eq(&hash(b["token"].as_str().unwrap().as_bytes()))),
                         _=>return Ok((400,json!({"error":"invalid_request"})))
                     };
-                    Ok(if accepted{(200,V::Null)}else{(401,json!({"error":"local_auth_rejected"}))})
+                    Ok(if accepted{
+                        let profile=super::LoginProfile{acknowledged:Some(binding.row.credentials_acknowledged)};
+                        (200,profile.auth(Role::Admin))
+                    }else{(401,json!({"error":"local_auth_rejected"}))})
                 }
                 "reveal"|"ack" if binding.row.credentials_acknowledged=>Ok((404,json!({"error":"first_run_not_pending"}))),
                 "reveal"=>Ok((200,json!({"firstRun":{"pending":true,"username":"local-operator","token":token,"password":password,"vaultPath":"runtime/local-operator","vaultFieldNames":["LOCAL_OPERATOR_USERNAME","LOCAL_ADMIN_TOKEN","LOCAL_OPERATOR_PASSWORD"]}}))),
@@ -319,7 +331,7 @@ pub async fn dispatch(app: &App, path: &str, body: V, role: Role) -> Response {
         let Some(token) = app.sessions.issue(Role::Admin) else {
             return error(503, "session_limit");
         };
-        result = json!({"auth":{"actor":{"authenticated":true,"kind":"local-token","actorId":"local-admin-token"},"mode":"local-token","blockers":[]},"session":{"kind":"local-token","token":token}});
+        result = json!({"auth":result,"session":{"kind":"local-token","token":token}});
     }
     let mut response = (
         StatusCode::from_u16(status).unwrap_or(StatusCode::SERVICE_UNAVAILABLE),
