@@ -1,0 +1,69 @@
+name: Native operator metadata clients
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/api/**
+      - rust/core/**
+      - rust/state/**
+      - rust/process/**
+      - rust/acceptance/operator-metadata*
+      - rust/acceptance/http-fixtures.mjs
+      - src/server/operator-v2-admin-projections.ts
+      - src/runtime/operator/**
+      - package-lock.json
+      - .github/workflows/rust-operator-metadata.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  metadata-clients:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.metadata-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: de74c86cf9784d27cfc64a269b63fae579daf10f
+          path: .metadata-tui-reference
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Verify exact sources and build the actual references
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 022
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git -C .metadata-tui-reference rev-parse HEAD)" = de74c86cf9784d27cfc64a269b63fae579daf10f
+          test "$(git -C .metadata-tui-reference rev-parse HEAD:internal/api)" = 96591a739f81251272eaa02edd166d3527c0893a
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/state/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          cargo build --locked --manifest-path .metadata-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          go version
+          python3 - <<'PYCODE'
+          import json, os
+          from pathlib import Path
+          root=Path.cwd()
+          overlay={"Replace":{str(root/".metadata-tui-reference/internal/api/zz_native2450_test.go"):str(root/"rust/acceptance/operator-metadata-go.go")}}
+          (Path(os.environ["RUNNER_TEMP"])/"operator-metadata-overlay.json").write_text(json.dumps(overlay))
+          PYCODE
+      - name: Prove real owner pages, privacy and unchanged client readers
+        shell: bash
+        run: |
+          set -euo pipefail
+          probe="$CARGO_TARGET_DIR/debug/examples/contract_probe"
+          probe_sha=$(sha256sum "$probe" | cut -d ' ' -f 1)
+          node rust/acceptance/operator-metadata-reference.mjs "$CARGO_TARGET_DIR/debug/examples/operator_metadata_fixture" "$PWD/dist"
+          node rust/acceptance/operator-metadata-http.mjs "$CARGO_TARGET_DIR/debug" "$probe" "$probe_sha" "$(command -v go)" "$PWD/.metadata-tui-reference" "$RUNNER_TEMP/operator-metadata-overlay.json"
