@@ -126,3 +126,27 @@ all actual catalog manifests and preserve source/lock/native pins and generic
 non-echoing refusal. Existing header/artifact/execution comparisons must remain
 green. #2465 persistence/output remains held; declaration acceptance grants no
 path or effect authority and does not validate the remaining manifest domains.
+
+N2-C exact 71087c998829f730b8cb0b790507af065e975128 passed 178 paired
+comparisons (74 accepted, 104 refused, 17 real manifests), retained all 163 header,
+140 artifact and 132 execution comparisons, and passed locked build/strict
+all-target Clippy and distinct bounded review. Qualification binary SHA256
+241afd666bed26074efd792e5ea2af66247c58f425ddf86a303eb3e1935559c1.
+
+## N2-D · Stdin and terminal declaration metadata
+
+Normalize optional stdin/terminal objects without enabling either transport.
+Require enabled booleans, exact direct stdin provider when present, strict
+optional terminal readOnly boolean, integer rows/cols in 1..1000, idleTimeoutMs
+in 60000..86400000 and maxSessionMs in 3600000..604800000. Match JavaScript
+numeric semantics for integral exponent/decimal encodings within these small
+bounds and omission of absent members; reject null, wrong types and fractions.
+Unknown fields are ignored per the unchanged validator. No terminal allocation,
+stdin delivery, process launch, capability projection or runtime admission is
+granted. Whole-manifest/cross-domain checks remain outstanding.
+
+Pair actual unchanged TypeScript and bounded native processes for missing/empty,
+wrong-type/null, enum whitespace, all bounds and adjacent values, decimal/exponent
+integral spelling, booleans, and raw JSON numeric cases. Include real catalog
+manifests, retain earlier domain comparisons and wire both hosted native proofs.
+No global numeric decoding feature or persisted representation change is allowed.
