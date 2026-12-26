@@ -2,6 +2,8 @@
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
 mod operator;
+pub mod registration;
+pub mod packages;
 mod transport;
 mod update;
 use fs2::FileExt;

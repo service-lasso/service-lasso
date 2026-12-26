@@ -38,7 +38,12 @@ export function fixture(command,args,env,{startupMs=20000,shutdownMs=10000,killM
     if(url.protocol!=='http:'||url.hostname!=='127.0.0.1'||!url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash)throw new Error('fixture must bind loopback');
     return url.origin;
   })();
-  return {ready,async close(){
+  return {ready,async interruptOwner(){
+    if(child.exitCode!==null||child.signalCode!==null||!child.kill("SIGKILL"))return false;
+    const result=await bounded(done,killMs,null);
+    lines.close();
+    return result?.signal==="SIGKILL"&&result.code===null;
+  },async close(){
     child.stdin.end();
     const result=await bounded(done,shutdownMs,null);
     if(result){lines.close();return result.code===0&&result.signal===null&&!observerFailed;}

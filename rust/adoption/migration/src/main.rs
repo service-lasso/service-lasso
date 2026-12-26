@@ -6,6 +6,9 @@ mod echo_snapshot;
 #[cfg(target_os = "linux")]
 mod observe;
 
+#[cfg(target_os = "linux")]
+mod localcert;
+
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -164,13 +167,23 @@ fn run() -> Result<()> {
         "rehearsal marker required"
     );
     #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "localcert-import" | "localcert-return") {
+        ensure!(args.len() == 3, "invalid store arguments");
+        return localcert::transfer(&root, args[2] == "localcert-return");
+    }
+    #[cfg(target_os = "linux")]
     if matches!(args[2].as_str(), "observe-import" | "observe-return") {
         ensure!(args.len() == 3, "invalid store arguments");
         return observe::transfer(&root, args[2] == "observe-return");
     }
     #[cfg(target_os = "linux")]
     if matches!(args[2].as_str(), "echo-import" | "echo-return") {
-        return echo::transfer(&root, args[2] == "echo-return");
+        return echo::transfer(&root, args[2] == "echo-return", false);
+    }
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "echo-tui-import" | "echo-tui-return") {
+        ensure!(args.len() == 3, "invalid terminal store arguments");
+        return echo::transfer(&root, args[2] == "echo-tui-return", true);
     }
     #[cfg(target_os = "linux")]
     if matches!(

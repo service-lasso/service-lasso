@@ -421,16 +421,21 @@ fn network_collection(items: &BTreeMap<String, V>) -> Result<(Option<V>, &'stati
     });
     Ok((Some(json!({"services":rows})), "available"))
 }
-pub fn project(rt: &Runtime, kind: &str, session: &Session) -> Result<V> {
+pub fn project(rt: &mut Runtime, kind: &str, session: &Session) -> Result<V> {
     // A current-owner view requires revalidation of the held native root/lease.
     rt.operations()?;
     let (value, reason) = match kind {
         "runtime-instance" => (Some(session.view(rt.revision())), "available"),
         "network" => network_collection(&rt.inventory.services)?,
-        // No producer binding exists in this baseline. It cannot establish pristine
-        // provenance or distinguish a missing source from a damaged source.
-        // Never seed counters or classify uninitialized state from this read.
-        "lifetime-metrics" | "operator-inbox" => (None, "source_unavailable"),
+        "lifetime-metrics" if rt.metrics_pristine() => (None, "producer_uninitialized"),
+        "lifetime-metrics" => match rt.metrics_collection() {
+            Ok(v) => (Some(v), "available"),
+            Err(_) => (None, "source_unavailable"),
+        },
+        "operator-inbox" => match rt.inbox_counts() {
+            Ok(v) => (Some(v), "available"),
+            Err(_) => (None, "source_unavailable"),
+        },
         _ => (None, "source_unavailable"),
     };
     if serde_json::to_vec(&value)?.len() > LIMIT {

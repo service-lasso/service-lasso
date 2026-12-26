@@ -11,6 +11,9 @@ import sys
 import tempfile
 import suite_receipts
 import migration_evidence
+import admin_evidence
+import store_evidence
+import prior_schedule_reader
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -78,16 +81,15 @@ def native():
             print(f"Unconfirmed native teardown. Retained evidence at {bundle}", file=sys.stderr)
 
 
-def signed_trial():
-    script = "rust/api/tests/update.py"
+def crypto_trial(script):
     if importlib.util.find_spec("cryptography"):
-        command(sys.executable, script, BIN)
+        command(sys.executable, "-B", script, BIN)
         return
     with tempfile.TemporaryDirectory(prefix="lasso-trial-") as directory:
         command(sys.executable, "-m", "venv", directory)
         python = Path(directory) / "bin/python"
         command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
-        command(python, script, BIN)
+        command(python, "-B", script, BIN)
 
 
 def mcp():
@@ -103,12 +105,39 @@ def mcp():
     return evidence
 
 
+def broker_telemetry():
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("private Broker telemetry peer unqualified on this host")
+    command("node", "rust/api/tests/telemetry.mjs", BIN)
+
+
 def missing(reference, results):
     # Only successful SDK journeys qualify. Never infer a call from discovery.
     receipt = results.get("mcp", {})
     evidence = receipt.get("evidence", {}) if receipt.get("ok") else {}
     return {key: sorted(set(reference[key]) - set(evidence.get(key, [])))
             for key in ["tools", "resources", "templates"]}
+
+
+def scheduled_checks(results):
+    """Only report the full suites with a pinned, independent previous reader."""
+    names = ("scheduled-api","calendar-api")
+    try:
+        with tempfile.TemporaryDirectory(prefix="schedule-reader-") as temp:
+            prior = prior_schedule_reader.build(ROOT, temp)
+            pair = [prior_schedule_reader.identities(p) for p in (prior, BIN)]
+            if pair[0]["lasso-gateway"] == pair[1]["lasso-gateway"]:
+                raise ValueError("identical readers")
+            for name in names:
+                results[name] = suite_receipts.execute(
+                    name, HERE / (name + ".mjs"), BIN, ROOT, prior, "--linked-actions", sys.executable)
+            if pair != [prior_schedule_reader.identities(p) for p in (prior, BIN)]:
+                raise ValueError("reader changed")
+            results["schedule-readers"] = {"ok":True, "priorRevision":prior_schedule_reader.REVISION,
+                                           "prior":pair[0], "candidate":pair[1]}
+    except (OSError, ValueError, subprocess.SubprocessError, prior_schedule_reader.tarfile.TarError) as exc:
+        for name in (*names, "schedule-readers"):
+            results[name] = {"ok":False, "error":type(exc).__name__}
 
 
 def main():
@@ -132,14 +161,19 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+        if sys.platform.startswith("linux"):
+            check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
+        check("fleet-http-client", lambda: command("node", HERE / "fleet.mjs", BIN))
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+        if args.scope == "all" or sys.platform.startswith("linux"):
+            check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
@@ -147,6 +181,9 @@ def main():
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
+        check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
+        results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", "--test", "calendar", "--test", "policies",
@@ -160,21 +197,30 @@ def main():
             results["migration"] = migration_evidence.execute(BIN, ROOT)
         except (OSError, subprocess.SubprocessError) as exc:
             results["migration"] = {"ok": False, "error": type(exc).__name__}
-        check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
-        check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
-        check("openobserve-store", lambda: command(
-            sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
+        for name in store_evidence.EXPECTED:
+            try:
+                if name=="localcert-store" and not importlib.util.find_spec("cryptography"):
+                    with tempfile.TemporaryDirectory(prefix="lasso-localcert-") as directory:
+                        command(sys.executable, "-m", "venv", directory)
+                        python=Path(directory) / ("Scripts/python.exe" if os.name=="nt" else "bin/python")
+                        command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
+                        results[name]=store_evidence.execute(name,BIN,ROOT,python)
+                else:
+                    results[name]=store_evidence.execute(name,BIN,ROOT)
+            except (OSError, subprocess.SubprocessError) as exc:
+                results[name]={"ok":False,"error":type(exc).__name__}
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
-        check("update", signed_trial)
+        check("update", lambda: crypto_trial("rust/api/tests/update.py"))
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         check("calendar-fixture-custody", lambda: command(
             "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
+        check("session-schedule",lambda:command(sys.executable,"-Bu","rust/api/tests/session_schedule.py",BIN))
+        scheduled_checks(results)
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
         for issue, name in [(2248, "http"), (2250, "operations"),
-                            (2251, "scheduled-api"), (2279, "calendar-api"),
                             (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
             if not path.is_file():

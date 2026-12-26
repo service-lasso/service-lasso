@@ -11,6 +11,29 @@ from unittest.mock import patch
 import run
 
 
+class ScheduleReaders(unittest.TestCase):
+    @patch("run.suite_receipts.execute")
+    @patch("run.prior_schedule_reader.build", return_value=Path("/prior"))
+    @patch("run.prior_schedule_reader.identities")
+    def test_changed_and_identical_readers_block_both_receipts(self, ids, build, execute):
+        prior, current, changed = ({"lasso-gateway": c * 64} for c in "abc")
+        execute.return_value = {"ok": True}
+        for values in ([prior, prior], [prior, current, prior, changed]):
+            ids.side_effect = values
+            results = {}
+            run.scheduled_checks(results)
+            for name in ("scheduled-api", "calendar-api", "schedule-readers"):
+                self.assertFalse(results[name]["ok"])
+
+    @patch("run.prior_schedule_reader.build", side_effect=OSError("private-marker"))
+    def test_missing_reader_never_falls_back(self, build):
+        results = {}
+        run.scheduled_checks(results)
+        self.assertFalse(results["calendar-api"]["ok"])
+        self.assertFalse(results["scheduled-api"]["ok"])
+        self.assertNotIn("private-marker", json.dumps(results))
+
+
 class Receipts(unittest.TestCase):
     def setUp(self):
         self.suite = "scheduled-api"
@@ -51,11 +74,11 @@ class Receipts(unittest.TestCase):
         row = dict(suite=self.suite, ok=True, qualified=False,
                    passed=sorted(run.suite_receipts.REQUIRED[self.suite]),
                    unsupported=["command", "handler", "payloadRef", "dagu",
-                                "seconds-year-macro-cron", "unknown-permissions"])
+                                "unknown-permissions"])
         report = self.check(row)
         self.assertFalse(report["ok"])
-        self.assertEqual(report["passedCases"], 13)
-        self.assertEqual(report["blockers"], {"unsupported": 6, "unqualified": True})
+        self.assertEqual(report["passedCases"], 18)
+        self.assertEqual(report["blockers"], {"unsupported": 5, "unqualified": True})
         self.assertNotIn("error", report)
         for case in row["passed"]:
             missing = dict(row, passed=[name for name in row["passed"] if name != case])
@@ -98,6 +121,11 @@ class Receipts(unittest.TestCase):
                    passed=sorted(run.suite_receipts.REQUIRED[self.suite]))
         self.assertFalse(self.check(row)["ok"])
         self.assertTrue(self.check(dict(row, remaining=[]))["ok"])
+
+        complete = dict(row, remaining=[])
+        for field in [dict(focused=True), dict(remaining=["pending-cancellation"]),
+                      dict(passed=row["passed"][1:]), dict(passed=row["passed"] + row["passed"])]:
+            self.assertFalse(self.check(dict(complete, **field))["ok"])
 
     def test_unconfirmed_termination_has_no_unbounded_wait(self):
         with patch.object(subprocess, "Popen") as start:
@@ -147,6 +175,16 @@ class Coverage(unittest.TestCase):
 
 
 class Disposition(unittest.TestCase):
+    def test_telemetry_requires_private_peer_on_qualified_host(self):
+        with patch.object(run, "command") as invoke:
+            with patch.object(run.sys, "platform", "win32"), self.assertRaises(RuntimeError):
+                run.broker_telemetry()
+            invoke.assert_not_called()
+            with patch.object(run.sys, "platform", "linux"):
+                run.broker_telemetry()
+            invoke.assert_called_once_with("node", "rust/api/tests/telemetry.mjs", run.BIN)
+
+
     def test_exact_requires_a_named_passing_case(self):
         for output in ["running 0 tests", "test other ... ok", "test required ... ignored"]:
             with patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)):

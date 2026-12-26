@@ -1,17 +1,23 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+mod dagu;
+pub use dagu::external_occurrence;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod fleet;
 mod history;
+pub mod inbox_http;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod queue_http;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
@@ -66,9 +72,14 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub fn management_allowed(role: Role, read: &str) -> bool {
+    role == Role::Admin || (role == Role::Observer && read == "telemetry")
+}
 pub fn management_read(target: &str) -> Option<&'static str> {
     match target {
         "/api/workflows/registry" => Some("registry"),
+        "/api/services/%40secretsbroker/operations/telemetry"
+        | "/api/services/@secretsbroker/operations/telemetry" => Some("telemetry"),
         "/api/services/%40secretsbroker/lifecycle/status"
         | "/api/services/@secretsbroker/lifecycle/status" => Some("broker"),
         _ => None,
@@ -154,7 +165,10 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
-        if scheduled::route(self) {
+        if self.target.starts_with("/api/native/v3/workflows/")
+            || scheduled::route(self)
+            || self.target.starts_with("/api/native/command-runs/")
+        {
             return Ok(if self.role == Role::Admin {
                 self.response(200, json!({"scheduledRoute":true}))
             } else {
@@ -162,7 +176,7 @@ impl Query {
             });
         }
         if let Some(read) = management_read(&self.target) {
-            if self.role != Role::Admin || self.method != "GET" {
+            if !management_allowed(self.role, read) || self.method != "GET" {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));
@@ -174,6 +188,27 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if inbox_http::target(&self.target) {
+            return Ok(if inbox_http::allowed(self) {
+                self.response(200, json!({"inboxReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if queue_http::classified(self) {
+            return Ok(if queue_http::permitted(self) {
+                self.response(200, json!({"queueReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if service_meta::route(self).is_some() {
             return Ok(self.response(200, json!({"serviceMeta":true})));
         }
@@ -181,6 +216,9 @@ impl Query {
             return Ok(self.reject(403, "permission_denied"));
         }
         if let Some(response) = update_http::authorize(self) {
+            return Ok(response);
+        }
+        if let Some(response) = fleet::decide(self) {
             return Ok(response);
         }
         if let Some((id, action)) = operator::route(self) {
@@ -229,7 +267,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -240,6 +280,9 @@ impl Query {
                     let dependencies=s["dependencies"].as_array().into_iter().flatten().map(|dep|json!({"fromServiceId":dep,"toServiceId":id,"kind":"service","state":if self.services.iter().any(|item|item["id"]==*dep){"satisfied"}else{"blocked"}})).collect::<Vec<_>>();
                     let endpoints=s["ports"].as_object().into_iter().flatten().filter(|(_,n)|n.as_u64().is_some_and(|v|(1..65536).contains(&v))).map(|(label,port)|json!({"label":label,"port":port,"protocol":"tcp","availability":available})).collect::<Vec<_>>();
                     json!({"summary":summary,"provider":{"role":if s["role"]=="provider"{"provider"}else{"service"},"availability":available},"dependencies":dependencies,"endpoints":endpoints,"variableMetadata":[],"setupMetadata":[],"actionMetadata":[]})
+                }
+                "lifecycle-availability" if self.role == Role::Observer => {
+                    return Ok(self.reject(403, "permission_denied"));
                 }
                 "lifecycle-availability" => {
                     json!({"serviceId":id,"definitionRevision":null,"generation":null,"modelEpoch":null,"capabilities":[],"mutationBindings":[],"availability":{"supported":false,"available":false,"reasonCode":"unsupported_capability"}})
@@ -300,6 +343,9 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    service_meta::advertise(self, data);
+                    inbox_http::advertise(self, data);
+                    queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }
@@ -367,3 +413,10 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(target_os = "linux")]
+pub mod broker_bootstrap;
+pub mod config_history;
+pub mod config_patch;
+#[cfg(target_os = "linux")]
+pub mod operator_profile;

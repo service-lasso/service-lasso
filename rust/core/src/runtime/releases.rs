@@ -132,6 +132,39 @@ impl Runtime {
         }
         Ok(base)
     }
+    /// Read the installed selection, never the available or staged candidate.
+    pub fn installed_release_tag(&self, id: &str) -> Option<String> {
+        let installed = self.saved.installed.get(id)?;
+        let active = self.active_selection(id).ok()?;
+        if active
+            .sha256
+            .as_ref()
+            .is_some_and(|sha| !sha.eq_ignore_ascii_case(installed))
+        {
+            return None;
+        }
+        Some(active.tag)
+    }
+    /// Revalidate the exact staged payload without attempting acquisition.
+    pub fn staged_release_valid(&self, id: &str) -> Result<()> {
+        self.release_plan(id, ReleaseAction::Install)?;
+        let candidate = self.releases[id]
+            .pending
+            .as_ref()
+            .context("verified candidate required")?;
+        let manifest = &self.inventory.services[id];
+        let selection =
+            catalog(candidate.selection(&catalog(resolve(manifest, &Host::current()))?))?;
+        let receipt = catalog(Installer::verify_cached(
+            &self.base.join("artifacts"),
+            &selection,
+        ))?;
+        ensure!(
+            receipt.sha256.eq_ignore_ascii_case(&candidate.sha256),
+            "candidate digest changed"
+        );
+        Ok(())
+    }
     pub fn release_status(&self, id: &str) -> Option<V> {
         let r = self.releases.get(id)?;
         let available = r
@@ -259,6 +292,7 @@ impl Runtime {
     }
     /// Trusted orchestration only: no remote rollback route or filesystem input.
     pub fn restore_release(&mut self, revision: u64, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release restoration"
@@ -366,6 +400,7 @@ impl Runtime {
         offline: bool,
         force: bool,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release approval"

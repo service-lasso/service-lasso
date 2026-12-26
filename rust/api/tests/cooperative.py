@@ -1,0 +1,209 @@
+"""Isolated command workflow, descendant, restart and prior-reader evidence."""
+import socket
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import queue
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from urllib.parse import urlsplit
+
+if not __debug__ or len(sys.argv) not in (2, 3):
+    raise SystemExit("assertions and a trusted binary directory required")
+os.umask(0o077)
+root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
+work = root / "workspace"
+work.mkdir(mode=0o700)
+catalog = root / "catalog"
+folder = catalog / "demo"
+folder.mkdir(parents=True)
+bin_dir = Path(sys.argv[1]).resolve(strict=True)
+admin, observer = (secrets.token_hex(32) for _ in range(2))
+private = secrets.token_hex(24)
+owner = None
+
+
+def tool(name):
+    return str(bin_dir / ("lasso-" + name + (".exe" if os.name == "nt" else "")))
+
+
+program = tool("process-fixture")
+pin = hashlib.sha256(Path(program).read_bytes()).hexdigest()
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1",0))
+    port = sock.getsockname()[1]
+def listening():
+    try:
+        with socket.create_connection(("127.0.0.1",port),timeout=.25) as c:
+            return c.recv(100).strip() == b"owned-health"
+    except OSError:
+        return False
+
+def cmd(*args):
+    return dict(mode="command", permissions=["service.action.run"], nativeSubcommandsSha256=pin, requiresConfirmation=True,
+                timeoutSeconds=20, args=list(args))
+
+def chain(first):
+    return dict(mode="workflow",permissions=["service.action.run"],steps=[dict(id="one",actionId=first),dict(id="two",actionId="next")])
+
+actions=dict(first=cmd("task-first"),next=cmd("task-next"),hold=cmd("workflow-tree",str(port)),
+             serial=chain("first"),abort=chain("hold"))
+actions["abort"]["schedules"]=dict(minute=dict(cron="* * * * *",enabled=True), future=dict(cron="0 0 29 2 *",enabled=True),off=dict(cron="* * * * *",enabled=False))
+manifest=dict(id="demo",name="Demo",executable=program,actions=actions)
+file=folder/"service.json"
+file.write_text(json.dumps(manifest))
+body=dict(confirm=True)
+def launch():
+    global owner, api
+    env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
+    env.update(PATH="", SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer)
+    owner = subprocess.Popen([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
+                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=root)
+    ready = queue.Queue()
+    threading.Thread(target=lambda: ready.put(owner.stdout.readline(8192)), daemon=True).start()
+    event = json.loads(ready.get(timeout=15))
+    assert event["event"] == "ready"
+    api = urlsplit(event["api"])
+
+
+def stop(crash=False, uncertain=False):
+    if crash:
+        owner.kill()
+    owner.stdin.close()
+    code = owner.wait(timeout=20)
+    assert (code != 0) == (crash or uncertain)
+
+
+def request(path, key=None, data=None, status=200, token=admin, drop=False):
+    conn = http.client.HTTPConnection(api.hostname, api.port, timeout=24)
+    try:
+        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        if key:
+            headers["Idempotency-Key"] = key
+        conn.request("GET" if data is None else "POST", path,
+                     json.dumps(data) if data is not None else None, headers)
+        if drop:
+            return conn
+        response = conn.getresponse()
+        raw = response.read(262144).decode()
+        assert all(x not in raw for x in (private, admin, observer, str(root), "PRIVATE_COMMAND"))
+        assert response.status == status, (path, response.status, status, json.loads(raw).get("code"))
+        return json.loads(raw)
+    finally:
+        if not drop:
+            conn.close()
+
+
+def until(fn):
+    end=time.monotonic()+10
+    while time.monotonic()<end:
+        if fn():
+            return
+        time.sleep(.04)
+    raise AssertionError("deadline")
+
+prefix="/api/native/v3/workflows/"
+def submit(action,key,**kw):
+    return request(prefix+"services/demo/actions/"+action+"/runs",key,body,**kw)
+def view(run):
+    return request(prefix+run)
+
+try:
+    previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv)==3 else None
+    saved = root / "previous-workspace"
+    if previous:
+        current_bin=bin_dir
+        bin_dir=previous
+        launch()
+        stop()
+        shutil.copytree(work,saved)
+        bin_dir=current_bin
+    launch()
+    submit("serial","bad",token=observer,status=403)
+    request(prefix+"services/demo/actions/serial/runs","unsupported",dict(body,payload={"private":private}),status=409)
+    first=submit("serial","chain",status=202)["runId"]
+    assert submit("serial","chain",status=202)["runId"]==first
+    until(lambda:view(first)["status"]=="succeeded")
+    state=work/".service-lasso/native-state"
+    effects,=(state/"services/run/demo").glob("*/data/effects")
+    assert effects.read_bytes()==b"x"
+    ledger=state/"workflows/ledger.json"
+    snapshot=ledger.read_bytes()
+    route=prefix+"services/demo/actions/abort/runs"
+    request(route,"off",dict(body,scheduleId="off"),status=409)
+    request(route,"spoof",dict(body,source="scheduler"),status=409)
+    later=request(route,"later",dict(body,scheduleId="future"),status=202)["runId"]
+    assert view(later)["status"]=="pending"
+    request(prefix+later+"/cancel",data=body,status=202)
+    assert view(later)["status"]=="cancelled" and not listening()
+    wait=request(route,"wait",dict(body,scheduleId="minute"),status=202)["runId"]
+    assert request(route,"again",dict(body,scheduleId="minute"),status=202)["runId"]==wait
+    assert view(wait)["metadata"]["workflowId"]=="demo.abort.minute"
+    until(listening)
+    assert view(wait)["tasks"][1]["status"]=="pending"
+    request("/api/health")
+    request(prefix+wait+"/cancel",data=body,status=202)
+    until(lambda:view(wait)["status"]=="cancelled")
+    assert not listening() and effects.read_bytes()==b"x"
+    revoked=submit("abort","revoke",status=202)["runId"]
+    until(listening)
+    old=file.read_bytes()
+    file.write_text(json.dumps(dict(manifest,name="Revoked")))
+    until(lambda:view(revoked)["status"]=="failed")
+    assert not listening() and effects.read_bytes()==b"x"
+    file.write_bytes(old)
+    stop()
+    current=ledger.read_bytes()
+    for broken in (snapshot,None):
+        if broken is None:
+            ledger.unlink()
+        else:
+            ledger.write_bytes(broken)
+        env=dict(PATH="",SERVICE_LASSO_API_TOKEN=admin,LASSO_OBSERVER_TOKEN=observer)
+        for k in ("SystemRoot","TEMP","TMP"):
+            if k in os.environ:
+                env[k]=os.environ[k]
+        check=subprocess.run([tool("gateway"),work,catalog,tool("process-custodian"),tool("api")],env=env,cwd=root,input=b"",capture_output=True,timeout=12)
+        assert check.returncode and b'"ready"' not in check.stdout and b"coverage mismatch" in check.stderr,check.stderr
+    ledger.write_bytes(current)
+    ledger.chmod(0o600)
+    if previous:
+        bin_dir=previous
+        check=subprocess.run([tool("gateway"),work,catalog,tool("process-custodian"),tool("api")],env=env,cwd=root,input=b"",capture_output=True,timeout=12)
+        assert check.returncode and b'"ready"' not in check.stdout,check.stderr
+        assert ledger.read_bytes()==current
+        bin_dir=current_bin
+    launch()
+    assert submit("serial","chain",status=202)["runId"]==first
+    lost=submit("abort","lost",status=202)["runId"]
+    until(listening)
+    stop(crash=True)
+    until(lambda:not listening())
+    launch()
+    assert view(lost)["error"]=="interrupted_effect"
+    assert submit("abort","lost",status=202)["runId"]==lost
+    time.sleep(.7)
+    assert not listening() and effects.read_bytes()==b"x"
+    stop(uncertain=True)
+    if previous:
+        work.rename(root/"post-migration")
+        saved.rename(work)
+        bin_dir=previous
+        launch()
+        request("/api/health")
+        stop()
+    shutil.rmtree(root)
+    print(json.dumps(dict(ok=True,schedule=True,pendingCancel=True,revocation=True,previousReaderAndRestore=bool(previous),dependentEffects=1,cancelledTree=True,ownerLoss=True,priorLedgerRefused=True,missingLedgerRefused=True)))
+except BaseException:
+    if owner is not None and owner.poll() is None:
+        owner.stdin.close()
+        owner.wait(timeout=25)
+    print("Retained fixture",root,file=sys.stderr)
+    raise

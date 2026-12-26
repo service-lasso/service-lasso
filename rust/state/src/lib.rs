@@ -3,10 +3,22 @@
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
 mod broker;
+#[cfg(unix)]
+mod catalog_detach;
+#[cfg(target_os = "linux")]
+mod operator_profile;
+#[cfg(target_os = "linux")]
+pub use operator_profile::OperatorHashes;
+#[cfg(target_os = "linux")]
+mod broker_bootstrap;
 mod io;
 mod json;
 mod legacy;
 pub use broker::BrokerRuntimePresence;
+pub use broker::enrollment::{
+    BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
+    create_broker_workspace_with, open_generated_broker_workspace,
+};
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
@@ -118,11 +130,40 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let workspace = Self::acquire(path, true)?;
+        workspace.recover()?;
+        Ok(workspace)
+    }
+
+    /// Inspect only an existing, fully committed generation while holding the
+    /// normal exclusive lease. Never finish or discard an interrupted write.
+    pub fn inspect_committed<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot) -> T,
+    ) -> Result<T> {
+        let ws = Self::acquire(path, false)?;
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&ws.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&ws.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&ws.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        let result = inspect(&head);
+        ws.verify()?;
+        Ok(result)
+    }
+
+    fn acquire(path: impl AsRef<Path>, create: bool) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let root = io::root(&path)?;
-        let service = io::child(&root, ".service-lasso", true)?;
-        let state = io::child(&service, "native-state", true)?;
-        let lease = io::open(&state, "lease", true)?.into_std();
+        let service = io::child(&root, ".service-lasso", create)?;
+        let state = io::child(&service, "native-state", create)?;
+        let lease = io::open(&state, "lease", create)?.into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()
@@ -140,7 +181,7 @@ impl Workspace {
             lease,
             _not_sync: std::marker::PhantomData,
         };
-        workspace.recover()?;
+        workspace.verify()?;
         Ok(workspace)
     }
 
@@ -391,6 +432,105 @@ impl Workspace {
             return Err(Error::UnsafePath);
         }
         Ok(())
+    }
+    /// Publish only within a newly and exclusively acquired service directory.
+    /// A lost response or an interrupted stage never authorizes reusing a directory.
+    pub fn catalog_register(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        self.catalog_register_files(id, bytes, std::iter::empty())
+    }
+    /// Files are read one at a time from the verified package. Failure leaves a
+    /// reserved directory with no published manifest, never an overwrite target.
+    pub fn catalog_register_files<'a>(
+        &self,
+        id: &str,
+        bytes: &[u8],
+        files: impl Iterator<Item = Result<(&'a str, Vec<u8>)>>,
+    ) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::{Read, Write};
+        let mut dirs = BTreeMap::new();
+        let mut digests = BTreeMap::new();
+        let mut remaining = 256usize * 1024 * 1024;
+        let name = id.strip_prefix('@').unwrap_or(id);
+        if !io::safe_name(name) || id.len() > 128 || name.contains('@') {
+            return Err(Error::UnsafePath);
+        }
+        self.verify()?;
+        let directory = io::new_directory(&self.root, id.as_ref())?;
+        self.catalog_identity(id, &directory)?;
+        for member in files {
+            let (path, data) = member?;
+            remaining = remaining.checked_sub(data.len()).ok_or(Error::Oversized)?;
+            if digests.len() >= 4096 || path.len() > 1024 || path.split('/').count() > 32 {
+                return Err(Error::Oversized);
+            }
+            let mut parent = directory.try_clone()?;
+            let mut prefix = String::new();
+            let mut parts = path.split('/').peekable();
+            while let Some(part) = parts.next() {
+                let name = part.to_ascii_lowercase();
+                if !io::safe_name(part)
+                    || part.starts_with('.')
+                    || part.ends_with('.')
+                    || matches!(name.as_str(), "service.json" | "service.pending.json")
+                {
+                    return Err(Error::UnsafePath);
+                }
+                prefix.push_str(part);
+                if parts.peek().is_some() {
+                    prefix.push('/');
+                    let folded = prefix.to_ascii_lowercase();
+                    parent = match dirs.get(&folded) {
+                        Some(original) if original == &prefix => io::child(&parent, part, false)?,
+                        Some(_) => return Err(Error::UnsafePath),
+                        None => {
+                            if dirs.len() >= 4096 {
+                                return Err(Error::Oversized);
+                            }
+                            dirs.insert(folded, prefix.clone());
+                            io::new_directory(&parent, part.as_ref())?
+                        }
+                    };
+                } else {
+                    if digests
+                        .insert(path.to_ascii_lowercase(), (path, Sha256::digest(&data)))
+                        .is_some()
+                    {
+                        return Err(Error::UnsafePath);
+                    }
+                    let mut file = io::new_file(&parent, part)?;
+                    file.write_all(&data)?;
+                    file.sync_all()?;
+                    io::sync_dir(&parent)?;
+                }
+            }
+        }
+        for (_, (path, expected)) in digests {
+            let mut parent = directory.try_clone()?;
+            let mut parts = path.split('/');
+            let name = parts.next_back().ok_or(Error::UnsafePath)?;
+            for part in parts {
+                parent = io::child(&parent, part, false)?;
+            }
+            let mut file = io::open(&parent, name, false)?.take(256 * 1024 * 1024 + 1);
+            let mut hash = Sha256::new();
+            std::io::copy(&mut file, &mut hash)?;
+            if hash.finalize() != expected {
+                return Err(Error::Corrupt);
+            }
+        }
+        self.catalog_identity(id, &directory)?;
+        io::write_new(&directory, "service.pending.json", bytes)?;
+        self.catalog_identity(id, &directory)?;
+        // A hard link creates a complete file and never replaces another writer.
+        directory.hard_link("service.pending.json", &directory, "service.json")?;
+        io::sync_dir(&directory)?;
+        directory.remove_file("service.pending.json")?;
+        io::sync_dir(&directory)?;
+        if self.catalog_read(id)? != bytes {
+            return Err(Error::Corrupt);
+        }
+        self.catalog_identity(id, &directory)
     }
     pub fn catalog_create(&self, id: &str, bytes: &[u8]) -> Result<()> {
         let directory = self.catalog_directory(id, true)?;

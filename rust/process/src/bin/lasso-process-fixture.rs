@@ -18,6 +18,44 @@ fn sleep() {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     match args.get(1).map(String::as_str) {
+        Some("command-receipt") => {
+            let read = |key: &str| std::env::var(format!("SERVICE_LASSO_{key}")).unwrap();
+            let value = |key: &str| serde_json::from_str::<serde_json::Value>(&read(key)).unwrap();
+            assert_eq!(read("RUN_SOURCE"), "manual");
+            assert_eq!(read("ACTION_ID"), read("TARGET_ACTION_ID"));
+            assert_eq!(value("ACTION_PARAMS")["slot"], 1);
+            assert_eq!(value("ACTION_PAYLOAD")["slot"], 2);
+            assert_eq!(
+                value("ACTION_INLINE_METADATA"),
+                serde_json::json!({"slot":2})
+            );
+            if read("ACTION_PAYLOAD_SOURCE") == "mixed" {
+                assert_eq!(value("ACTION_PAYLOAD")["base"], true);
+                assert_eq!(read("ACTION_PAYLOAD_REF"), "sample");
+            }
+            let mut proof = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/effects")
+                .unwrap();
+            proof.write_all(b"effect\n").unwrap();
+            proof.sync_all().unwrap();
+            println!("PRIVATE_COMMAND_STDOUT");
+            eprintln!("PRIVATE_COMMAND_STDERR");
+            if args.get(2).is_some_and(|s| s == "wait") {
+                sleep();
+            }
+        }
+        Some("workflow-tree") => {
+            let port = args[2].parse::<u16>().unwrap();
+            Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(format!("127.0.0.1:{port}"))
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            sleep();
+        }
         Some("tree" | "tree-delayed") => {
             if args[1] == "tree-delayed" {
                 thread::sleep(Duration::from_millis(250));
@@ -60,7 +98,7 @@ fn main() {
             std::io::stdout().write_all(&[b'x'; 8192]).unwrap();
             std::io::stdout().flush().unwrap();
         }
-        Some("task-output-tree" | "task-owned-tree") => {
+        Some("task-output-tree") => {
             Command::new(std::env::current_exe().unwrap())
                 .arg("leaf")
                 .arg(&args[2])
@@ -73,9 +111,6 @@ fn main() {
             }
             println!("parent-output");
             std::io::stdout().flush().unwrap();
-            if args[1] == "task-owned-tree" {
-                sleep();
-            }
         }
         #[cfg(target_os = "linux")]
         Some("pty") => {
@@ -112,11 +147,82 @@ fn main() {
                 println!("accepted={}", line.trim());
             }
         }
-        #[cfg(unix)]
-        Some("task-signal") => unsafe {
-            libc::kill(std::process::id() as i32, libc::SIGKILL);
-        },
+        Some("recurring-receipt") => {
+            let get = |name: &str| std::env::var(name).unwrap_or_default();
+            let action = get("SERVICE_LASSO_ACTION_ID");
+            if !matches!(action.as_str(), "plain" | "handler")
+                || get("SERVICE_LASSO_RUN_SOURCE") != "scheduler"
+                || get("SERVICE_LASSO_WORKFLOW_ID") != format!("demo.{action}.fast")
+                || get("SERVICE_LASSO_SCHEDULE_ID") != "fast"
+                || !get("SERVICE_LASSO_ACTION_PAYLOAD_REF").is_empty()
+                || get("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
+            {
+                std::process::exit(43);
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open("data/recurring")
+                .unwrap();
+            writeln!(f, "{action}").unwrap();
+            f.sync_all().unwrap();
+        }
+        Some("external-receipt") => {
+            let env = |name: &str| std::env::var(name).unwrap_or_default();
+            let source = env("SERVICE_LASSO_RUN_SOURCE");
+            let reference = env("SERVICE_LASSO_ACTION_PAYLOAD_REF");
+            if !matches!(source.as_str(), "dagu" | "scheduler")
+                || env("SERVICE_LASSO_WORKFLOW_ID") != "external.workflow"
+                || env("SERVICE_LASSO_SCHEDULE_ID") != "minute"
+                || env("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
+                || (!reference.is_empty()
+                    && (reference != "request"
+                        || !serde_json::from_str::<serde_json::Value>(&env(
+                            "SERVICE_LASSO_ACTION_PAYLOAD",
+                        ))
+                        .is_ok_and(|v| v["input"].as_str().is_some_and(|s| s.len() == 48))))
+            {
+                std::process::exit(42);
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open("data/deliveries")
+                .unwrap();
+            writeln!(f, "{source}|{reference}").unwrap();
+            f.sync_all().unwrap();
+        }
+        Some("stored-task") => {
+            let env = |key: &str| std::env::var(key).unwrap_or_default();
+            let ok = env("SERVICE_LASSO_RUN_SOURCE") == "scheduler"
+                && env("SERVICE_LASSO_ACTION_PAYLOAD_REF") == "request"
+                && env("SERVICE_LASSO_ACTION_PAYLOAD_SOURCE") == "reference"
+                && env("SERVICE_LASSO_SCHEDULE_ID") == "minute"
+                && env("SERVICE_LASSO_WORKFLOW_ID") == "demo.stored.minute"
+                && env("SERVICE_LASSO_ACTION_PARAMS") == "{}"
+                && serde_json::from_str::<serde_json::Value>(&env("SERVICE_LASSO_ACTION_PAYLOAD"))
+                    .is_ok_and(|v| v["input"].as_str().is_some_and(|s| s.len() == 48));
+            if !ok {
+                std::process::exit(42);
+            }
+            let mut marker = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("data/stored-effect")
+                .unwrap();
+            marker.write_all(b"x").unwrap();
+        }
         Some("task-success") => (),
+        Some("broker-step") => {
+            std::fs::write("data/first", b"ok").unwrap();
+            for _ in 0..600 {
+                if std::path::Path::new("data/proceed").is_file() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            std::process::exit(41);
+        }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
             assert_eq!(std::fs::read("data/first").unwrap(), b"ok");
@@ -126,16 +232,23 @@ fn main() {
                 .open("data/effects")
                 .unwrap();
             f.write_all(b"x").unwrap();
-        }
-        Some("metrics-lines") => {
-            for _ in 0..1001 {
-                println!("record");
+            if args.get(2).is_some_and(|s| s == "hold-after-sync") {
+                f.sync_all().unwrap();
+                sleep();
             }
-            std::io::stdout().write_all(b"\n\r\n \nlast").unwrap();
-            std::io::stderr().write_all(b"\n\r\nerror\r\n\r").unwrap();
-            std::io::stdout().flush().unwrap();
-            std::io::stderr().flush().unwrap();
-            sleep();
+        }
+        Some("metrics-controlled") => {
+            println!("started");
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < deadline {
+                if let Ok(code) = std::fs::read_to_string("end-run") {
+                    std::fs::remove_file("end-run").unwrap();
+                    eprint!("final fragment");
+                    std::process::exit(code.parse().unwrap());
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            std::process::exit(9);
         }
         Some("capture") => {
             print!("split ");

@@ -123,3 +123,21 @@ The file inventory is bounded to 512 MiB, 2048 entries and 16 levels.
 Any interrupted copy stays private for inspection. This exercise covers
 generated single-owner storage only. Live custody, remote storage and
 other versions remain unqualified.
+
+### Generated local certificate continuity (#2344)
+
+On Linux x64 the controller obtains the pinned provider setup tool
+through the catalog and generates a private temporary CA, keypair and
+client PFX. It never runs the install step. The Python test reader uses
+the same cryptography dependency as update acceptance to check key
+correspondence and issuer signatures. Rust copies the five files through
+private staging and verifies bytes, ownership, links and modes. A changed
+authority blocks rollback. The old provider then issues new leaves using
+the returned authority. These generated fixtures do not enroll a machine
+or migrate any user trust store.
+For #2339 on Linux, build the Core, process and migration binaries in a common
+target directory. Run `python3 -B rust/adoption/migration/echo_terminal.py "$CARGO_TARGET_DIR/debug"`.
+It uses a disposable private terminal and the pinned catalog executable. Only
+the stopped SQLite event store crosses the boundary. The original observation
+file remains retired. Rollback requires the previous executable to read the
+appended history from a separate returned copy.

@@ -78,7 +78,7 @@ fn publish_once(path: &Path, bytes: &[u8]) -> Result<()> {
     ensure!(read(path)? == bytes, "database copy mismatch");
     Ok(())
 }
-pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
+pub(super) fn transfer(root: &Path, returning: bool, terminal: bool) -> Result<()> {
     let native = root.join("native");
     safe(&native, true)?;
     let ws = Workspace::open(&native)?;
@@ -89,7 +89,8 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
             && state["owners"] == json!({}),
         "active native service"
     );
-    let key = state["data_paths"]["echo-service"]
+    let service = if terminal { "echo-tui" } else { "echo-service" };
+    let key = state["data_paths"][service]
         .as_str()
         .context("no configured Echo")?;
     ensure!(
@@ -102,7 +103,7 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         "native-state",
         "services",
         "run",
-        "echo-service",
+        service,
         key,
         "runtime",
     ] {
@@ -110,13 +111,19 @@ pub(super) fn transfer(root: &Path, returning: bool) -> Result<()> {
         safe(&dir, true)?;
     }
     let db = dir.join("echo.sqlite");
-    let legacy = root.join("legacy");
-    let old = root.join("return");
-    for p in [&legacy, &old, &root.join("backup")] {
-        safe(p, true)?;
-    }
+    let store = |name: &str| -> Result<PathBuf> {
+        let mut path = root.join(name);
+        safe(&path, true)?;
+        if terminal {
+            path.push(service);
+            safe(&path, true)?;
+        }
+        Ok(path)
+    };
+    let legacy = store("legacy")?;
+    let old = store("return")?;
+    let backup = store("backup")?.join("echo.sqlite");
     let source = snapshot(&legacy.join("echo.sqlite"))?;
-    let backup = root.join("backup/echo.sqlite");
     if returning {
         ensure!(read(&backup)? == source.bytes, "source or backup drift");
         let current = snapshot(&db)?;

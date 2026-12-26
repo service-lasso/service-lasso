@@ -1,7 +1,10 @@
 use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
+use anyhow::Context;
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use lasso_api::operator::{availability, available};
 use lasso_native::runtime::RuntimeAction;
+#[path = "fleet_operations.rs"]
+mod fleet_operations;
 fn runtime_action(action: &str, id: &str) -> Option<RuntimeAction> {
     match (action, id) {
         ("runtime_start_all", "runtime") => Some(RuntimeAction::StartAll),
@@ -47,8 +50,35 @@ use std::{
 };
 #[path = "guarded.rs"]
 mod guarded;
+#[path = "history_restore.rs"]
+mod history_restore;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_broker.rs"]
+mod operator_broker;
+#[path = "operator_catalog.rs"]
+mod operator_catalog;
+#[path = "operator_config.rs"]
+mod operator_config;
+#[path = "operator_mcp.rs"]
+mod operator_mcp;
+#[path = "operator_network.rs"]
+mod operator_network;
+#[path = "operator_pages.rs"]
+mod operator_pages;
+#[path = "operator_registration.rs"]
+mod operator_registration;
+#[path = "operator_routes.rs"]
+mod operator_routes;
+#[path = "operator_security.rs"]
+mod operator_security;
+#[path = "operator_updates.rs"]
+mod operator_updates;
+#[path = "removal.rs"]
+mod removal;
+#[path = "selected_actions.rs"]
+mod selected_actions;
+use selected_actions::service_reload;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -56,7 +86,15 @@ fn stamp(seconds: i64) -> String {
 fn reject(code: u16, name: &str) -> Reply {
     (code, json!({"error":name,"code":name}))
 }
-fn envelope(q: &Query, data: V) -> Reply {
+pub(super) fn envelope(q: &Query, mut data: V) -> Reply {
+    // Operator v2 represents the cancellable queue as a preflight phase.
+    // Keep the existing MCP and persisted journal grammar unchanged.
+    if q.role == lasso_api::Role::Admin
+        && data["operation"]["status"] == "queued"
+        && data["operation"]["phase"] == "queued"
+    {
+        data["operation"]["phase"] = json!("preflight");
+    }
     (
         200,
         json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),
@@ -72,7 +110,12 @@ struct Reservation {
     query: Query,
     dispatch_at: Instant,
 }
+#[path = "queue_pages.rs"]
+mod queue_pages;
 struct Plan {
+    command: Option<(String, String)>,
+    queue: Option<queue_pages::Intent>,
+    patch: Option<operator_config::Patch>,
     force: bool,
     setup: Option<(String, String)>,
     deadline: Instant,
@@ -93,6 +136,8 @@ struct Flags {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue: Option<queue_pages::Receipt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<Flags>,
     binding: String,
@@ -112,7 +157,13 @@ impl Record {
         let state = match v["status"].as_str() {
             Some("queued") => v["phase"] == "queued" && v["outcome"].is_null() && cancellable(v),
             Some("cancelled") => {
-                v["phase"] == "cancelled" && v["outcome"] == "cancelled" && cancellable(v)
+                v["phase"] == "cancelled"
+                    && v["outcome"] == "cancelled"
+                    && (cancellable(v)
+                        || matches!(
+                            v["actionId"].as_str(),
+                            Some("declared_action_run" | "setup_step_run" | "service_reload")
+                        ))
             }
             Some("running") => v["phase"] == "preflight" && v["outcome"].is_null(),
             Some("succeeded") => v["phase"] == "completed" && v["outcome"] == "succeeded",
@@ -124,7 +175,16 @@ impl Record {
         v.as_object()
             .is_some_and(|o| o.len() == 12 && o.contains_key("outcome"))
             && state
-            && v["cancellationSupported"] == (v["status"] == "queued")
+            && match &self.queue {
+                Some(receipt) => v["actionId"] == "queue_plan_execute" && receipt.valid(),
+                None => v["actionId"] != "queue_plan_execute",
+            }
+            && v["cancellationSupported"]
+                == (v["status"] == "queued"
+                    || (v["status"] == "running"
+                        && (v["actionId"] == "declared_action_run"
+                            || v["actionId"] == "setup_step_run"
+                                && v["cancellationSupported"] == true)))
             && self
                 .binding
                 .strip_prefix("slrc_")
@@ -132,10 +192,20 @@ impl Record {
             && hex(&self.fingerprint, 64)
             && v["operationId"]
                 .as_str()
-                .and_then(|s| s.strip_prefix("mcp-operation-"))
+                .and_then(|s| {
+                    s.strip_prefix(if v["actionId"] == "queue_plan_execute" {
+                        "queue-operation-"
+                    } else {
+                        "mcp-operation-"
+                    })
+                })
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
-            && v["actionId"].as_str().and_then(verb).is_some()
+            && (v["actionId"] == removal::ACTION
+                || v["actionId"] == "config_patch"
+                || service_reload::command(&v["actionId"])
+                || v["actionId"] == "queue_plan_execute"
+                || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -197,16 +267,70 @@ fn cancellable(v: &V) -> bool {
     )
 }
 pub struct Operations {
+    setup_run: Option<(String, u64)>,
+    catalog_plans: BTreeMap<String, operator_catalog::Plan>,
+    registrations: BTreeMap<String, operator_registration::Prepared>,
+    pages: operator_pages::Pages,
+    queue_pages: queue_pages::Pages,
     reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
 }
 impl Operations {
+    /// Disposable composition wiring; retained separately from producer delivery.
+    pub fn metadata(
+        &mut self,
+        q: &Query,
+        profiles: &[lasso_api::Role],
+        action: &str,
+    ) -> Result<Reply> {
+        let admitted = matches!(q.role, lasso_api::Role::Admin | lasso_api::Role::Observer);
+        let security = if admitted {
+            operator_security::Source::PreProvisionedToken(q.role)
+        } else {
+            operator_security::Source::Unavailable
+        };
+        let mcp = if admitted {
+            operator_mcp::Source::PreProvisioned {
+                profiles,
+                durable_operations: true,
+            }
+        } else {
+            operator_mcp::Source::Unavailable
+        };
+        if !admitted {
+            return Ok(reject(403, "permission_denied"));
+        }
+        match action {
+            "security" => self.pages.page(q, || operator_security::rows(security)),
+            "mcp" => self.pages.page(q, || operator_mcp::rows(mcp)),
+            _ => Ok(reject(404, "not_found")),
+        }
+    }
     pub fn load(rt: &Runtime) -> Result<Self> {
+        Self::decode(rt.operations()?)
+    }
+    pub fn inspect_settled(doc: Option<V>) -> Result<()> {
+        let ops = Self::decode(doc)?;
+        ensure!(
+            ops.records.values().all(|r| matches!(
+                r.operation["status"].as_str(),
+                Some("succeeded" | "failed" | "cancelled")
+            )),
+            "unsettled operation"
+        );
+        Ok(())
+    }
+    fn decode(doc: Option<V>) -> Result<Self> {
         let ops = Self {
+            setup_run: None,
+            catalog_plans: BTreeMap::new(),
+            registrations: BTreeMap::new(),
+            pages: Default::default(),
+            queue_pages: queue_pages::Pages::new()?,
             reserved: None,
             plans: BTreeMap::new(),
-            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
+            records: serde_json::from_value(doc.unwrap_or(json!({})))
                 .map_err(|_| anyhow::anyhow!("invalid operator ledger"))?,
         };
         ensure!(
@@ -255,7 +379,7 @@ impl Operations {
         );
         let id = op["serviceId"].as_str().unwrap().to_owned();
         let action = release_action(op["actionId"].as_str().unwrap()).unwrap();
-        let allowed = q.role == lasso_api::Role::Updates
+        let allowed = matches!(q.role, lasso_api::Role::Updates | lasso_api::Role::Admin)
             && q.binding == rec.binding
             && q.revision == rt.revision()
             && epoch == q.epoch
@@ -264,6 +388,7 @@ impl Operations {
                 .as_str()
                 .is_some_and(|end| end > stamp(0).as_str())
             && rt.release_plan(&id, action).is_ok()
+            && rt.broker_effect_allowed().is_ok()
             && authorize(&q);
         let op = &mut self.records.get_mut(&key).unwrap().operation;
         if !allowed {
@@ -314,8 +439,17 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "network" => self
+                .pages
+                .page(q, || operator_network::rows(rt, &q.services)),
+            "routes" => self
+                .pages
+                .page(q, || operator_routes::rows(rt, &q.services)),
+            "installed" => self.pages.page(q, || operator_pages::installed(rt, q)),
+            "config-form" | "config-preview" => self.config_plan(rt, q, id, action),
             "logs" => Ok(logs::read(rt, q, id)),
-            "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
+            "lifecycle-availability" => Ok(envelope(q, operator_updates::lifecycle(rt, q, id))),
+            "update-form" => Ok(envelope(q, operator_updates::form(rt, q, id))),
             "preview" => self.preview(rt, q, id),
             "execute" => self.execute(rt, q, id),
             "read" | "cancel" => {
@@ -327,6 +461,24 @@ impl Operations {
                     return Ok(reject(404, "operation_not_found"));
                 };
                 let op = &r.operation;
+                if action == "cancel" && op["status"] == "queued" {
+                    let Some(reservation) = self.reserved.as_ref() else {
+                        return Ok(reject(409, "operation_busy"));
+                    };
+                    let record = self.records.get_mut(&reservation.key).unwrap();
+                    ensure!(
+                        record.binding == q.binding && record.operation["operationId"] == id,
+                        "reservation mismatch"
+                    );
+                    finish(&mut record.operation, "cancelled");
+                    let aid = record.operation["actionId"].clone();
+                    self.save(rt)?;
+                    self.reserved = None;
+                    return Ok(envelope(
+                        q,
+                        json!({"operationId":id,"actionId":aid,"status":"requested"}),
+                    ));
+                }
                 Ok(envelope(
                     q,
                     if action == "read" {
@@ -344,6 +496,11 @@ impl Operations {
         let Some(action) = b["actionId"].as_str().and_then(verb) else {
             return Ok(reject(400, "invalid_request"));
         };
+        if q.role == lasso_api::Role::Admin
+            && let Some(a) = release_action(action)
+        {
+            return self.public_update(rt, q, id, a);
+        }
         let force = action == "update_install" && b["input"]["force"] == true;
         if !b.as_object().is_some_and(|o| {
             o.keys().all(|k| {
@@ -421,16 +578,20 @@ impl Operations {
         }
         let expires = stamp(120);
         let plan = nonce()?;
-        let effect = if action == "configure" {
-            "materialize_config".to_owned()
-        } else {
-            format!("{action}_runtime")
+        // Execution verbs and MCP tool names are not public operator IDs.
+        let public = b["actionId"].as_str().unwrap();
+        let Some(effect) = lasso_api::operator::preview_effect(public, id) else {
+            return Ok(reject(400, "invalid_request"));
         };
-        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let phrase = format!("confirm {} {}", public.replace('_', "-"), nonce()?);
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":phrase,"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {
+                queue: None,
+                patch: None,
                 force,
+                command: None,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
                 binding: q.binding.clone(),
@@ -443,23 +604,38 @@ impl Operations {
     }
     fn execute(&mut self, rt: &mut Runtime, q: &Query, id: &str) -> Result<Reply> {
         let b = &q.body;
-        if b.as_object().is_none_or(|o| o.len() != 5)
-            || [
+        let fields: &[&str] = if q.role == lasso_api::Role::Admin
+            && b["confirmationId"].is_null()
+            && b["confirmationResponse"].is_null()
+        {
+            &["idempotencyKey", "expectedRevision", "planId"]
+        } else {
+            &[
                 "idempotencyKey",
                 "confirmationId",
                 "confirmationResponse",
                 "expectedRevision",
                 "planId",
             ]
-            .iter()
-            .any(|k| {
-                !b[k].as_str().is_some_and(|s| {
-                    !s.is_empty()
-                        && s.len() <= 128
-                        && s.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
-                })
+        };
+        if b.as_object().is_none_or(|o| {
+            o.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "idempotencyKey"
+                        | "confirmationId"
+                        | "confirmationResponse"
+                        | "expectedRevision"
+                        | "planId"
+                )
             })
-        {
+        }) || fields.iter().any(|k| {
+            !b[k].as_str().is_some_and(|s| {
+                !s.is_empty()
+                    && s.len() <= 128
+                    && s.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
+            })
+        }) {
             return Ok(reject(400, "invalid_request"));
         }
         let key = format!(
@@ -492,6 +668,9 @@ impl Operations {
                 json!({"kind":"accepted","operation":r.operation}),
             ));
         }
+        if self.setup_run.is_some() {
+            return Ok(reject(409, "operation_busy"));
+        }
         if self.records.len() >= 128 {
             return Ok(reject(409, "operation_capacity"));
         }
@@ -500,7 +679,9 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         };
         let v = &p.preview;
-        if p.binding != q.binding
+        if (fields.len() == 3
+            && (v["actionId"] != "update_check" || v["confirmation"]["required"] != false))
+            || p.binding != q.binding
             || v["serviceId"] != id
             || v["expectedRevision"] != b["expectedRevision"]
             || v["confirmation"]["id"] != b["confirmationId"]
@@ -509,13 +690,85 @@ impl Operations {
         {
             return Ok(reject(409, "confirmation_required"));
         }
-        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
-        let setup = p.setup.clone();
-        let force = p.force;
-        if action == "setup_step_run"
-            && (setup.is_none() || q.role != lasso_api::Role::Configuration)
+        let patch = p.patch.clone();
+        let queue = p.queue.clone();
+        if q.role == lasso_api::Role::Admin
+            && v["actionId"] == "update_install"
+            && operator_updates::form(rt, q, id)["expectedRevision"] != v["expectedRevision"]
         {
-            return Ok(reject(409, "confirmation_required"));
+            return Ok(reject(409, "revision_conflict"));
+        }
+        let removal = v["actionId"] == removal::ACTION;
+        let force = p.force;
+        let command = p.command.clone();
+        let setup = p.setup.clone();
+        let action = if removal {
+            if self.reserved.is_some()
+                || q.role != lasso_api::Role::Admin
+                || v["definitionRevision"] != q.digest
+                || !rt
+                    .removal_revision(id)
+                    .is_ok_and(|r| v["expectedRevision"] == r)
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            removal::ACTION.to_owned()
+        } else if patch.is_some() {
+            if q.role != lasso_api::Role::Admin
+                || v["actionId"] != "config_patch"
+                || v["expectedRevision"] != q.digest
+                || rt.patch_source(id).ok().as_ref() != patch.as_ref().map(|p| p.source_hash())
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            "config_patch".to_owned()
+        } else if let Some(intent) = &queue {
+            if !intent.validate(&self.queue_pages, rt, q) {
+                return Ok(reject(409, "revision_conflict"));
+            }
+            "queue_plan_execute".to_owned()
+        } else if let Some((name, bound)) = &command {
+            if q.role != lasso_api::Role::Admin
+                || !service_reload::command(&v["actionId"])
+                || (if v["actionId"] == service_reload::ACTION {
+                    name != "reload"
+                        || service_reload::admitted(rt, id).ok().as_ref() != Some(bound)
+                } else {
+                    selected_actions::check(rt, id, name, false).ok().as_ref() != Some(bound)
+                })
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            v["actionId"].as_str().unwrap().to_owned()
+        } else {
+            verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
+        };
+        let restore = v["revisionId"].is_string().then(|| v.clone());
+        if let Some(plan) = &restore
+            && (q.role != lasso_api::Role::Admin
+                || action != "configure"
+                || plan["expectedRevision"] != q.digest
+                || rt
+                    .restore_candidate(
+                        id,
+                        plan["revisionId"].as_str().unwrap(),
+                        plan["backupHash"].as_str().unwrap(),
+                        plan["currentHash"].as_str().unwrap(),
+                    )
+                    .is_err())
+        {
+            return Ok(reject(409, "binding_stale"));
+        }
+        if action == "setup_step_run" {
+            let Some((name, bound)) = &setup else {
+                return Ok(reject(409, "confirmation_required"));
+            };
+            if !(q.role == lasso_api::Role::Configuration
+                || (q.role == lasso_api::Role::Admin && plan.starts_with("selected-")))
+                || rt.setup_binding(id, name).ok().as_ref() != Some(bound)
+            {
+                return Ok(reject(409, "confirmation_required"));
+            }
         }
         let now = stamp(0);
         let deferred = matches!(action.as_str(), "update_check" | "update_download");
@@ -523,16 +776,40 @@ impl Operations {
             return Ok(reject(409, "operation_busy"));
         }
         let mut operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        let selected_setup =
+            setup.is_some() && plan.starts_with("selected-") && q.role == lasso_api::Role::Admin;
+        if selected_setup && rt.command_occupies_service(id) {
+            return Ok(reject(409, "operation_busy"));
+        }
+        if selected_setup
+            && self.records.values().any(|r| {
+                r.operation["serviceId"] == id
+                    && r.operation["actionId"] == "setup_step_run"
+                    && r.operation["status"] == "unknown_after_crash"
+            })
+        {
+            return Ok(reject(409, "setup_custody_unknown"));
+        }
+        if action == "declared_action_run" || selected_setup {
+            operation["cancellationSupported"] = json!(true);
+        }
+        if queue.is_some() {
+            operation["operationId"] = json!(format!("queue-operation-{}", nonce()?));
+        }
         if deferred {
             operation["status"] = json!("queued");
             operation["phase"] = json!("queued");
             operation["cancellationSupported"] = json!(true);
         }
         let confirmed_targets = serde_json::from_value(v["targets"].clone())?;
+        if rt.broker_effect_allowed().is_err() {
+            return Ok(reject(409, "authority_changed"));
+        }
         self.plans.remove(plan);
         self.records.insert(
             key.clone(),
             Record {
+                queue: queue.as_ref().map(|i| i.receipt(&b["expectedRevision"])),
                 flags: vec![],
                 binding: q.binding.clone(),
                 fingerprint,
@@ -542,7 +819,7 @@ impl Operations {
         );
         // Include existing workspace documents, generation growth and the
         // largest potential lifecycle delta for the confirmed targets.
-        let reserve = 8192
+        let reserve = if queue.is_some() { 32768 } else { 8192 }
             + self.records[&key]
                 .confirmed_targets
                 .iter()
@@ -552,8 +829,46 @@ impl Operations {
             self.records.remove(&key);
             return Ok(reject(409, "operation_capacity"));
         }
-        self.save(rt)?;
+        if let Err(err) = self.save(rt) {
+            self.records.remove(&key);
+            return Err(err);
+        }
+        if selected_setup {
+            let (name, bound) = setup.context("missing selected setup")?;
+            match rt.begin_selected_setup(id, &name, &bound) {
+                Ok(()) => self.setup_run = Some((key.clone(), q.epoch)),
+                Err(_) => {
+                    finish(&mut self.records.get_mut(&key).unwrap().operation, "failed");
+                    self.save(rt)?;
+                }
+            }
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":self.records[&key].operation}),
+            ));
+        }
+        if let Some((name, approved)) = command {
+            return self.dispatch_selected(rt, q, id, &key, &name, &approved);
+        }
         if deferred {
+            if q.role == lasso_api::Role::Admin {
+                let mut query = q.clone();
+                query.revision = rt.revision();
+                self.reserved = Some(Reservation {
+                    key: key.clone(),
+                    query,
+                    dispatch_at: Instant::now() + Duration::from_millis(750),
+                });
+            }
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":self.records[&key].operation}),
+            ));
+        }
+        if let Some(intent) = queue {
+            let status = intent.run(rt, &key);
+            finish(&mut self.records.get_mut(&key).unwrap().operation, status);
+            self.save(rt)?;
             return Ok(envelope(
                 q,
                 json!({"kind":"accepted","operation":self.records[&key].operation}),
@@ -568,7 +883,13 @@ impl Operations {
             release_action(&action)
                 .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if let Some(patch) = patch {
+            patch.publish(rt, id, &key)
+        } else if let Some(plan) = restore {
+            rt.restore_config(id, &plan, &key)
+        } else if removal {
+            rt.detach_registration(id, b["expectedRevision"].as_str().unwrap(), &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {
@@ -625,4 +946,8 @@ fn finish(op: &mut V, status: &str) {
         status
     });
     op["updatedAt"] = json!(stamp(0));
+}
+
+pub fn catalog_receipt(q: &Query, op: V) -> Reply {
+    envelope(q, json!({"operation":op}))
 }

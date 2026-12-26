@@ -369,3 +369,41 @@ fn rejects_windows_broad_writer_acl_even_with_current_user_owner() {
     );
     assert!(matches!(Workspace::open(root.path()), Err(Error::Owner)));
 }
+
+#[test]
+fn package_manifest_published_last_and_destination_never_reused() {
+    let root = temp();
+    let w = Workspace::open(root.path()).unwrap();
+    let register = |id: &str, path: &str| {
+        w.catalog_register_files(
+            id,
+            b"{}",
+            [Ok(("sub/data.bin", vec![42; 4194305])), Ok((path, vec![1]))].into_iter(),
+        )
+    };
+    register("ok", "sub/next.txt").unwrap();
+    assert_eq!(
+        fs::read(root.path().join("ok/sub/data.bin")).unwrap().len(),
+        4194305
+    );
+    assert_eq!(w.catalog_read("ok").unwrap(), b"{}");
+    assert!(register("ok", "new.txt").is_err());
+    for (i, p) in [
+        "../escape",
+        "service.JSON",
+        ".state/lease",
+        "sub/DATA.bin",
+        "SUB/new",
+        "sub/../service.json",
+        "service.pending.json",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = format!("bad{i}");
+        assert!(register(&id, p).is_err());
+        assert!(!root.path().join(&id).join("service.json").exists());
+        assert!(w.catalog_register(&id, b"{}").is_err());
+    }
+    assert!(!root.path().join("escape").exists());
+}

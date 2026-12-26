@@ -14,7 +14,8 @@ REQUIRED = {
                    "native_gateway_ownership_authorization_and_replay",
                    "retirement_rejects_ambiguous_effects_and_corrupt_committed_history",
                    "owner-loss", "cancel-check", "cancel-download", "install-replay"},
-    "scheduled-api": {"real-operator-effect-replay", "declared-schedule-effect-deduplication",
+    "scheduled-api": {"dagu-one-shot-replay", "dagu-reference-admission",
+                      "real-operator-effect-replay", "declared-schedule-effect-deduplication",
                       "gateway-restart-persists-family-and-occurrence",
                       "real-utc-recurrence-after-restart", "durable-cancellation-denials",
                       "dispatch-definition-revocation", "private-ledger-and-owned-teardown"},
@@ -23,6 +24,7 @@ REQUIRED = {
         'real-operator-effect-replay',
         'policy-api-restart-preserves-service-identity',
         'real-quarter-hour-offset-calendar-slot',
+        'six-field-second-recurrence-and-restart',
         'declared-schedule-effect-deduplication',
         'gateway-restart-persists-family-and-occurrence',
         'real-iana-calendar-recurrence-after-restart',
@@ -36,6 +38,10 @@ REQUIRED = {
     "providers": {"not-ready", "unknown-provider", "consumer-argv", "environment-override",
                   "no-provider-daemon", "owned-stop", "no-path"},
 }
+LINKED_ACTIONS = {"direct-command-handler-recurrence", "denied-unbound-schedule-permission",
+                  "command-handler-private-reference-revocation", "external-command-handler-single-occurrence"}
+for suite in ("scheduled-api", "calendar-api"):
+    REQUIRED[suite].update(LINKED_ACTIONS)
 GAPS = {"operations": "remaining", "http": "outsideNativeProof", "scheduled-api": "unsupported",
         "calendar-api": "unsupported",
         "providers": "requiredRemainingIssues", "clients": "remaining"}
@@ -156,6 +162,6 @@ def collect_receipt(argv, root, evaluate):
     return evaluate(bytes(raw), code)
 
 
-def execute(name, driver, binary, root):
-    return collect_receipt(["node", driver, binary], root, lambda raw, code: assess(
+def execute(name, driver, binary, root, *args):
+    return collect_receipt(["node", driver, binary, *args], root, lambda raw, code: assess(
         name, raw, code, (driver.parent / "reference.json").read_bytes()))

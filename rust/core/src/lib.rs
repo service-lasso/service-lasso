@@ -5,5 +5,6 @@ pub mod driver;
 pub mod endpoints;
 mod history;
 pub mod manifest;
+pub mod packages;
 mod provider;
 pub mod runtime;

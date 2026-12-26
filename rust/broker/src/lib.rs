@@ -1,6 +1,13 @@
 //! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
+mod inventory;
 mod lifecycle;
+pub use inventory::Metadata;
+#[cfg(target_os = "linux")]
+mod operator;
+#[cfg(target_os = "linux")]
+pub use operator::LocalOperator;
 mod materialize;
+mod telemetry;
 pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
 pub mod policy;
 use http_body_util::{BodyExt, Full};
@@ -117,6 +124,8 @@ pub enum Auth {
     Bearer,
 }
 pub struct Client {
+    #[cfg(target_os = "linux")]
+    required_pid: Option<u32>,
     target: Target,
     header: HeaderValue,
     auth: Auth,
@@ -161,8 +170,18 @@ impl Client {
             target,
             auth,
             header,
+            #[cfg(target_os = "linux")]
+            required_pid: None,
             deadline,
         })
+    }
+    #[cfg(target_os = "linux")]
+    pub fn require_unix_pid(mut self, pid: u32) -> Result<Self, Error> {
+        if pid == 0 || !matches!(self.target.0, Endpoint::Unix(_)) {
+            return Err(InvalidConfiguration);
+        }
+        self.required_pid = Some(pid);
+        Ok(self)
     }
     pub async fn status(&self) -> Result<Status, Error> {
         let value = tokio::time::timeout(
@@ -202,15 +221,23 @@ impl Client {
             }
             Endpoint::Unix(path) => {
                 #[cfg(unix)]
-                return self
-                    .exchange(
-                        tokio::net::UnixStream::connect(path)
-                            .await
-                            .map_err(|_| Unavailable)?,
-                        operation,
-                        payload,
-                    )
-                    .await;
+                {
+                    let stream = tokio::net::UnixStream::connect(path)
+                        .await
+                        .map_err(|_| Unavailable)?;
+                    #[cfg(target_os = "linux")]
+                    if let Some(pid) = self.required_pid
+                        && stream
+                            .peer_cred()
+                            .map_err(|_| Unavailable)?
+                            .pid()
+                            .and_then(|p| u32::try_from(p).ok())
+                            != Some(pid)
+                    {
+                        return Err(Unavailable);
+                    }
+                    return self.exchange(stream, operation, payload).await;
+                }
                 #[cfg(not(unix))]
                 {
                     let _ = path;
@@ -268,7 +295,17 @@ impl Client {
                 .send_request(request)
                 .await
                 .map_err(|_| Unavailable)?;
+            #[cfg(not(target_os = "linux"))]
+            let (kv_read, kv_create) = (false, false);
+            #[cfg(target_os = "linux")]
+            use lifecycle::Operation::*;
+            #[cfg(target_os = "linux")]
+            let kv_read = matches!(operation, ReadAuthPolicy | ReadOperator);
+            #[cfg(target_os = "linux")]
+            let kv_create = matches!(operation, CreateAuthPolicy | CreateOperator);
             match response.status().as_u16() {
+                404 if kv_read => return Ok(serde_json::Value::Null),
+                200 | 201 | 204 if kv_create => return Ok(serde_json::Value::Null),
                 200 => (),
                 401 | 403 => return Err(Denied),
                 _ => return Err(InvalidResponse),
@@ -287,7 +324,11 @@ impl Client {
             }
             // Reject duplicate keys as the status decoder did; typed operations
             // correlate every response field before exposing private values.
-            lifecycle::decode(&data)
+            let value = lifecycle::decode(&data)?;
+            if kv_read && !value.is_object() {
+                return Err(InvalidResponse);
+            }
+            Ok(value)
         };
         tokio::pin!(receive);
         // One deadline owns both futures. Cancellation drops the physical connection.

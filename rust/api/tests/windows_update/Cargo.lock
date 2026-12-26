@@ -903,6 +903,7 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "libc",
  "regex",
  "ring",
  "rustix",
@@ -912,6 +913,7 @@ dependencies = [
  "subtle",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -971,7 +973,9 @@ dependencies = [
  "anyhow",
  "chrono",
  "chrono-tz",
+ "getrandom 0.4.4",
  "lasso-audit",
+ "lasso-broker",
  "lasso-catalog",
  "lasso-engine-prototype",
  "lasso-process",
@@ -981,6 +985,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
