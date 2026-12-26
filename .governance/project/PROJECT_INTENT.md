@@ -1849,6 +1849,8 @@ source tests and reviewed merge.
 
 Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
 
+Development #2414 / SPEC-2414 R1-R3 detaches eligible owned registrations while retaining private data and recovery.
+
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
 
