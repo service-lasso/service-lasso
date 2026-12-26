@@ -734,6 +734,66 @@ mod tests {
         assert_eq!(std::fs::read(name).unwrap(), b"foreign command evidence");
     }
     #[test]
+    fn retired_names_do_not_complete_cleanup_until_captured_lease_is_released() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let mut runtime = lasso_native::runtime::Runtime::open(
+            &workspace,
+            &services,
+            &std::env::current_exe().unwrap(),
+        )
+        .unwrap();
+        let record = runtime
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        let options = Options {
+            workspace: workspace.clone(),
+            services,
+            json: true,
+            generation: None,
+            launch: vec![],
+        };
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let retiring =
+            lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        retiring.retire_native_instance(&record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            !workspace
+                .join(".service-lasso/workspace-command.lock")
+                .exists()
+        );
+        // The previous names-only condition passes here, but its lease is still held.
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let mut successor = record.clone();
+        successor.instance_id = format!("native-owner-{}", "c".repeat(32));
+        retiring.publish_native_instance(&successor).unwrap();
+        assert!(prior_cleanup_complete(&options, Some(&record)).is_err());
+        retiring.retire_native_instance(&successor).unwrap();
+        drop(retiring);
+        assert!(prior_cleanup_complete(&options, Some(&record)).unwrap());
+        let recovery = workspace.join(".service-lasso/workspace-command.lock.recovery");
+        std::fs::write(&recovery, b"foreign evidence").unwrap();
+        assert!(!prior_cleanup_complete(&options, Some(&record)).unwrap());
+        assert_eq!(std::fs::read(&recovery).unwrap(), b"foreign evidence");
+        std::fs::remove_file(&recovery).unwrap();
+        std::fs::rename(&workspace, root.path().join("original")).unwrap();
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        assert!(prior_cleanup_complete(&options, Some(&record)).is_err());
+    }
+    #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {
         for mode in ["start", "restart"] {
             for args in [
