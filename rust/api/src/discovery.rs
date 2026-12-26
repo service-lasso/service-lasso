@@ -38,7 +38,7 @@ pub fn capabilities(services: &[V]) -> V {
         ]},
         "features":{"serviceDiscovery":true,"lifecycleActions":true,"runtimeOrchestration":false,"dashboardAdapter":true,"serviceMetadata":false,"updates":false,"recovery":false,"setupSteps":false,"dependencyGraph":true,"operatorVariables":false,"operatorNetwork":false,"operatorMetrics":false,"operatorTelemetry":false,"operatorLogShipping":false,"operatorLogs":true,"operatorMcp":true,"serviceFiles":false,"providerConnections":false,"workflowFacade":false,"localRouteGeneration":false,"lanBinding":false,"autostart":false,"monitor":true,"updateScheduler":false},
         "baseline":{"defaultServiceIds":[],"discoveredServiceCount":services.len(),"serviceRoles":roles},
-        "compatibility":{"serviceAdmin":{"minimumApiContractVersion":"service-lasso.runtime-capabilities.v1","runtimeApiBaseUrlRequired":true,"supportsDashboardAdapter":true,"supportsSafeSecretMetadataOnly":true,"preferredEndpointGroups":["dashboard","services","operator-v2"],"notes":["Native token-mode discovery; unsupported feature flags remain false.","Provider login and Broker first-run provisioning are unavailable."]}}
+        "compatibility":{"serviceAdmin":{"minimumApiContractVersion":"service-lasso.runtime-capabilities.v1","runtimeApiBaseUrlRequired":true,"supportsDashboardAdapter":true,"supportsSafeSecretMetadataOnly":true,"preferredEndpointGroups":["dashboard","services","operator-v2"],"notes":["Check runtime security for the active authentication policy.","Provider login is unavailable. First-run provisioning requires a managed local Broker."]}}
     }})
 }
 

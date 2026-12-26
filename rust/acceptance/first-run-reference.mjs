@@ -33,12 +33,34 @@ export function denied(value, identity) {
     !Object.hasOwn(value,"password") && !Object.hasOwn(value,"token"),"post-acknowledgement disclosure");
 }
 
+// The previous owner grants implicit local-root. Native anonymous discovery never grants a role.
+export async function publicSecurity(origin,identity,legacy=false) {
+ const rows=[];
+ for(const path of ["/api/runtime/security","/api/security"]){
+   const response=await fetch(origin+path,{signal:AbortSignal.timeout(10000)});
+   assert.equal(response.status,200,path);
+   const text=await response.text();
+   assert.ok(!text.includes(identity.token)&&!text.includes(identity.password),"credential in discovery");
+   const body=JSON.parse(text);
+   const {auth}=path==="/api/security"?body.security:body;
+   const {localOperatorConfigured,firstRunPending,credentialsAcknowledged}=auth.policy;
+   assert.equal(auth.actor.authenticated,legacy);
+   assert.equal(auth.actor.kind,legacy?"local-root":null);
+   rows.push({localOperatorConfigured,firstRunPending,credentialsAcknowledged});
+ }
+ assert.deepEqual(rows[0],rows[1]);
+ assert.equal(rows[0].localOperatorConfigured,true);
+ assert.equal(typeof rows[0].firstRunPending,"boolean");
+ assert.equal(rows[0].credentialsAcknowledged,!rows[0].firstRunPending);
+ return rows[0];
+}
 export async function referenceJourney(root,services) {
   const work=join(root,"reference");
   await mkdir(work,{mode:0o700});
   const password=randomBytes(32).toString("hex"), token=randomBytes(32).toString("hex");
   await writeLocalOperatorAuthState(work,{token,password,credentialsAcknowledged:false});
   let projection;
+  const security=[];
   for (const reopened of [false,true]) {
     const owner=fixture(process.execPath,[fileURLToPath(new URL("./http-reference.mjs",import.meta.url)),work,services],
       {PATH:"",HOME:work,SERVICE_LASSO_WORKSPACE_ROOT:work});
@@ -54,6 +76,7 @@ export async function referenceJourney(root,services) {
         try {return JSON.parse(text);} catch {throw new Error("invalid first-run response");}
       }
       if(!reopened) {
+        security.push(await publicSecurity(origin,{password,token},true));
         for(let i=0;i<2;i++){
           const value=await read(false,200);
           projection=publicReveal(value);
@@ -61,9 +84,10 @@ export async function referenceJourney(root,services) {
         }
         acknowledged(await read(true,200));
       }
+      security.push(await publicSecurity(origin,{password,token},true));
       denied(await read(false,404),{token,password});
       denied(await read(true,404),{token,password});
     } finally {assert.equal(await owner.close(),true,"reference shutdown unconfirmed");}
   }
-  return projection;
+  return {projection,security};
 }

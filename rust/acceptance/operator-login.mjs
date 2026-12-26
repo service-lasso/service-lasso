@@ -13,7 +13,7 @@ import { join, resolve } from "node:path";
 import { brokerTrial } from "./broker-trial.mjs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import {referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
+import {publicSecurity,referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
 import { fixture } from "./http-fixtures.mjs";
 const trial = await brokerTrial(process.argv.slice(4));
 const bin = resolve(process.argv[2]),
@@ -162,7 +162,7 @@ try {
     }),
   );
   stage = "reference first run";
-  const projection = await referenceJourney(root,services);
+  const {projection,security} = await referenceJourney(root,services);
   await start();
   const fresh = (await request(setup, 200)).setup;
   assert.equal(fresh.state, "setup_required");
@@ -182,6 +182,8 @@ try {
   const reveal = await request(first, 200);
   const identity = reveal.firstRun;
   assert.deepEqual(publicReveal(reveal), projection);
+  assert.deepEqual(await publicSecurity(api,identity),security[0]);
+  assert.equal(security[0].firstRunPending,true);
   const repeated = await request(first, 200);
   assert.deepEqual(publicReveal(repeated), projection);
   assert.ok(identity.password===repeated.firstRun.password && identity.token===repeated.firstRun.token);
@@ -214,12 +216,19 @@ try {
   await request(inventory, 401, undefined, session);
   await browserJourney(identity);
   acknowledged(await request(ack, 200, {}));
+  assert.deepEqual(await publicSecurity(api,identity),security[1]);
+  assert.equal(security[1].firstRunPending,false);
   denied(await request(first, 404), identity);
   denied(await request(ack, 404, {}), identity);
   assert.equal(
     (await request(setup, 200)).setup.auth.policy.credentialsAcknowledged,
     true,
   );
+  const capabilities=(await request("/api/runtime/capabilities",200)).capabilities;
+  const notes=capabilities.compatibility.serviceAdmin.notes;
+  assert.ok(notes.every(note=>!note.includes("first-run provisioning are unavailable")));
+  assert.ok(notes.some(note=>note.includes("First-run provisioning requires a managed local Broker")));
+  assert.equal(capabilities.features.providerConnections,false);
   const local = { method: "token", token: identity.token };
   const before = (await request(login, 200, local)).session.token;
   assert.ok(before !== session);
@@ -227,6 +236,8 @@ try {
   child = null;
   stage = "restart";
   await start();
+  assert.deepEqual(await publicSecurity(api,identity),security[2]);
+  assert.equal(security[2].firstRunPending,false);
   await request(inventory, 401, undefined, before);
   denied(await request(first, 404), identity);
   denied(await request(ack, 404, {}), identity);
@@ -280,6 +291,7 @@ console.log(
     logout: true,
     acknowledged: true,
     pairedFirstRun: true,
+    pairedSecurityTransitions: 3,
     restart: true,
     drift: true,
     loginAudit: true,
