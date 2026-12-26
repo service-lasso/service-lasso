@@ -244,6 +244,7 @@ export async function runSetupAcceptance(
       observeInbox("fresh", join(parent, "catalog"), { PATH: "" });
     }
     let api = await launch();
+    await assert.rejects(readFile(join(root, ".service-lasso", "native-instance.json")), { code: "ENOENT" });
     stage = "fresh-http-readiness";
     const fresh = await read(api, "/api/setup/status");
     assert.equal(fresh.status, 200);

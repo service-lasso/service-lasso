@@ -1346,7 +1346,7 @@ fn actor(
         if stop.try_recv().is_ok() {
             doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             operations.shutdown_selected(&mut rt)?;
-            if custody.is_none() {
+            if custody.is_none() && !rt.broker_profile() {
                 rt.retire_stopped_instance(
                     session.native().context("native binding unavailable")?,
                 )?;
@@ -2075,7 +2075,7 @@ fn actor(
                     if shutdown_requested {
                         doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
                         operations.shutdown_selected(&mut rt)?;
-                        if custody.is_none() {
+                        if custody.is_none() && !rt.broker_profile() {
                             rt.retire_stopped_instance(
                                 session.native().context("native binding unavailable")?,
                             )?;
@@ -2321,7 +2321,8 @@ pub async fn serve(
             _ => anyhow::bail!("incomplete native command custody"),
         };
         ensure!(
-            custody.is_none() || !broker_profile,
+            !broker_profile
+                || (custody.is_none() && std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_none()),
             "unsupported native custody with Broker"
         );
         let admit = |rt: &Runtime| {
@@ -2375,18 +2376,22 @@ pub async fn serve(
             Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
         };
         let operations = operations::Operations::open(&mut rt)?;
-        let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
-        session.bind(instance.clone())?;
-        if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
-            println!(
-                "{}",
-                json!({"event":"native-binding","pid":std::process::id(),"binding":instance})
-            );
+        // Generated Broker workspaces have a separate enrollment owner and
+        // no ordinary lifecycle checkpoint until setup has completed.
+        if !rt.broker_profile() {
+            let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
+            session.bind(instance.clone())?;
+            if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
+                println!(
+                    "{}",
+                    json!({"event":"native-binding","pid":std::process::id(),"binding":instance})
+                );
+            }
+            *native_owner
+                .lock()
+                .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
+                Some(instance);
         }
-        *native_owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
-            Some(instance);
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;

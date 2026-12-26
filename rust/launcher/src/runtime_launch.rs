@@ -199,6 +199,16 @@ pub fn run_ready(
     run_resolved(resolved, Components::load()?, translate_ready, on_ready)
 }
 pub fn resolve(args: &[String]) -> Result<Resolved> {
+    if [
+        "LASSO_BROKER_WORKSPACE",
+        "LASSO_OWNED_BROKER_CATALOG",
+        "LASSO_OWNED_BROKER_CACHE",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+    {
+        return Err("explicit Broker workspace requires its enrollment owner".into());
+    }
     let mut services = None;
     let mut workspace = None;
     let mut options = Vec::new();
