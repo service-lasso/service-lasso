@@ -51,6 +51,7 @@ pub enum CatalogPhase {
 }
 const SCHEMA: &str = "service-lasso.native-state.v1";
 const FENCED_READER_VERSION: u32 = 2;
+const RECONCILIATION_READER_VERSION: u32 = 3;
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
@@ -407,7 +408,10 @@ impl Workspace {
         minimum_reader: u32,
         observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
-        if minimum_reader != FENCED_READER_VERSION {
+        if !matches!(
+            minimum_reader,
+            FENCED_READER_VERSION | RECONCILIATION_READER_VERSION
+        ) {
             return Err(Error::Unsupported);
         }
         self.commit_with_reader(expected_generation, changes, Some(minimum_reader), observe)
@@ -504,7 +508,7 @@ fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot> {
 fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
     if snapshot
         .minimum_reader_version
-        .is_some_and(|v| v != FENCED_READER_VERSION)
+        .is_some_and(|v| !matches!(v, FENCED_READER_VERSION | RECONCILIATION_READER_VERSION))
     {
         return Err(Error::Unsupported);
     }

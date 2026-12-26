@@ -2269,4 +2269,4 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 
 Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 
-- [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G10; dependency #2440/#2507, no implicit rewrite or launch authority.
+- [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G11; dependency #2440/#2507, no implicit rewrite or launch authority.

@@ -75,3 +75,10 @@ and reopen, deliberate edits and path redirection, changed endpoint selection,
 actor expiry, quota and persistence failure. Independently verify cwd/data/.state
 are unchanged. This authority covers neither live migration nor automatic
 activation; hosted checks and distinct review remain mandatory.
+
+G11. Trial reconciliation explicitly adopts minimum-reader version 3. Version 1
+remains implicit and byte-compatible; version 2 remains the explicit restart
+Doctor fence. The version cannot decrease, and unrelated commits preserve it.
+Actual pre-reconciliation version-2 readers must refuse candidate/journal/accepted
+states before writes. Existing settled-Doctor inspection remains fail-closed on
+version 3; this work grants it no compatibility or selection authority.
