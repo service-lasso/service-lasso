@@ -37,10 +37,15 @@ def validate(pins, hashes, receipts):
     tui = pins["tui"]
     direct = receipts["direct"]
     signed = direct["signed"]
-    require(direct["qualified"] is False and direct["tuiRevision"] == tui["revision"]
+    require(direct.keys() == {"qualified", "scope", "tuiRevision", "tuiArchive", "returning", "signed"}
+            and direct["scope"] == "linux-x64-development-archives"
+            and direct["qualified"] is False and direct["tuiRevision"] == tui["revision"]
             and direct["tuiArchive"] == tui["sha256"], "TUI source")
     stages = signed["stages"]
-    require(signed["qualified"] is False and same(signed["hashes"], hashes)
+    require(signed.keys() == {"qualified", "scope", "hashes", "revisions", "stages",
+                              "retainedPane", "cliReads", "closed"}
+            and signed["scope"] == "linux-x64-rust-source-channel"
+            and signed["qualified"] is False and same(signed["hashes"], hashes)
             and signed["revisions"] == {k: v["revision"] for k, v in pair.items()}
             and signed["closed"] is True and signed["retainedPane"] is True
             and type(signed["cliReads"]) is int and signed["cliReads"] == 6
@@ -50,7 +55,8 @@ def validate(pins, hashes, receipts):
         require(type(counter) is int and counter > previous, "channel progression")
         previous = counter
     for kind, result in [("direct", direct["returning"]), ("catalog", receipts["catalog"])]:
-        require(result["qualified"] is False and result["target"] == "linux-x64"
+        require(result.keys() == {"qualified", "kind", "target", "runs", "tuiDevelopment", "checks"}
+                and result["qualified"] is False and result["target"] == "linux-x64"
                 and result["kind"] == "source-archives" and result["checks"] == CHECKS
                 and result["tuiDevelopment"] == tui["binarySha256"], "installed scope")
         visits = []

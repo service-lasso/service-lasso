@@ -12,11 +12,19 @@ def controls(pin_file, receipt_file):
     report = decode(read(receipt_file, 131072))
     pins = decode(raw)
     hashes = identities(pins)
-    require(report["pinSetSha256"] == digest(raw) and report["hashes"] == hashes
+    require(report.keys() == {"qualified", "scope", "pinSetSha256", "hashes", "receipts"}
+            and report["scope"] == "linux-x64-installed-development"
+            and report["pinSetSha256"] == digest(raw) and report["hashes"] == hashes
             and report["qualified"] is False, "unbound receipt")
     original = report["receipts"]
     validate(pins, hashes, original)
     mutations = [
+        lambda r: r["direct"].update(scope="released"),
+        lambda r: r["direct"]["signed"].update(scope="released"),
+        lambda r: r["direct"].update(extra=True),
+        lambda r: r["direct"]["signed"].update(extra=True),
+        lambda r: r["direct"]["returning"].update(extra=True),
+        lambda r: r["catalog"].update(extra=True),
         lambda r: r.pop("routes"),
         lambda r: r["routes"].update(coldInstalls=0),
         lambda r: r["catalog"]["runs"][1].pop("catalogLaunch"),
