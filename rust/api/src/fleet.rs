@@ -285,6 +285,14 @@ pub fn operation(native: &V, targets: &[String]) -> Result<V> {
             .ok_or_else(|| anyhow::anyhow!("fleet operation unavailable"))?
             .clone();
     }
+    if native["actionId"] == "runtime_reload"
+        && targets.is_empty()
+        && native["status"] == "succeeded"
+    {
+        result["status"] = json!("skipped");
+        result["phase"] = json!("skipped");
+        result["outcome"] = json!("skipped");
+    }
     Ok(result)
 }
 

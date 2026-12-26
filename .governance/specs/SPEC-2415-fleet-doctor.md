@@ -62,5 +62,19 @@ the policy child receives only validated action shape and bounded public source.
 Native missing startup state remains opt-in false; reference missing state is
 true. This slice reports actual native policy and does not change the default.
 Differential proof must compare explicitly prepared settings and retain that
-existing default difference. Actual HTTP, unchanged reference and Rust client
-proof remain pending; no completion or client adoption is claimed here.
+existing default difference.
+
+The generated real native HTTP proof now passes with unchanged TypeScript
+availability/startup and ordered previews/effects for all four runtime actions.
+Initial empty recovery and doctor metadata compare exactly. Native populated
+restart history pages are read through the actual Rust client at signed TUI
+25f7e699de516c08dd041f8439554858f649f8ef, using an immutable SHA-256-pinned
+probe. Wrong phrase, role, stale source, separate authenticated sessions and
+session revocation refuse effects or peer operation reads. Durable replay after
+owner reopen returns the committed result without restarting a stopped target.
+The native response privacy assertions remain strict; the historical reference
+legacy lifecycle response is outside that privacy comparison.
+
+Unprepared/degraded/source-unavailable variants, expired-plan proof and final
+integrated CI coverage remain pending. Doctor execution (#2416), broader TUI
+controller adoption and backend qualification remain open.

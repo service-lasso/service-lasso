@@ -1,0 +1,173 @@
+// Actual native fleet HTTP, durable runtime operations and recovery metadata.
+import assert from 'node:assert/strict';
+import {execFileSync,spawnSync} from 'node:child_process';
+import {mkdtemp,mkdir,writeFile,rm,readFile} from 'node:fs/promises';
+import {join,isAbsolute} from 'node:path';
+import {tmpdir} from 'node:os';
+import {randomBytes,createHash} from 'node:crypto';
+import {fixture} from './http-fixtures.mjs';
+import {fileURLToPath} from 'node:url';
+const bin=process.argv[2];assert.ok(bin && isAbsolute(bin));
+const nativeOnly=process.argv[3]==='--native-only';
+assert.ok(nativeOnly || process.env.FLEET_RUST_CLIENT_PROBE,'actual Rust client probe required (or explicitly scoped --native-only)');
+const root=await mkdtemp(join(tmpdir(),'lasso-fleet-'));
+const work=join(root,'workspace'),catalog=join(root,'catalog');
+const token=()=>randomBytes(32).toString('hex');
+const admin=token(),observer=token(),sentinel=token();
+for(const key of Object.keys(process.env))if(/^(SERVICE_LASSO_|LASSO_)/.test(key))delete process.env[key];
+for(const key of ['HOME','USERPROFILE','XDG_CONFIG_HOME','XDG_STATE_HOME'])process.env[key]=root;
+process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH=join(root,'instances.json');
+process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH=join(root,'ports.json');
+let owner,origin,reference,referenceOrigin,passed=false;
+const witnessed=[];
+async function request(path,body,status=200,credential=admin,target=origin){
+  const response=await fetch(target+path,{method:body===undefined?'GET':'POST',headers:{...(credential?{'x-service-lasso-admin-token':credential}:{}),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(40000)});
+  const text=await response.text();assert.equal(response.status,status,path+' '+text);
+  // Native responses have the strict privacy obligation; the legacy reference
+  // lifecycle route returns its historical service detail outside this contract.
+  if(target===origin || path.startsWith('/api/operator/v2/'))for(const secret of [root,admin,observer,sentinel])assert.ok(!text.includes(secret),'private material in response');
+  const result=JSON.parse(text);
+  if(status===200 && path.startsWith('/api/operator/v2/')){
+    assert.deepEqual(Object.keys(result).sort(),['contractVersion','data','generatedAt','requestId']);
+    assert.equal(result.contractVersion,'service-lasso-operator.v2');
+    assert.equal(new Date(result.generatedAt).toISOString(),result.generatedAt);
+    return result.data;
+  }
+  return result;
+}
+const availability=()=>request('/api/operator/v2/runtime/availability?actions=extended');
+const ref=(path,body,status=200)=>request(path,body,status,null,referenceOrigin);
+function normalizedAvailability(data){
+  const result=structuredClone(data);
+  for(const binding of result.mutationBindings){assert.ok(binding.expectedRevision===null || binding.expectedRevision===result.runtimeRevision);if(binding.expectedRevision)binding.expectedRevision='issued';}
+  delete result.runtimeRevision;delete result.generation;delete result.modelEpoch;return result;
+}
+async function compareAvailability(){assert.deepEqual(normalizedAvailability(await availability()),normalizedAvailability(await ref('/api/operator/v2/runtime/availability?actions=extended')));}
+async function referenceAction(actionId,extra={}){
+  const current=await ref('/api/operator/v2/runtime/availability?actions=extended');
+  const plan=await ref('/api/operator/v2/runtime/preview',{actionId,expectedRevision:current.runtimeRevision,...extra});
+  const submitted=await ref('/api/operator/v2/runtime/execute',execution(plan));
+  let operation=submitted.operation;const end=Date.now()+20000;
+  while(['queued','running'].includes(operation.status)){
+    assert.ok(Date.now()<end,'reference operation deadline');await new Promise(resolve=>setTimeout(resolve,30));
+    operation=(await ref('/api/operator/v2/operations/'+operation.operationId)).operation;
+  }
+  assert.equal(operation.status,'succeeded');return plan;
+}
+const services=async()=>new Map((await request('/api/services')).services.map(s=>[s.id,s]));
+async function preview(actionId,extra={}){
+  const source=await availability();
+  return request('/api/operator/v2/runtime/preview',{actionId,expectedRevision:source.runtimeRevision,...extra});
+}
+function execution(plan){return {actionId:plan.actionId,planId:plan.planId,expectedRevision:plan.expectedRevision,idempotencyKey:token(),confirmationId:plan.confirmation.id,confirmationResponse:plan.confirmation.phraseKey};}
+async function execute(plan){
+  const args=execution(plan);
+  const submission=await request('/api/operator/v2/runtime/execute',args);
+  assert.equal(submission.kind,'accepted');assert.equal(submission.operation.scope,'runtime');
+  assert.deepEqual(submission.operation.targets,plan.targets);assert.equal(submission.operation.status,'succeeded');
+  assert.ok(!Object.hasOwn(submission.operation,'serviceId'));
+  const read=await request('/api/operator/v2/operations/'+submission.operation.operationId);
+  assert.deepEqual(read.operation,submission.operation);
+  const replay=await request('/api/operator/v2/runtime/execute',args);
+  assert.deepEqual(replay,submission);
+  await request('/api/operator/v2/runtime/execute',{...args,actionId:plan.actionId==='runtime_reload'?'runtime_stop_all':'runtime_reload'},409);
+  witnessed.push(plan.actionId);
+  return {args,submission};
+}
+const env={PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer};
+async function open(){owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);origin=await owner.ready;}
+try{
+  await writeFile(join(root,'UPDATE-HTTP-FIXTURE'),'generated-update-http-v1\n');
+  execFileSync(join(bin,'examples/update-http-fixture'),[work],{stdio:'inherit'});
+  for(const [id,deps]of [['db',[]],['api',['db']],['disabled',[]]]){
+    await mkdir(join(catalog,id),{recursive:true});
+    await writeFile(join(catalog,id,'service.json'),JSON.stringify({id,name:id,description:'Generated fleet proof service',version:'1',depend_on:deps,enabled:id!=='disabled',executable:join(bin,'lasso-process-fixture'),args:['sleep'],env:{PRIVATE_VALUE:sentinel}}));
+  }
+  await writeFile(join(root,'FLEET-REFERENCE'),'generated-fleet-reference-v1\n');
+  reference=fixture(process.execPath,[fileURLToPath(new URL('./fleet-reference.mjs',import.meta.url)),join(root,'reference'),catalog],process.env);
+  referenceOrigin=await reference.ready;
+  await open();
+  const old=await request('/api/operator/v2/runtime/availability');
+  assert.equal(old.capabilities.length,2);assert.ok(!Object.hasOwn(old,'startup'));
+  const source=await availability();assert.equal(source.capabilities.length,4);assert.equal(source.startup.autostart,false);
+  assert.deepEqual(normalizedAvailability(old),normalizedAvailability(await ref('/api/operator/v2/runtime/availability')));
+  await compareAvailability();
+  const initialRecovery=await request('/api/operator/v2/services/api/recovery?limit=25');
+  const referenceRecovery=await ref('/api/operator/v2/services/api/recovery?limit=25');
+  assert.deepEqual(initialRecovery.doctor,referenceRecovery.doctor);
+  assert.deepEqual(initialRecovery.history.rows,referenceRecovery.history.rows);
+  assert.equal(source.mutationBindings.find(b=>b.actionId==='runtime_stop_all').expectedRevision,null);
+  await request('/api/operator/v2/runtime/availability',undefined,401,null);
+  const denied=await request('/api/operator/v2/runtime/availability?actions=extended',undefined,200,observer);
+  assert.ok(denied.mutationBindings.every(b=>b.expectedRevision===null && b.availability.reasonCode==='permission_denied'));
+  for(const query of ['actions=invalid','actions=extended&actions=extended','unknown=true'])await request('/api/operator/v2/runtime/availability?'+query,undefined,400);
+  await request('/api/operator/v2/runtime/preview',{actionId:'runtime_start_all',expectedRevision:source.runtimeRevision},403,observer);
+  const start=await preview('runtime_start_all');assert.deepEqual(start.targets,['db','api']);assert.equal(start.scope,'runtime');
+  assert.ok(!Object.hasOwn(start,'serviceId')&&!Object.hasOwn(start,'definitionRevision'));
+  const wrong=execution(start);await request('/api/operator/v2/runtime/execute',{...wrong,confirmationResponse:'wrong'},409);
+  assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
+  const started=await execute(start);
+  assert.deepEqual((await referenceAction('runtime_start_all')).targets,start.targets);await compareAvailability();
+  assert.equal((await services()).get('api').lifecycle.running,true);
+  const stale=await preview('runtime_stop_all');
+  await request('/api/services/api/restart',{confirm:true});
+  await ref('/api/services/api/restart',{confirm:true});
+  await request('/api/operator/v2/runtime/execute',execution(stale),409);
+  const reload=await preview('runtime_reload');assert.deepEqual(reload.targets,['api','db']);await execute(reload);
+  assert.deepEqual((await referenceAction('runtime_reload')).targets,reload.targets);await compareAvailability();
+  await request('/api/services/api/restart',{confirm:true});
+  await ref('/api/services/api/restart',{confirm:true});
+  const set=await preview('runtime_set_autostart',{autostart:true});assert.deepEqual(set.targets,[]);await execute(set);
+  assert.equal((await availability()).startup.autostart,true);
+  await referenceAction('runtime_set_autostart',{autostart:true});await compareAvailability();
+  const disable=await preview('runtime_set_autostart',{autostart:false});await execute(disable);assert.equal((await availability()).startup.autostart,false);
+  await referenceAction('runtime_set_autostart',{autostart:false});await compareAvailability();
+  const recovery=await request('/api/operator/v2/services/api/recovery?limit=1');
+  assert.equal(recovery.doctor.id,'service_recovery_doctor');assert.equal(recovery.doctor.expectedRevision,null);assert.equal(recovery.doctor.availability.reasonCode,'not_configured');
+  assert.ok(recovery.history.rows.length===1 && recovery.history.rows[0].kind==='restart');
+  assert.equal(typeof recovery.history.nextCursor,'string');
+  const next=await request('/api/operator/v2/services/api/recovery?limit=1&cursor='+encodeURIComponent(recovery.history.nextCursor));
+  assert.equal(next.history.sourceRevision,recovery.history.sourceRevision);assert.equal(next.history.rows.length,1);assert.equal(next.history.nextCursor,null);
+  await request('/api/operator/v2/services/db/recovery?limit=1&cursor='+encodeURIComponent(recovery.history.nextCursor),undefined,409);
+  await request('/api/operator/v2/services/api/recovery?limit=1',undefined,403,observer);
+  await request('/api/operator/v2/services/api/recovery?limit=26',undefined,400);
+  await request('/api/operator/v2/services/absent/recovery?limit=25',undefined,404);
+  if(process.env.FLEET_RUST_CLIENT_PROBE){
+    assert.ok(isAbsolute(process.env.FLEET_RUST_CLIENT_PROBE));
+    const expected=process.env.FLEET_RUST_CLIENT_SHA256;assert.ok(/^[a-f0-9]{64}$/.test(expected??''),'pinned Rust client digest required');
+    assert.equal(createHash('sha256').update(await readFile(process.env.FLEET_RUST_CLIENT_PROBE)).digest('hex'),expected);
+    const probe=spawnSync(process.env.FLEET_RUST_CLIENT_PROBE,['fleet'],{env:{...process.env,FLEET_TEST_ORIGIN:origin,FLEET_TEST_ADMIN_TOKEN:admin},timeout:30000,maxBuffer:16384});
+    assert.equal(probe.status,0,'actual Rust client probe');
+    assert.ok(!String(probe.stdout).includes(admin) && !String(probe.stderr).includes(admin));
+    assert.deepEqual(JSON.parse(String(probe.stdout)),{defaultActions:2,extendedActions:4,extended:true,startup:false,recoveryService:'api',doctorAvailable:false,historyRows:2});
+    witnessed.push('actual Rust client reads');
+  }
+  const stop=await preview('runtime_stop_all');assert.deepEqual(stop.targets,['api','db']);await execute(stop);
+  assert.deepEqual((await referenceAction('runtime_stop_all')).targets,stop.targets);await compareAvailability();
+  witnessed.push('unchanged reference availability, startup and all four ordered runtime previews/effects');
+  assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
+  const sessionOne=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
+  const sessionTwo=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
+  const sessionSource=await request('/api/operator/v2/runtime/availability?actions=extended',undefined,200,sessionOne);
+  const sessionPlan=await request('/api/operator/v2/runtime/preview',{actionId:'runtime_set_autostart',autostart:false,expectedRevision:sessionSource.runtimeRevision},200,sessionOne);
+  const sessionArgs=execution(sessionPlan);
+  await request('/api/operator/v2/runtime/execute',sessionArgs,409,sessionTwo);
+  const sessionResult=await request('/api/operator/v2/runtime/execute',sessionArgs,200,sessionOne);
+  const sessionPath='/api/operator/v2/operations/'+sessionResult.operation.operationId;
+  await request(sessionPath,undefined,404,sessionTwo);
+  await request(sessionPath,undefined,404,admin);
+  assert.deepEqual((await request(sessionPath,undefined,200,sessionOne)).operation,sessionResult.operation);
+  await request('/api/runtime/auth/logout',{},200,sessionOne);
+  await request(sessionPath,undefined,401,sessionOne);
+  witnessed.push('distinct authenticated sessions cannot execute or read peer grants; revoked session denied');
+  assert.equal(await owner.close(),true);owner=null;await open();
+  const replay=await request('/api/operator/v2/runtime/execute',started.args);assert.deepEqual(replay,started.submission);
+  assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
+  witnessed.push('durable replay after owner reopen does not restart');
+  passed=true;
+}finally{
+  if(owner)assert.equal(await owner.close(),true,'fleet listener shutdown');
+  if(reference)assert.equal(await reference.close(),true,'reference owned-child shutdown');
+  if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained generated fleet evidence at '+root);
+}
+console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-fleet-http':'native-fleet-http-and-client',witnessed,limits:['generated local native processes','doctor execution unavailable pending #2416','reference and backend qualification remain separate']}));

@@ -9,6 +9,58 @@ fn role(action: &str) -> Role {
         _ => Role::Configuration,
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn expired_actual_fleet_plan_cannot_change_startup_or_persist_operation() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir(&catalog).unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"never launched").unwrap();
+        let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let mut ops = Operations::open(&mut rt).unwrap();
+        let mut q = Query {
+            epoch: 1,
+            revision: rt.revision(),
+            request_id: "expiry-proof".into(),
+            role: Role::Admin,
+            method: "POST".into(),
+            target: "/api/operator/v2/runtime/preview".into(),
+            body: json!({}),
+            services: vec![],
+            audit: vec![],
+            digest: "a".repeat(64),
+            binding: "credential-context".into(),
+        };
+        let source = fleet::runtime_source(&rt, &q).unwrap();
+        q.body = json!({"fleetSource":{"runtime":source}});
+        let body = json!({"actionId":"runtime_set_autostart","expectedRevision":source["runtimeRevision"],"autostart":true});
+        let (code, preview) = ops.fleet_handle(&mut rt, &q, &body, &[1; 32]).unwrap();
+        assert_eq!(code, 200);
+        let p = &preview["data"];
+        ops.plans
+            .get_mut(p["planId"].as_str().unwrap())
+            .unwrap()
+            .deadline = Instant::now() - Duration::from_secs(1);
+        q.target = "/api/operator/v2/runtime/execute".into();
+        let execute = json!({"actionId":body["actionId"],"expectedRevision":body["expectedRevision"],"planId":p["planId"],"idempotencyKey":"expiry-key","confirmationId":p["confirmation"]["id"],"confirmationResponse":p["confirmation"]["phraseKey"]});
+        assert_eq!(
+            ops.fleet_handle(&mut rt, &q, &execute, &[1; 32]).unwrap().0,
+            409
+        );
+        assert_eq!(rt.revision(), q.revision);
+        assert!(ops.records.is_empty());
+        assert_eq!(
+            fleet::runtime_source(&rt, &q).unwrap()["startup"]["autostart"],
+            false
+        );
+        rt.shutdown().unwrap();
+    }
+}
 impl Operations {
     pub fn fleet_handle(
         &mut self,
@@ -17,6 +69,10 @@ impl Operations {
         body: &V,
         actor: &[u8; 32],
     ) -> Result<Reply> {
+        ensure!(
+            rt.operations()?.unwrap_or(json!({})) == serde_json::to_value(&self.records)?,
+            "operator ledger requires recovery"
+        );
         if q.role != Role::Admin {
             return Ok(reject(403, "permission_denied"));
         }
@@ -122,6 +178,10 @@ impl Operations {
         action: &str,
         actor: &[u8; 32],
     ) -> Result<Reply> {
+        ensure!(
+            rt.operations()?.unwrap_or(json!({})) == serde_json::to_value(&self.records)?,
+            "operator ledger requires recovery"
+        );
         if matches!(action, "read" | "cancel") {
             let mut scoped = q.clone();
             scoped.binding = fleet::actor_binding(&q.binding, actor);
