@@ -58,6 +58,8 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   executable=installed/('service-lasso'+suffix);env={'PATH':'','HOME':str(home),'USERPROFILE':str(home),'SERVICE_LASSO_CANDIDATE_VERSION':'cannot-spoof-compiled-version'}
   for key in ['SystemRoot','SYSTEMROOT','TEMP','TMP']:
    if key in os.environ:env[key]=os.environ[key]
+  staging=home/'staging';staging.mkdir(mode=0o700);env.update(TMPDIR=str(staging),TEMP=str(staging),TMP=str(staging))
+  def clean_staging():assert not list(staging.iterdir()),'component_staging_leaked'
   for words in [['--version'],['--help']]:
    result=subprocess.run([str(executable),*words],cwd=home,env=env,capture_output=True,text=True,timeout=10);assert result.returncode==0,result.stderr
    if words==['--version']:assert result.stdout.strip()==version
@@ -68,47 +70,54 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   services=home/'services';(services/'demo').mkdir(parents=True)
   (services/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(fixture),'args':['sleep']}))
   active={**env,'SERVICE_LASSO_API_TOKEN':ADMIN,'LASSO_OBSERVER_TOKEN':OBSERVER}
-  child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/'workspace')],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-  lines=queue.Queue();threading.Thread(target=lambda:[lines.put(line)for line in child.stdout],daemon=True).start()
-  host=None
-  try:
-   try:ready=json.loads(lines.get(timeout=20))
-   except queue.Empty:
-    if child.poll()is not None:raise AssertionError(('no_readiness',child.returncode,child.stderr.read()))
-    raise
-   host=ready['api'].removeprefix('http://')
-   def request(path,body=None):
-    connection=http.client.HTTPConnection(host,timeout=5);headers={'x-service-lasso-admin-token':ADMIN}
-    if body is not None:headers['content-type']='application/json'
-    connection.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);response=connection.getresponse();data=json.loads(response.read());connection.close();assert response.status==200,(path,response.status,data);return data
-   assert request('/api/dashboard')['summary']['servicesRunning']==0
-   request('/api/services/demo/start',{'confirm':True});assert request('/api/dashboard')['summary']['servicesRunning']==1
-   if cli:
-    result=subprocess.run([str(cli),'--core-url',ready['api'],'service','list','--json'],env={**active,'SERVICE_LASSO_CORE_TOKEN':ADMIN},cwd=home,capture_output=True,text=True,timeout=15);assert result.returncode==0,result.stderr;assert 'demo'in result.stdout
-   child.stdin.close();assert child.wait(timeout=20)==0,child.stderr.read()
+  for stop in ['eof','signal']:
+   child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/('workspace-'+stop))],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
+   lines=queue.Queue();threading.Thread(target=lambda:[lines.put(line)for line in child.stdout],daemon=True).start()
+   host=None
    try:
-    connection=http.client.HTTPConnection(host,timeout=1);connection.request('GET','/api/health');connection.getresponse();raise AssertionError('listener survived')
-   except (ConnectionError,OSError):pass
-  finally:
-   if child.poll()is None:
-    child.terminate()
-    try:child.wait(timeout=20)
-    except subprocess.TimeoutExpired:child.kill();child.wait();raise
+    try:ready=json.loads(lines.get(timeout=20))
+    except queue.Empty:
+     if child.poll()is not None:raise AssertionError(('no_readiness',child.returncode,child.stderr.read()))
+     raise
+    host=ready['api'].removeprefix('http://')
+    def request(path,body=None):
+     connection=http.client.HTTPConnection(host,timeout=5);headers={'x-service-lasso-admin-token':ADMIN}
+     if body is not None:headers['content-type']='application/json'
+     connection.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);response=connection.getresponse();data=json.loads(response.read());connection.close();assert response.status==200,(path,response.status,data);return data
+    assert request('/api/dashboard')['summary']['servicesRunning']==0
+    request('/api/services/demo/start',{'confirm':True});assert request('/api/dashboard')['summary']['servicesRunning']==1
+    if cli:
+     result=subprocess.run([str(cli),'--core-url',ready['api'],'service','list','--json'],env={**active,'SERVICE_LASSO_CORE_TOKEN':ADMIN},cwd=home,capture_output=True,text=True,timeout=15);assert result.returncode==0,result.stderr;assert 'demo'in result.stdout
+    if stop=='eof':child.stdin.close()
+    else:child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt'else signal.SIGTERM)
+    assert child.wait(timeout=20)==0,child.stderr.read()
+    clean_staging()
+    try:
+     connection=http.client.HTTPConnection(host,timeout=1);connection.request('GET','/api/health');connection.getresponse();raise AssertionError('listener survived')
+    except (ConnectionError,OSError):pass
+   finally:
+    if child.poll()is None:
+     if not child.stdin.closed:child.stdin.close()
+     try:child.wait(timeout=20)
+     except subprocess.TimeoutExpired:
+      child.terminate()
+      try:child.wait(timeout=20)
+      except subprocess.TimeoutExpired:child.kill();child.wait();raise
   negatives=0
   original=held['lasso-api'+suffix][0]
   for replacement in [b'changed'+original[7:],b'']:
    (installed/('lasso-api'+suffix)).write_bytes(replacement)
-   result=subprocess.run([str(executable),'serve','--services-root',str(services),'--workspace-root',str(home/'must-not-exist')],env=active,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode!=0 and not(home/'must-not-exist').exists();negatives+=1
+   result=subprocess.run([str(executable),'serve','--services-root',str(services),'--workspace-root',str(home/'must-not-exist')],env=active,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode!=0 and not(home/'must-not-exist').exists();negatives+=1;clean_staging()
   (installed/('lasso-api'+suffix)).write_bytes(original)
   # Coherent public resealing cannot replace the digest embedded in the image.
   manifest_path=installed/'core-components.json';manifest_raw=manifest_path.read_bytes();manifest=decode(manifest_raw)
   changed=b'changed'+original[7:];(installed/('lasso-api'+suffix)).write_bytes(changed);manifest['components']['lasso-api']=digest(changed)
   resealed=(json.dumps(manifest,separators=(',',':'),sort_keys=True)+'\n').encode();manifest_path.write_bytes(resealed)
   result=subprocess.run([str(executable),'serve','--services-root',str(services),'--workspace-root',str(home/'cannot-self-admit')],env={**active,'SERVICE_LASSO_COMPONENT_MANIFEST_SHA256':digest(resealed)},cwd=home,capture_output=True,text=True,timeout=10)
-  assert result.returncode!=0 and not(home/'cannot-self-admit').exists();negatives+=1
+  assert result.returncode!=0 and not(home/'cannot-self-admit').exists();negatives+=1;clean_staging()
   (installed/('lasso-api'+suffix)).write_bytes(original);manifest_path.write_bytes(manifest_raw)
   bad=dict(active,SERVICE_LASSO_COMPONENT_MANIFEST_SHA256='0'*64)
   result=subprocess.run([str(executable),'--version'],env=bad,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode==0 and result.stdout.strip()==version
-  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':'stdin-eof-owned-exit','tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['instance-discovery','stop-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
+  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':['stdin-eof-owned-exit','signal-owned-exit'],'componentStagingCleanAfter':['normal','early-error','signal'],'tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['instance-discovery','stop-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);p.add_argument('--cli',type=Path);a=p.parse_args();print(json.dumps(qualify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256,a.fixture,a.cli)))

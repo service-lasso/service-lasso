@@ -136,11 +136,13 @@ impl Held {
     }
 }
 pub struct Components {
-    _temporary: tempfile::TempDir,
     private: lasso_state::Workspace,
     root: File,
     root_path: PathBuf,
     held: Vec<Held>,
+    // Windows denies deletion while held files/directories are open. Drop the
+    // temporary tree only after every component, directory and lease handle.
+    _temporary: tempfile::TempDir,
 }
 impl Components {
     pub fn load() -> Result<Self> {
