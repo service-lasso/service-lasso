@@ -26,7 +26,7 @@ passed = False
 env = {k: v for k, v in os.environ.items() if k in ['SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP']}
 env['PATH'] = ''
 
-def trial(data, identity=None, accepted=False):
+def trial(data, identity=None, accepted=False, runtime_qualified=False):
     global count
     identity = copy.deepcopy(identity or release)
     identity['size'] = len(data)
@@ -40,6 +40,7 @@ def trial(data, identity=None, accepted=False):
     if accepted:
         receipt = json.loads(result.stdout)
         assert receipt['files'] == 6 and not receipt['productionAdmission'] and not receipt['installedEffectsVerified']
+        assert receipt['runtimeQualified'] is runtime_qualified
     count += 1
 
 def signed_tar(raw, identity=None):
@@ -124,6 +125,12 @@ try:
         if filename=='core-components.json':
             identity['componentManifestSha256']=identity['files'][filename]['sha256']
         trial(rebuilt(changed,identity),identity)
+    for custody,accepted in [({'protocol':1,'required':True},True),({'protocol':2,'required':True},False),({'protocol':1,'required':False},False),({'protocol':1,'required':True,'override':True},False)]:
+        changed=copy.deepcopy(files);identity=copy.deepcopy(release)
+        provenance=json.loads(changed['core-provenance.json']);provenance['artifactCustody']=custody
+        changed['core-provenance.json']=(json.dumps(provenance,separators=(',',':'))+'\n').encode()
+        identity['files']['core-provenance.json'].update(size=len(changed['core-provenance.json']),sha256=hashlib.sha256(changed['core-provenance.json']).hexdigest())
+        trial(rebuilt(changed,identity),identity,accepted=accepted,runtime_qualified=accepted)
     changed=copy.deepcopy(files)
     launcher=next(name for name in changed if name in ['service-lasso','service-lasso.exe'])
     image=bytearray(changed[launcher])

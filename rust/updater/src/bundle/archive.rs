@@ -4,8 +4,13 @@ use std::io::{Cursor, Read};
 
 pub struct Contents {
     files: BTreeMap<String, Vec<u8>>,
+    runtime_qualified: bool,
 }
 impl Contents {
+    /// Build provenance for this closed inventory; not selection authority.
+    pub fn runtime_qualified(&self) -> bool {
+        self.runtime_qualified
+    }
     pub fn files(&self) -> &BTreeMap<String, Vec<u8>> {
         &self.files
     }
@@ -78,8 +83,16 @@ struct Provenance {
     component_manifest_sha256: String,
     files: BTreeMap<String, String>,
     language_runtimes: Vec<String>,
+    #[serde(default)]
+    artifact_custody: Option<ArtifactCustody>,
 }
-fn metadata(release: &Release, files: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtifactCustody {
+    protocol: u32,
+    required: bool,
+}
+fn metadata(release: &Release, files: &BTreeMap<String, Vec<u8>>) -> Result<bool> {
     let components: Components = serde_json::from_value(lasso_state::decode_bounded_json(
         &files["core-components.json"],
     )?)?;
@@ -125,7 +138,13 @@ fn metadata(release: &Release, files: &BTreeMap<String, Vec<u8>>) -> Result<()> 
             && provenance.language_runtimes.is_empty(),
         "bundle provenance mismatch"
     );
-    Ok(())
+    if let Some(custody) = &provenance.artifact_custody {
+        ensure!(
+            custody.protocol == 1 && custody.required,
+            "unsupported bundle lifetime protocol"
+        );
+    }
+    Ok(provenance.artifact_custody.is_some())
 }
 /// Pure bounded archive admission, before installation paths or processes exist.
 pub fn inspect_archive(verified: &Verified, archive: &[u8]) -> Result<Contents> {
@@ -221,6 +240,9 @@ pub fn inspect_archive(verified: &Verified, archive: &[u8]) -> Result<Contents> 
         files.len() == release.files.len(),
         "incomplete bundle archive"
     );
-    metadata(release, &files)?;
-    Ok(Contents { files })
+    let runtime_qualified = metadata(release, &files)?;
+    Ok(Contents {
+        files,
+        runtime_qualified,
+    })
 }

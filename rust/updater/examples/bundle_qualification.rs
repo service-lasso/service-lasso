@@ -76,7 +76,7 @@ fn main() -> Result<()> {
     }
     println!(
         "{}",
-        serde_json::json!({"classification":"generated-native-bundle-archive-admission","productionAdmission":false,"ephemeralVerifier":true,"sourceRevision":release.source_commit,"version":release.version,"target":release.target,"files":contents.files().len(),"archiveSha256":release.sha256,"installedEffectsVerified":false,"archiveCustodyVerified":args.len()==5})
+        serde_json::json!({"classification":"generated-native-bundle-archive-admission","productionAdmission":false,"ephemeralVerifier":true,"sourceRevision":release.source_commit,"version":release.version,"target":release.target,"files":contents.files().len(),"archiveSha256":release.sha256,"installedEffectsVerified":false,"archiveCustodyVerified":args.len()==5,"runtimeQualified":contents.runtime_qualified()})
     );
     Ok(())
 }

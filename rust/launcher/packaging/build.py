@@ -27,7 +27,7 @@ def native(raw,target):
  if not valid:raise ValueError('foreign_native_image')
 def clean(revision):
  if tool(['git','rev-parse','HEAD'])!=revision or tool(['git','status','--porcelain']):raise ValueError('clean_exact_source_required')
-def build(output,target_dir,expected_target,revision,version):
+def build(output,target_dir,expected_target,revision,version,installer_qualification=False):
  if observed()!=expected_target:raise ValueError('matching_native_host_required')
  if not re.fullmatch('[0-9a-f]{40}',revision)or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9.+-]{0,127}',version):raise ValueError('invalid_build_identity')
  clean(revision)
@@ -39,6 +39,7 @@ def build(output,target_dir,expected_target,revision,version):
  triple,host=TARGETS[expected_target];suffix='.exe'if expected_target.startswith('win32-')else''
  # Never pass actor/Broker/client credentials into Cargo or build scripts.
  env={k:v for k,v in os.environ.items()if not k.startswith(('SERVICE_LASSO_','LASSO_'))};env['CARGO_INCREMENTAL']='0'
+ if installer_qualification:env['SERVICE_LASSO_ARTIFACT_CUSTODY_REQUIRED']='1'
  def cargo(crate,extra=(),additional=None):
   subprocess.run(['cargo','build','--locked','--release','--target',triple,'--target-dir',str(target_dir),'--manifest-path',str(ROOT/'rust'/crate/'Cargo.toml'),*extra],cwd=ROOT,env=dict(env,**(additional or {})),check=True,timeout=1200)
  cargo('process');cargo('api',additional={'SERVICE_LASSO_CANDIDATE_VERSION':version})
@@ -56,6 +57,7 @@ def build(output,target_dir,expected_target,revision,version):
  actual=subprocess.check_output([str(executable),'--version'],env=minimal,text=True,timeout=10).strip()
  if actual!=version:raise ValueError('compiled_version_mismatch')
  provenance={'schemaVersion':1,'classification':'source-built-native-core-distribution','productionAdmission':False,'version':version,'sourceRevision':revision,'target':expected_target,'host':host,'triple':triple,'componentManifestSha256':digest(raw),'files':{file.name:digest(file.read_bytes())for file in sorted(payload.iterdir())},'languageRuntimes':[]}
+ if installer_qualification:provenance['artifactCustody']={'protocol':1,'required':True}
  (payload/'core-provenance.json').write_bytes(encoded(provenance))
  archive=output/f'service-lasso-{version}-{expected_target}.tar.gz'
  with archive.open('xb')as handle:
@@ -66,4 +68,4 @@ def build(output,target_dir,expected_target,revision,version):
  result={'schemaVersion':1,'classification':'generated-core-distribution-qualification','productionAdmission':False,'version':version,'sourceRevision':revision,'target':expected_target,'archive':archive.name,'sha256':digest(archive.read_bytes()),'componentManifestSha256':digest((payload/'core-components.json').read_bytes())}
  (output/'candidate.json').write_bytes(encoded(result));(output/'SHA256SUMS.txt').write_bytes(f'{result["sha256"]}  {archive.name}\n'.encode());clean(revision);return result
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);p.add_argument('--target-dir',required=True,type=Path);p.add_argument('--expected-target',required=True,choices=TARGETS);p.add_argument('--source-revision',required=True);p.add_argument('--version',required=True);a=p.parse_args();print(json.dumps(build(a.output,a.target_dir,a.expected_target,a.source_revision,a.version)))
+ p=argparse.ArgumentParser();p.add_argument('--output',required=True,type=Path);p.add_argument('--target-dir',required=True,type=Path);p.add_argument('--expected-target',required=True,choices=TARGETS);p.add_argument('--source-revision',required=True);p.add_argument('--version',required=True);p.add_argument('--installer-qualification',action='store_true');a=p.parse_args();print(json.dumps(build(a.output,a.target_dir,a.expected_target,a.source_revision,a.version,a.installer_qualification)))
