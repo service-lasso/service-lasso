@@ -24,3 +24,8 @@ Each invocation also starts an independent disposable workspace and requires
 a real demo launch and stop. It checks the metrics epoch and cumulative
 counts before and after restart, then repeats the browser checks on both
 launches. The populated result cannot conceal any fresh-workspace gaps.
+
+The fresh pair also requires an unavailable pristine producer before the
+first login. Each browser journey must leave a verified native metrics epoch
+and the same demo counts across restart, zero for fresh and one for populated.
+The authenticated verification reads do not replace the rendered UI checks.

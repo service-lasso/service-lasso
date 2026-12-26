@@ -7,7 +7,7 @@ import {ownedLifecycle} from './admin-lifecycle.mjs';
 // Controller fault injection only. Browser qualification uses a real gateway.
 test('reject unknown history before launch, wrong owner and replacement epoch',async()=>{
   let writes=0;
-  const row={serviceId:'demo',provenance:{source:'native-lifetime-v1',epoch:'test-epoch'},
+  const row={serviceId:'demo',provenance:{source:'native-lifetime-v1',epoch:'a'.repeat(64)},
     process:{launchCount:1,stopCount:1,running:false}};
   const server=http.createServer((request,response)=>{
     if(request.method!=='GET')writes++;
@@ -22,10 +22,14 @@ test('reject unknown history before launch, wrong owner and replacement epoch',a
   await once(server,'listening');
   try{
     const fixture={api:'http://127.0.0.1:'+server.address().port,admin:'fixture'};
-    assert.equal(await ownedLifecycle(fixture,'test-epoch'),'test-epoch');
-    await assert.rejects(ownedLifecycle(fixture,'other-epoch'),/metrics epoch changed/);
+    assert.equal(await ownedLifecycle(fixture,'a'.repeat(64)),'a'.repeat(64));
+    await assert.rejects(ownedLifecycle(fixture,'b'.repeat(64)),/metrics epoch changed/);
+    await assert.rejects(ownedLifecycle(fixture,undefined,false,true),assert.AssertionError);
+    row.process.launchCount=row.process.stopCount=0;
+    assert.equal(await ownedLifecycle(fixture,undefined,false,true),'a'.repeat(64));
+    await assert.rejects(ownedLifecycle(fixture,'b'.repeat(64),false,true),/metrics epoch changed/);
     row.serviceId='other';
-    await assert.rejects(ownedLifecycle(fixture,'test-epoch'),assert.AssertionError);
+    await assert.rejects(ownedLifecycle(fixture,'a'.repeat(64)),assert.AssertionError);
     row.serviceId=null;
     await assert.rejects(ownedLifecycle(fixture),assert.AssertionError);
     assert.equal(writes,0);

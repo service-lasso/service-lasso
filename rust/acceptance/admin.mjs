@@ -41,12 +41,12 @@ try{
     stage='enrollment';
     let epoch;
     const run=async args=>{
-      if(populated){
-        stage='owned-lifecycle';
-        epoch=await ownedLifecycle(args,epoch);
-      }
+      stage='owned-lifecycle';
+      epoch=await ownedLifecycle(args,epoch,populated);
       stage='browser';
       await trial.exercise(args);
+      stage='post-login-metrics';
+      epoch=await ownedLifecycle(args,epoch,populated,true);
       stage='enrollment';
     };
     const setup=await runSetupAcceptance(bin,{onInitialized:run,onRestart:run});

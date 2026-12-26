@@ -1,7 +1,7 @@
 // Only the generated demo workspace passed by runSetupAcceptance is eligible.
 import assert from 'node:assert/strict';
 
-export async function ownedLifecycle({api,admin}, priorEpoch){
+export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, afterLogin=false){
   const origin=new URL(api);
   assert.equal(origin.protocol,'http:');
   assert.equal(origin.hostname,'127.0.0.1');
@@ -13,7 +13,7 @@ export async function ownedLifecycle({api,admin}, priorEpoch){
     });
     return {status:r.status,body:await r.json()};
   };
-  if(priorEpoch===undefined){
+  if(priorEpoch===undefined && !afterLogin){
     const pristine=await call('/api/metrics');
     assert.equal(pristine.status,503);
     assert.equal(pristine.body.error,'observability_source_unavailable');
@@ -21,6 +21,7 @@ export async function ownedLifecycle({api,admin}, priorEpoch){
     assert.equal(pristine.body.source.kind,'lifetime-metrics');
     assert.equal(pristine.body.source.available,false);
     assert.equal(pristine.body.source.reason,'producer_uninitialized');
+    if(!populated)return undefined;
     for(const action of ['start','stop']){
       const result=await call('/api/services/demo/'+action,'POST');
       assert.equal(result.status,200,action);
@@ -33,10 +34,10 @@ export async function ownedLifecycle({api,admin}, priorEpoch){
   assert.equal(row.serviceId,'demo');
   assert.equal(row.provenance.source,'native-lifetime-v1');
   const epoch=row.provenance.epoch;
-  assert.ok(typeof epoch==='string'&&epoch.length>0&&epoch.length<=128);
+  assert.match(epoch,/^[a-f0-9]{64}$/);
   if(priorEpoch!==undefined)assert.ok(epoch===priorEpoch,'metrics epoch changed');
-  assert.equal(row.process.launchCount,1);
-  assert.equal(row.process.stopCount,1);
+  assert.equal(row.process.launchCount,populated?1:0);
+  assert.equal(row.process.stopCount,populated?1:0);
   assert.equal(row.process.running,false);
   return epoch;
 }
