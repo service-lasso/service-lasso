@@ -46,7 +46,39 @@ for(const {name,input,raw} of cases) {
  if(expected===null){assert.notEqual(result.status,0,name);assert.equal(result.stdout,'');assert(!result.stderr.includes('do-not-log-env-canary'));refused++;}
  else{assert.equal(result.status,0,name+': '+result.stderr);assert.equal(result.stdout,JSON.stringify(expected)+'\n',name);accepted++;}
 }
+const nativeEnvelope=[
+ ['literal astral named identifier',{outputvarregex:{VALUE:'(?<𝒜>x)'}}],
+ ['pattern byte quota',{outputvarregex:{VALUE:'a'.repeat(4097)}}],
+ ['group quota',{outputvarregex:{VALUE:'(a)'.repeat(129)}}],
+ ['nesting quota',{outputvarregex:{VALUE:'('.repeat(65)+'a'+')'.repeat(65)}}],
+ ['alternative quota',{outputvarregex:{VALUE:Array(130).fill('a').join('|')}}],
+ ['declaration quota',{outputvarregex:Object.fromEntries(Array.from({length:33},(_,i)=>['V'+i,'a']))}],
+ ['total pattern quota',{outputvarregex:Object.fromEntries(Array.from({length:32},(_,i)=>['V'+i,'a'.repeat(1025)]))}]
+];
+for(const [name,patch] of nativeEnvelope){
+ const input={...base,...patch};assert.ok(validateServiceManifest(input,'qualified-service.json'));
+ const result=spawnSync(native,['composed'],{input:JSON.stringify(input),encoding:'utf8',env:{PATH:''},timeout:10000,maxBuffer:8*1024*1024});
+ assert.equal(result.signal,null,name);assert.notEqual(result.status,0,name);assert.equal(result.stdout,'',name);assert.equal(result.stderr,'metadata normalization refused\n',name);
+}
+let nested=0;for(let i=0;i<33;i++)nested=[nested];
+const inputEnvelope=[
+ ['duplicate keys','{"id":"svc","name":"Service","description":"Bounded native refusal","version":"first","version":"last"}'],
+ ['unpaired surrogate name',String.raw`{"id":"svc","name":"\ud800","description":"Bounded native refusal"}`],
+ ['ignored overflowing number','{"id":"svc","name":"Service","description":"Bounded native refusal","ignored":1e999}'],
+ ['object quota',JSON.stringify({...base,...Object.fromEntries(Array.from({length:257},(_,i)=>['extra'+i,i]))})],
+ ['array quota',JSON.stringify({...base,ignored:Array(4097).fill(0)})],
+ ['depth quota',JSON.stringify({...base,ignored:nested})],
+ ['string quota',JSON.stringify({...base,ignored:'x'.repeat(1024*1024+1)})],
+ ['byte quota',JSON.stringify({...base,ignored:'x'.repeat(4*1024*1024)})],
+];
+for(const [name,raw] of inputEnvelope) {
+ const input=JSON.parse(raw);
+ validateServiceManifest(input,'qualified-service.json');
+ const result=spawnSync(native,["composed"],{input:raw,encoding:'utf8',env:{PATH:''},timeout:10000,maxBuffer:8*1024*1024});
+ assert.equal(result.signal,null,name);assert.notEqual(result.status,0,name);
+ assert.equal(result.stdout,'',name);assert.equal(result.stderr,'metadata normalization refused\n',name);
+}
 assert.equal(hash(native),nativeHash);assert.equal(hash(reference),referenceHash);
 for(const [file,digest] of catalogInputs)assert.equal(hash(file),digest);
 assert.equal(git('rev-parse','HEAD'),source);assert.equal(git('status','--porcelain'),'');
-console.log(JSON.stringify({classification:'example-only-composed-metadata-qualification',sourceRevision:source,referenceSourceRevision:'ee34693d626b2dbc6a45c6a0bbd46d8c18db7049',nativeSha256:nativeHash,referenceSha256:referenceHash,comparisons:cases.length,accepted,refused,realCatalogManifests:catalogInputs.length,completeManifestAdmission:false,environmentResolved:false,providerExecuted:false,nativeDiscoveryEnabled:false,runtimeEnabled:false}));
+console.log(JSON.stringify({classification:'example-only-composed-metadata-qualification',sourceRevision:source,referenceSourceRevision:'ee34693d626b2dbc6a45c6a0bbd46d8c18db7049',nativeSha256:nativeHash,referenceSha256:referenceHash,comparisons:cases.length,accepted,refused,referenceAcceptedNativeRefused:nativeEnvelope.length+inputEnvelope.length,realCatalogManifests:catalogInputs.length,completeManifestAdmission:false,environmentResolved:false,providerExecuted:false,nativeDiscoveryEnabled:false,runtimeEnabled:false}));
