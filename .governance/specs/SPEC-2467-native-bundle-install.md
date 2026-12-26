@@ -73,3 +73,17 @@ never imply an older API-only reader can consume the bundle journal. Require eac
 supported host lane before claiming cross-platform installed qualification.
 Distinct exact-head review, signed immediate pushes, required checks, normal
 develop merge, actual postmerge proof and clean owned worktree disposition apply.
+
+## Generated Linux archive observation
+
+The pure archive owner admitted the exact #2383 product archive from source
+`c1206cbb75ac3e9346178aa249a169a6b04fdc7a`, version
+`0.1.0-dev.c1206cb`, SHA-256
+`9ae9f477fe529ee4a1ba6511a13f97d5a8f24f138450ff1ae7218d7911c30904`.
+A separately named example generates an ephemeral qualification signer and binds
+the supplied expected source/version; it never loads a production key or grants
+product enrollment. Thirty trials cover the positive archive plus trailing gzip,
+archive/header/link/padding/duplicate/inventory/digest, metadata relationship and
+foreign native-image refusals, including re-signed altered fixture identities.
+This proves archive admission only: no installed selection, rollback, live
+migration, host other than Linux x64 or production admission is inferred.
