@@ -15,6 +15,7 @@ Development #2382 requires the same Rust supervisor and scoped operation ledger 
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
@@ -28,6 +29,8 @@ Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable na
 
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
+
+Bound current-run log search to verified process capture and authenticated disclosure (#2480).
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
@@ -1930,4 +1933,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
-Bound current-run log search to verified process capture and authenticated disclosure (#2480).
+### #2444 · Transition safety
+Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
