@@ -118,11 +118,40 @@ pub struct Workspace {
 
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let workspace = Self::acquire(path, true)?;
+        workspace.recover()?;
+        Ok(workspace)
+    }
+
+    /// Inspect only an existing, fully committed generation while holding the
+    /// normal exclusive lease. Never finish or discard an interrupted write.
+    pub fn inspect_committed<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot) -> T,
+    ) -> Result<T> {
+        let ws = Self::acquire(path, false)?;
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&ws.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&ws.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&ws.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        let result = inspect(&head);
+        ws.verify()?;
+        Ok(result)
+    }
+
+    fn acquire(path: impl AsRef<Path>, create: bool) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let root = io::root(&path)?;
-        let service = io::child(&root, ".service-lasso", true)?;
-        let state = io::child(&service, "native-state", true)?;
-        let lease = io::open(&state, "lease", true)?.into_std();
+        let service = io::child(&root, ".service-lasso", create)?;
+        let state = io::child(&service, "native-state", create)?;
+        let lease = io::open(&state, "lease", create)?.into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()
@@ -140,7 +169,7 @@ impl Workspace {
             lease,
             _not_sync: std::marker::PhantomData,
         };
-        workspace.recover()?;
+        workspace.verify()?;
         Ok(workspace)
     }
 

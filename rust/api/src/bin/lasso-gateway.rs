@@ -1066,6 +1066,29 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|p| p == "--inspect-journals") {
+        ensure!(
+            args.len() == 2 && args[1].is_absolute(),
+            "expected --inspect-journals ABSOLUTE_WORKSPACE"
+        );
+        let generation =
+            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<u64> {
+                operations::Operations::inspect_settled(
+                    snapshot.documents.get("operator-operations-v1").cloned(),
+                )?;
+                lasso_workflows::automation::Engine::inspect_settled(
+                    &args[1].join(".service-lasso/native-state/workflows"),
+                )
+                .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
+                Ok(snapshot.generation)
+            })
+            .map_err(|_| anyhow::anyhow!("workspace journal refused"))??;
+        println!(
+            "{}",
+            json!({"scope":"operator-workflow-v1","generation":generation,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     if args.first().is_some_and(|p| p == "--prepare-editor") {
         ensure!(
             args.len() == 4,
