@@ -560,3 +560,96 @@ fn recurrence_byte_capacity_preserves_accepted_effects_and_cancellation() {
     assert!(fs::metadata(dir.join("ledger.json")).unwrap().len() <= 16 * 1024 * 1024);
     assert_eq!(fs::read_to_string(w.0.join("second")).unwrap(), "effect\n");
 }
+
+#[test]
+fn recurrence_keeps_submission_and_latest_slot_beyond_count_and_byte_limits() {
+    for (count, padding) in [(1050, 0), (50, 200_000)] {
+        let w = Workspace::new();
+        let dir = w.0.join("ledger");
+        let mut engine = Engine::open(&dir).unwrap();
+        let mut native = NativeFiles {
+            root: w.0.clone(),
+            denied: None,
+            crash: false,
+        };
+        let mut s = service();
+        s["description"] = json!("a".repeat(padding));
+        let schedule = Schedule::Interval { every_ms: 1000 };
+        let root = engine
+            .submit("stable", &s, "write", &json!({}), 0, schedule.clone())
+            .unwrap();
+        let mut cumulative = 0;
+        for tick in 0..count {
+            let id = engine.tick(tick * 1000, &mut native).unwrap().unwrap();
+            assert_eq!(id, format!("run-{}", tick + 1));
+            let row = engine.runs().iter().find(|r| r.id == id).unwrap();
+            assert_eq!(row.status, Status::Succeeded);
+            cumulative += serde_json::to_vec(row).unwrap().len();
+            assert!(engine.runs().len() <= 35);
+            if tick % 37 == 0 || tick == count - 1 {
+                drop(engine);
+                engine = Engine::open(&dir).unwrap();
+                assert_eq!(
+                    engine
+                        .submit("stable", &s, "write", &json!({}), 0, schedule.clone())
+                        .unwrap(),
+                    root
+                );
+                assert_eq!(
+                    engine
+                        .submit("stable", &s, "second", &json!({}), 0, schedule.clone())
+                        .unwrap_err()
+                        .code,
+                    "idempotency_conflict"
+                );
+                assert!(engine.tick(tick * 1000, &mut native).unwrap().is_none());
+            }
+        }
+        if padding > 0 {
+            assert!(cumulative > 16 * 1024 * 1024);
+        }
+        assert_eq!(engine.runs().last().unwrap().due_at_ms, count * 1000);
+        engine.cancel(&root).unwrap();
+        drop(engine);
+        let mut engine = Engine::open(&dir).unwrap();
+        assert!(engine.tick(count * 1000, &mut native).unwrap().is_none());
+        assert_eq!(
+            fs::read_to_string(w.0.join("write"))
+                .unwrap()
+                .lines()
+                .count() as u64,
+            count
+        );
+    }
+}
+
+#[test]
+fn retirement_never_discards_failed_or_unfinished_steps() {
+    let w = Workspace::new();
+    let dir = w.0.join("ledger");
+    let mut engine = Engine::open(&dir).unwrap();
+    let mut native = NativeFiles {
+        root: w.0.clone(),
+        denied: None,
+        crash: false,
+    };
+    engine
+        .submit(
+            "stable",
+            &service(),
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 1 },
+        )
+        .unwrap();
+    for tick in 0..46 {
+        native.denied = (tick == 4).then(|| "write".into());
+        engine.tick(tick, &mut native).unwrap();
+    }
+    drop(engine);
+    let engine = Engine::open(&dir).unwrap();
+    let failed = engine.runs().iter().find(|r| r.id == "run-5").unwrap();
+    assert_eq!(failed.status, Status::Failed);
+    assert_eq!(engine.runs().last().unwrap().status, Status::Pending);
+}
