@@ -78,7 +78,7 @@ try:
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
   assert before==hashes(),'invalid restart launch changed owner/checkpoint'
  request(started['apiUrl'],'/api/services/demo/start',{'confirm':True});assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
- for profile in [{'LASSO_BROKER_WORKSPACE':'1'},{'LASSO_OWNED_BROKER_CACHE':'unavailable'},{'LASSO_OWNED_BROKER_CATALOG':'unavailable'},{'LASSO_MCP_READ_TOKEN':env['SERVICE_LASSO_API_TOKEN']},{'LASSO_MCP_AUDIT_TOKEN':env['LASSO_OBSERVER_TOKEN']},{'LASSO_BROWSER_SESSION_TTL_SECONDS':'0'},{'LASSO_WRITABLE_CATALOG':'invalid'},{'LASSO_VIEWER_INGRESS_PUBLIC_KEY':'invalid'},{'LASSO_BROKER_STATUS_TARGET':'http://127.0.0.1:1'}]:
+ for profile in [{'LASSO_SUPERVISED_HTTP':'start-v1'},{'LASSO_SUPERVISED_HTTP':'resume-v1'},{'LASSO_BROKER_WORKSPACE':'1'},{'LASSO_OWNED_BROKER_CACHE':'unavailable'},{'LASSO_OWNED_BROKER_CATALOG':'unavailable'},{'LASSO_MCP_READ_TOKEN':env['SERVICE_LASSO_API_TOKEN']},{'LASSO_MCP_AUDIT_TOKEN':env['LASSO_OBSERVER_TOKEN']},{'LASSO_BROWSER_SESSION_TTL_SECONDS':'0'},{'LASSO_WRITABLE_CATALOG':'invalid'},{'LASSO_VIEWER_INGRESS_PUBLIC_KEY':'invalid'},{'LASSO_BROKER_STATUS_TARGET':'http://127.0.0.1:1'}]:
   before=hashes();denied=invoke('restart',selected={**env,**profile});value=json.loads(denied.stdout)
   assert denied.returncode==1 and value['ok']is False and value['blockers']==['runtime:launch_preflight_refused'],(denied.stdout,denied.stderr)
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']

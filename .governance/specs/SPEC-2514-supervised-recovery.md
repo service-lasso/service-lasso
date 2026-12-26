@@ -44,3 +44,9 @@ and replayed parent material, invalid modes and durable evidence equality.
 Keep existing ordinary unwrapped HTTP and stdio crash-refusal tests.
 These are private generated roots only. Publication and live adoption
 remain outside this decision. Independent review before landing.
+
+Canonical start and restart must reject the private supervised HTTP
+profile before replacing an existing owner. The retaining parent generates
+fresh independent 32-byte values with the OS random source. The gateway
+rejects zero or immediate reuse and validates the preceding commitment.
+It does not retain older secrets or certify randomness of caller inputs.

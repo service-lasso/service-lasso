@@ -200,6 +200,7 @@ pub fn run_ready(
 }
 pub fn resolve(args: &[String]) -> Result<Resolved> {
     if [
+        "LASSO_SUPERVISED_HTTP",
         "LASSO_BROKER_WORKSPACE",
         "LASSO_OWNED_BROKER_CATALOG",
         "LASSO_OWNED_BROKER_CACHE",
@@ -207,7 +208,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
     .iter()
     .any(|key| std::env::var_os(key).is_some())
     {
-        return Err("explicit Broker workspace requires its enrollment owner".into());
+        return Err("explicit protected profile requires its own supervisor".into());
     }
     let mut services = None;
     let mut workspace = None;

@@ -2168,6 +2168,12 @@ pub async fn serve(
         );
         return Ok(());
     }
+    if std::env::var_os("LASSO_SUPERVISED_HTTP").is_some() {
+        ensure!(
+            args.first().is_some_and(|root| root.is_absolute()),
+            "supervised HTTP requires a dedicated workspace"
+        );
+    }
     if setup_http::command(&args).await? {
         return Ok(());
     }
