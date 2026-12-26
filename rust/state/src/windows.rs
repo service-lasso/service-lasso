@@ -388,7 +388,7 @@ pub(crate) fn protect_fixture(bytes: &[u8]) -> String {
             ),
             0
         );
-        String::from_utf16(&encoded[..len as usize].split(|c| *c == 0).next().unwrap()).unwrap()
+        String::from_utf16(encoded[..len as usize].split(|c| *c == 0).next().unwrap()).unwrap()
     }
 }
 

@@ -110,11 +110,14 @@ fn verify_directories(
 /// Physical catalog namespace binding; changing ordinary catalog members does
 /// not change the identity of the selected lane. This grants no execution.
 pub fn native_catalog_id(path: &Path) -> Result<String> {
-    let root = io::traverse(path)?;
+    let root = io::catalog_root(path)?;
     let mut hash = Sha256::new();
     hash.update(b"service-lasso.native-catalog.v1\0");
     io::hash_identity(&mut hash, &root.dir_metadata()?);
-    if !io::same(&root.dir_metadata()?, &io::traverse(path)?.dir_metadata()?) {
+    if !io::same(
+        &root.dir_metadata()?,
+        &io::catalog_root(path)?.dir_metadata()?,
+    ) {
         return Err(Error::UnsafePath);
     }
     Ok(format!("{:x}", hash.finalize()))
@@ -303,6 +306,91 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn catalog_identity_is_physical_and_does_not_open_workspace() {
+        let root = tempfile::tempdir().unwrap();
+        let first = root.path().join("first");
+        let second = root.path().join("second");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        let id = native_catalog_id(&first).unwrap();
+        assert_ne!(id, native_catalog_id(&second).unwrap());
+        assert_eq!(id, native_catalog_id(&first).unwrap());
+        assert!(!first.join(".service-lasso").exists());
+        #[cfg(unix)]
+        {
+            let alias = root.path().join("alias");
+            std::os::unix::fs::symlink(&first, &alias).unwrap();
+            assert!(native_catalog_id(&alias).is_err());
+            assert_eq!(id, native_catalog_id(&first).unwrap());
+        }
+    }
+    #[cfg(windows)]
+    #[test]
+    fn canonical_disk_catalog_is_equivalent_without_widening_workspace_namespaces() {
+        use std::path::{Component, PathBuf, Prefix};
+        let root = tempfile::tempdir().unwrap();
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let canonical = services.canonicalize().unwrap();
+        assert!(
+            matches!(canonical.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::VerbatimDisk(_)))
+        );
+        let id = native_catalog_id(&services).unwrap();
+        assert_eq!(id, native_catalog_id(&canonical).unwrap());
+        let work = root.path().join("workspace");
+        let workspace = crate::create_private_workspace(&work).unwrap();
+        let before = workspace.snapshot().unwrap();
+        assert!(matches!(
+            Workspace::open(work.canonicalize().unwrap()),
+            Err(Error::UnsafePath)
+        ));
+        assert_eq!(before, workspace.snapshot().unwrap());
+        let mut refused = vec![
+            PathBuf::from(r"\\.\C:\foreign"),
+            PathBuf::from(r"\\?\UNC\server\share"),
+            PathBuf::from(r"\\?\GLOBALROOT\Device\foreign"),
+            PathBuf::from("relative"),
+        ];
+        for suffix in [
+            r"\..",
+            r"\child.",
+            r"\child ",
+            r"\child:stream",
+            r"\CON",
+            r"\COM1",
+        ] {
+            let mut raw = canonical.as_os_str().to_os_string();
+            raw.push(suffix);
+            refused.push(PathBuf::from(raw));
+        }
+        for bad in refused {
+            assert!(
+                native_catalog_id(&bad).is_err(),
+                "unexpected namespace admission"
+            );
+            assert_eq!(id, native_catalog_id(&services).unwrap());
+            assert_eq!(before, workspace.snapshot().unwrap());
+        }
+        let alias = root.path().join("alias");
+        let result = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&alias)
+            .arg(&services)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "controlled junction creation failed"
+        );
+        assert!(native_catalog_id(&alias).is_err());
+        let mut raw = root.path().canonicalize().unwrap().into_os_string();
+        raw.push(r"\alias");
+        assert!(native_catalog_id(Path::new(&raw)).is_err());
+        assert_eq!(id, native_catalog_id(&services).unwrap());
+        assert_eq!(before, workspace.snapshot().unwrap());
+        std::fs::remove_dir(alias).unwrap();
+    }
     #[test]
     fn artifact_tag_is_optional_but_bound_to_server_possession() {
         let root = tempfile::tempdir().unwrap();
