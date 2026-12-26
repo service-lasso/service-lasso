@@ -1928,3 +1928,5 @@ Explicit CLI baseline bootstrap compatibility remains separately tracked by #245
 #2425 · Verify stopped native journals with the exact candidate reader before rollback. A probe alone cannot authorize selection.
 
 #2467 B3d stages opaque verified native owner association and exact owned materialization retirement; reader qualification and production admission remain separate.
+
+#2467 B3e stages fresh authenticated live management of retained complete materializations after installer exit; saved receipts never grant runtime authority.

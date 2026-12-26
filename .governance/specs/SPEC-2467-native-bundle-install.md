@@ -369,3 +369,35 @@ its bounded ledger becomes empty. Test normal reuse beyond eight launches,
 late-child fence, held lifetime collision, replacement/unknown payload,
 interruption at intent/fence/removal/commit, captured binding mismatch and exact
 archive identity. Physical host qualification remains separate.
+
+
+## B3e · Fresh live management after installer exit
+
+A completed materialization may outlive its preparing installer while canonical
+runtime descendants retain the required lifetime profile. Reopening management
+must reverify current enrolled release authority, retained original archive and
+qualified protocol, complete preparation record, exact physical profile, six
+named and held member identities, bytes and roles under the installation lease.
+Require the existing non-retiring recorded runtime association and a fresh opaque
+`Captured` from the reviewed live same-socket exchange, matching every captured
+binding field and the exact artifact tag. Serialized receipts and profile
+inspection may locate an expected owner, but cannot manufacture a capture,
+select a release, launch a child or establish stopped authority.
+
+The reopened object retains the same installation and shared lifetime guards as
+fresh preparation. It can subsequently enter the existing exact stopped and
+exclusive-lease retirement path. Refuse unknown pre-child intents, incomplete or
+retiring preparations, stale/different bindings, changed authority, original or
+materialized bytes, role/mode drift and substituted names. Failure preserves
+files and documents. Do not recover a dead owner or adopt a PID; supervised HTTP
+continuity remains the separately governed #2514 contract.
+
+Generated proof must drop the original materialization and installation owner
+while the real native gateway/custodian retains its lifetime lease, reopen with
+a fresh capture, and demonstrate that live retirement remains refused. Confirm
+actual captured stop and successful exact retirement after descendants exit.
+Include refusal for saved receipt alone, changed binding/tag, missing runtime
+accounting, retirement intent, payload/mode/name drift and unknown intent. A
+separate process-exit/management proof must distinguish library handle release
+from actual installer death. This slice adds no production flags, trust/default
+change, runtime adoption or prior-reader qualification claim.

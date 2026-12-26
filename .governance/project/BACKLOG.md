@@ -2193,3 +2193,5 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 #2425 J2a · Offline operator and workflow reader qualification before rollback selection, SPEC-2425 §J2a.
 
 - #2467 · SPEC-2467 B3d · Reuse verified native owner connection, capture runtime custody, and retire only exact stopped/exclusively leased materializations.
+
+- #2467 · SPEC-2467 B3e · Reopen verified live materialization custody only with a fresh matching owner capture; prove installer exit, drift refusal and exact stopped retirement.
