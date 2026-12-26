@@ -156,6 +156,24 @@ try:
     history = rows(source)
     assert history
     retired = (legacy / "state.json").read_bytes()
+    snapshot = legacy / "state.json"
+    old = backup / "echo-observation-legacy.json"
+    current = backup / "echo-observation-native.json"
+    capture = "archive-echo-tui-legacy"
+    publish = "archive-echo-tui-native"
+    malformed = json.loads(retired)
+    malformed["service"] = "other"
+    snapshot.write_text(json.dumps(malformed))
+    migrate(capture, "unsupported Echo snapshot")
+    snapshot.unlink()
+    snapshot.symlink_to(root / "REHEARSAL")
+    migrate(capture, "redirected member")
+    snapshot.unlink()
+    snapshot.write_bytes(retired)
+    assert not old.exists()
+    for _ in range(2):
+        assert migrate(capture) == {"archived": True, "owner": "legacy"}
+    assert old.read_bytes() == retired and old.stat().st_mode & 0o077 == 0
     migrate("echo-import", "no configured Echo")
     imported = migrate("echo-tui-import")
     assert imported == migrate("echo-tui-import")
@@ -165,11 +183,33 @@ try:
     with supervisor() as call:
         assert call("start")["healthy"]
         migrate("echo-tui-return", "workspace lease is already held")
+        migrate(publish, "workspace lease is already held")
         until = time.monotonic() + 10
         while not (runtime / "state.json").exists():
             assert time.monotonic() < until
             time.sleep(.05)
         assert call("stop")["running"] is False
+    generated = (runtime / "state.json").read_bytes()
+    assert generated != retired
+    old.write_bytes(b"truncated")
+    migrate(publish, "retired Echo snapshot drift")
+    old.write_bytes(retired)
+    old.chmod(0o644)
+    migrate(publish, "retired Echo snapshot drift")
+    old.chmod(0o600)
+    assert not current.exists()
+    wrong = json.loads(generated)
+    wrong["statePath"] = "./state.json"
+    (runtime / "state.json").write_text(json.dumps(wrong))
+    migrate(publish, "unsupported Echo snapshot")
+    (runtime / "state.json").write_bytes(generated)
+    current.write_bytes(b"interrupted")
+    migrate(publish, "retired Echo snapshot drift")
+    assert current.read_bytes() == b"interrupted"
+    current.unlink()
+    for _ in range(2):
+        assert migrate(publish) == {"archived": True, "owner": "native"}
+    assert current.read_bytes() == generated and current.stat().st_mode & 0o077 == 0
     accepted = rows(runtime / "echo.sqlite")
     assert len(accepted) > len(history) and accepted[:len(history)] == history
     (backup / "echo.sqlite").write_bytes(b"changed")
@@ -185,13 +225,15 @@ try:
     assert rows(returned / "echo.sqlite") == accepted
     assert not (returned / "state.json").exists()
     previous(returned, program, manifest, accepted)
+    assert (returned / "state.json").read_bytes() not in (retired, generated)
+    assert old.read_bytes() == retired and current.read_bytes() == generated
     after = rows(returned / "echo.sqlite")
     assert len(after) > len(accepted) and after[:len(accepted)] == accepted
     assert source.read_bytes() == original and (legacy / "state.json").read_bytes() == retired
     assert (backup / "echo.sqlite").read_bytes() == original
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), refusals=4, previousOwnerReadback=True, qualified=False)))
+                          previousOwnerRows=len(after), retiredSnapshots=2, snapshotRefusals=7, refusals=4, previousOwnerReadback=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
