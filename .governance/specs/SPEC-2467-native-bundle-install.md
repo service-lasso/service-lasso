@@ -228,3 +228,34 @@ frame test refuses EOF fragments, oversized, empty and non-ready frames. Three
 independent actual trials passed with randomized credentials and ephemeral ports.
 The first stricter rerun had refused early EOF and retained its fixture; the
 cause was not proven, and that failure is not reclassified as a successful run.
+
+## B3c · Generated selection transaction
+
+Selection is a durable archive reference in the explicitly enrolled installation
+root; it is not runtime readiness or a workspace/reader migration permit. First
+implement it only in generated fixtures, with no product CLI flags or ambient
+trust discovery. Reverify current and prior selected original archives and their
+signed identities before a replacement. New selection requires the exact fresh
+highest observed offer and current policy; explicit rollback may name only the
+stored verified prior selection under current authority/policy, never an arbitrary
+lower sequence or a revoked signer. The observation floor never decreases.
+
+Persist a pending transition before an informational candidate trial. The trial
+runs only the held canonical member's fixed `--version` path, with no credentials,
+empty PATH, bounded complete output, owned process handle and confirmed exit.
+OS spawn refusal, verified informational failure, and uncertain child teardown
+are distinct outcomes. Before committing, recheck candidate bytes, roles, profile
+binding and original archives. Commit current and prior selection references
+atomically only after successful trial; otherwise preserve the prior selection.
+A pending transition after process death never implies readiness or authorizes
+replay. Preserve its files and refuse automated selection until explicit evidence
+can settle it; do not adopt a PID or infer success from an absent listener.
+
+Persist selection-observed evidence in the bundle authority journal so removal
+of the selection document cannot look like fresh enrollment. Old bundle-owner
+readers must refuse the new journal rather than ignore that state. Native runtime
+workspaces remain separate: a selected archive reference cannot substitute for
+the remaining reader, captured owner, stopped checkpoint or lease evidence needed
+for any runtime replacement. Generated two-version fixtures may explicitly use
+the already reviewed canonical execution controller after selection and must
+retain all productionAdmission/selection-authority limits in their receipts.
