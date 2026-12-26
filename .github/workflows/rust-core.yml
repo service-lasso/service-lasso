@@ -14,6 +14,7 @@ on:
       - rust/acceptance/files-normalization.mjs
       - rust/acceptance/ingress-normalization.mjs
       - rust/acceptance/endpoint-normalization.mjs
+      - rust/acceptance/capture-normalization.mjs
       - rust/acceptance/action-normalization.mjs
       - rust/acceptance/broker-normalization.mjs
       - rust/acceptance/setup-normalization.mjs
@@ -90,6 +91,7 @@ jobs:
           node rust/acceptance/files-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/ingress-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/endpoint-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/capture-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/action-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/broker-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/setup-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
