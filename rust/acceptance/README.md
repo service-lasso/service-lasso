@@ -156,3 +156,11 @@ url, port, ownerPid and stop. The native app wraps that handle as apiServer.
 Other launch options fail before startup. Ordinary package calls are unchanged.
 This does not establish Node Server compatibility, cross-host qualification
 or the separately packaged Admin browser journey.
+
+### Production-format receipts (#2328)
+
+The full controller validates both the supported and independent refusal trials
+against the current host and the five executable hashes. A zero process status
+with outstanding automation still fails qualification. The summary reports
+counts only and tracks live handover and release separately. Run
+`python3 -B rust/acceptance/test_migration_evidence.py` for the negative cases.

@@ -68,3 +68,15 @@ class Trials(unittest.TestCase):
         self.files[0].write_bytes(b"replacement")
         with self.assertRaises(ValueError):
             evidence.assess(self.good, 0, self.directory)
+
+    def test_receipt_wire_format(self):
+        raw = json.dumps(self.good).encode()
+        self.assertTrue(evidence.validate(raw, 0, self.directory)["ok"])
+        for bad in (raw + b'!', raw + b' ' * 262144, b'\xff', b'{"scenario":"supported",' + raw[1:],
+                    b'{"extra":NaN,' + raw[1:], b'{}'):
+            self.assertEqual(evidence.validate(bad, 0, self.directory),
+                             {"ok": False, "exitCode": 0, "error": "invalidMigrationReceipt"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,7 @@
 """Qualification requirements for the two production-format workspace trials."""
 import hashlib
+import json
+import suite_receipts
 import platform
 import sys
 
@@ -76,3 +78,18 @@ def assess(value, code, directory):
     return {"ok": code == 0 and not outstanding, "exitCode": code,
             "passedCases": counts, "remainingCases": len(outstanding),
             "liveHandoverReserved": reserved}
+
+def validate(raw, code, directory):
+    try:
+        require(len(raw) <= suite_receipts.LIMIT)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=suite_receipts.unique,
+                           parse_constant=suite_receipts.invalid)
+        return assess(value, code, directory)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return {"ok": False, "exitCode": code, "error": "invalidMigrationReceipt"}
+
+
+def execute(directory, root):
+    return suite_receipts.collect_receipt(
+        ["node", "rust/adoption/migration/run.mjs", directory], root,
+        lambda raw, code: validate(raw, code, directory))
