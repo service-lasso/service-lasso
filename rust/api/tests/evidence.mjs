@@ -17,7 +17,9 @@ export class Client extends SdkClient {
       assert.ok(data?.contractVersion);
       // A preview or failed dispatch is not evidence for a write.
       if (
-        data.contractVersion !== "service-lasso-mcp-guarded-action.v1" ||
+        (data.contractVersion === "service-lasso-mcp-operation-accepted.v1"
+          ? data.operation?.status === "succeeded"
+          : data.contractVersion !== "service-lasso-mcp-guarded-action.v1") ||
         (data.ok === true && data.status === "succeeded")
       )
         tools.add(request.name);

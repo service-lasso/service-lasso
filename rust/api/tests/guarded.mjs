@@ -18,6 +18,7 @@ import { Client } from "./evidence.mjs";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { getServiceLassoMcpCapabilities } from "../../../dist/runtime/operator/mcp.js";
 
+const witnessed = new Set();
 const bin = resolve(process.argv[2]),
   key = () => randomBytes(32).toString("hex");
 const root = await mkdtemp(join(tmpdir(), "guarded-"));
@@ -328,6 +329,106 @@ try {
   }, key());
   let applyUpdate;
   const pinned = { serviceId: "pinned" };
+  const newCheck = () => ({ ...pinned, execute: true, idempotencyKey: key() });
+  async function submit(updates, tool, args) {
+    const accepted = await updates(tool, args);
+    assert.equal(
+      accepted.contractVersion,
+      "service-lasso-mcp-operation-accepted.v1",
+    );
+    assert.equal(accepted.accepted, true);
+    assert.equal(accepted.operation.status, "queued");
+    assert.equal(accepted.operation.cancellationSupported, true);
+    assert.equal(accepted.operation.completedAt, null);
+    return { operationId: accepted.operation.operationId };
+  }
+  async function completed(updates, tool, args) {
+    const handle = await submit(updates, tool, args);
+    for (let i = 0; i < 100; i++) {
+      const { operation } = await updates("operation_status", handle);
+      if (operation.status === "queued") {
+        await new Promise((r) => setTimeout(r, 100));
+        continue;
+      }
+      assert.equal(operation.status, "succeeded");
+      assert.equal(operation.cancellationSupported, false);
+      assert.deepEqual((await updates(tool, args)).operation, operation);
+      assert.equal(
+        (await updates("cancel_operation", handle)).cancellation.result,
+        "too_late",
+      );
+      return;
+    }
+    assert.fail("update dispatch timed out");
+  }
+  async function cancelled(updates, maint, tool, args) {
+    const handle = await submit(updates, tool, args);
+    assert.equal(
+      (await updates(tool, args)).operation.operationId,
+      handle.operationId,
+    );
+    await updates("check_updates", newCheck(), true);
+    await maint("cancel_operation", handle, true);
+    await maint("operation_status", handle, true);
+    const reply = await updates("cancel_operation", handle);
+    assert.deepEqual(reply.cancellation, {
+      result: "requested",
+      terminal: true,
+    });
+    assert.equal(reply.operation.status, "cancelled");
+    assert.equal(reply.safety.mutating, true);
+    assert.equal(
+      (await updates("cancel_operation", handle)).cancellation.result,
+      "too_late",
+    );
+    assert.deepEqual((await updates(tool, args)).operation, reply.operation);
+    witnessed.add(
+      tool === "check_updates" ? "cancel-check" : "cancel-download",
+    );
+  }
+  let lost;
+  const interrupted = newCheck();
+  await session(async ({ updates }) => {
+    lost = await submit(updates, "check_updates", interrupted);
+  });
+  await session(async ({ updates, read, maint }) => {
+    assert.equal(
+      (await updates("operation_status", lost)).operation.status,
+      "cancelled",
+    );
+    assert.equal(
+      (await updates("check_updates", interrupted)).operation.status,
+      "cancelled",
+    );
+    const initial = (await read("update_status", pinned)).services[0];
+    assert.equal(initial.available, null);
+    assert.equal(initial.lastCheck, null);
+    witnessed.add("owner-loss");
+    // A different durable operation advances the generation after admission.
+    const update = newCheck();
+    const staleHandle = await submit(updates, "check_updates", update);
+    const configure = await plan(maint, "configure_service");
+    assert.equal(
+      (await maint("configure_service", configure)).status,
+      "succeeded",
+    );
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(
+      (await updates("operation_status", staleHandle)).operation.status,
+      "cancelled",
+    );
+    assert.equal(
+      (await updates("check_updates", update)).operation.status,
+      "cancelled",
+    );
+    await cancelled(updates, maint, "check_updates", newCheck());
+    await new Promise((r) => setTimeout(r, 1200));
+    const afterCancel = (await read("update_status", pinned)).services[0];
+    assert.deepEqual(
+      { ...afterCancel, updatedAt: null },
+      { ...initial, updatedAt: null },
+    );
+  });
   await session(async ({ updates, read, maint }) => {
     await assert.rejects(maint("check_updates", pinned), { code: -32602 });
     await updates("download_update", pinned, true);
@@ -335,27 +436,25 @@ try {
     assert.equal(check.confirmation.status, "not_required");
     const checkArgs = { ...pinned, execute: true, idempotencyKey: key() };
     privateInputs.push(checkArgs.idempotencyKey);
-    assert.equal(
-      (await updates("check_updates", checkArgs)).status,
-      "succeeded",
-    );
-    assert.equal(
-      (await updates("check_updates", checkArgs)).status,
-      "replayed",
-    );
+    await completed(updates, "check_updates", checkArgs);
     const state = async () => (await read("update_status", pinned)).services[0];
     assert.equal((await state()).available.tag, "v2");
     await updates("install_update", pinned, true);
+    await cancelled(
+      updates,
+      maint,
+      "download_update",
+      await plan(updates, "download_update", 30, "pinned"),
+    );
+    await new Promise((r) => setTimeout(r, 1200));
+    assert.equal((await state()).downloadedCandidate, null);
     const download = await plan(updates, "download_update", 30, "pinned");
     await updates(
       "download_update",
       { ...download, url: "https://example.invalid" },
       true,
     );
-    assert.equal(
-      (await updates("download_update", download)).status,
-      "succeeded",
-    );
+    await completed(updates, "download_update", download);
     assert.equal((await state()).downloadedCandidate.tag, "v2");
     applyUpdate = await plan(updates, "install_update", 30, "pinned");
     await updates("install_update", { ...applyUpdate, force: true }, true);
@@ -375,6 +474,7 @@ try {
       null,
     );
     await updates("install_update", pinned, true);
+    witnessed.add("install-replay");
   });
   async function runtimePlan(call, name, extra = {}, targets = ["demo"]) {
     const preview = await call(name, extra);
@@ -459,7 +559,9 @@ try {
       executable,
       args: ["sleep"],
       setup: {
-        nativeSubcommandsSha256: createHash("sha256").update(await readFile(executable)).digest("hex"),
+        nativeSubcommandsSha256: createHash("sha256")
+          .update(await readFile(executable))
+          .digest("hex"),
         steps: {
           prepare: {
             executable,
@@ -521,3 +623,11 @@ try {
 } finally {
   await rm(root, { recursive: true, force: true });
 }
+
+export const operationCases = [...witnessed].sort();
+assert.deepEqual(operationCases, [
+  "cancel-check",
+  "cancel-download",
+  "install-replay",
+  "owner-loss",
+]);

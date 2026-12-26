@@ -134,7 +134,10 @@ def main():
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
+        check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
+        check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
+
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":

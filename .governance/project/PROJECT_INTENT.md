@@ -1,6 +1,7 @@
 # Project Intent
 
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
+Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
