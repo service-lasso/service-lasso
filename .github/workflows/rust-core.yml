@@ -66,6 +66,7 @@ jobs:
       - name: Compare native lock generation with TypeScript
         shell: bash
         run: |
+          umask 022
           npm ci
           npm run build
           binary=rust/core/target/debug/lasso-native
