@@ -87,3 +87,12 @@ for the byte budget. Before 202, fit both the admission checkpoint and the actua
 pending shutdown reconciliation documents with reserved headroom; refusal must
 leave the checkpoint unchanged. Malformed committed or pending instance metadata
 blocks opening before desired-state reconciliation, never becomes a fresh lane.
+
+Before sending a credential to a discovered endpoint, require a fresh random
+nonce and a fixed-domain ring HMAC proving server possession of the existing
+selected API credential hash. Bind role, instance, workspace, catalog and endpoint;
+introduce no separate key or endpoint authority. Keep subsequent credentialed
+requests on that same verified socket, never reconnect or follow redirects
+without a new proof. Recheck the private locator and lease before each exchange.
+Free-lease stale records never receive credentials. Lost connections and reused
+ports must refuse, including valid-looking foreign-instance replies.
