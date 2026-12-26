@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
