@@ -293,6 +293,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
     for name in [
         "SERVICE_LASSO_API_TOKEN",
         "LASSO_OBSERVER_TOKEN",
+        "SERVICE_LASSO_MCP_MODE",
         "LASSO_MCP_READ_TOKEN",
         "LASSO_MCP_AUDIT_TOKEN",
         "LASSO_MCP_LOG_TOKEN",

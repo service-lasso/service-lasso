@@ -31,9 +31,17 @@ def request(api,path,body=None):
  if body is not None:headers['content-type']='application/json'
  c.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);r=c.getresponse();data=json.loads(r.read());c.close();assert r.status==200,(r.status,data);return data
 
+def mcp_policy(api,status,code):
+ c=http.client.HTTPConnection(api.removeprefix('http://'),timeout=5)
+ try:
+  c.request('GET','/api/mcp');r=c.getresponse();body=json.loads(r.read())
+  assert r.status==status and body.get('error')==code,(r.status,body.get('error'))
+ finally:c.close()
+
 def hashes():return {str(f.relative_to(workspace)):hashlib.sha256(f.read_bytes()).hexdigest()for f in workspace.rglob('*')if f.is_file()}
 try:
- first,started,first_lines=launch('start');assert started['action']=='start'and started['outcome']=='started'and started['startedServices']==[],started
+ first,started,first_lines=launch('start',selected={**env,'SERVICE_LASSO_MCP_MODE':'disabled'});assert started['action']=='start'and started['outcome']=='started'and started['startedServices']==[],started
+ mcp_policy(started['apiUrl'],404,'mcp_disabled')
  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
  if sys.platform=='linux':
   gateway=started['ownerPid'];owned=[]
@@ -76,7 +84,8 @@ try:
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
   assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
   assert before==hashes(),'bad profile restart changed live owner or checkpoint'
- second,restarted,second_lines=launch('restart');assert restarted['action']=='restart'and restarted['outcome']=='restarted'and restarted['instanceId']!=started['instanceId']and restarted['stoppedServices']==['demo']and restarted['startedServices']==[],restarted
+ second,restarted,second_lines=launch('restart',selected={**env,'SERVICE_LASSO_MCP_MODE':'invalid'});assert restarted['action']=='restart'and restarted['outcome']=='restarted'and restarted['instanceId']!=started['instanceId']and restarted['stoppedServices']==['demo']and restarted['startedServices']==[],restarted
+ mcp_policy(restarted['apiUrl'],503,'invalid_mcp_mode')
  assert first.wait(timeout=15)==0,first.stderr.read();assert (not recovery or 'recovered'in first.stderr.read());assert request(restarted['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
  request(restarted['apiUrl'],'/api/services/demo/start',{'confirm':True})
  occupied_restart=socket.socket();occupied_restart.bind(('127.0.0.1',0));occupied_restart.listen();blocked_port=occupied_restart.getsockname()[1]
@@ -91,7 +100,7 @@ try:
  assert invoke('stop').returncode==0;assert third.wait(timeout=15)==0
  assert not list(staging.iterdir())
  passed=True
- report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','bad-profile-restart-preserves-live-demo','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
+ report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['disabled-http-mcp','invalid-http-mcp-after-restart','start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','bad-profile-restart-preserves-live-demo','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
 finally:
  for child in children:
   if child.poll()is None:
