@@ -57,6 +57,16 @@ def state_fixture():
         raise RuntimeError("missing native state fixture")
 
 
+def restart_doctor():
+    # Candidate identity is an admission fence, not an implicit build step.
+    # Both contracts and all reach this before the later full Core build.
+    build("state", "--bins")
+    build("process", "--bins")
+    build("core", "--bins")
+    build("api", "--bins", "--examples")
+    return restart_inputs.execute(ROOT, BIN)
+
+
 def native():
     build("process", "--bins")
     build("api", "--bins", "--examples")
@@ -199,7 +209,7 @@ def main():
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         client_inputs.run_consumers(check, ROOT, BIN)
         if sys.platform == "linux":
-            check("restart-doctor", lambda: restart_inputs.execute(ROOT, BIN))
+            check("restart-doctor", restart_doctor)
         if not live_continuity:
             check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
