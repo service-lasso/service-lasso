@@ -84,7 +84,10 @@ struct Reservation {
     query: Query,
     dispatch_at: Instant,
 }
+#[path = "queue_pages.rs"]
+mod queue_pages;
 struct Plan {
+    queue: Option<queue_pages::Intent>,
     force: bool,
     setup: Option<(String, String)>,
     deadline: Instant,
@@ -105,6 +108,8 @@ struct Flags {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue: Option<queue_pages::Receipt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<Flags>,
     binding: String,
@@ -136,6 +141,10 @@ impl Record {
         v.as_object()
             .is_some_and(|o| o.len() == 12 && o.contains_key("outcome"))
             && state
+            && match &self.queue {
+                Some(receipt) => v["actionId"] == "queue_plan_execute" && receipt.valid(),
+                None => v["actionId"] != "queue_plan_execute",
+            }
             && v["cancellationSupported"] == (v["status"] == "queued")
             && self
                 .binding
@@ -144,10 +153,17 @@ impl Record {
             && hex(&self.fingerprint, 64)
             && v["operationId"]
                 .as_str()
-                .and_then(|s| s.strip_prefix("mcp-operation-"))
+                .and_then(|s| {
+                    s.strip_prefix(if v["actionId"] == "queue_plan_execute" {
+                        "queue-operation-"
+                    } else {
+                        "mcp-operation-"
+                    })
+                })
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
-            && v["actionId"].as_str().and_then(verb).is_some()
+            && (v["actionId"] == "queue_plan_execute"
+                || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -209,7 +225,8 @@ fn cancellable(v: &V) -> bool {
     )
 }
 pub struct Operations {
-    pages: operator_pages::Pages,
+    installed_pages: operator_pages::Pages,
+    pages: queue_pages::Pages,
     reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
@@ -217,7 +234,8 @@ pub struct Operations {
 impl Operations {
     pub fn load(rt: &Runtime) -> Result<Self> {
         let ops = Self {
-            pages: Default::default(),
+            installed_pages: Default::default(),
+            pages: queue_pages::Pages::new()?,
             reserved: None,
             plans: BTreeMap::new(),
             records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
@@ -328,7 +346,9 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
-            "installed" => self.pages.page(q, || operator_pages::installed(rt, q)),
+            "installed" => self
+                .installed_pages
+                .page(q, || operator_pages::installed(rt, q)),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, operator_updates::lifecycle(rt, q, id))),
             "update-form" => Ok(envelope(q, operator_updates::form(rt, q, id))),
@@ -469,6 +489,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                queue: None,
                 force,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
@@ -565,7 +586,15 @@ impl Operations {
         {
             return Ok(reject(409, "confirmation_required"));
         }
-        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let queue = p.queue.clone();
+        let action = if let Some(intent) = &queue {
+            if !intent.validate(&self.pages, rt, q) {
+                return Ok(reject(409, "revision_conflict"));
+            }
+            "queue_plan_execute".to_owned()
+        } else {
+            verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
+        };
         if q.role == lasso_api::Role::Admin
             && action == "update_install"
             && operator_updates::form(rt, q, id)["expectedRevision"] != v["expectedRevision"]
@@ -585,6 +614,9 @@ impl Operations {
             return Ok(reject(409, "operation_busy"));
         }
         let mut operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        if queue.is_some() {
+            operation["operationId"] = json!(format!("queue-operation-{}", nonce()?));
+        }
         if deferred {
             operation["status"] = json!("queued");
             operation["phase"] = json!("queued");
@@ -595,6 +627,7 @@ impl Operations {
         self.records.insert(
             key.clone(),
             Record {
+                queue: queue.as_ref().map(|i| i.receipt(&b["expectedRevision"])),
                 flags: vec![],
                 binding: q.binding.clone(),
                 fingerprint,
@@ -604,7 +637,7 @@ impl Operations {
         );
         // Include existing workspace documents, generation growth and the
         // largest potential lifecycle delta for the confirmed targets.
-        let reserve = 8192
+        let reserve = if queue.is_some() { 32768 } else { 8192 }
             + self.records[&key]
                 .confirmed_targets
                 .iter()
@@ -625,6 +658,15 @@ impl Operations {
                     dispatch_at: Instant::now() + Duration::from_millis(750),
                 });
             }
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":self.records[&key].operation}),
+            ));
+        }
+        if let Some(intent) = queue {
+            let status = intent.run(rt, &key);
+            finish(&mut self.records.get_mut(&key).unwrap().operation, status);
+            self.save(rt)?;
             return Ok(envelope(
                 q,
                 json!({"kind":"accepted","operation":self.records[&key].operation}),
