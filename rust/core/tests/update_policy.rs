@@ -179,6 +179,26 @@ fn verified_snapshot_restore_reopen_and_real_notification_transitions() {
     assert_eq!(rt.revision(), revision);
     assert_eq!(f.install(&mut rt)["sha256"], f.next);
     fs::write(&f.old_command, &f.bytes).unwrap();
+    let receipt_path = f
+        .old_command
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("receipt.json");
+    let original_receipt = fs::read(&receipt_path).unwrap();
+    let mut changed: Value = serde_json::from_slice(&original_receipt).unwrap();
+    fs::write(&f.old_command, b"coherently changed cache").unwrap();
+    changed["files"][f.old_command.file_name().unwrap().to_str().unwrap()] =
+        json!(hash(b"coherently changed cache"));
+    fs::write(&receipt_path, changed.to_string()).unwrap();
+    assert_eq!(
+        rt.release_rollback_readiness("fixture")["status"],
+        "blocked"
+    );
+    assert!(rt.restore_release(rt.revision(), "fixture").is_err());
+    fs::write(&f.old_command, &f.bytes).unwrap();
+    fs::write(receipt_path, original_receipt).unwrap();
     rt.restore_release(rt.revision(), "fixture").unwrap();
     assert_eq!(f.install(&mut rt)["sha256"], f.prior);
     drop(rt);

@@ -30,6 +30,7 @@ pub(super) const SNAPSHOTS: &str = "service-release-snapshots-v1";
 struct Endpoint {
     candidate: Candidate,
     baseline: bool,
+    content: String,
 }
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +38,16 @@ pub(super) struct Snapshot {
     manifest: String,
     current: Endpoint,
     previous: Endpoint,
+}
+fn receipt_commitment(receipt: &lasso_catalog::Receipt) -> Result<String> {
+    Ok(format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&(
+            &receipt.sha256,
+            receipt.size,
+            &receipt.files
+        ))?)
+    ))
 }
 pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot>> {
     let rows: BTreeMap<String, Snapshot> = ws
@@ -53,6 +64,11 @@ pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot
         );
         for endpoint in [&row.current, &row.previous] {
             let c = &endpoint.candidate;
+            ensure!(
+                endpoint.content.len() == 64
+                    && endpoint.content.bytes().all(|b| b.is_ascii_hexdigit()),
+                "invalid receipt commitment"
+            );
             ensure!(
                 !c.tag.is_empty()
                     && c.tag.len() <= 128
@@ -161,7 +177,8 @@ impl Runtime {
         ensure!(
             receipt
                 .sha256
-                .eq_ignore_ascii_case(&endpoint.candidate.sha256),
+                .eq_ignore_ascii_case(&endpoint.candidate.sha256)
+                && receipt_commitment(&receipt)? == endpoint.content,
             "snapshot digest differs"
         );
         Ok(())
@@ -191,9 +208,10 @@ impl Runtime {
         Ok(Endpoint {
             candidate: Candidate {
                 tag: selection.tag,
-                sha256: receipt.sha256,
+                sha256: receipt.sha256.clone(),
             },
             baseline: self.releases.get(id).is_none_or(|r| r.active.is_none()),
+            content: receipt_commitment(&receipt)?,
         })
     }
     fn verified_snapshot(&self, id: &str) -> Result<&Snapshot> {
@@ -437,6 +455,7 @@ impl Runtime {
                 offline || action == ReleaseAction::Install,
             ))?;
             self.validate_current()?;
+            let content = receipt_commitment(&receipt)?;
             let row = self.releases.get_mut(id).unwrap();
             row.changed = Utc::now().to_rfc3339();
             row.staged = action == ReleaseAction::Download;
@@ -451,6 +470,7 @@ impl Runtime {
                         current: Endpoint {
                             candidate: candidate.clone(),
                             baseline: false,
+                            content,
                         },
                         previous: previous.unwrap(),
                     },

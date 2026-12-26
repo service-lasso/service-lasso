@@ -21,7 +21,8 @@ No new remote rollback route is introduced by this bounded follow-up.
   denial must still produce no service/release effect.
 - UP2: Retain the verified previous catalog selection on install. Use a separate
   closed `service-release-snapshots-v1` workspace document containing only manifest
-  identity and tag/digest candidate identities. Do not rewrite the existing release
+  identity, tag/digest candidate identities and a verified receipt-content
+  commitment (archive digest/size and relative-file digest inventory). Do not rewrite the existing release
   or Inbox schemas, expose host paths, infer a snapshot from a success flag, or
   fetch anything while assessing rollback. Preserve old documents and refuse stale,
   missing or corrupt snapshot/receipt evidence.

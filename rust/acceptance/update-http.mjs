@@ -123,7 +123,7 @@ try{
   await mkdir(join(catalog,'pinned'));
   await writeFile(join(catalog,'pinned/service.json'),JSON.stringify({id:'pinned',name:'Pinned',enabled:false,version:'1',
     artifact:{kind:'archive',source,platforms:{default:platform}},
-    updates:{mode:'notify',track:'v2',candidate:{tag:'v2',sha256:hash(next)}}}));
+    updates:{mode:'install',track:'v2',candidate:{tag:'v2',sha256:hash(next)}}}));
   api=await launch(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],
     {PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
   await post('/api/services/pinned/install',{confirm:true});
@@ -156,8 +156,9 @@ try{
   await writeFile(nextCommand,next);
   const installed=await post('/api/services/pinned/update/install',{confirm:true});
   assert.equal(installed.update.state,'installed');
-  assert.equal(installed.rollbackReadiness.status,'blocked');
-  assert.deepEqual(installed.rollbackReadiness.blocked,['backup_availability']);
+  assert.equal(installed.rollbackReadiness.status,'warning');
+  assert.deepEqual(installed.rollbackReadiness.blocked,[]);
+  assert.equal(installed.rollbackReadiness.checks.find(row=>row.id==='backup_availability').status,'ready');
   assert.equal((await post('/api/updates/check',{serviceId:'pinned'})).services[0].result.status,'latest');
   const all=await post('/api/updates/check',{});
   assert.equal(all.services.length,9);
@@ -186,4 +187,4 @@ try{
   }
   await rm(root,{recursive:true,force:true});
 }
-console.log(JSON.stringify({ok:true,passed,limits:['generated verified local receipts; no hosted acquisition','rollback unavailable; force refused','available/download Inbox notifications and full legacy policy parity require follow-up']}));
+console.log(JSON.stringify({ok:true,passed,limits:['generated verified local receipts; no hosted acquisition','verified stopped snapshots; live force and managed lifecycle/hooks refused (#2395)','full legacy response and orchestration parity remain separately qualified']}));

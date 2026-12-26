@@ -1,6 +1,6 @@
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -256,7 +256,7 @@ async function catalogFixture() {
       id: "pinned",
       name: "Pinned",
       enabled: false,
-      updates: { mode: "notify", track: "v2", candidate },
+      updates: { mode: "install", track: "v2", candidate },
       version: "1",
       artifact: { kind: "archive", source, platforms: { default: platform } },
     }),
@@ -264,7 +264,8 @@ async function catalogFixture() {
 }
 let start, first, id, install, installed;
 try {
-  await mkdir(work, { mode: 0o700 });
+  await writeFile(join(root,"UPDATE-HTTP-FIXTURE"),"generated-update-http-v1\n");
+  execFileSync(join(bin,"examples/update-http-fixture"),[work],{stdio:"inherit"});
   await catalogFixture();
   await mkdir(join(catalog, serviceId), { recursive: true });
   await writeFile(
