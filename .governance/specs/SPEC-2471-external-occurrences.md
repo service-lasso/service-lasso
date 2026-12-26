@@ -25,3 +25,12 @@ route. Test successful effects, replay, source and schedule changes,
 private references, disabled, unknown and manual-only denials, forged
 identity, observer, restart and no recurrence. Preserve earlier action,
 Dagu and schedule tests. No live installation, adoption or release.
+
+### E1.1 · Source compatibility
+
+SPEC-2280 BOUND-2 remains Manual for directly parsed HTTP actions. Only
+the separate E1 delivery verifier may return a typed external occurrence
+after validating the authenticated administrator, declaration, confirmation
+and exact occurrence metadata. Its decision, never the raw request value,
+is the projection and child source. Neither a declared schedule nor input
+metadata grants a new permission. No peer or scheduler credential is inferred.
