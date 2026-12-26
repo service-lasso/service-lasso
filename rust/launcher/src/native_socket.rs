@@ -441,6 +441,9 @@ mod tests {
         assert!(!bound_stopped(&workspace, &services, &record).unwrap());
         drop(runtime);
         assert!(bound_stopped(&workspace, &services, &record).unwrap());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(bound_stopped(&workspace, &services, &foreign).is_err());
         let contender =
             lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
         assert!(!shutdown_progress(&workspace, &services, &record).unwrap());
@@ -452,9 +455,7 @@ mod tests {
         contender.retire_native_instance(&successor).unwrap();
         drop(contender);
         assert!(shutdown_progress(&workspace, &services, &record).unwrap());
-        let mut foreign = record.clone();
-        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
-        assert!(bound_stopped(&workspace, &services, &foreign).is_err());
+
         std::fs::rename(&workspace, root.path().join("original")).unwrap();
         drop(lasso_state::create_private_workspace(&workspace).unwrap());
         assert!(bound_stopped(&workspace, &services, &record).is_err());
