@@ -124,6 +124,7 @@ impl Operations {
             plan,
             Plan {
                 patch: Some(patch),
+                force: false,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(300),
                 binding: q.binding.clone(),

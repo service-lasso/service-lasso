@@ -10,6 +10,8 @@ import {fileURLToPath} from 'node:url';
 
 const bin=process.argv[2];
 assert.ok(bin && isAbsolute(bin));
+const oldBin=process.argv[3];
+if(oldBin)assert.ok(isAbsolute(oldBin));
 const root=await mkdtemp(join(tmpdir(),'lasso-update-http-'));
 const catalog=join(root,'catalog');
 let work=join(root,'native');
@@ -123,7 +125,7 @@ try{
   await mkdir(join(catalog,'pinned'));
   await writeFile(join(catalog,'pinned/service.json'),JSON.stringify({id:'pinned',name:'Pinned',enabled:false,version:'1',
     artifact:{kind:'archive',source,platforms:{default:platform}},
-    updates:{mode:'notify',track:'v2',candidate:{tag:'v2',sha256:hash(next)}}}));
+    updates:{mode:'install',track:'v2',candidate:{tag:'v2',sha256:hash(next)}}}));
   api=await launch(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],
     {PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
   await post('/api/services/pinned/install',{confirm:true});
@@ -156,8 +158,9 @@ try{
   await writeFile(nextCommand,next);
   const installed=await post('/api/services/pinned/update/install',{confirm:true});
   assert.equal(installed.update.state,'installed');
-  assert.equal(installed.rollbackReadiness.status,'blocked');
-  assert.deepEqual(installed.rollbackReadiness.blocked,['backup_availability']);
+  assert.equal(installed.rollbackReadiness.status,'warning');
+  assert.deepEqual(installed.rollbackReadiness.blocked,[]);
+  assert.equal(installed.rollbackReadiness.checks.find(row=>row.id==='backup_availability').status,'ready');
   assert.equal((await post('/api/updates/check',{serviceId:'pinned'})).services[0].result.status,'latest');
   const all=await post('/api/updates/check',{});
   assert.equal(all.services.length,9);
@@ -183,7 +186,32 @@ try{
   if(proofReady){
     execFileSync(join(bin,'examples/update-http-fixture'),[work,'inspect'],{stdio:'inherit'});
     passed.push('persisted active selection, success/failure audit and Inbox');
+    if(oldBin){
+      const controller=operation=>execFileSync(join(bin,'examples/release-policy-fixture'),
+        [work,catalog,join(bin,'lasso-process-custodian'),operation],{stdio:'inherit'});
+      controller('restore');
+      const old=fixture(join(oldBin,'lasso-gateway'),
+        [work,catalog,join(oldBin,'lasso-process-custodian'),join(oldBin,'lasso-api')],
+        {PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer});
+      try{
+        const origin=await old.ready;
+        const headers={'content-type':'application/json','x-service-lasso-admin-token':admin};
+        let response=await fetch(origin+'/api/services/pinned/updates',{headers,signal:AbortSignal.timeout(5000)});
+        assert.equal(response.status,200);
+        const restored=await response.json();
+        assert.equal(restored.update.state,'downloadedCandidate');
+        assert.equal(restored.update.downloadedCandidate.tag,'v2');
+        response=await fetch(origin+'/api/services/pinned/update/install',{
+          method:'POST',headers,body:JSON.stringify({confirm:true}),signal:AbortSignal.timeout(5000)});
+        assert.equal(response.status,200);
+        assert.equal((await response.json()).update.state,'installed');
+      }finally{
+        assert.equal(await old.close(),true,'old reader shutdown');
+      }
+      controller('deny-stale');
+      passed.push('actual old reader opens restored state, changes selection, new reader refuses stale snapshot');
+    }
   }
   await rm(root,{recursive:true,force:true});
 }
-console.log(JSON.stringify({ok:true,passed,limits:['generated verified local receipts; no hosted acquisition','rollback unavailable; force refused','available/download Inbox notifications and full legacy policy parity require follow-up']}));
+console.log(JSON.stringify({ok:true,passed,limits:['generated verified local receipts; no hosted acquisition','verified stopped snapshots; live force and managed lifecycle/hooks refused (#2395)','full legacy response and orchestration parity remain separately qualified']}));
