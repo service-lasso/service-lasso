@@ -3,6 +3,7 @@
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
+
 - #2293 · SPEC-2293 C1–C2 · Durable actor-bound MCP update reservation, cancellation, replay and restart proof.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
@@ -13,6 +14,9 @@
 
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
+
+- #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
+- #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
@@ -2150,6 +2154,8 @@ Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5�
 - #2171 · SPEC-2171 sections 1–3 · Installed Rust selection, proof and immutable provider admission.
 
 ## Catalog-only operator distribution (#2177 / #2178)
+
+Core #2405 maps SPEC-2405 sections 1–3 to native operator launch and verified reuse under #2383 and #2379.
 
 Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bounded packed payloads, installed default discovery and existing verified provider first-use/reuse. SPEC-2178 AC-2178-1..3 maps #2178 to metadata-only ordinary GitHub archives and acquired consumer proof. SPEC-2089 ordinary distribution is superseded accordingly; historical/scoped protected contracts stay unchanged. Publication/GA remains separately governed by #2175 and release authority.
 

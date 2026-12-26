@@ -50,7 +50,7 @@ impl Installer {
     pub fn qualify_operator(&self, s: &Selection, approved: bool, token: &str) -> Result<Receipt> {
         route(s)?;
         headers(token)?;
-        self.acquire_inner(s, approved, false, Some(token))
+        self.acquire_inner(s, approved, false, Acquisition::Qualification(token))
     }
 }
 #[cfg(test)]

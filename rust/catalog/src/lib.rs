@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod operator;
 mod qualification;
 mod transport;
 mod update;
@@ -292,6 +293,11 @@ pub struct Installer {
     root: PathBuf,
     transport: transport::Transport,
 }
+enum Acquisition<'a> {
+    Standard,
+    Operator,
+    Qualification(&'a str),
+}
 impl Installer {
     pub fn new(root: &Path) -> Result<Self> {
         checked_directories(root)?;
@@ -301,19 +307,30 @@ impl Installer {
         let transport = transport::Transport::new()?;
         Ok(Self { root, transport })
     }
+    /// Verify an existing immutable receipt without creating locks, preparing a
+    /// command, cleaning staging directories or contacting any transport.
+    pub fn verify_cached(root: &Path, selection: &Selection) -> Result<Receipt> {
+        checked_directories(root)?;
+        real_dir(root)?;
+        if selection.host != Host::current() {
+            return Err(invalid("artifact host differs"));
+        }
+        let id = digest(&serde_json::to_vec(selection)?);
+        inspect_receipt(&fs::canonicalize(root)?.join(id), selection, false)
+    }
     fn get(&self, url: &str, max: u64) -> Result<Vec<u8>> {
         self.transport.get(url, max).map_err(|e| Box::new(e) as _)
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
-        self.acquire_inner(s, approved, offline, None)
+        self.acquire_inner(s, approved, offline, Acquisition::Standard)
     }
     fn acquire_inner(
         &self,
         s: &Selection,
         approved: bool,
         offline: bool,
-        qualification: Option<&str>,
+        mode: Acquisition<'_>,
     ) -> Result<Receipt> {
         if !approved {
             return Err(invalid("artifact not approved"));
@@ -363,7 +380,12 @@ impl Installer {
             }
         }
         if active.exists() {
-            match read_receipt(&active, s) {
+            match read_receipt(&active, s).and_then(|r| {
+                if matches!(mode, Acquisition::Operator) {
+                    operator::verify_archive(&active, &r)?;
+                }
+                Ok(r)
+            }) {
                 Ok(mut r) => {
                     r.reused = true;
                     if old.exists() {
@@ -391,9 +413,11 @@ impl Installer {
             }
             p.extend(["releases", "tags", &s.tag]);
         }
-        let metadata = match qualification {
-            Some(token) => qualification::metadata(s, api.as_str(), token)?,
-            None => self.get(api.as_str(), 4 * 1024 * 1024)?,
+        let metadata = match mode {
+            Acquisition::Qualification(token) => qualification::metadata(s, api.as_str(), token)?,
+            Acquisition::Standard | Acquisition::Operator => {
+                self.get(api.as_str(), 4 * 1024 * 1024)?
+            }
         };
         let release: Value = serde_json::from_slice(&metadata)?;
         if release["tag_name"].as_str() != Some(s.tag.as_str()) || release["draft"] == true {
@@ -484,6 +508,11 @@ impl Installer {
             reused: false,
             files,
         };
+        if matches!(mode, Acquisition::Operator) {
+            let mut archive = File::create_new(staging.path().join("source.archive"))?;
+            archive.write_all(&bytes)?;
+            archive.sync_all()?;
+        }
         let mut f = File::create(staging.path().join("receipt.json"))?;
         f.write_all(&serde_json::to_vec_pretty(&receipt)?)?;
         f.sync_all()?;
@@ -561,6 +590,9 @@ fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
     Ok(out)
 }
 fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
+    inspect_receipt(active, s, true)
+}
+fn inspect_receipt(active: &Path, s: &Selection, prepare: bool) -> Result<Receipt> {
     real_dir(active)?;
     let receipt_path = active.join("receipt.json");
     let m = fs::symlink_metadata(&receipt_path)?;
@@ -585,7 +617,11 @@ fn read_receipt(active: &Path, s: &Selection) -> Result<Receipt> {
     pin(&r.sha256)?;
     verify_architecture(&r.command, &s.host)?;
     #[cfg(unix)]
-    prepare_command(&r.command)?;
+    if prepare {
+        prepare_command(&r.command)?;
+    }
+    #[cfg(not(unix))]
+    let _ = prepare;
     Ok(r)
 }
 // Some release archives encode the declared command as a data file (#1363).
