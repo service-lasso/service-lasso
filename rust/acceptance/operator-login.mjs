@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import {referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
 import { fixture } from "./http-fixtures.mjs";
 const bin = resolve(process.argv[2]),
   tool = (name) => join(bin, "lasso-" + name);
@@ -159,6 +160,8 @@ try {
       args: ["sleep"],
     }),
   );
+  stage = "reference first run";
+  const projection = await referenceJourney(root,services);
   await start();
   const fresh = (await request(setup, 200)).setup;
   assert.equal(fresh.state, "setup_required");
@@ -175,7 +178,12 @@ try {
   await request(first, 403, undefined, null, {
     "x-forwarded-host": "remote.invalid",
   });
-  const identity = (await request(first, 200)).firstRun;
+  const reveal = await request(first, 200);
+  const identity = reveal.firstRun;
+  assert.deepEqual(publicReveal(reveal), projection);
+  const repeated = await request(first, 200);
+  assert.deepEqual(publicReveal(repeated), projection);
+  assert.ok(identity.password===repeated.firstRun.password && identity.token===repeated.firstRun.token);
   assert.ok(
     identity.username === "local-operator" &&
       identity.password !== identity.token,
@@ -204,9 +212,9 @@ try {
   await request(logout, 200, {}, session);
   await request(inventory, 401, undefined, session);
   await browserJourney(identity);
-  await request(ack, 200, {});
-  await request(first, 404);
-  await request(ack, 404, {});
+  acknowledged(await request(ack, 200, {}));
+  denied(await request(first, 404), identity);
+  denied(await request(ack, 404, {}), identity);
   assert.equal(
     (await request(setup, 200)).setup.auth.policy.credentialsAcknowledged,
     true,
@@ -219,7 +227,8 @@ try {
   stage = "restart";
   await start();
   await request(inventory, 401, undefined, before);
-  await request(first, 404);
+  denied(await request(first, 404), identity);
+  denied(await request(ack, 404, {}), identity);
   const next = (await request(login, 200, password)).session.token;
   await request(inventory, 200, undefined, next);
   await request(bootstrap, 409, {});
@@ -269,6 +278,7 @@ console.log(
     token: true,
     logout: true,
     acknowledged: true,
+    pairedFirstRun: true,
     restart: true,
     drift: true,
     loginAudit: true,

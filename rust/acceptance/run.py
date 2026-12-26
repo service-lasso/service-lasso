@@ -268,7 +268,8 @@ def main():
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         check("calendar-fixture-custody", lambda: command(
-            "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
+            "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs",
+            HERE / "first-run-reference.test.mjs"))
         check("session-schedule",lambda:command(sys.executable,"-Bu","rust/api/tests/session_schedule.py",BIN))
         results["http-continuity"] = continuity.run(ROOT, BIN)
         scheduled_checks(results)

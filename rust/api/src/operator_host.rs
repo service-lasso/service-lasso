@@ -243,7 +243,7 @@ impl Host {
                 }
                 "reveal"|"ack" if binding.row.credentials_acknowledged=>Ok((404,json!({"error":"first_run_not_pending"}))),
                 "reveal"=>Ok((200,json!({"firstRun":{"pending":true,"username":"local-operator","token":token,"password":password,"vaultPath":"runtime/local-operator","vaultFieldNames":["LOCAL_OPERATOR_USERNAME","LOCAL_ADMIN_TOKEN","LOCAL_OPERATOR_PASSWORD"]}}))),
-                "ack"=>{Profile::open(w,&live)?.acknowledge(w,&live)?;binding.row.credentials_acknowledged=true;Ok((200,json!({"firstRun":{"pending":false}})))}
+                "ack"=>{Profile::open(w,&live)?.acknowledge(w,&live)?;binding.row.credentials_acknowledged=true;Ok((200,json!({"firstRun":{"pending":false,"credentialsAcknowledged":true}})))}
                 _=>Ok((404,json!({"error":"unknown_operation"})))
             }
         })?;
