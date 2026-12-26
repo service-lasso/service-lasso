@@ -22,6 +22,7 @@ CHECKS = ['real protected runtime writer/reader',
  'every required protected member omission refuses, including effects and both receipt/history '
  'families',
  'native OS lease contention and reopen after abrupt owner death',
+ 'interrupted native operator return, exclusive publication and Broker exclusion',
  'interrupted member prefix and staged publication restart, exact protected readback, revocation and ledger continuity',
  'actual reference cross-process ledger lock contention',
  'previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement',

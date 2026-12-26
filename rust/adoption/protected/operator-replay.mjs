@@ -1,7 +1,7 @@
 // Operate only on a private derivative. Never copy path-bound Broker credentials.
 import assert from "node:assert/strict";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, dirname } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -14,7 +14,6 @@ export async function exerciseReturn({
   build,
 }) {
   const trial = join(root, "writer-trial");
-  await mkdir(trial, { mode: 0o700 });
   const workspace = join(trial, "workspace"),
     services = join(trial, "services");
   const load = (name) => import(pathToFileURL(join(build, name)));
@@ -35,11 +34,7 @@ export async function exerciseReturn({
   await verify();
   for (const [name, pin] of Object.entries(members)) {
     if (name.startsWith("workspace/.service-lasso/secretsbroker/")) continue;
-    const file = join(trial, name);
-    const bytes = await readFile(join(source, name));
-    assert.ok(digest(bytes) === pin, "return member mismatch");
-    await mkdir(dirname(file), { recursive: true, mode: 0o700 });
-    await writeFile(file, bytes, { flag: "wx", mode: 0o600 });
+    assert.equal(digest(await readFile(join(trial, name))), pin);
   }
   for (const name of ["service.json", "data/first"]) {
     await writeFile(

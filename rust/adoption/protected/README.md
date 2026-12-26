@@ -59,8 +59,12 @@ Never upload these private roots as CI artifacts. Hosted disposable roots are
 retired with their runner. Live cutover, host trust changes, release and publication
 remain unauthorized.
 
-The generated operator trial (#2490) copies only the selected non-Broker files
-into an independent private workspace. The previous HTTP owner refuses a
+The generated operator trial (#2490, #2577) uses the stopped Rust helper to
+stage selected non-Broker files under both exclusions. The test kills the
+writer before publication, rejects changed content, links and an occupied
+destination, and resumes only a complete verified stage. Rust publishes
+the independent private copy by exclusive rename. The previous reader
+checks all returned bytes before using that copy. The previous HTTP owner refuses a
 relocated execute with an idempotency conflict. Its original receipt remains
 readable and the effect unchanged. A fresh confirmed append succeeds once and
 returns the same identity after another restart. The interrupted restart claim
