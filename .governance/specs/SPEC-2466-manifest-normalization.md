@@ -60,3 +60,23 @@ is tested without changing stricter native filesystem admission; canonical wrong
 optional version/enabled/autostart types remain omitted. Generic fixture errors
 refuse without echoing input values. Linux/Windows workflow wiring builds the
 example before running this same proof; hosted outcomes remain outstanding.
+
+## N2-A · Artifact metadata primitive
+
+Next normalize the canonical artifact domain into a separate metadata-only type:
+archive kind, GitHub source metadata, nonempty platform definitions, archive-type
+enums, optional command/arguments, asset identity strings, direct SHA256 spelling
+and checksum metadata. Match actual trimming, omitted wrong optional source types,
+exactly-one checksum value/asset-name normalization, and trimmed object-key
+collisions/order as JavaScript Object.fromEntries. Test numeric-looking keys and
+last-write behavior explicitly. This performs no network, filesystem or command
+operation and cannot construct an Installer Selection or release authority.
+
+The reference metadata validator permits opaque nonempty checksum.value and does
+not enforce acquisition's approved repository/tag/URL/checksum trust decisions.
+Preserve that parsing distinction; existing catalog registration and acquisition
+must still enforce their independent stricter authority/payload checks. Do not
+reuse release authority admission as a substitute for canonical parsing or infer
+release approval from successful metadata normalization. Generic errors expose no
+input values. A partial artifact result still leaves header and all other domains
+unvalidated; whole-manifest/Runtime/discovery admission stays disabled.
