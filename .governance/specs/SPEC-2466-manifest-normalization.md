@@ -80,3 +80,29 @@ reuse release authority admission as a substitute for canonical parsing or infer
 release approval from successful metadata normalization. Generic errors expose no
 input values. A partial artifact result still leaves header and all other domains
 unvalidated; whole-manifest/Runtime/discovery admission stays disabled.
+
+N2-A exact edfac41cc0fbdfa7f3473d6d929f416cbbc7df70 passed 140 artifact
+comparisons (61 accepted, 79 refused, including 17 real catalog manifests),
+while all 163 N1 header comparisons remained green. Native qualification
+binary SHA256 18c0be78a46405f8427afb4d0e90847e498db069fee0d1284565ec191d36730a
+is frozen under `_verification/core2466/primitives-edfac41c`. Strict all-target
+Clippy and distinct scoped review passed; acquisition and whole-manifest
+admission remain false.
+
+## N2-B · Dependency and command-string primitives
+
+Normalize dependency lists, required/provided string maps, environment/global
+maps, execution provider, executable, arguments and commandline maps as pure
+metadata. Preserve trimmed dependency/argument strings, untrimmed map values,
+JavaScript key normalization/order and last-write behavior. Environment arrays
+retain their exact strings; canonical empty arrays are allowed, while nonempty
+entries must contain nonblank strings. Require declared top-level execservice in
+normalized depend_on, without resolving a provider, checking process state or
+interpreting any command, selector or environment value.
+
+This partial type excludes numeric execution configuration, port declarations,
+setup-provider cross-references and all remaining domains. Broker collisions and
+other cross-domain rules require the later complete validator. Existing provider
+execution/export owners remain unchanged; no environment is read, exported or
+passed to a child by normalization. Use actual canonical differential and malformed
+input controls before any integration.
