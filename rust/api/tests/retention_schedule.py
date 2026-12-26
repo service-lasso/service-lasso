@@ -158,6 +158,23 @@ try:
     n=effects()
     statefile=state/"state.json"
     saved=statefile.read_bytes()
+    def inspect(ok):
+        files=[statefile,state/"accepted.json",ledger]
+        def image():
+            return [p.read_bytes() if p.exists() else None for p in files]
+        before=image()
+        check=subprocess.run([tool("gateway"),"--inspect-journals",work],env=dict(PATH=""),
+                             cwd=root,input=b"",capture_output=True,timeout=10)
+        assert before==image() and effects()==n
+        assert private.encode() not in check.stdout+check.stderr
+        if ok:
+            assert check.returncode==0 and not check.stderr,check.stderr
+            assert json.loads(check.stdout)==dict(generation=json.loads(before[0])["generation"],
+                scope="operator-workflow-command-v2",selectionAuthorized=False)
+        else:
+            assert check.returncode==1 and not check.stdout
+            assert b"linked command journal refused" in check.stderr,check.stderr
+    inspect(False)  # pending recurrence
     prior=Path(sys.argv[2]).resolve(strict=True)
     running=json.loads(stale)
     slot=running["runs"][-1]
@@ -185,12 +202,34 @@ try:
     stop()
     verify()
     n=effects()
+    inspect(True)
+    retired=ledger.with_name("saved-by-test")
+    ledger.rename(retired)
+    try:
+        inspect(False)  # no workflow ledger for the existing sealed command floor
+    finally:
+        retired.rename(ledger)
+    accepted=state/"accepted.json"
+    original=statefile.read_bytes()
+    original_accepted=accepted.read_bytes()
+    try:
+        doc=json.loads(original)
+        commands=doc["documents"]["command-runs-v1"]
+        commands["coverage"]["epoch"]="0"*64
+        bad=json.dumps(doc,separators=(",",":")).encode()
+        for f in (statefile,accepted):
+            f.write_bytes(bad)
+        inspect(False)  # command seal no longer matches
+    finally:
+        statefile.write_bytes(original)
+        accepted.write_bytes(original_accepted)
+    inspect(True)
     launch()
     time.sleep(5.2 if interrupt else 2.1)
     assert effects()==n and effect.read_bytes()==b"x"*n
     stop()
     passed=True
-    print(json.dumps(dict(ok=True,interruptedRetirement=interrupt,effects=n,staleRefused=True,restart=True,cancelled=True)))
+    print(json.dumps(dict(ok=True,offlineCoverage=True,interruptedRetirement=interrupt,effects=n,staleRefused=True,restart=True,cancelled=True)))
 finally:
     if owner and owner.poll() is None:
         stop()
