@@ -1407,3 +1407,70 @@ fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     assert!(!rt.running("web") && !rt.running("db"));
     rt.shutdown().unwrap();
 }
+#[test]
+fn selected_setup_advances_owned_tasks_and_stops_between_effects() {
+    use lasso_native::runtime::SetupState;
+    use sha2::{Digest, Sha256};
+    let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
+    put(
+        &s.services,
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1},
+            "hold":{"executable":exe,"args":["sleep"],"timeoutSeconds":30},
+            "after":{"executable":exe,"args":["task-next"],"depend_on":["hold"]}
+        }}}),
+    );
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let settle = |rt: &mut lasso_native::runtime::Runtime| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let state = rt.advance_selected_setup();
+            if state != SetupState::Pending {
+                return state;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    let hash = rt.setup_binding(id, "after").unwrap();
+    assert!(rt.begin_selected_setup(id, "first", &hash).is_err());
+    rt.begin_selected_setup(id, "after", &hash).unwrap();
+    assert!(rt.begin_selected_setup(id, "after", &hash).is_err());
+    assert!(rt.apply_setup(rt.revision(), id, "after", &hash).is_err());
+    assert_eq!(rt.advance_selected_setup(), SetupState::Pending);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.cancel_selected_setup().unwrap();
+    assert_eq!(settle(&mut rt), SetupState::Cancelled);
+    assert!(!cwd.join("data/effects").exists());
+    for step in ["exit", "missing", "timeout", "finish", "finish"] {
+        let hash = rt.setup_binding(id, step).unwrap();
+        rt.begin_selected_setup(id, step, &hash).unwrap();
+        assert_eq!(
+            settle(&mut rt),
+            if step == "finish" {
+                SetupState::Succeeded
+            } else {
+                SetupState::Failed
+            }
+        );
+    }
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    let hash = rt.setup_binding(id, "hold").unwrap();
+    rt.begin_selected_setup(id, "hold", &hash).unwrap();
+    assert_eq!(rt.advance_selected_setup(), SetupState::Pending);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.shutdown().unwrap();
+    assert!(rt.cancel_selected_setup().is_err());
+}

@@ -5,6 +5,7 @@ pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub use setup::SetupState;
 
 mod releases;
 mod update_policy;
@@ -102,6 +103,7 @@ pub struct Runtime {
     failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
     fresh_startup: bool,
+    setup_task: Option<setup::SelectedSetup>,
     blocked: bool,
     observer: fn(&str),
     // Retain catalog custody until all live service handles have been dropped.
@@ -246,6 +248,7 @@ impl Runtime {
             live: BTreeMap::new(),
             failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
+            setup_task: None,
             blocked: false,
             observer: |_| {},
         };
@@ -890,11 +893,13 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        let setup_settled = self.drain_setup();
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
             self.terminate(&key)?;
         }
+        setup_settled?;
         self.persist("stopped", None)
     }
 }
