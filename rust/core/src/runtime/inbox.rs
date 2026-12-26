@@ -135,6 +135,8 @@ pub enum Fact {
     LifecycleFailed,
     HealthUnhealthy,
     HealthRecovered,
+    UpdateAvailable,
+    UpdateDownloaded,
     UpdateInstalled,
     UpdateFailed,
     AuthDenied,
@@ -150,6 +152,8 @@ impl Fact {
                 (Kind::Service, Severity::Error, Origin::Service)
             }
             Self::HealthRecovered => (Kind::Service, Severity::Success, Origin::Service),
+            Self::UpdateAvailable => (Kind::Update, Severity::Info, Origin::Updater),
+            Self::UpdateDownloaded => (Kind::Update, Severity::Success, Origin::Updater),
             Self::UpdateInstalled => (Kind::Update, Severity::Success, Origin::Updater),
             Self::UpdateFailed => (Kind::Update, Severity::Error, Origin::Updater),
             Self::AuthDenied => (Kind::Security, Severity::Warning, Origin::Runtime),
@@ -203,6 +207,15 @@ impl Source {
     }
     pub(crate) fn available(&self) -> bool {
         self.ledger.as_ref().is_some_and(|v| !v.capacity_exceeded)
+    }
+    pub(crate) fn admits(&self, count: usize) -> bool {
+        self.ledger.as_ref().is_some_and(|v| {
+            !v.capacity_exceeded
+                && v.len().checked_add(count).is_some_and(|n| n <= LIMIT)
+                && v.revision
+                    .checked_add(count as u64)
+                    .is_some_and(|n| n <= 9_007_199_254_740_991)
+        })
     }
     pub(crate) fn record(&mut self, id: &str, fact: Fact) -> Result<bool> {
         self.record_for(id, fact, None)
