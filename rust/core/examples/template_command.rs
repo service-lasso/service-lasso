@@ -10,20 +10,25 @@ fn run() -> anyhow::Result<u8> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     let command = lasso_native::template_cli::Command::parse(&args)?;
     let load = |root: &str| -> anyhow::Result<Vec<serde_json::Value>> {
-        // canonicalize is checked against lexical absolute spelling, never used to admit aliases.
+        // The canonical reader opens the original root before report path resolution.
+        // Refuse parent traversal; collapsing it could bypass a missing or aliased ancestor.
         let path = std::path::Path::new(root);
         let absolute = if path.is_absolute() {
             path.to_path_buf()
         } else {
             std::env::current_dir()?.join(path)
         };
+        anyhow::ensure!(
+            !absolute
+                .components()
+                .any(|c| matches!(c, std::path::Component::ParentDir)),
+            "parent traversal not qualified"
+        );
         let mut lexical = std::path::PathBuf::new();
         for component in absolute.components() {
             match component {
                 std::path::Component::CurDir => (),
-                std::path::Component::ParentDir => {
-                    lexical.pop();
-                }
+                std::path::Component::ParentDir => unreachable!("parent traversal checked"),
                 c => lexical.push(c.as_os_str()),
             }
         }

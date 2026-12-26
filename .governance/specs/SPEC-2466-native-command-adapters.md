@@ -127,9 +127,11 @@ retains the same reader bounds and revalidation. Pure text rendering explicitly
 refuses control/bidi display text rather than reflecting it. This is a native
 safety divergence, not a claim of complete canonical text admission.
 
-The paired command proof covers 29 actual previous/native invocations, including
-15 exact rendered outputs (two blocked reports with exit 1) and 14 parse/read
+The paired command proof covers 30 actual previous/native invocations, including
+15 exact rendered outputs (two blocked reports with exit 1) and 15 parse/read
 refusals. It binds canonical source/compiled/native hashes, Node version and the
 clean exact native source revision; all generated input metadata and bytes are
 unchanged. Linux CI consumes this path after the existing complete discovery
 comparison. Other host execution and installed/main/help wiring remain open.
+
+T2 generated filesystem composition refuses every ParentDir component before discovery. Canonical discovery opens the original spelling before report resolution, so lexical collapse could admit a nonexistent ancestor. Paired proof covers nonexistent/../target refusal; existing-directory and symlink-parent spellings accepted by the reference are explicit native safety refusals. No symlink/traversal admission is inferred from report path normalization.
