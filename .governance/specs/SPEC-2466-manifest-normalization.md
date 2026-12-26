@@ -357,3 +357,18 @@ Retain omission and explicit-invalid distinctions. Pair actual unchanged canonic
 TypeScript with raw number boundaries, keys, empty strings, malformed shapes,
 precedence and all applicable catalog manifests. Keep whole-manifest admission
 and discovery disabled; this packet extends only private partial metadata.
+
+
+## N2-N · Update policy declarations
+
+Normalize update policy metadata only after existing artifact metadata validation.
+Match boolean enabled, exact mode and running-service enums, nonblank trimmed
+track and whole check interval >=60. Preserve disabled/active/install cross-field
+requirements and artifact presence. Install windows require canonical HH:mm
+start/end, optional exact weekday arrays and string-only trimmed timezone.
+No timezone resolution, scheduling, update download/install or trust selection.
+
+Pair unchanged full validator for malformed shapes, enums, cross-field matrix,
+raw number boundaries, window strings and all catalog manifests. Preserve earlier
+partial proofs and explicit native input envelope; whole-manifest admission,
+Runtime/discovery and writer effects remain disabled.
