@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.

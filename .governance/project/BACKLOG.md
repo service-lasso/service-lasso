@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
