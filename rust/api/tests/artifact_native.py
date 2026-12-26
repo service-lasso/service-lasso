@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 if not __debug__ or len(sys.argv) not in (3,4):raise SystemExit('assertions, binaries, guard fixture and optional --required needed')
 binary,fixture=map(lambda p:Path(p).resolve(strict=True),sys.argv[1:3]);required=sys.argv[3:]==['--required']
-root=Path(tempfile.mkdtemp(prefix='native-artifact-members-'));root.chmod(0o700);owner=None;worker_fd=None;passed=False
+root=Path(tempfile.mkdtemp(prefix='native-artifact-members-',dir=Path.home()));root.chmod(0o700);owner=None;worker_fd=None;passed=False
 mini={k:v for k,v in os.environ.items() if k in ['SystemRoot','SYSTEMROOT','TEMP','TMP']};mini['PATH']=''
 admin,observer=secrets.token_hex(32),secrets.token_hex(32)
 folder=root/'control';folder.mkdir(mode=0o700);profile=folder/'profile.json';subprocess.run([fixture,'create',folder,profile],env=mini,check=True,stdout=subprocess.DEVNULL)
@@ -29,9 +29,10 @@ def env(with_profile=True):
  if with_profile:value['SERVICE_LASSO_BUNDLE_CUSTODY']=profile.read_text()
  return value
 
-def start(with_profile=True):
+def start(with_profile=True,canonical_mode=False):
  global owner,api
- owner=subprocess.Popen([tool('gateway'),work,catalog,tool('process-custodian'),tool('api')],env=env(with_profile),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+ command=([canonical,'serve','--workspace-root',work,'--services-root',catalog,'--noautostart'] if canonical_mode else [tool('gateway'),work,catalog,tool('process-custodian'),tool('api')])
+ owner=subprocess.Popen(command,env=env(with_profile),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
  q=queue.Queue();threading.Thread(target=lambda:q.put(owner.stdout.readline(8192)),daemon=True).start();line=q.get(timeout=20)
  if not line:raise AssertionError('gateway exited: '+owner.stderr.read(8192).decode())
  ready=json.loads(line);assert ready['event']=='ready';api=urlsplit(ready['api'])
@@ -74,6 +75,13 @@ try:
    p=subprocess.run([tool(name),*args],env=mini,input=b'',capture_output=True,timeout=10);assert p.returncode
  else:
   start(False);assert request();close();work=root/'profile-workspace';work.mkdir(mode=0o700)
+ canonical=binary/('service-lasso'+('.exe' if os.name=='nt' else ''))
+ if canonical.exists():
+  private_payload=root/'payload';shutil.copytree(binary,private_payload);private_payload.chmod(0o700);canonical=private_payload/canonical.name
+  if required:
+   p=subprocess.run([canonical,'serve','--workspace-root',work,'--services-root',catalog,'--noautostart'],env=env(False),input=b'',capture_output=True,timeout=10);assert p.returncode and not p.stdout and not list(work.iterdir())
+  work=root/'canonical-workspace'
+  start(canonical_mode=True);assert request();retire(False);close();work=root/'gateway-workspace';work.mkdir(mode=0o700)
  if sys.platform=='linux':
   other=root/'other-control';other.mkdir(mode=0o700);second=other/'second.json';subprocess.run([fixture,'create',other,second],env=mini,check=True,stdout=subprocess.DEVNULL)
   for label,value in [('omitted',None),('mismatched',second.read_text())]:
@@ -97,7 +105,7 @@ try:
   retire(False)
   signal.pidfd_send_signal(worker_fd,signal.SIGCONT);assert select.select([worker_fd],[],[],10)[0];os.close(worker_fd);worker_fd=None
  close();retire(True);passed=True
- print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',selectionAuthorized=False)))
+ print(json.dumps(dict(classification='generated-real-native-artifact-lifetime',requiredMode=required,actualRuntimeMembers=['gateway','api'],custodianRequiredRefusal=required,canonicalRuntime=canonical.exists(),policyRestart=sys.platform=='linux',parentLossRetention=sys.platform=='linux',selectionAuthorized=False)))
 finally:
  if worker_fd is not None:
   signal.pidfd_send_signal(worker_fd,signal.SIGCONT);os.close(worker_fd)

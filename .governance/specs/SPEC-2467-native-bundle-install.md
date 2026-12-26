@@ -159,3 +159,13 @@ omitted profiles; rebuilding the same target without the build input restores
 optional behavior. State tests and API/launcher strict all-target Clippy pass.
 These are generated process tests, not installed selection, service handoff or
 custodian retention proof; those remain outstanding before runtime qualification.
+
+The clean b7936255 product archive (SHA256
+5a858050a501fdb53ae8db37fd2abfaa2501a733e85eb9fe53394d8892a84ca6)
+passes generated typed admission, retained original archive/offline reuse, and
+actual required-mode canonical serve plus gateway/policy lifetime proofs. The
+canonical fixture uses a fresh absent workspace under a private non-writable
+ancestor chain, matching the existing launch contract. All members refuse an
+omitted required profile before effects; policy-child omitted/mismatched profiles
+also refuse readiness. This does not prove installed selection or live service
+handoff, and the source-built archive remains productionAdmission=false.
