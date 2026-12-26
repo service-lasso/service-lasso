@@ -1,5 +1,7 @@
 //! Explicit trusted process launch and private-pipe custody. No PID adoption API.
 pub mod output;
+#[cfg(target_os = "linux")]
+pub mod terminal;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -44,8 +46,30 @@ pub struct Snapshot {
 #[derive(Serialize, Deserialize)]
 pub enum Request {
     Launch(Box<LaunchSpec>),
+    #[cfg(target_os = "linux")]
+    LaunchTerminal(Box<LaunchSpec>, u16, u16),
+    #[cfg(target_os = "linux")]
+    Input(Vec<u8>),
+    #[cfg(target_os = "linux")]
+    Resize(u16, u16),
+    #[cfg(target_os = "linux")]
+    Screen,
     Status,
     Stop,
+    FinishTask,
+}
+/// Private finite-task bytes. Deliberately neither Debug nor Serialize.
+pub struct TaskOutput {
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+impl TaskOutput {
+    pub fn stdout(&self) -> &[u8] {
+        &self.stdout
+    }
+    pub fn stderr(&self) -> &[u8] {
+        &self.stderr
+    }
 }
 #[derive(Serialize, Deserialize)]
 pub struct Reply {
@@ -140,7 +164,90 @@ pub struct OwnedService {
     poisoned: bool,
 }
 impl OwnedService {
-    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+    /// Run a bounded one-shot task. A process may finish before the first
+    /// status request. A zero exit still requires confirmed tree teardown.
+    pub fn run_task(custodian: &Path, spec: LaunchSpec, timeout: Duration) -> io::Result<()> {
+        Self::task(custodian, spec, timeout, false).map(|_| ())
+    }
+    /// Consume private output only after definitive tree and pipe closure.
+    /// Overflow and any failed task return no output; callers must never log it.
+    pub fn run_task_output(
+        custodian: &Path,
+        spec: LaunchSpec,
+        timeout: Duration,
+    ) -> io::Result<TaskOutput> {
+        Self::task(custodian, spec, timeout, true)
+    }
+    fn task(
+        custodian: &Path,
+        spec: LaunchSpec,
+        timeout: Duration,
+        capture: bool,
+    ) -> io::Result<TaskOutput> {
+        if timeout.is_zero()
+            || timeout > Duration::from_secs(300)
+            || spec.health.is_some()
+            || !spec.ports.is_empty()
+        {
+            return Err(failure("invalid task bounds"));
+        }
+        let deadline = Instant::now() + timeout;
+        let mut owner = Self::launch(custodian, &spec, deadline)?;
+        loop {
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("task deadline"));
+            }
+            let state = owner.request_before(Request::Status, deadline)?;
+            if !state.running {
+                if state.exit_code != Some(0) {
+                    owner.stop()?;
+                    return Err(failure("task failed"));
+                }
+                if !capture {
+                    owner.stop()?;
+                    return Ok(TaskOutput {
+                        stdout: Vec::new(),
+                        stderr: Vec::new(),
+                    });
+                }
+                let final_state = owner.finish_task()?;
+                if final_state.running
+                    || final_state.pid != state.pid
+                    || final_state.exit_code != Some(0)
+                    || final_state.stdout_dropped != 0
+                    || final_state.stderr_dropped != 0
+                {
+                    return Err(failure("task output incomplete"));
+                }
+                return Ok(TaskOutput {
+                    stdout: final_state.stdout,
+                    stderr: final_state.stderr,
+                });
+            }
+            if Instant::now() >= deadline {
+                owner.stop()?;
+                return Err(failure("task deadline"));
+            }
+            thread::sleep(
+                Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
+            );
+        }
+    }
+    fn launch(custodian: &Path, spec: &LaunchSpec, deadline: Instant) -> io::Result<Self> {
+        Self::launch_request(
+            custodian,
+            spec,
+            deadline,
+            Request::Launch(Box::new(spec.clone())),
+        )
+    }
+    fn launch_request(
+        custodian: &Path,
+        spec: &LaunchSpec,
+        deadline: Instant,
+        request: Request,
+    ) -> io::Result<Self> {
         spec.validate()?;
         if !custodian.is_absolute() {
             return Err(failure("absolute trusted custodian required"));
@@ -151,7 +258,8 @@ impl OwnedService {
             .iter()
             .map(TcpListener::bind)
             .collect::<io::Result<_>>()?;
-        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        let deadline =
+            deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
         let mut child = Command::new(custodian)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -182,7 +290,13 @@ impl OwnedService {
             poisoned: false,
         };
         drop(reservations);
-        owner.request_before(Request::Launch(Box::new(spec.clone())), deadline)?;
+        owner.request_before(request, deadline)?;
+        Ok(owner)
+    }
+    pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        spec.validate()?;
+        let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
+        let mut owner = Self::launch(custodian, &spec, deadline)?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
@@ -248,6 +362,27 @@ impl OwnedService {
             self.input.take();
         }
         result
+    }
+    fn finish_task(&mut self) -> io::Result<Snapshot> {
+        let result = self.request(Request::FinishTask);
+        self.input.take();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = self.child.try_wait()? {
+                self.closed = true;
+                return if status.success() {
+                    result
+                } else {
+                    Err(failure("task custodian did not exit successfully"))
+                };
+            }
+            if Instant::now() >= deadline {
+                return Err(failure(
+                    "task custodian teardown deadline; custody retained",
+                ));
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
     }
     pub fn status(&mut self) -> io::Result<Snapshot> {
         self.request(Request::Status)

@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import suite_receipts
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -21,6 +22,17 @@ STAGES = ["bootstrap", "authorization", "configuration", "start-replay",
 
 def command(*args, **kwargs):
     subprocess.run(args, cwd=ROOT, check=True, timeout=900, stdout=sys.stderr, **kwargs)
+
+
+def exact_case(crate, suite, name):
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
+         "--test", suite, name, "--", "--exact", "--format", "pretty", "--color", "never"],
+        cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)), check=True,
+        timeout=900, text=True, stdout=subprocess.PIPE)
+    if result.stdout.splitlines().count(f"test {name} ... ok") != 1:
+        raise RuntimeError("required test receipt missing")
+    return {"suite": suite, "test": name}
 
 
 def build(crate, *targets):
@@ -77,16 +89,25 @@ def signed_trial():
         command(python, script, BIN)
 
 
-def missing(reference):
-    # Only count wire cases exercised successfully by the bundled executable.
-    supported = {
-        "tools": {"service_lasso_" + name for name in
-                  ["list_services", "get_service", "get_health", "dependency_status", "audit_search"]},
-        "resources": {"servicelasso://" + name for name in ["services", "health", "dependencies"]},
-        "templates": {"servicelasso://services/{serviceId}" + suffix
-                      for suffix in ["", "/health", "/dependencies"]},
-    }
-    return {key: sorted(set(reference[key]) - names) for key, names in supported.items()}
+def mcp():
+    run = subprocess.run(["node", HERE / "mcp.mjs", BIN], cwd=ROOT, check=True,
+                         timeout=180, stdout=subprocess.PIPE)
+    evidence = json.loads(run.stdout)
+    if not isinstance(evidence, dict) or set(evidence) != {"tools", "resources", "templates", "denied"}:
+        raise ValueError("missing SDK receipt")
+    for names in evidence.values():
+        if (not isinstance(names, list) or not names or
+                not all(isinstance(name, str) for name in names) or names != sorted(set(names))):
+            raise ValueError("invalid SDK evidence")
+    return evidence
+
+
+def missing(reference, results):
+    # Only successful SDK journeys qualify. Never infer a call from discovery.
+    receipt = results.get("mcp", {})
+    evidence = receipt.get("evidence", {}) if receipt.get("ok") else {}
+    return {key: sorted(set(reference[key]) - set(evidence.get(key, [])))
+            for key in ["tools", "resources", "templates"]}
 
 
 def main():
@@ -109,31 +130,51 @@ def main():
             check("npm", lambda: command("npm", "ci"))
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
-        check("descriptors", lambda: command("node", "rust/api/tests/contracts.mjs"))
-        check("sdk", lambda: command("node", "rust/api/tests/client.mjs", BIN))
+        check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+
+        check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
+        check("mcp", mcp)
+        check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+        check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
+        check("core-build", lambda: build("core", "--bins"))
+        check("provider-workspace-build", lambda: build("state", "--bins"))
+        check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
-            "--test", "automation", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+            "--test", "automation", "--test", "calendar", "--test", "policies",
+            "--test", "ledger_versions", env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET))))
+        check("receipt-retention", lambda: exact_case(
+            "core", "lifecycle", "retirement_rejects_ambiguous_effects_and_corrupt_committed_history"))
+        check("retired-replay", lambda: exact_case(
+            "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         check("migration", lambda: command("node", "rust/adoption/migration/run.mjs", BIN))
+        check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
+        check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
+        check("calendar-fixture-custody", lambda: command(
+            "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
-        for issue, name in [(2248, "http"), (2249, "mcp"), (2250, "operations"),
-                            (2251, "scheduled-api"), (2252, "providers"), (2253, "clients")]:
+        for issue, name in [(2248, "http"), (2250, "operations"),
+                            (2251, "scheduled-api"), (2279, "calendar-api"),
+                            (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
             if not path.is_file():
                 results[name] = {"ok": False, "missingSuite": issue}
             else:
-                check(name, lambda: command("node", path, BIN))
+                try:
+                    results[name] = suite_receipts.execute(name, path, BIN, ROOT)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    results[name] = {"ok": False, "error": type(exc).__name__}
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
-    gaps = missing(reference)
+    gaps = missing(reference, results)
     ok = all(item["ok"] for item in results.values())
     qualified = args.scope == "all" and ok and not any(gaps.values())
     print(json.dumps({"scope": args.scope, "checks": results, "outsideNativeProof": gaps,

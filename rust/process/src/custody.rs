@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+#[path = "pty.rs"]
+pub mod pty;
 use lasso_process::LaunchSpec;
 use std::{
     io,

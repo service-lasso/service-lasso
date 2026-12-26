@@ -91,7 +91,8 @@ fn replace(text: &str, pattern: &str, replacement: &str) -> String {
 fn js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
-fn safe(text: &str, service_root: &str, workspace_root: Option<&str>) -> (String, bool) {
+/// Redact one complete line after custody has suppressed multiline private material.
+pub fn redact_line(text: &str, service_root: &str, workspace_root: Option<&str>) -> (String, bool) {
     let mut text = replace(text, "\u{1b}\\[[0-?]*[ -/]*[@-~]", "");
     text.retain(|c| !c.is_control());
     if text.contains("PRIVATE KEY-----") {
@@ -274,7 +275,7 @@ pub fn build_page(s: &Selection<'_>, capture: &CapturedWindow<'_>) -> Result<Pag
         let (text, truncated) = if withhold {
             ("[REDACTED]".to_owned(), false)
         } else {
-            safe(message, s.service_root, s.workspace_root)
+            redact_line(message, s.service_root, s.workspace_root)
         };
         if stream != "combined" && level != stream {
             continue;
@@ -354,7 +355,7 @@ pub fn project_rings(
     {
         (String::new(), true)
     } else {
-        safe(
+        redact_line(
             &String::from_utf8_lossy(stdout),
             s.service_root,
             s.workspace_root,
@@ -366,7 +367,7 @@ pub fn project_rings(
     {
         (String::new(), true)
     } else {
-        safe(
+        redact_line(
             &String::from_utf8_lossy(stderr),
             s.service_root,
             s.workspace_root,

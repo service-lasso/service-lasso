@@ -12,8 +12,9 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-static TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}").unwrap());
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*|endpoint\.[A-Za-z0-9_-]+\.[a-z]+)\}").unwrap()
+});
 fn expand(text: &str, vars: &BTreeMap<String, String>) -> Result<String> {
     let mut result = String::new();
     let mut pos = 0;
@@ -39,14 +40,13 @@ fn local(addr: &str) -> Result<SocketAddr> {
     );
     Ok(address)
 }
+mod readiness;
+use readiness::Check;
 pub enum Health {
     Tcp(SocketAddr),
     Http(SocketAddr, String, u16),
 }
 impl Health {
-    pub fn check(&self) -> bool {
-        self.check_until(Instant::now() + Duration::from_millis(400))
-    }
     pub fn check_until(&self, end: Instant) -> bool {
         self.test(end.min(Instant::now() + Duration::from_millis(400)))
             .is_ok()
@@ -92,9 +92,11 @@ impl Health {
 }
 pub struct Config {
     pub env: BTreeMap<String, String>,
+    selectors: BTreeMap<String, String>,
     pub ports: Vec<SocketAddr>,
-    pub checks: Vec<Health>,
+    checks: Vec<Check>,
     files: BTreeMap<PathBuf, String>,
+    declarations: Vec<String>,
 }
 impl Config {
     #[cfg(test)]
@@ -128,7 +130,9 @@ impl Config {
             ensure!(Path::new(&root).is_absolute(), "invalid Windows SystemRoot");
             env.insert("SystemRoot".into(), root);
         }
-        let mut ports = Vec::new();
+        let allocation = crate::endpoints::allocate(v)?;
+        let mut ports = allocation.ports;
+        env.extend(allocation.variables);
         if let Some(p) = v.get("ports") {
             for (key, value) in p.as_object().context("invalid ports")? {
                 ensure!(
@@ -157,6 +161,7 @@ impl Config {
                     ensure!(
                         !k.is_empty()
                             && !k.contains(['=', '\0'])
+                            && !k.to_ascii_lowercase().starts_with("endpoint.")
                             && !env.keys().any(|name| if cfg!(windows) {
                                 name.eq_ignore_ascii_case(&k)
                             } else {
@@ -181,8 +186,8 @@ impl Config {
             let items = items.as_array().context("healthchecks")?;
             ensure!(items.len() <= 16, "too many checks");
             for check in items {
-                match check["type"].as_str() {
-                    Some("process") => (),
+                let probe = match check["type"].as_str() {
+                    Some("process") => None,
                     Some("http") => {
                         let url =
                             expand(check["url"].as_str().context("missing health URL")?, &env)?;
@@ -204,7 +209,7 @@ impl Config {
                                 .context("invalid status")?,
                             None => 200,
                         };
-                        checks.push(Health::Http(addr, format!("/{path}"), status as u16));
+                        Some(Health::Http(addr, format!("/{path}"), status as u16))
                     }
                     Some("tcp") => {
                         let port = expand(
@@ -220,13 +225,15 @@ impl Config {
                                 && check.get("host").is_none_or(|h| h == "127.0.0.1"),
                             "invalid TCP endpoint"
                         );
-                        checks.push(Health::Tcp(addr));
+                        Some(Health::Tcp(addr))
                     }
                     _ => bail!("unsupported health check"),
-                }
+                };
+                checks.push(Check::parse(check, probe)?);
             }
         }
         let mut files = BTreeMap::new();
+        let mut declarations = Vec::new();
         let mut seen = BTreeSet::new();
         let mut total = 0;
         for group in ["install", "config"] {
@@ -254,20 +261,99 @@ impl Config {
                             total <= 4 * 1024 * 1024 && seen.len() <= 256,
                             "configuration too large"
                         );
+                        if group == "config" {
+                            declarations.push(path.to_owned());
+                        }
                         files.insert(PathBuf::from(path), value);
                     }
                 }
             }
         }
+        let selectors = env.clone();
+        env.retain(|k, _| !k.starts_with("endpoint."));
         Ok(Self {
+            selectors,
             env,
             ports,
             checks,
+            declarations,
             files,
         })
     }
+    pub fn commandline(&self, line: &str) -> Result<Vec<String>> {
+        // A variable may supply argument data but never additional quote syntax.
+        for cap in TOKEN.captures_iter(line) {
+            let name = &cap[1];
+            let value = self
+                .selectors
+                .get(name)
+                .context("unresolved commandline variable")?;
+            ensure!(
+                !value.contains(['\'', '"', '\n', '\r']) && !value.ends_with('\\'),
+                "ambiguous commandline variable"
+            );
+        }
+        let expanded = expand(line, &self.selectors)?;
+        let args = crate::commandline::parse(&expanded)?;
+        // Reject unquoted substitutions that would change argument boundaries.
+        ensure!(
+            self.args(&crate::commandline::parse(line)?)? == args,
+            "ambiguous argument boundaries"
+        );
+        Ok(args)
+    }
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
-        raw.iter().map(|arg| expand(arg, &self.env)).collect()
+        raw.iter().map(|arg| expand(arg, &self.selectors)).collect()
+    }
+    /// Only declared config files are inspected. Install inputs are separate.
+    pub(crate) fn drift(&self, workspace: &Path, root: &Path, id: &str) -> Result<Value> {
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        let mut summary = json!({"total":self.declarations.len(),"unchanged":0,"missing":0,"changed":0,"unmanaged":0,"drifted":0});
+        let mut artifacts = Vec::new();
+        for name in &self.declarations {
+            let expected = &self.files[Path::new(name)];
+            let path = root.join(name);
+            let mut current = workspace.to_owned();
+            plain(workspace, true)?;
+            let mut status = "missing";
+            for part in path.strip_prefix(workspace)?.components() {
+                current.push(part);
+                match fs::symlink_metadata(&current) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
+                    other => {
+                        other?;
+                    }
+                }
+                plain(&current, current != path)?;
+                if current == path {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        ensure!(
+                            fs::symlink_metadata(&current)?.nlink() == 1,
+                            "linked configuration"
+                        );
+                    }
+                    let mut bytes = Vec::new();
+                    fs::File::open(&current)?
+                        .take(expected.len() as u64 + 1)
+                        .read_to_end(&mut bytes)?;
+                    status = if bytes == expected.as_bytes() {
+                        "unchanged"
+                    } else {
+                        "changed"
+                    };
+                }
+            }
+            let digest = format!("{:x}", Sha256::digest(format!("{id}\0{name}")));
+            artifacts
+                .push(json!({"artifactId":format!("config-{}",&digest[..16]),"status":status}));
+            summary[status] = json!(summary[status].as_u64().unwrap() + 1);
+        }
+        summary["drifted"] =
+            json!(artifacts.len() - summary["unchanged"].as_u64().unwrap() as usize);
+        Ok(json!({"summary":summary,"artifacts":artifacts}))
     }
     pub fn verify(&self, root: &Path) -> Result<()> {
         plain(root, true)?;
