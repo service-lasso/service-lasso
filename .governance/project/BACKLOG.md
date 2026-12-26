@@ -33,6 +33,7 @@
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
+- #2430 / SPEC-2430 I1-I4. Native Inbox pages and actor-bound review over durable lifecycle facts.
 
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
