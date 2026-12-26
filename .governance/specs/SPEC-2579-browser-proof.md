@@ -14,3 +14,10 @@ the product and preserve standalone browser behavior.
 Test altered and missing evidence and real generated Linux execution.
 Never substitute these journeys for the installed Admin package,
 trusted ingress, provider login, host qualification or release authorization.
+
+## B3 · Controller regression gate
+Include the browser evidence tests and all existing controller regression
+modules in the Linux packaged checks. Require the browser module to be
+present. Correct the stale #2547 selection assertion for #2572 by binding
+the named slow-response test alongside the other exact mandatory cases.
+Do not remove any required journey or relax ignored-test checks.
