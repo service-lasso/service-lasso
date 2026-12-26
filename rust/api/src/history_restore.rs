@@ -97,6 +97,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                force: false,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(300),
                 binding: scoped.binding,
