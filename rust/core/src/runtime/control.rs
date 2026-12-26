@@ -61,6 +61,45 @@ impl Runtime {
         outcome?;
         Ok(record)
     }
+    fn shutdown_checkpoint_fits(&self, control: &V) -> Result<bool> {
+        const RESERVE: usize = 8192;
+        let mut current = self.workspace.snapshot()?;
+        ensure!(
+            current.generation == self.revision,
+            "stale native shutdown checkpoint"
+        );
+        current.generation = u64::MAX;
+        current.documents.insert(KEY.into(), control.clone());
+        if current.documents.len() > 128
+            || serde_json::to_vec(&current)?.len() > lasso_state::MAX_NATIVE_BYTES
+        {
+            return Ok(false);
+        }
+        let mut pending = self.saved.clone();
+        pending.phase = "stopping".into();
+        pending.pending = None;
+        pending.desired.clear();
+        current
+            .documents
+            .insert(super::KEY.into(), serde_json::to_value(pending)?);
+        if let Some(value) = self.inbox.document()? {
+            current.documents.insert(inbox::KEY.into(), value);
+        }
+        if !self.history.is_empty() {
+            current
+                .documents
+                .insert(history::KEY.into(), serde_json::to_value(&self.history)?);
+        }
+        if !self.releases.is_empty() || self.workspace.read(releases::RELEASES)?.is_some() {
+            current.documents.insert(
+                releases::RELEASES.into(),
+                serde_json::to_value(&self.releases)?,
+            );
+        }
+        Ok(current.documents.len() <= 128
+            && serde_json::to_vec(&current)?.len().saturating_add(RESERVE)
+                <= lasso_state::MAX_NATIVE_BYTES)
+    }
     pub fn confirm_shutdown(
         &mut self,
         revision: u64,
@@ -83,18 +122,149 @@ impl Runtime {
         );
         let mut rows = validate(&self.workspace)?;
         ensure!(
-            rows.len() < 128 && !rows.iter().any(|v| v["requestId"] == request_id),
-            "native control capacity"
+            !rows
+                .iter()
+                .any(|v| v["requestId"] == request_id || v["instanceId"] == instance.instance_id),
+            "native shutdown already admitted"
         );
         rows.push(json!({"action":"shutdown","status":"accepted","requestId":request_id,"actor":actor,"instanceId":instance.instance_id,"revision":revision}));
-        let next = self.workspace.commit(
-            revision,
-            vec![Change::put(KEY, json!({"schemaVersion":1,"rows":rows}))],
-        );
+        while rows.len() > 128 {
+            rows.remove(0);
+        }
+        let control = loop {
+            let control = json!({"schemaVersion":1,"rows":rows});
+            if self.shutdown_checkpoint_fits(&control)? {
+                break control;
+            }
+            ensure!(
+                rows.len() > 1,
+                "native shutdown reconciliation reserve unavailable"
+            );
+            rows.remove(0);
+        };
+        let next = self
+            .workspace
+            .commit(revision, vec![Change::put(KEY, control)]);
         if next.is_err() {
             self.blocked = true;
         }
         self.revision = next?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn fixture() -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        std::path::PathBuf,
+        std::path::PathBuf,
+    ) {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"metadata-only fixture, never executed").unwrap();
+        (root, workspace, services, custodian)
+    }
+    #[test]
+    fn admission_rolls_over_after_128_distinct_instances_and_keeps_current_guard() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        for index in 0..140 {
+            let instance = rt
+                .publish_instance(
+                    &format!("native-owner-{index:032x}"),
+                    "http://127.0.0.1:12345",
+                )
+                .unwrap();
+            rt.confirm_shutdown(
+                rt.revision(),
+                &instance,
+                &"a".repeat(64),
+                &format!("{index:032x}"),
+            )
+            .unwrap();
+            let before = rt.workspace.snapshot().unwrap();
+            assert!(
+                rt.confirm_shutdown(
+                    rt.revision(),
+                    &instance,
+                    &"a".repeat(64),
+                    &format!("{:032x}", index + 1000)
+                )
+                .is_err()
+            );
+            assert_eq!(before, rt.workspace.snapshot().unwrap());
+        }
+        let rows = validate(&rt.workspace).unwrap();
+        assert_eq!(rows.len(), 128);
+        assert_eq!(rows[0]["instanceId"], format!("native-owner-{:032x}", 12));
+        assert_eq!(
+            rows.last().unwrap()["instanceId"],
+            format!("native-owner-{:032x}", 139)
+        );
+        rt.shutdown().unwrap();
+    }
+    #[test]
+    fn reconciliation_reserve_refuses_without_persisting_admission() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let instance = rt
+            .publish_instance(
+                &format!("native-owner-{}", "b".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        let size = serde_json::to_vec(&rt.workspace.snapshot().unwrap())
+            .unwrap()
+            .len();
+        let fill: Vec<_> = (0..((lasso_state::MAX_NATIVE_BYTES - size - 2048) / 3903))
+            .map(|_| "x".repeat(3900))
+            .collect();
+        rt.revision = rt
+            .workspace
+            .commit(rt.revision, vec![Change::put("unrelated", json!(fill))])
+            .unwrap();
+        let before = rt.workspace.snapshot().unwrap();
+        assert!(
+            rt.confirm_shutdown(rt.revision(), &instance, &"a".repeat(64), &"c".repeat(32))
+                .is_err()
+        );
+        assert_eq!(before, rt.workspace.snapshot().unwrap());
+        assert!(validate(&rt.workspace).unwrap().is_empty());
+        rt.shutdown().unwrap();
+    }
+    #[test]
+    fn malformed_pending_is_retained_and_blocks_reopen_before_reconciliation() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        let pending = workspace.join(".service-lasso/native-instance.pending.json");
+        let raw = b"{\"unknown\":true}";
+        std::fs::write(&pending, raw).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&pending, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let before = lasso_state::Workspace::open(&workspace)
+            .unwrap()
+            .snapshot()
+            .unwrap();
+        assert!(Runtime::open(&workspace, &services, &custodian).is_err());
+        assert_eq!(std::fs::read(&pending).unwrap(), raw);
+        assert_eq!(
+            before,
+            lasso_state::Workspace::open(&workspace)
+                .unwrap()
+                .snapshot()
+                .unwrap()
+        );
     }
 }
