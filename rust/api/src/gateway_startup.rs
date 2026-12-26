@@ -120,12 +120,15 @@ pub fn signals(stop: mpsc::Sender<()>) -> Result<()> {
             let _ = stop.send(());
         });
     }
-    #[cfg(not(unix))]
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
+    #[cfg(windows)]
+    {
+        let mut interrupt = tokio::signal::windows::ctrl_c()?;
+        let mut terminate = tokio::signal::windows::ctrl_break()?;
+        tokio::spawn(async move {
+            tokio::select! { _ = interrupt.recv() => (), _ = terminate.recv() => () }
             let _ = stop.send(());
-        }
-    });
+        });
+    }
     Ok(())
 }
 

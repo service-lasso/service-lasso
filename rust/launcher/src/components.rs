@@ -22,6 +22,11 @@ fn hash(bytes: &[u8]) -> String {
 fn plain(path: &Path) -> Result<()> {
     for part in path.ancestors() {
         let m = fs::symlink_metadata(part)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            require(m.file_attributes() & 0x400 == 0)?;
+        }
         require(!m.file_type().is_symlink())?;
         #[cfg(unix)]
         {
@@ -35,6 +40,11 @@ fn plain(path: &Path) -> Result<()> {
 }
 fn open(path: &Path, directory: bool) -> Result<File> {
     let m = fs::symlink_metadata(path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        require(m.file_attributes() & 0x400 == 0)?;
+    }
     require(!m.file_type().is_symlink() && if directory { m.is_dir() } else { m.is_file() })?;
     let mut options = OpenOptions::new();
     options.read(true);
@@ -47,8 +57,9 @@ fn open(path: &Path, directory: bool) -> Result<File> {
     {
         use std::os::windows::fs::OpenOptionsExt;
         options.share_mode(if directory { 3 } else { 1 });
+        options.custom_flags(0x00200000);
         if directory {
-            options.custom_flags(0x02000000);
+            options.custom_flags(0x02200000);
         }
     }
     let file = options.open(path)?;
