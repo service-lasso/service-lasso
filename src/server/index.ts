@@ -1,16 +1,19 @@
+import { OperatorV2HealthObserver } from "./operator-v2-health.js";
+import { resourceSamples } from "../runtime/operator/resources.js";
 import { detachServiceForRemoval, inspectServiceRemoval, SERVICE_REMOVAL_ACTION, serviceRemovalEffects } from "../runtime/operator/service-removal.js";
 import { handleOperatorV2CatalogInstall, listOperatorV2Catalog } from "./operator-v2-catalog.js";
 import { handleOperatorV2Register, projectOperatorV2RegistrationOperation } from "./operator-v2-register.js";
 import { buildConfigBackupsProjection, buildConfigDiffProjection, handleOperatorV2ConfigRestore, projectConfigDrift } from "./operator-v2-config-history.js";
 import { loadOperatorV2SecretsBrokerRows } from "./operator-v2-secrets-broker.js";
 import { listOperatorV2Instances } from "./operator-v2-instances.js";
+import { certificateInventory } from "./operator-v2-certificates.js";
 import { projectOperatorTelemetry } from "./operator-v2-telemetry.js";
 import { OperatorTerminalLeases, dispatchOperatorTerminalRoute } from "./operator-v2-terminal.js";
 import { projectAdminSecurity, projectAdminMcp, projectAdminNetwork, projectAdminInstalled, projectAdminRoutes } from "./operator-v2-admin-projections.js";
 import { bindOperatorV2FleetFacade, buildOperatorV2FleetOperation, isOperatorV2RuntimeAction, operatorV2DefaultRuntimeActions, operatorV2FleetBody, operatorV2FleetCapability, operatorV2FleetPreview, operatorV2FleetRevision, operatorV2GuardedAvailability, operatorV2RuntimeActionPermission, operatorV2RuntimeActions, operatorV2MutationRequestFingerprint, projectOperatorV2Recovery } from "./operator-v2-fleet.js";
 import { projectGraph, projectVariables, projectEndpoints, projectHealth, projectInbox, projectQueue, projectAudit, readProjectionHistory, projectionPage, projectionFilter, projectionAvailable, validateProjectionQuery, projectionSource } from "./operator-v2-projections.js";
 import type { OperatorV2Availability } from "./operator-v2.js";
-import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, readOperatorV2UpdateState } from "./operator-v2-forms.js";
+import { buildOperatorV2ConfigForm, buildOperatorV2SetupForm, buildOperatorV2ActionForm, buildOperatorV2UpdateForm, buildOperatorV2RemovalForm, observeOperatorUpdateStatus, readOperatorV2UpdateState } from "./operator-v2-forms.js";
 import { CONFIG_PATCH_ACTION, handleOperatorV2ConfigPatchExecute, handleOperatorV2ConfigPatchPreview } from "./operator-v2-config-patch.js";
 import { handleOperatorV2InboxPatch, handleOperatorV2QueueMutation, INBOX_REVIEW_CAPABILITIES } from "./operator-v2-reviews.js";
 import { handleOperatorV2QueuePlanExecute, handleOperatorV2QueuePlanPreview, QUEUE_PLAN_ACTION, resolveQueuePlanRow } from "./operator-v2-queue-plan.js";
@@ -141,6 +144,7 @@ import {
 } from "../runtime/operator/telemetry-scheduler.js";
 import { buildRuntimeLogShippingPreview, sendRuntimeLogShippingMockExport } from "../runtime/operator/log-shipping.js";
 import { buildServiceVariables, collectRuntimeGlobalEnv } from "../runtime/operator/variables.js";
+import { operatorV2UpdateCandidateId } from "./operator-v2-forms.js";
 import { isLoopbackAddress, resolveRuntimeRequestAuth, type RuntimeAuthPolicyStatus } from "../runtime/auth/request-policy.js";
 import {
   clearLocalAuthMaterialCache,
@@ -628,6 +632,7 @@ interface ApiRequestTelemetryState {
 
 interface ApiRouteConfig extends RuntimeConfig {
   healthCheckSamples: HttpCheckSampleRecorder;
+  operatorHealthObserver: OperatorV2HealthObserver;
   runtimeStartedMonotonic: number;
   operatorProjectionInstanceId: string;
   operatorTerminalRuntime: Promise<{ leases: OperatorTerminalLeases; canonicalServicesRoot: string } | null>;
@@ -5182,6 +5187,96 @@ async function submitOperatorV2Removal(input: {
   return { kind: "accepted", operation: buildOperatorV2Operation(submission.payload.operation) };
 }
 
+async function submitOperatorV2UpdateInstall(input: {
+  request: IncomingMessage; auth: RuntimeAuthPolicyStatus; authorization: McpHttpAuthorization;
+  config: ApiRouteConfig; runtimeModel: RuntimeModel; service: DiscoveredService;
+  body: Record<string, unknown>; executing: boolean;
+}) {
+  const { request, auth, authorization, config, runtimeModel, service, body, executing } = input;
+  const action = "update_install" as const;
+  const serviceId = service.manifest.id;
+  if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:update")) {
+    throw new ApiError("permission_denied", 403, "Update permission is required.");
+  }
+  await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action });
+  const fields = executing ? "confirmationId,confirmationResponse,expectedRevision,idempotencyKey,planId"
+    : "actionId,definitionRevision,expectedRevision,input";
+  if (request.method !== "POST" || Object.keys(body).sort().join(",") !== fields ||
+      (executing ? ["confirmationId", "confirmationResponse", "expectedRevision", "idempotencyKey", "planId"]
+        : ["definitionRevision", "expectedRevision"]).some(key => typeof body[key] !== "string" || !body[key])) {
+    throw new ApiError("invalid_request", 400, "Update installation fields are invalid.");
+  }
+  const operationService = createDurableOperationService(config);
+  const requestFingerprint = operatorV2MutationRequestFingerprint(body, authorization, {
+    workspaceRoot: path.resolve(config.workspaceRoot), servicesRoot: path.resolve(config.servicesRoot), serviceId,
+  });
+  if (executing) {
+    const existing = await operationService.findGuardedExecutionClaim({ authorization, action, requestFingerprint,
+      guardedExecutionId: guardedActionExecutionId(authorization.actor.actorId, authorization.actor.clientId, body.idempotencyKey as string) });
+    if (existing) return { kind: "accepted", operation: buildOperatorV2Operation(existing.operation) };
+  }
+  const definitionRevision = await buildServiceMutationDefinitionRevision(service);
+  if (!executing && body.definitionRevision !== definitionRevision) throw new ApiError("revision_conflict", 409, "The service definition is stale.");
+  let candidateId: string | null = null;
+  if (!executing) {
+    const selection = body.input as Record<string, unknown> | null;
+    if (!selection || typeof selection !== "object" || Array.isArray(selection) ||
+        Object.keys(selection).join(",") !== "candidateId" || typeof selection.candidateId !== "string") {
+      throw new ApiError("invalid_request", 400, "Update installation requires exactly one candidateId.");
+    }
+    candidateId = operatorV2UpdateCandidateId(await readOperatorV2UpdateState(service));
+    if (!candidateId || selection.candidateId !== candidateId) throw new ApiError("revision_conflict", 409, "The update candidate is stale or unavailable.");
+  }
+  const underlying = createMcpGuardedActionFacade(runtimeModel, config);
+  const freshFacade = async () => createMcpGuardedActionFacade(await loadRuntimeModel(config.servicesRoot), config);
+  const facade: McpGuardedActionFacade = { ...underlying, preflight: async (requested, parameters) => {
+    const plan = await (await freshFacade()).preflight(requested, parameters);
+    if (plan.revision !== body.expectedRevision) throw new ApiError("revision_conflict", 409, "The verified update candidate changed.");
+    if (candidateId && operatorV2UpdateCandidateId(await readOperatorV2UpdateState(service)) !== candidateId) {
+      throw new ApiError("revision_conflict", 409, "The update candidate changed.");
+    }
+    return plan;
+  }, execute: async (requested, parameters, approved, options) =>
+    (await freshFacade()).execute(requested, parameters, approved, options),
+  };
+  const parameters = { serviceId };
+  const current = await facade.preflight(action, parameters);
+  if (!current.executable) throw new ApiError("dependency_blocked", 409, "The update install policy is not satisfied.");
+  const guarded = { workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, facade, action } as const;
+  try {
+    if (!executing) {
+      const preview = await invokeMcpGuardedAction({ ...guarded, parameters: { ...parameters, execute: false } });
+      return buildOperatorV2Preview({ serviceId, actionId: action, definitionRevision,
+        expectedRevision: body.expectedRevision as string, generation: config.runtimeGenerationId ?? "generation-1",
+        modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1", planId: preview.preflight.planId,
+        targets: preview.preflight.targets, effects: operatorV2Effects(action, preview.preflight.effects),
+        confirmationId: preview.confirmation.id, confirmationPhrase: preview.confirmation.confirmationPhrase ?? null,
+        confirmationExpiresAt: preview.confirmation.expiresAt, expiresAt: preview.confirmation.expiresAt! });
+    }
+    const binding = await readGuardedConfirmationPlan({ workspaceRoot: config.workspaceRoot, authorization, action,
+      confirmationId: body.confirmationId as string, confirmationPhrase: body.confirmationResponse as string, planId: body.planId as string });
+    if (binding.parameters.serviceId !== serviceId || Object.keys(binding.parameters).join(",") !== "serviceId") {
+      throw new ApiError("binding_stale", 409, "The original update service binding changed.");
+    }
+    const execution = { ...parameters, execute: true, idempotencyKey: body.idempotencyKey as string,
+      confirmationId: body.confirmationId as string, confirmationPhrase: body.confirmationResponse as string };
+    const preflight = await preflightMcpGuardedActionExecution({ ...guarded, parameters: execution,
+      hasDurableClaim: guardedExecutionId => operationService.hasGuardedExecutionClaim({ authorization, guardedExecutionId }) });
+    const submission = await operationService.submit({ authorization, action, targetIds: [serviceId],
+      guardedExecutionId: preflight.guardedExecutionId, requestFingerprint, cancellationSupported: false,
+      alwaysAccept: true, deduplicateByGuardedExecution: true,
+      execute: (signal, reportProgress, correlationId) => runtimeMutationContext.exit(() =>
+        withRuntimeMutationCoordination(config.workspaceRoot, () =>
+          invokeMcpGuardedAction({ ...guarded, parameters: execution, signal, reportProgress, correlationId }))),
+    });
+    if (submission.kind !== "accepted") throw new ApiError("invalid_request", 400, "Durable update submission was not accepted.");
+    return { kind: "accepted", operation: buildOperatorV2Operation(submission.payload.operation) };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    throw durableLifecycleOperationError(error) ?? error;
+  }
+}
+
 async function routeRequestWithoutMutationCoordination(
   request: IncomingMessage,
   response: ServerResponse,
@@ -5411,7 +5506,19 @@ async function routeRequestWithoutMutationCoordination(
       }), requestId));
       return;
     }
-    if (request.method === "GET" && url.pathname === "/api/operator/v2/stack-runtime") {
+    if (request.method === "GET" && url.pathname === "/api/operator/v2/certificates") {
+      if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
+      if (!actorHasPermission(permissionActorFromRuntimeAuth(auth), "workspace:read")) {
+        throw new ApiError("permission_denied", 403, "Read permission is required.");
+      }
+      if (url.search) throw new ApiError("invalid_request", 400, "No parameters accepted.");
+      const model = await loadRuntimeModel(config.servicesRoot);
+      const provider = model.registry.getById("@localcert");
+      writeJson(response, 200, operatorV2Envelope(await certificateInventory(provider?.serviceRoot), requestId));
+      return;
+    }
+
+    if (request.method === "GET" && (url.pathname === "/api/operator/v2/stack-runtime" || url.pathname === "/api/operator/v2/resource-samples")) {
       if (!auth.actor.authenticated) throw new ApiError("authentication_required", 401, "Authentication is required.");
       const actor = permissionActorFromRuntimeAuth(auth);
       if (!actorHasPermission(actor, "workspace:read")) {
@@ -5426,6 +5533,11 @@ async function routeRequestWithoutMutationCoordination(
       }
       const model = await loadRuntimeModel(config.servicesRoot);
       if (ids.some(id => !model.registry.getById(id))) throw new ApiError("invalid_request", 400, "Invalid service selection.");
+      if (url.pathname === "/api/operator/v2/resource-samples") {
+        const services = ids.map(id => model.registry.getById(id)!);
+        writeJson(response, 200, operatorV2Envelope(await resourceSamples(services), requestId));
+        return;
+      }
       const entitled = actorHasPermission(actor, "*");
       const [operations, history, setupBlocked] = await Promise.all([
         entitled ? readPassiveMcpOperations(config.workspaceRoot).catch(() => null) : Promise.resolve(null),
@@ -5664,9 +5776,13 @@ async function routeRequestWithoutMutationCoordination(
       const runtimeModel = await loadRuntimeModel(config.servicesRoot);
       const inbox = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
       const queue = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
+      const globalEnv = collectRuntimeGlobalEnv(runtimeModel.registry.list());
       const services = await Promise.all(runtimeModel.discovered.map(async (service) => ({
         id: service.manifest.id,
         name: service.manifest.name,
+        installed: getLifecycleState(service.manifest.id).installed,
+        configured: getLifecycleState(service.manifest.id).configured,
+        updateStatus: await observeOperatorUpdateStatus(service),
         inboxUnread: inbox?.items.filter(item => item.relatedTarget?.serviceId === service.manifest.id && item.state === "unread" && item.visibility === "visible").length ?? null,
         queuePending: queue?.items.filter(item => item.source.serviceId === service.manifest.id && item.status === "open").length ?? null,
         description: service.manifest.description,
@@ -5674,6 +5790,7 @@ async function routeRequestWithoutMutationCoordination(
         generation: config.runtimeGenerationId ?? "generation-1",
         modelEpoch: config.runtimeGenerationId ?? "operator-v2-epoch-1",
         running: getLifecycleState(service.manifest.id).running,
+        healthStatus: await config.operatorHealthObserver.observe(service, getLifecycleState(service.manifest.id), globalEnv),
       })));
       writeJson(response, 200, operatorV2Envelope(buildOperatorV2ServicesPage(services), requestId));
       return;
@@ -6065,7 +6182,32 @@ async function routeRequestWithoutMutationCoordination(
             form = buildOperatorV2ActionForm(service, revision, grants);
             break;
           }
-          case "update-form": form = buildOperatorV2UpdateForm(service, revision, await readOperatorV2UpdateState(service)); break;
+          case "update-form": {
+            const state = await readOperatorV2UpdateState(service);
+            let grant: { availability: OperatorV2Availability; expectedRevision: string | null } | undefined;
+            if (operatorV2UpdateCandidateId(state)) {
+              grant = { availability: { supported: true, available: false, reasonCode: "permission_denied" }, expectedRevision: null };
+              try {
+                const authorization = await authorizeOperatorV2LifecycleRequest(request, response, auth, config, true);
+                if (!authorization) return;
+                if (actorHasPermission(permissionActorFromRuntimeAuth(auth), "service:update")) {
+                  await assertMcpGuardedActionAuthorization({ workspaceRoot: config.workspaceRoot, operatingMode: "guarded", authorization, action: "update_install" });
+                  const plan = await createMcpGuardedActionFacade(runtimeModel, config).preflight("update_install", { serviceId });
+                  const available = plan.executable && /^update-install-[a-f0-9]{64}$/.test(plan.revision ?? "") &&
+                    operatorV2UpdateCandidateId(await readOperatorV2UpdateState(service)) === operatorV2UpdateCandidateId(state) &&
+                    await buildServiceMutationDefinitionRevision(service) === revision;
+                  grant = { availability: { supported: true, available, reasonCode: available ? null : "dependency_blocked" },
+                    expectedRevision: available ? plan.revision! : null };
+                }
+              } catch (error) {
+                const denied = error instanceof McpHttpPolicyError || error instanceof McpGuardedActionError &&
+                  ["insufficient_profile", "insufficient_scope", "forbidden", "mcp_read_only_mode"].includes(error.code);
+                grant = { availability: { supported: true, available: false, reasonCode: denied ? "permission_denied" : "source_unavailable" }, expectedRevision: null };
+              }
+            }
+            form = buildOperatorV2UpdateForm(service, revision, state, grant);
+            break;
+          }
           default: {
             let availability: OperatorV2Availability = { supported: true, available: false, reasonCode: "permission_denied" };
             let expectedRevision: string | null = null;
@@ -6206,6 +6348,14 @@ async function routeRequestWithoutMutationCoordination(
           writeJson(response, 200, operatorV2Envelope(value, requestId));
           return;
         }
+        if (body.actionId === "update_install") {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Update installation queries are not supported.");
+          const value = await submitOperatorV2UpdateInstall({ request, auth, authorization, config, runtimeModel, service,
+            body: body as Record<string, unknown>, executing: false });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
         const guardedAction = operatorV2ActionToGuarded(body.actionId);
         if (!guardedAction) throw new ApiError("invalid_request", 400, "Unsupported actionId.");
         if (guardedAction === "service_recovery_doctor") {
@@ -6314,6 +6464,14 @@ async function routeRequestWithoutMutationCoordination(
           throw new ApiError("invalid_request", 400, "planId is required when no confirmation response is supplied.");
         }
         const confirmationResponse = confirming ? body.confirmationResponse as string : undefined;
+        if (confirming && operatorV2ActionFromPhrase(confirmationResponse as string) === "update_install") {
+          if (url.searchParams.size) throw new ApiError("invalid_request", 400, "Update installation queries are not supported.");
+          const value = await submitOperatorV2UpdateInstall({ request, auth, authorization, config, runtimeModel, service,
+            body: body as Record<string, unknown>, executing: true });
+          response.setHeader("cache-control", "no-store");
+          writeJson(response, 200, operatorV2Envelope(value, requestId));
+          return;
+        }
         const revision = await buildServiceMutationDefinitionRevision(service);
         if (confirming) {
           if (!operatorV2ActionFromPhrase(confirmationResponse as string)) {
@@ -6490,10 +6648,8 @@ async function routeRequestWithoutMutationCoordination(
         const dependencySummary = runtimeModel.graph.getServiceDependencies(serviceId);
         const lifecycle = getLifecycleState(serviceId);
         const provider = isProviderRole(service.manifest);
-        const health = lifecycle.running || (provider && lifecycle.installed && lifecycle.configured)
-          ? await evaluateServiceHealth(service.manifest, lifecycle, service.serviceRoot, service,
-            collectRuntimeGlobalEnv(runtimeModel.registry.list()))
-          : undefined;
+        const healthStatus = await config.operatorHealthObserver.observe(service, lifecycle,
+          collectRuntimeGlobalEnv(runtimeModel.registry.list()));
         const inboxState = await readOperatorInbox(config.workspaceRoot, { strict: true }).catch(() => null);
         const queueState = await readOperatorActionQueue(config.workspaceRoot, { strict: true }).catch(() => null);
         const ports = lifecycle.runtime.ports;
@@ -6511,6 +6667,7 @@ async function routeRequestWithoutMutationCoordination(
           id: service.manifest.id,
           name: service.manifest.name,
           description: service.manifest.description,
+          updateStatus: await observeOperatorUpdateStatus(service),
           inboxUnread: inboxState?.items.filter(item => item.relatedTarget?.serviceId === serviceId && item.state === "unread" && item.visibility === "visible").length ?? null,
           queuePending: queueState?.items.filter(item => item.source.serviceId === serviceId && item.status === "open").length ?? null,
           definitionRevision,
@@ -6520,7 +6677,7 @@ async function routeRequestWithoutMutationCoordination(
           installed: lifecycle.installed,
           configured: lifecycle.configured,
           providerRole: provider ? "provider" : "service",
-          healthStatus: health?.type === "unknown" ? "not_configured" : health ? (health.healthy ? "healthy" : "unhealthy") : "unknown",
+          healthStatus,
           dependencies: dependencySummary.dependencies.map((id) => ({
             fromServiceId: id,
             toServiceId: service.manifest.id,
@@ -10139,6 +10296,7 @@ function createApiServerOnCandidate(options: ApiServerOptions, existingServer?: 
   const routeConfig: ApiRouteConfig = {
     ...resolvedConfig,
     healthCheckSamples,
+    operatorHealthObserver: new OperatorV2HealthObserver(),
     runtimeStartedMonotonic: performance.now(),
     operatorProjectionInstanceId,
     operatorTerminalRuntime,

@@ -1,25 +1,41 @@
 # Project Intent
 
+Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
+Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
+
+
+Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+
+Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+
 Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
 enrollment and public setup readiness from protected identity/store evidence.
 Preserve default refusal, locked-store recovery, private credential custody and
 the outstanding native provisioning and packaged-client qualification gates.
 
-Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+
+Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
-Development #2251 binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
+Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
-Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Integration follows #2251; live adoption and release remain excluded.
+Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
+
+Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.
 
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
+
+Development #2193 / SPEC-2193 DIAG-1..5 makes intermittent staging failures observable through closed safe boundary/assertion records while preserving all required evidence and release authority.
+
+Development #2372 · SPEC-2372 U1–U2/P1 admits exact verified update candidates through the existing guarded operator install operation; preserves v1 and closed clients.
 
 Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current official TUI develop on every invocation, with explicit local source override and ordinary interactive/environment authentication; packaged launches remain separate.
 
@@ -1890,3 +1906,9 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
+
+### #2366 · Certificate validity
+Track public local provider validity in Infrastructure under SPEC-2366-certificates CV1–CV2.
+
+### #2370 · Rust Lab TUI delivery
+Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.

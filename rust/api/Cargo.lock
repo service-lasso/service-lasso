@@ -906,6 +906,7 @@ dependencies = [
  "libc",
  "regex",
  "ring",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

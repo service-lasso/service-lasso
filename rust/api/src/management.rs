@@ -105,6 +105,18 @@ pub fn registry(rt: &Runtime) -> Option<V> {
         {
             return None;
         }
+        if let Some(zone) = item.get("timezone") {
+            lasso_workflows::calendar::validate("* * * * *", zone.as_str()?).ok()?;
+        }
+        if item
+            .get("concurrencyPolicy")
+            .is_some_and(|v| !matches!(v.as_str(), Some("skip-if-running" | "allow-parallel")))
+            || item.get("failurePolicy").is_some_and(|v| {
+                !matches!(v.as_str(), Some("record" | "retry" | "disable-schedule"))
+            })
+        {
+            return None;
+        }
         let steps = item["steps"].as_array_mut()?;
         for step in steps {
             if !identifier(&step["id"]) || !identifier(&step["actionId"]) {
@@ -126,6 +138,9 @@ pub fn registry(rt: &Runtime) -> Option<V> {
                     | "enabled"
                     | "checksum"
                     | "cron"
+                    | "timezone"
+                    | "concurrencyPolicy"
+                    | "failurePolicy"
                     | "steps"
                     | "tags"
             )

@@ -1,5 +1,7 @@
 # Bootstrap Adoption TODO
 
+- #2193 diagnostic remediation: SPEC-2193 DIAG-1..5; preserve all staging assertions and required gates, expose only closed safe classifications, and investigate genuine isolated/full-suite failures without reviving restricted historical operators.
+
 - [ ] #2300 / SPEC-2300 S1–S4: explicit generated native workspace enrollment,
   real protected Broker probe, redacted setup status and disposable failure/restart
   proofs. #2306 supplies metadata inspection; native provisioning and complete
