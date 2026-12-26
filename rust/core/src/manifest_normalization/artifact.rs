@@ -66,12 +66,12 @@ fn index(key: &str) -> Option<u32> {
     let index = key.parse::<u32>().ok()?;
     (index < u32::MAX && index.to_string() == key).then_some(index)
 }
-fn entries(value: &Map<String, Value>) -> Vec<(&String, &Value)> {
+pub(super) fn entries(value: &Map<String, Value>) -> Vec<(&String, &Value)> {
     let mut entries = value.iter().collect::<Vec<_>>();
     entries.sort_by_key(|(key, _)| (index(key).is_none(), index(key).unwrap_or(0)));
     entries
 }
-fn ordered(value: Map<String, Value>) -> Map<String, Value> {
+pub(super) fn ordered(value: Map<String, Value>) -> Map<String, Value> {
     let mut entries = value.into_iter().collect::<Vec<_>>();
     entries.sort_by_key(|(key, _)| (index(key).is_none(), index(key).unwrap_or(0)));
     entries.into_iter().collect()

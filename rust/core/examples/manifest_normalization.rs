@@ -10,12 +10,17 @@ fn run() -> Result<()> {
     let value = lasso_state::decode_bounded_json(&bytes)?;
     let args = std::env::args().skip(1).collect::<Vec<_>>();
     ensure!(
-        args.is_empty() || args == ["artifact"],
+        args.is_empty() || args == ["artifact"] || args == ["execution"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["execution"] {
+        println!(
+            "{}",
+            serde_json::to_string(&lasso_native::manifest_normalization::execution(&value)?)?
+        );
     } else {
         ensure!(value.is_object(), "metadata object required");
         let artifact = lasso_native::manifest_normalization::artifact(value.get("artifact"))?;
