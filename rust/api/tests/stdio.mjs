@@ -7,10 +7,11 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  access,
   rm,
   writeFile,
 } from "node:fs/promises";
-import { spawnSync, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -89,6 +90,7 @@ async function session(extra, test) {
   } finally {
     await client.close();
     if (pid) assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
     clean(Buffer.concat(errors).toString());
     assert.deepEqual(faults, []);
   }
@@ -473,6 +475,7 @@ const eof = spawnSync(command, args, {
   encoding: "utf8",
 });
 assert.equal(eof.status, 0);
+await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
 clean(eof.stdout + eof.stderr);
 const replies = eof.stdout
   .trim()
@@ -482,6 +485,61 @@ assert.equal(replies.length, 3);
 assert.equal(replies[0].error.code, -32700);
 assert.equal(replies[1].error.code, -32700);
 assert.deepEqual(replies[2], { jsonrpc: "2.0", id: 3, result: {} });
+// Transport failure has the existing close semantics. Retirement still requires
+// a confirmed Runtime stop; it does not attest that input was valid.
+const truncated = spawnSync(command, args, {cwd:root, env, input:'{"jsonrpc":"2.0"', encoding:"utf8", timeout:10000});
+assert.equal(truncated.status, 0);
+assert.equal(truncated.stdout, "");
+await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
+const brokenOutput = spawn(command, args, {cwd:root, env, stdio:["pipe","pipe","pipe"]});
+brokenOutput.stdout.destroy();
+brokenOutput.stdin.on("error", () => {});
+brokenOutput.stdin.end('{"jsonrpc":"2.0","id":1,"method":"ping"}\n');
+const brokenExit = await new Promise((resolve, reject) => {
+  const deadline = setTimeout(() => reject(new Error("owned broken-output shutdown timed out")), 10000);
+  brokenOutput.once("error", e => {clearTimeout(deadline); reject(e);});
+  brokenOutput.once("close", (code, signal) => {clearTimeout(deadline); resolve({code,signal});});
+});
+assert.deepEqual(brokenExit, {code:0,signal:null});
+await assert.rejects(access(join(work, ".service-lasso", "native-instance.json")), {code:"ENOENT"});
+if (process.platform === "linux") {
+  const crashRoot = await mkdtemp(join(tmpdir(), "stdio-native-crash-"));
+  const crashWork = join(crashRoot, "workspace");
+  const crashCatalog = join(crashRoot, "catalog");
+  await mkdir(crashCatalog);
+  await writeFile(join(crashRoot, "UPDATE-HTTP-FIXTURE"), "generated-update-http-v1\n");
+  execFileSync(join(bin, "examples/update-http-fixture"), [crashWork]);
+  const crashArgs = [crashWork, crashCatalog, args[2], args[3]];
+  const transport = new StdioClientTransport({command, args:crashArgs, cwd:crashRoot, env, stderr:"pipe"});
+  const client = new Client({name:"native-stdio-crash-proof", version:"1.0.0"});
+  client.onerror = () => {};
+  await client.connect(transport, {timeout:10000});
+  await client.listTools();
+  const pid = transport.pid;
+  const children = new Set();
+  for (const tid of await readdir(`/proc/${pid}/task`)) {
+    try { for (const child of (await readFile(`/proc/${pid}/task/${tid}/children`, "utf8")).trim().split(/\s+/).filter(Boolean)) children.add(child); } catch (e) { if(e.code !== "ENOENT") throw e; }
+  }
+  assert.ok(children.size > 0);
+  const locator = join(crashWork, ".service-lasso", "native-instance.json");
+  const saved = await readFile(locator);
+  process.kill(pid, "SIGKILL");
+  await client.close();
+  const alive = async child => {
+    try { return !(await readFile(`/proc/${child}/stat`, "utf8")).split(") ")[1].startsWith("Z "); }
+    catch(e) { if(["ENOENT", "ESRCH"].includes(e.code)) return false; throw e; }
+  };
+  for(let i=0; i<100 && (await Promise.all([...children].map(alive))).some(Boolean); i++) await wait(50);
+  assert.ok(!(await Promise.all([...children].map(alive))).some(Boolean), "owned policy descendant must exit");
+  assert.deepEqual(await readFile(locator), saved);
+  const retry = spawnSync(command, crashArgs, {cwd:crashRoot, env, input:"", encoding:"utf8", timeout:10000});
+  assert.equal(retry.status, 1);
+  assert.match(retry.stderr, /legacy state requires migration/);
+  assert.deepEqual(await readFile(locator), saved, "unclean owner evidence must remain unchanged");
+  // Only this generated fixture is removed, after owned descendants are gone
+  // and the required refusal plus stable evidence bytes have been observed.
+  await rm(crashRoot, {force:true, recursive:true});
+}
 await rm(root, { force: true, recursive: true });
 console.log(
   JSON.stringify({

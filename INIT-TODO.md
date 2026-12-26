@@ -1438,3 +1438,6 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - Not fixed: #1974 (v2 availability still maps `insufficient_profile` to `dependency_blocked`; `src/server/operator-v2.ts` normalizes only `permission_denied`, `forbidden` and `insufficient_scope`).
 - #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
 - Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.
+
+- [ ] #2383 / SPEC-2383 L2383-1..6: staged launcher/distribution integration, explicit command matrix and native proof; coordinate gateway prerequisites before full parity claims.
+- [ ] #2454 / SPEC-2383 L2383-3/L2383-5: qualify explicit baseline bootstrap; actual native fresh-policy and legacy transactional effects differ, so preserve the disclosed parity limit.
