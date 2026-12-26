@@ -179,3 +179,56 @@ fn command_input_expansion_and_unbound_capabilities_remain_denied() {
         );
     }
 }
+
+#[test]
+fn direct_platform_action_stays_bound_to_installed_service_and_native_policy() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let services = dir.path().join("services");
+    let folder = services.join("fixture");
+    fs::create_dir_all(&folder).unwrap();
+    let program = fixture();
+    let pin = format!("{:x}", Sha256::digest(fs::read(&program).unwrap()));
+    let host = lasso_native::manifest::host().0;
+    let selected = format!("{} capture", serde_json::to_string(&program).unwrap());
+    let mut cases = json!({
+        "host":{"mode":"handler","commandline":{(host):selected,"default":"other exit"},"args":["--bad"]},
+        "fallback":{"mode":"command","commandline":{"default":selected}},
+        "disabled":{"mode":"handler","commandline":{(host):"","default":selected}},
+        "naked":{"mode":"handler"},
+        "other":{"mode":"handler","commandline":{"default":"other capture"}},
+        "dynamic":{"mode":"command","commandline":{"default":format!("{selected} ${{INPUT}}")}},
+        "bad":{"mode":"command","commandline":{"default":format!("{selected} --bad")}},
+        "broken":{"mode":"command","commandline":{"default":format!("{selected} 'broken")}},
+        "builtin":{"mode":"built-in","commandline":{"default":selected}},
+        "workflow":{"mode":"workflow","commandline":{"default":selected}}
+    });
+    for action in cases.as_object_mut().unwrap().values_mut() {
+        action["nativeSubcommandsSha256"] = json!(pin);
+    }
+    fs::write(
+        folder.join("service.json"),
+        json!({"id":"fixture","name":"Fixture","executable":program,"actions":cases}).to_string(),
+    )
+    .unwrap();
+    let custodian = fixture().with_file_name(format!(
+        "lasso-process-custodian{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    let rt = Runtime::open(&root, &services, &custodian).unwrap();
+    for name in cases.as_object().unwrap().keys() {
+        let input = CommandInput {
+            params: &json!({}),
+            inline: None,
+            reference_id: None,
+            confirmed: true,
+            origin: CommandOrigin::Manual,
+        };
+        assert_eq!(
+            rt.command_action_binding("fixture", name, input).is_ok(),
+            matches!(name.as_str(), "host" | "fallback"),
+            "{name}"
+        );
+    }
+}

@@ -21,6 +21,17 @@ for(const value of [
   cases.push([{commandline:{default:value}},'linux']);
   cases.push([{commandline:{linux:value,default:'fallback'}},'linux']);
 }
+// Action-level selection occurs before the mode check in the run API.
+for(const platform of ["linux","win32","darwin"]){
+  for(const mode of ["handler","command"]){
+    for(const commandline of [
+      {[platform]:'"/pinned directory/service" capture',default:"other exit"},
+      {default:"/pinned/service fallback"},
+      {[platform]:"",default:"/must/not/run"},
+      {absent:"not selected"},
+    ])cases.push([{mode,commandline},platform]);
+  }
+}
 const expected=cases.map(([m,platform])=>{
   const line=selectPlatformCommandline(m.commandline,platform);
   return line?parseCommandlineArgs(line):null;

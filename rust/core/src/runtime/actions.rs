@@ -61,6 +61,7 @@ impl Runtime {
                 "label"
                     | "description"
                     | "mode"
+                    | "commandline"
                     | "command"
                     | "args"
                     | "cwd"
@@ -75,10 +76,6 @@ impl Runtime {
                     | "nativeSubcommandsSha256"
             )),
             "unsupported action declaration"
-        );
-        ensure!(
-            action.get("mode").is_none_or(|v| v == "command"),
-            "unsupported action mode"
         );
         for key in ["requiresConfirmation", "manualOnly"] {
             if let Some(value) = action.get(key) {
@@ -144,13 +141,11 @@ impl Runtime {
         )?;
         let (program, _) = self.command(id)?;
         setup::native_program(&program)?;
-        ensure!(
-            action
-                .get("command")
-                .is_none_or(|v| v == &m["executable"]
-                    || v.as_str().is_some_and(|s| Path::new(s) == program)),
-            "action requires service executable"
-        );
+        let args = crate::commandline::action_arguments(
+            &m["actions"][action_id],
+            &program,
+            &m["executable"],
+        )?;
         let file = fs::File::open(&program)?;
         let mut hash = sha2::Sha256::new();
         let expected = file.metadata()?.len();
@@ -171,11 +166,6 @@ impl Runtime {
             action.get("cwd").is_none_or(|v| v == "${SERVICE_ROOT}"),
             "unsupported action cwd"
         );
-        let args: Vec<String> = action
-            .get("args")
-            .map(|v| serde_json::from_value(v.clone()))
-            .transpose()?
-            .unwrap_or_default();
         let mut env = cfg.env.clone();
         if let Some(values) = action.get("env") {
             let values = values.as_object().context("invalid action environment")?;
