@@ -15,6 +15,18 @@ const metadata = {
 const denied = [
   [
     "external",
+    { ...metadata, workflowId: "" },
+    400,
+    "invalid_body",
+  ],
+  [
+    "external",
+    { ...metadata, scheduleId: "" },
+    400,
+    "invalid_body",
+  ],
+  [
+    "external",
     { source: "dagu", scheduleId: "nightly" },
     400,
     "scheduled_metadata_required",

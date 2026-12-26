@@ -2,6 +2,12 @@
 use serde_json::Value;
 
 pub(crate) fn admit(action: &Value, body: &Value) -> Result<(), (u16, &'static str)> {
+    if ["workflowId", "scheduleId"].iter().any(|k| {
+        body.get(*k)
+            .is_some_and(|v| v.as_str().is_none_or(|v| v.trim().is_empty()))
+    }) {
+        return Err((400, "invalid_body"));
+    }
     let schedule_id = body["scheduleId"].as_str().filter(|v| !v.is_empty());
     if body["workflowId"].as_str().is_none_or(str::is_empty) || schedule_id.is_none() {
         return Err((400, "scheduled_metadata_required"));
