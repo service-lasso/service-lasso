@@ -427,11 +427,19 @@ async fn handler(
                 None => error(503, "broker_unavailable"),
             }
         }
-        Ok((status, value)) => (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(value),
-        )
-            .into_response(),
+        Ok((status, value)) => {
+            let mut response = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(value),
+            )
+                .into_response();
+            if uri.path().starts_with("/api/operator/v2/") {
+                response
+                    .headers_mut()
+                    .insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }
         Err(_) => error(503, "unavailable"),
     }
 }
@@ -635,7 +643,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        body: if lasso_api::service_meta::operator_target(&call.target).is_some() {
+            V::Null
+        } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -988,6 +998,24 @@ fn actor(
                             match rt.config_document(&id) {
                                 Ok(v) => (200, v),
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
+                            }
+                        }
+                    } else if let Some(id) = lasso_api::service_meta::operator_target(&q.target) {
+                        if !lasso_api::service_meta::allowed(&q)
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"operatorMeta":id,"method":q.method})
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if q.target.contains('?') {
+                            (400, json!({"error":"invalid_request"}))
+                        } else {
+                            match rt
+                                .operator_metadata(&id, (q.method == "PATCH").then_some(&call.body))
+                            {
+                                Ok((200, data)) => operations::envelope(&q, data),
+                                Ok(reply) => reply,
+                                Err(_) => (503, json!({"error":"source_unavailable"})),
                             }
                         }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {

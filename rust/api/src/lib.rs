@@ -174,6 +174,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if service_meta::route(self).is_some() {
             return Ok(self.response(200, json!({"serviceMeta":true})));
         }
@@ -300,6 +307,7 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    service_meta::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }
