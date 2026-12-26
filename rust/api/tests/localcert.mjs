@@ -47,9 +47,11 @@ try{
  phase='install';
  await session(async(call,read)=>{
   const args={serviceId:'@localcert'};
-  await assert.rejects(read('install_service',args));
+  await read('install_service',args,true);
   const install=await plan(call,'install_service',args);
+  const uninstalled=await snapshot(join(work,'.service-lasso','native-state','services'));
   await call('install_service',{...install,confirmationPhrase:'wrong'},true);
+  assert.deepEqual(await snapshot(join(work,'.service-lasso','native-state','services')),uninstalled);
   assert.equal((await call('install_service',install)).status,'succeeded');
   const artifacts=join(work,'.service-lasso','native-state','services','artifacts');
   const receipts=[];for(const name of await readdir(artifacts)){const path=join(artifacts,name);if((await lstat(path)).isDirectory())receipts.push(JSON.parse(await readFile(join(path,'receipt.json'),'utf8')));}
@@ -62,7 +64,7 @@ try{
   invocation=await plan(call,'run_setup_step',step);
   const services=join(work,'.service-lasso','native-state','services');
   const before=await snapshot(services);
-  await assert.rejects(read('run_setup_step',step));
+  await read('run_setup_step',step,true);
   await call('run_setup_step',{...invocation,stepId:'missing'},true);
   await call('run_setup_step',{...invocation,confirmationPhrase:'wrong'},true);
   await call('run_setup_step',{...invocation,stepId:'install-root-ca'},true);
