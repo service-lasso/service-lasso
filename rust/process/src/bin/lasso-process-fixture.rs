@@ -117,6 +117,16 @@ fn main() {
             libc::kill(std::process::id() as i32, libc::SIGKILL);
         },
         Some("task-success") => (),
+        Some("broker-step") => {
+            std::fs::write("data/first", b"ok").unwrap();
+            for _ in 0..600 {
+                if std::path::Path::new("data/proceed").is_file() {
+                    return;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+            std::process::exit(41);
+        }
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
             assert_eq!(std::fs::read("data/first").unwrap(), b"ok");
