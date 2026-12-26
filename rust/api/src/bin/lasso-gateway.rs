@@ -55,6 +55,8 @@ use axum::{
 use lasso_api::wire::{self, read_frame};
 #[path = "../current_log_http.rs"]
 mod current_log_http;
+#[path = "../diagnostics_bundle.rs"]
+mod diagnostics_bundle;
 #[path = "../direct_http.rs"]
 mod direct_http;
 use lasso_api::{Decision, Query, Role};
@@ -821,7 +823,7 @@ async fn handler(
         }
         Err(_) => error(503, "unavailable"),
     };
-    if uri.path().starts_with("/api/operator/v2/") {
+    if uri.path().starts_with("/api/operator/v2/") || uri.path() == lasso_api::BUNDLE {
         response
             .headers_mut()
             .insert("cache-control", "no-store".parse().unwrap());
@@ -958,7 +960,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    let log_endpoint = lasso_api::current_logs::endpoint(&call.target);
+    let log_endpoint = lasso_api::current_logs::endpoint(&call.target).or_else(|| {
+        (call.target.split('?').next() == Some(lasso_api::BUNDLE)).then_some(lasso_api::BUNDLE)
+    });
     if log_endpoint.is_some() {
         // Only authorize the route here. Select private capture after the reply.
     } else if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
@@ -1781,6 +1785,7 @@ fn actor(
             continue;
         }
         if lasso_api::direct::claimed(&q.target)
+            || q.target == lasso_api::BUNDLE
             || lasso_api::current_logs::endpoint(&q.target).is_some()
         {
             q.binding = public.binding(&binding, q.role, &call.actor);
@@ -1805,6 +1810,18 @@ fn actor(
                         && !schedule_current(&q.binding)
                     {
                         let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        continue;
+                    }
+                    if q.target == lasso_api::BUNDLE {
+                        let reply = if public.current(&binding, &q) {
+                            diagnostics_bundle::respond(&mut rt, &q, &d, &call.target)
+                                .unwrap_or_else(|_| {
+                                    (503, json!({"error":"diagnostics_unavailable"}))
+                                })
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        };
+                        let _ = call.reply.send(reply);
                         continue;
                     }
                     if lasso_api::current_logs::endpoint(&q.target).is_some() {

@@ -226,7 +226,7 @@ def main():
             results[name] = history_receipts.execute(name, HERE, BIN, ROOT)
         for suite in ("config", "service-reload", "removal", "action-forms",
                       "operator-meta", "operator-patch", "dashboard-reads",
-                      "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
+                      "metrics-live", "diagnostics-bundle", "inbox-reviews", "queue-reviews", "dagu"):
             check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
         if sys.platform == "linux":
             for suite in ("doctor-broker", "broker-effects"):

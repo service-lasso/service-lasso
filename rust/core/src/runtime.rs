@@ -1039,6 +1039,9 @@ impl Runtime {
         rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
         json!(rows)
     }
+    pub fn observed_update(&self, id: &str) -> Option<V> {
+        self.history.observed_update(id)
+    }
     pub fn update_status(&self, id: &str) -> V {
         self.history.update_status(id)
     }

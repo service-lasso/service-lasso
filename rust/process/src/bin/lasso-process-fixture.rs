@@ -321,6 +321,14 @@ fn main() {
             std::io::stderr().flush().unwrap();
             sleep();
         }
+        Some("bundle-output") => {
+            println!("split output");
+            println!("token=private-note");
+            eprintln!("diagnostic");
+            std::io::stdout().flush().unwrap();
+            std::io::stderr().flush().unwrap();
+            sleep();
+        }
         Some("capture") => {
             print!("split ");
             std::io::stdout().flush().unwrap();

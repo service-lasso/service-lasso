@@ -4,6 +4,16 @@ pub mod action_requests;
 pub mod action_responses;
 mod audit;
 pub mod current_logs;
+pub const BUNDLE: &str = "/api/diagnostics/bundle";
+pub fn bundle_policy(q: &Query) -> Decision {
+    if q.role != Role::Admin {
+        q.reject(403, "permission_denied")
+    } else if q.method != "GET" || q.target != BUNDLE {
+        q.reject(400, "invalid_request")
+    } else {
+        q.response(200, json!({"diagnosticsBundle":true}))
+    }
+}
 mod dagu;
 pub use dagu::external_occurrence;
 mod dashboard;
@@ -180,6 +190,9 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if self.target == BUNDLE {
+            return Ok(bundle_policy(self));
         }
         if current_logs::endpoint(&self.target).is_some() {
             return Ok(current_logs::policy(self));
