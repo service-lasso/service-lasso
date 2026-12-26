@@ -1,5 +1,4 @@
-#[path = "../src/action_responses.rs"]
-mod action_responses;
+use lasso_api::action_responses;
 use lasso_workflows::automation::{Run, Status};
 use serde_json::json;
 fn run() -> Run {
@@ -52,4 +51,63 @@ fn malformed_identity_cannot_expand_projection_into_a_private_object() {
     let view = action_responses::workflow(&run);
     assert!(view["serviceId"].is_null());
     assert!(!view.to_string().contains("PRIVATE_FIXTURE"));
+}
+
+fn completed() -> lasso_api::action_responses::Completed {
+    use lasso_api::action_responses::{CommandStatus, Completed};
+    Completed {
+        run_id: "run-fixture".into(),
+        service_id: "fixture".into(),
+        action_id: "capture".into(),
+        status: CommandStatus::Succeeded,
+        started_at: "2026-12-26T00:00:00.000Z".into(),
+        finished_at: "2026-12-26T00:00:00.010Z".into(),
+        duration_ms: 10,
+        exit_code: Some(0),
+        signal: None,
+    }
+}
+#[test]
+fn terminal_projection_never_serializes_parameters_command_bodies_or_caller_authority() {
+    use lasso_api::{
+        action_requests::{Request, Source},
+        action_responses::command,
+    };
+    let request=Request::parse(br#"{"source":"scheduler","actor":"PRIVATE_ACTOR","params":{"secret":"PRIVATE_PARAM"},"payload":{"secret":"PRIVATE_PAYLOAD"},"payloadRef":"PRIVATE_REFERENCE","workflowId":"fixture"}"#).unwrap();
+    let value = command(&completed(), &request, Some("local-admin"), Source::Manual).unwrap();
+    assert_eq!(value["run"]["metadata"]["source"], "manual");
+    assert_eq!(value["run"]["metadata"]["actor"], "local-admin");
+    assert_eq!(value["run"]["metadata"]["payload"]["source"], "mixed");
+    assert_eq!(value["run"]["command"], "[redacted]");
+    assert!(!value.to_string().contains("PRIVATE_"));
+}
+#[test]
+fn incoherent_terminal_outcomes_and_private_signal_or_identity_fail_closed() {
+    use lasso_api::{
+        action_requests::{Request, Source},
+        action_responses::{CommandStatus, command},
+    };
+    let request = Request::parse(b"{}").unwrap();
+    let project =
+        |run: &lasso_api::action_responses::Completed| command(run, &request, None, Source::Manual);
+    let mut run = completed();
+    run.exit_code = Some(7);
+    assert!(project(&run).is_err());
+    run.status = CommandStatus::Failed;
+    assert_eq!(project(&run).unwrap()["run"]["status"], "failed");
+    run.status = CommandStatus::Timeout;
+    run.exit_code = None;
+    run.signal = Some("SIGKILL".into());
+    assert_eq!(project(&run).unwrap()["run"]["status"], "timeout");
+    run.signal = Some("PRIVATE_SIGNAL".into());
+    assert!(project(&run).is_err());
+    run.signal = None;
+    run.run_id = "/private/path".into();
+    assert!(project(&run).is_err());
+    run = completed();
+    run.finished_at = "invalid".into();
+    assert!(project(&run).is_err());
+    run = completed();
+    run.finished_at = "2025-12-26T00:00:00Z".into();
+    assert!(project(&run).is_err());
 }

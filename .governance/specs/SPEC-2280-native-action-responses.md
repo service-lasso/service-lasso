@@ -44,3 +44,21 @@ Shared scheduled route wiring follows actual #2251 merge; terminal command
 integration depends on #2278 executor contract. Maintain explicit unsupported
 handler/Dagu/provider and unbound commandline cases. No live adoption, release,
 deployment or broader parity claim is authorized by this specification.
+
+## Boundary delivery slice (request/response modules)
+
+BOUND-1: Export the isolated parser and projections without wiring HTTP or
+changing executor authority. Parse at most 64 KiB with duplicate-key rejection
+at every depth. Preserve reference absent/null source defaults, optional metadata
+normalization and payload/confirmation presence distinctions. Closed unknown-field,
+512-byte control-free metadata limits are intentional stricter native admission.
+BOUND-2: A completed-command projection accepts only typed terminal observations,
+valid identities/timestamps and coherent exit status. It never accepts a command
+body, output bytes or parameter serialization. Redact command and log paths and
+omit private payload/parameter values. The authenticated caller supplies trusted
+actor and source separately; HTTP uses Manual regardless of request.source.
+BOUND-3: Differential controller proof calls the actual reference parser and real
+reference command completion, then compares the native boundary projection under
+explicit redactions. This proves boundary semantics, not native command execution,
+HTTP routes, durable reconnect or unchanged-client qualification; #2280 remains
+open for #2340 integration and the remaining RESP/PROOF requirements.

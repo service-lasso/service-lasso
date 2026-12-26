@@ -14,7 +14,7 @@ pub enum Source {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Body {
     #[serde(default)]
-    source: Source,
+    source: Option<Source>,
     workflow_id: Option<String>,
     schedule_id: Option<String>,
     step_id: Option<String>,
@@ -49,8 +49,10 @@ pub struct Request {
 impl Request {
     pub fn parse(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= 65_536, "invalid_body");
-        let body: Body =
-            serde_json::from_slice(bytes).map_err(|_| anyhow::anyhow!("invalid_body"))?;
+        let body: Body = serde_json::from_value(
+            lasso_state::decode_bounded_json(bytes).map_err(|_| anyhow::anyhow!("invalid_body"))?,
+        )
+        .map_err(|_| anyhow::anyhow!("invalid_body"))?;
         // The server replaces the reference's untrusted actor with its own
         // authenticated owner. Parsing it never grants identity or permission.
         drop(body.actor);
@@ -67,7 +69,7 @@ impl Request {
                 .transpose()
         }
         Ok(Self {
-            source: body.source,
+            source: body.source.unwrap_or_default(),
             workflow_id: text(body.workflow_id)?,
             schedule_id: text(body.schedule_id)?,
             step_id: text(body.step_id)?,
