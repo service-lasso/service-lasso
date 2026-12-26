@@ -224,3 +224,21 @@ roots, malformed state and uncertain checkpoints remain refusals; never resend
 shutdown, reconnect with credentials, delete a foreign command lock or infer
 success from disappearance alone. Prove legitimate retirement and lease contention
 without weakening stopped/lifecycle/listener checks.
+
+Unconfirmed native launch diagnostics may name only a closed internal phase on
+stderr. Never print underlying error text, credentials, service data or paths;
+JSON lifecycle output and refusal semantics remain unchanged. Diagnose exact
+archive restart repetitions before qualifying a cleanup-race correction.
+
+A handed-off wrapper no longer owns the command record and must not create the
+legacy recovery sentinel during Drop. Verify ownership before any sentinel write,
+then retain the existing serialized recheck before exact-name removal. An owned
+retirement still uses the sentinel; a foreign/replaced/handed-off record remains
+untouched. Prove the previous wrapper's Drop leaves the active owner namespace
+unchanged and preserves the successor record under late cleanup.
+
+Command-custody acquisition can observe the verified retirement sentinel after
+its old command name disappears. Within the existing three-second start budget,
+retry only typed Busy/AlreadyExists errors from that pre-spawn acquisition; no
+new retry is allowed after a child launch or uncertain service effect. Foreign
+sentinels remain blockers and are never removed by the successor.
