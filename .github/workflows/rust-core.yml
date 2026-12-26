@@ -6,6 +6,10 @@ on:
       - rust/acceptance/providers.mjs
       - rust/acceptance/provider-inventory.json
       - rust/acceptance/template-compatibility.mjs
+      - rust/acceptance/template-inventory.mjs
+      - src/cli.ts
+      - src/runtime/cli/template.ts
+      - src/runtime/discovery/**
       - src/runtime/template/**
       - src/runtime/updates/check.ts
       - package-lock.json
@@ -64,6 +68,7 @@ jobs:
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
           node rust/acceptance/template-compatibility.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/runtime/template/upgrade-compatibility.js"
+          node rust/acceptance/template-inventory.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"

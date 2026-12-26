@@ -92,3 +92,11 @@ Canonical source digests normalize checkout CRLF to LF; each host's exact built
 JavaScript and native bytes remain separately recorded and unchanged throughout
 the comparison. No cross-host byte identity is inferred from normalized source
 pins. Hosted execution remains outstanding until actual checks finish.
+
+Actual canonical reference/discovery preparation is a separate driver: discover
+the repository's real manifests through the unchanged TypeScript reader, compare
+the native pure projection with actual `template check-upgrade ... --json`, and
+assert unchanged manifest bytes/identities and no workspace/config writes. This
+uses reference discovery to prepare the native snapshot; it does not prove or
+admit native discovery, parser integration, installed command or host execution.
+The workflow retains this distinction in its receipt.
