@@ -392,3 +392,21 @@ all catalog inputs. Preserve all prior domain and persisted-decoder controls.
 N2-O dependency admission additionally requires each final normalized step execution
 provider in normalized service depend_on or that step depend_on; this is lexical
 reference checking only, not provider resolution or Runtime admission.
+
+
+## N2-P · Broker policy declarations
+
+Normalize Broker declaration metadata only: files/templates through the existing
+materialization primitive; enabled/namespace; buckets, imports, exports, access
+grants and writeback/generated-secret declarations. Preserve canonical namespace
+and dotted-ref spelling, closed enums, optional versus required text/booleans,
+duplicate checks and exact service identity. Validate grant/import/writeback
+relationships and env/globalenv alias collisions using normalized declarations.
+This is lexical metadata validation, not Broker grant issuance, credential read,
+secret generation, provider execution, enrollment or materialization.
+
+Pair the actual unchanged TypeScript validator across malformed shapes, enums,
+normalization, duplicates, cross-declaration permissions, optional refs, exact
+alias templates, all real catalog manifests and existing refusal-envelope limits.
+Keep whole-manifest/discovery admission disabled. No public authority or Runtime
+contract follows from this partial Serialize-only result.
