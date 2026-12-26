@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 

@@ -169,6 +169,7 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    http_mcp: http_mcp::Mode,
     ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
@@ -184,6 +185,8 @@ struct App {
     updates_token: Option<[u8; 32]>,
     runtime_admin: Option<[u8; 32]>,
 }
+#[path = "../http_mcp.rs"]
+mod http_mcp;
 fn error(code: u16, message: &str) -> Response {
     (
         StatusCode::from_u16(code).unwrap(),
@@ -293,6 +296,11 @@ async fn handler(
         app.sessions.revoke(&token);
         return Json(json!({"ok":true})).into_response();
     }
+    if uri.path() == "/api/mcp"
+        && let Some(reply) = app.http_mcp.early(&method)
+    {
+        return reply;
+    }
     let role = if viewer.is_some() {
         Role::Observer
     } else if uri.path() == "/api/mcp" {
@@ -344,6 +352,9 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
+    if uri.path() == "/api/mcp" && !app.http_mcp.permits(role) {
+        return error(403, "permission_denied");
+    }
     if method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security") {
         let status = lasso_api::discovery::security(role);
         let body = if uri.path() == "/api/security" {
@@ -1268,6 +1279,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            http_mcp: http_mcp::Mode::configured(),
             ingress,
             broker,
             sender,
