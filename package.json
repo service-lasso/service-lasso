@@ -9,7 +9,8 @@
     "packages/core",
     "packages/image-size-safe",
     "packages/braces-safe",
-    "packages/http-cache-semantics-safe"
+    "packages/http-cache-semantics-safe",
+    "packages/domutils-compat"
   ],
   "engines": {
     "node": ">=22"
@@ -108,7 +109,16 @@
     "typescript": "^7.0.2"
   },
   "overrides": {
-    "postcss-selector-parser": "7.1.6",
+    "postcss-selector-parser": "7.2.1",
+    "css-what": "8.1.0",
+    "htmlparser2": { "domutils": "file:packages/domutils-compat" },
+    "cheerio": { "domutils": "file:packages/domutils-compat" },
+    "cheerio-select": { "domutils": "file:packages/domutils-compat" },
+    "css-select": { "domutils": "file:packages/domutils-compat" },
+    "es-toolkit": "1.53.1",
+    "parse5": "8.1.1",
+    "semver@^6": "6.3.2",
+    "semver@^7": "7.8.6",
     "mermaid": {
       "katex": "0.18.2"
     },
@@ -117,7 +127,7 @@
     },
     "ip-address": "10.7.4",
     "serialize-javascript": "7.1.4",
-    "hono": "4.13.19",
+    "hono": "4.13.26",
     "@hono/node-server": "2.1.9",
     "qs": "6.17.0",
     "brace-expansion": "1.1.21",

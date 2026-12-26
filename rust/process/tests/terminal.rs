@@ -1,0 +1,113 @@
+#![cfg(target_os = "linux")]
+use lasso_process::{read_frame, terminal::OwnedTerminal, write_frame, LaunchSpec, Reply, Request};
+use std::{
+    io::BufReader,
+    path::Path,
+    process::{Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+fn custodian() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_lasso-process-custodian"))
+}
+fn spec() -> LaunchSpec {
+    LaunchSpec {
+        program: env!("CARGO_BIN_EXE_lasso-process-fixture").into(),
+        lease_path: None,
+        args: vec!["pty".into()],
+        cwd: std::env::current_dir().unwrap(),
+        env: Default::default(),
+        ports: vec![],
+        health: None,
+        log_capacity: 1024,
+        startup_timeout_ms: 3000,
+    }
+}
+fn until(owner: &mut OwnedTerminal, marker: &str) -> u64 {
+    let deadline = Instant::now() + Duration::from_secs(4);
+    let mut output = Vec::new();
+    let mut lost = 0;
+    while Instant::now() < deadline {
+        let frame = owner.read().unwrap();
+        assert!(frame.running && frame.bytes.len() <= 1024);
+        lost += frame.dropped;
+        output.extend(frame.bytes);
+        if String::from_utf8_lossy(&output).contains(marker) {
+            return lost;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("terminal marker deadline");
+}
+#[test]
+fn real_terminal_dimensions_input_capture_and_teardown() {
+    assert!(OwnedTerminal::start(custodian(), spec(), 0, 100).is_err());
+    let mut owner = OwnedTerminal::start(custodian(), spec(), 30, 100).unwrap();
+    until(&mut owner, "size=30x100");
+    assert!(owner.input(&[]).is_err());
+    assert!(owner.input(&[0; 4097]).is_err());
+    assert!(owner.resize(1001, 10).is_err());
+    owner.resize(43, 121).unwrap();
+    owner.input(b"hello\n").unwrap();
+    until(&mut owner, "size=43x121");
+    owner.input(b"burst\n").unwrap();
+    thread::sleep(Duration::from_millis(150));
+    assert!(until(&mut owner, "end-burst") > 0);
+    owner.stop().unwrap();
+    assert!(owner.read().is_err());
+}
+#[test]
+fn terminal_bytes_are_private_and_owner_eof_reaps_session() {
+    let mut child = Command::new(custodian())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    let mut output = BufReader::new(child.stdout.take().unwrap());
+    let mut request = |msg| {
+        write_frame(&mut input, &msg).unwrap();
+        let reply: Reply = serde_json::from_slice(&read_frame(&mut output).unwrap()).unwrap();
+        reply.snapshot.unwrap()
+    };
+    let pid = request(Request::LaunchTerminal(Box::new(spec()), 30, 100)).pid;
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let status = request(Request::Status);
+        assert!(status.stdout.is_empty() && status.stderr.is_empty());
+        assert!(!serde_json::to_string(&status.output)
+            .unwrap()
+            .contains("size="));
+        if !request(Request::Screen).stdout.is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    drop(input);
+    while child.try_wait().unwrap().is_none() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(child.wait().unwrap().success());
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+}
+
+#[test]
+fn undrained_input_cannot_wedge_teardown() {
+    let mut owner = OwnedTerminal::start(custodian(), spec(), 24, 80).unwrap();
+    until(&mut owner, "size=24x80");
+    owner.input(b"pause\n").unwrap();
+    until(&mut owner, "paused");
+    let start = Instant::now();
+    let mut refused = false;
+    for _ in 0..64 {
+        if owner.input(&[b'x'; 4096]).is_err() {
+            refused = true;
+            break;
+        }
+    }
+    assert!(refused);
+    assert!(owner.stop().is_err());
+    assert!(start.elapsed() < Duration::from_secs(6));
+}
