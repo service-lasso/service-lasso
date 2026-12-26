@@ -596,6 +596,12 @@ impl Runtime {
     }
 
     pub(super) fn prepare_doctor(&self, id: &str) -> Result<Prepared> {
+        self.validate_task_owner(id)?;
+        let manifest = self.inventory.services.get(id).context("unknown service")?;
+        let raw = manifest.get("doctor").context("doctor not configured")?;
+        self.prepare_steps(id, raw)
+    }
+    pub(super) fn validate_task_owner(&self, id: &str) -> Result<()> {
         part(id)?;
         ensure!(!self.blocked, "workspace recovery required");
         self.broker_effect_allowed()?;
@@ -608,8 +614,9 @@ impl Runtime {
             "command custody occupied"
         );
         self.validate_current()?;
-        let manifest = self.inventory.services.get(id).context("unknown service")?;
-        let raw = manifest.get("doctor").context("doctor not configured")?;
+        Ok(())
+    }
+    pub(super) fn prepare_steps(&self, id: &str, raw: &V) -> Result<Prepared> {
         ensure!(
             serde_json::to_vec(raw)?.len() <= 65_536,
             "doctor declaration limit"
