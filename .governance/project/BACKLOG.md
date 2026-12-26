@@ -29,6 +29,7 @@
 - #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
+#2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
 - #2279 — In progress: SPEC-2279 CAL-1/POL-1/POL-2/INT-1/INT-1A/PROOF-1; engine delivered in #2296 (`2a097556`), canonical calendar gateway admission and real recovery proofs follow #2281.
@@ -2178,6 +2179,8 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 #2364 · SPEC-2364 H1–H3/P1 · Measured operator inventory health and refresh failure/recovery proof. Done via #2368 at 674dd36c with postmerge proof recorded on #2364.
 
 #2355 · SPEC-2316 D1-D4 · Bounded instance/network and explicit unavailable producer baseline; parent #2316 retains producer/global registry/general resolution gaps.
+
+Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and durable integration proofs.
 
 - #2359 — SPEC-2359 RS1–RS3. Read-only operator resource samples for the Rust TUI.
 
