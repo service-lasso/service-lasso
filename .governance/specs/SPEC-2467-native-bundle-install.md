@@ -481,3 +481,13 @@ profiles, protected enrollment, all minimum-reader/host contracts or compatibili
 with the fixed installer bundles. The coordinator's distinct populated v6 proofs
 remain separate evidence. No new reader-selection API, activation, rollback,
 live adoption, production trust or installation persistence authority follows.
+
+The exact v6 candidate lacks artifactCustody protocol1/required=true in its
+source-built provenance. An actual product bundle_qualification invocation at
+f39ca4a1 refused required_lifetime_protocol_missing before creating the evidence
+root or starting a runtime trial; refusal receipt is retained beside the W2
+observations. It must not substitute for the fixed required-mode bundles. A
+reviewed exact composition of current readers with required lifetime hooks and
+matching closed build provenance is still needed to advance installed runtime
+qualification. No trust metadata or candidate bytes were rewritten to bypass
+that admission boundary.
