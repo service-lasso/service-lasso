@@ -1855,3 +1855,43 @@ fn validate_service_policy_inner(v: &V, admitted_doctor: bool) -> Result<()> {
     }
     Ok(())
 }
+
+/// Inspect a committed snapshot only. Never grant activation or infer
+/// an enrollment from a missing ledger. Returned bits identify observed data.
+pub fn inspect_stopped_accounting(snapshot: &lasso_state::Snapshot) -> Result<(bool, bool)> {
+    let docs = &snapshot.documents;
+    let raw = docs.get(KEY).context("missing lifecycle")?;
+    let saved: Saved = serde_json::from_value(raw.clone())?;
+    ensure!(
+        saved.phase == "stopped"
+            && saved.pending.is_none()
+            && saved.owners.is_empty()
+            && saved.desired.is_empty(),
+        "unsettled lifecycle"
+    );
+    ensure!(
+        saved.queue.as_ref().is_none_or(queue::Queue::valid)
+            && raw.get("queue").is_none_or(V::is_object),
+        "invalid queue"
+    );
+    if let Some(journal) = &saved.login_audit {
+        journal.validate()?;
+    }
+    let present = match (saved.metrics_epoch.as_deref(), docs.get(metrics::KEY)) {
+        (Some(epoch), Some(value)) => {
+            let ledger = metrics::MetricsLedger::decode(value.clone())?;
+            ensure!(
+                ledger.epoch() == epoch && ledger.settled(&saved.launches),
+                "unsettled accounting"
+            );
+            true
+        }
+        (None, None)
+            if !docs.contains_key("broker-enrollment") && raw.get("metricsEpoch").is_none() =>
+        {
+            false
+        }
+        _ => anyhow::bail!("missing accounting link"),
+    };
+    Ok((present, saved.queue.is_some()))
+}

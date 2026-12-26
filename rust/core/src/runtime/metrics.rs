@@ -270,6 +270,28 @@ impl MetricsLedger {
         }
         Ok(())
     }
+    /// Stopped readers cannot resolve a launch, reopen a PID or erase
+    /// unavailable counters by running the normal recovery algorithm.
+    pub(super) fn settled(&self, launches: &std::collections::BTreeMap<String, u64>) -> bool {
+        if launches.iter().any(|(id, n)| {
+            *n == 0
+                || self
+                    .services
+                    .get(id)
+                    .is_none_or(|row| row.launch_count != *n)
+        }) || self
+            .services
+            .iter()
+            .any(|(id, row)| row.launch_count != launches.get(id).copied().unwrap_or(0))
+        {
+            return false;
+        }
+        !self.services.is_empty()
+            && self
+                .services
+                .values()
+                .all(|r| r.current.is_none() && r.pending_restart.is_none() && r.fault.is_none())
+    }
     pub fn recover(&mut self) {
         for row in self.services.values_mut() {
             if row.fault.is_none() {

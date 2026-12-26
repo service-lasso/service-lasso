@@ -735,7 +735,10 @@ if (
   process.argv[1] &&
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url
 ) {
-  const result = await runSetupAcceptance(process.argv[2]);
+  const {accounting}=await import("./offline-accounting.mjs");
+  const result = await runSetupAcceptance(process.argv[2],{
+    onStopped:({root})=>accounting(process.argv[2],root,"metrics",process.argv[3])
+  });
   console.log(JSON.stringify(result));
   process.exitCode = Number(!result.ok);
 }

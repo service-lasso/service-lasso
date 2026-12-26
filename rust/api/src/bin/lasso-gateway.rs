@@ -2255,9 +2255,13 @@ pub async fn serve(
         );
         return Ok(());
     }
-    let updates = args
+    let accounting = args
         .first()
-        .is_some_and(|p| p == "--inspect-settled-updates");
+        .is_some_and(|p| p == "--inspect-stopped-accounting");
+    let updates = accounting
+        || args
+            .first()
+            .is_some_and(|p| p == "--inspect-settled-updates");
     let doctors = updates
         || args
             .first()
@@ -2267,8 +2271,8 @@ pub async fn serve(
             args.len() == 2 && args[1].is_absolute(),
             "expected --inspect-journals ABSOLUTE_WORKSPACE"
         );
-        let (generation, minimum) =
-            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<(u64, u32)> {
+        let (generation, minimum, facts) =
+            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<_> {
                 operations::Operations::inspect_settled(
                     snapshot.documents.get("operator-operations-v1").cloned(),
                 )?;
@@ -2285,10 +2289,25 @@ pub async fn serve(
                     lasso_native::runtime::inspect_settled_updates(snapshot)
                         .map_err(|_| anyhow::anyhow!("update journal refused"))?;
                 }
-                Ok((snapshot.generation, snapshot.minimum_reader_version()))
+                let facts = accounting
+                    .then(|| lasso_native::runtime::inspect_stopped_accounting(snapshot))
+                    .transpose()
+                    .map_err(|_| anyhow::anyhow!("accounting refused"))?;
+                Ok((
+                    snapshot.generation,
+                    snapshot.minimum_reader_version(),
+                    facts,
+                ))
             })
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))??;
-        if doctors {
+        if let Some((metrics, queue)) = facts {
+            println!(
+                "{}",
+                json!({"scope":"operator-workflow-command-doctor-update-accounting-v5",
+                "generation":generation,"minimumReaderVersion":minimum,
+                "metricsPresent":metrics,"queuePresent":queue,"selectionAuthorized":false})
+            );
+        } else if doctors {
             println!(
                 "{}",
                 json!({"scope":if updates {"operator-workflow-command-doctor-update-v4"}else{"operator-workflow-command-doctor-v3"},"generation":generation,

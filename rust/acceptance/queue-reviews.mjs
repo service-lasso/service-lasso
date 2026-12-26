@@ -1,3 +1,4 @@
+import {accounting,refuseLive} from "./offline-accounting.mjs";
 // Real queue actions in a new native owner. No HTTP seed route.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -242,8 +243,10 @@ try {
   const reopened = await call(record, 200, make("blocked_start"));
   assert.equal(reopened.queue.items[0].status, "open");
   assert.equal(reopened.queue.acknowledgementHistory.length, 2);
+  refuseLive(bin,work);
   assert(await child.close());
   child = null;
+  await accounting(bin,work,"queue",process.argv[3]);
   const owner = spawn(
     join(bin, "lasso-gateway"),
     [
