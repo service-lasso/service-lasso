@@ -159,6 +159,8 @@ struct Call {
     reply: oneshot::Sender<(u16, V)>,
 }
 struct OwnerIdentity {
+    operations: operations::Operations,
+    scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
     session: observability_source::Session,
 }
@@ -792,10 +794,13 @@ fn actor(
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity,
 ) -> Result<()> {
-    let OwnerIdentity { binding, session } = identity;
+    let OwnerIdentity {
+        binding,
+        session,
+        mut operations,
+        mut scheduled,
+    } = identity;
     let mut next = Instant::now();
-    let mut operations = operations::Operations::open(&mut rt)?;
-    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -1202,11 +1207,12 @@ async fn main() -> Result<()> {
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = if writable {
-            Runtime::open_writable(&args[0], &args[1], &args[2])?
-        } else {
-            Runtime::open(&args[0], &args[1], &args[2])?
-        };
+        let (mut rt, scheduled) =
+            Runtime::open_checked(&args[0], &args[1], &args[2], writable, |rt| {
+                operations::Operations::load(rt)?;
+                lasso_api::scheduled::Scheduled::open(rt)
+            })?;
+        let operations = operations::Operations::open(&mut rt)?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1227,7 +1233,12 @@ async fn main() -> Result<()> {
             channel,
             rx,
             stop,
-            OwnerIdentity { binding, session },
+            OwnerIdentity {
+                binding,
+                session,
+                operations,
+                scheduled,
+            },
         )
     });
     let app = Router::new()
