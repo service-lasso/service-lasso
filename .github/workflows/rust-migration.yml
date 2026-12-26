@@ -5,6 +5,7 @@ on:
     paths: &inputs
       - rust/adoption/migration/**
       - services/**/service.json
+      - rust/catalog/**
       - rust/state/**
       - rust/api/**
       - rust/core/**
@@ -64,3 +65,9 @@ jobs:
         run: |
           node rust/adoption/migration/startup.mjs "$CARGO_TARGET_DIR/debug"
           python3 -B rust/adoption/migration/echo.py "$CARGO_TARGET_DIR/debug"
+      - name: Exercise stopped OpenObserve storage and previous-owner reads
+        if: runner.os == 'Linux'
+        run: |
+          cargo test --locked --manifest-path rust/adoption/migration/Cargo.toml
+          cargo build --locked --manifest-path rust/catalog/Cargo.toml --example migration_store
+          python3 -B rust/adoption/migration/openobserve.py "$CARGO_TARGET_DIR/debug"

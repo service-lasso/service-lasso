@@ -2153,9 +2153,11 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
+#2328 · SPEC-2328 §§1–3 · Require both production-format trial receipts for #2209 qualification.
 Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and automated reverse-reader checks under #2285.
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
+Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
