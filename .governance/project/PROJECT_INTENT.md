@@ -1921,3 +1921,6 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+### #2457 · Live catalog package readiness
+Track the source and proof boundaries under SPEC-2457 P1–P2 for #2379.
