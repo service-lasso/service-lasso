@@ -335,6 +335,7 @@ fn start_once(
     emitted: &mut bool,
     resolved: &crate::runtime_launch::Resolved,
     components: Option<crate::components::Components>,
+    stop_mode: &str,
 ) -> Result<ExitCode> {
     credential(true)?;
     match probe(options, true)? {
@@ -344,7 +345,7 @@ fn start_once(
             mut channel,
         } => {
             let rows = channel.get("/api/services")?;
-            let value = live_result(
+            let mut value = live_result(
                 options,
                 action,
                 "already_running",
@@ -353,6 +354,7 @@ fn start_once(
                 &rows,
                 stopped,
             )?;
+            value["stopMode"] = json!(stop_mode);
             print_lifecycle(options, &value)?;
             *emitted = true;
             return Ok(ExitCode::SUCCESS);
@@ -384,17 +386,24 @@ fn start_once(
         } else {
             "started"
         };
-        print_lifecycle(
-            options,
-            &live_result(options, action, outcome, &record, &view, &rows, stopped)?,
-        )?;
+        let mut value = live_result(options, action, outcome, &record, &view, &rows, stopped)?;
+        value["stopMode"] = json!(stop_mode);
+        print_lifecycle(options, &value)?;
         *emitted = true;
         Ok(())
     })
 }
-fn blocked(options: &Options, action: &str, stopped: Vec<String>) -> Result<ExitCode> {
+fn blocked(
+    options: &Options,
+    action: &str,
+    stopped: Vec<String>,
+    reason: &str,
+    stop_mode: &str,
+) -> Result<ExitCode> {
     let mut value = result(options, "blocked", None, stopped, false);
     value["action"] = json!(action);
+    value["blockers"] = json!([reason]);
+    value["stopMode"] = json!(stop_mode);
     print_lifecycle(options, &value)?;
     Ok(ExitCode::FAILURE)
 }
@@ -404,6 +413,7 @@ fn start(
     stopped: Vec<String>,
     resolved: crate::runtime_launch::Resolved,
     components: crate::components::Components,
+    stop_mode: &str,
 ) -> Result<ExitCode> {
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut emitted = false;
@@ -416,6 +426,7 @@ fn start(
             &mut emitted,
             &resolved,
             components.take(),
+            stop_mode,
         ) {
             Ok(status) => return Ok(status),
             Err(_)
@@ -429,7 +440,15 @@ fn start(
                 std::thread::sleep(Duration::from_millis(50))
             }
             Err(error) if emitted => return Err(error),
-            Err(_) => return blocked(options, action, stopped),
+            Err(_) => {
+                return blocked(
+                    options,
+                    action,
+                    stopped,
+                    "runtime:launch_unconfirmed",
+                    stop_mode,
+                );
+            }
         }
     }
 }
@@ -467,19 +486,39 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
             .and_then(|resolved| Ok((resolved, crate::components::Components::load()?)))
         {
             Ok(value) => Some(value),
-            Err(_) => return blocked(&options, mode, vec![]),
+            Err(_) => {
+                return blocked(
+                    &options,
+                    mode,
+                    vec![],
+                    "runtime:launch_preflight_refused",
+                    "none",
+                );
+            }
         }
     } else {
         None
     };
     let operation = if mode == "start" {
         let (resolved, components) = prepared.unwrap();
-        return start(&options, mode, vec![], resolved, components);
+        return start(&options, mode, vec![], resolved, components, "none");
     } else if mode == "restart" {
         let value = match stop(&options) {
             Ok(value) => value,
-            Err(_) => return blocked(&options, mode, vec![]),
+            Err(_) => {
+                return blocked(
+                    &options,
+                    mode,
+                    vec![],
+                    "runtime:shutdown_unconfirmed",
+                    "none",
+                );
+            }
         };
+        let stop_mode = value["stopMode"]
+            .as_str()
+            .ok_or("invalid stop mode")?
+            .to_owned();
         let stopped = value["stoppedServices"]
             .as_array()
             .ok_or("invalid stopped inventory")?
@@ -499,12 +538,18 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
                     .exists())
         {
             if Instant::now() >= until {
-                return blocked(&options, mode, stopped);
+                return blocked(
+                    &options,
+                    mode,
+                    stopped,
+                    "runtime:previous_owner_cleanup_unconfirmed",
+                    &stop_mode,
+                );
             }
             std::thread::sleep(Duration::from_millis(20));
         }
         let (resolved, components) = prepared.unwrap();
-        return start(&options, mode, stopped, resolved, components);
+        return start(&options, mode, stopped, resolved, components, &stop_mode);
     } else {
         stop(&options)
     };

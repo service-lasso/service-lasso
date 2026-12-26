@@ -53,6 +53,11 @@ jobs:
         run: |
           PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/core2383-package/candidate.json"))["sha256"])')
           python3 -B rust/launcher/packaging/qualify.py --directory "$RUNNER_TEMP/core2383-package" --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --target '${{ matrix.target }}' --archive-sha256 "$PIN" --fixture "$RUNNER_TEMP/core2383-product-target/${{ matrix.triple }}/release/lasso-process-fixture${{ matrix.suffix }}" > "$RUNNER_TEMP/core2383-package/qualification.json"
+      - name: Qualify canonical lifecycle from exact archive
+        shell: bash
+        run: |
+          PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/core2383-package/candidate.json"))["sha256"])')
+          python3 -B rust/launcher/packaging/lifecycle.py --directory "$RUNNER_TEMP/core2383-package" --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --target '${{ matrix.target }}' --archive-sha256 "$PIN" --fixture "$RUNNER_TEMP/core2383-product-target/${{ matrix.triple }}/release/lasso-process-fixture${{ matrix.suffix }}" > "$RUNNER_TEMP/core2383-package/lifecycle.json"
       - name: Retain generated qualification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -63,5 +68,6 @@ jobs:
             ${{ runner.temp }}/core2383-package/SHA256SUMS.txt
             ${{ runner.temp }}/core2383-package/*.tar.gz
             ${{ runner.temp }}/core2383-package/qualification.json
+            ${{ runner.temp }}/core2383-package/lifecycle.json
           if-no-files-found: error
           retention-days: 14
