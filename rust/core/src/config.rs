@@ -42,6 +42,15 @@ fn local(addr: &str) -> Result<SocketAddr> {
 }
 mod readiness;
 use readiness::Check;
+const MAX_CHECKS: usize = 16;
+
+/// Admit the same process checks as startup before any diagnostic probes.
+pub fn process_health_profile(items: &[Value]) -> bool {
+    items.len() <= MAX_CHECKS
+        && items
+            .iter()
+            .all(|item| item["type"] == "process" && Check::parse(item, None).is_ok())
+}
 pub enum Health {
     Variable(bool),
     Tcp(SocketAddr),
@@ -200,7 +209,7 @@ impl Config {
         let mut checks = Vec::new();
         if let Some(items) = v.get("healthchecks") {
             let items = items.as_array().context("healthchecks")?;
-            ensure!(items.len() <= 16, "too many checks");
+            ensure!(items.len() <= MAX_CHECKS, "too many checks");
             for check in items {
                 let probe = match check["type"].as_str() {
                     Some("process") => None,

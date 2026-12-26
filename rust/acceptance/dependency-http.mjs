@@ -33,7 +33,12 @@ try{
     await writeFile(join(catalog,id,'service.json'),JSON.stringify({
       id,name:id+' service',description:'Generated',depend_on:deps,executable:join(bin,'lasso-process-fixture'),
       ...(id==='java'?{role:'provider',provides:{java:'17.0.18'},serviceorder:5}:{}),
-      ...(id==='solo'?{ports:{service:port}}:{}),
+      ...(id==='solo'?{ports:{service:port},healthchecks:[
+        {id:'primary',type:'process',retries:3,interval:1000},
+        {id:'extra',type:'process',required:false},
+        {id:'secondary',type:'process'}]}:{}),
+      ...(id==='java'?{healthchecks:[{id:'version',type:'process'}]}:{}),
+      ...(id==='cache'?{healthchecks:[{id:'optional',type:'process',required:false}]}:{}),
       ...(id==='leaf'?{enabled:false}:{}),
       ...(id==='api'?{serviceorder:10}:{}),
       ...(id==='consumer'?{requires:{java:'>=17'}}:{}),
@@ -81,7 +86,13 @@ try{
   const service=async()=> (await read(api,diag,200,observer)).diagnostics.services.find(r=>r.id==='solo');
   const running=await service();
   assert.equal(running.readiness,'running');
-  assert.equal(running.health.detail,'Service is running with pid '+active.pid+'.');
+  assert.equal(running.health.detail,'All required healthchecks passed.');
+  assert.deepEqual(running.health.checks.map(c=>c.id),['primary','extra','secondary']);
+  for(const check of running.health.checks)assert.equal(check.detail,'Service is running with pid '+active.pid+'.');
+  const health=id=>expectedDiag.diagnostics.services.find(r=>r.id===id).health;
+  assert.equal(health('java').type,'provider');
+  assert.equal(health('cache').healthy,true);
+  assert.equal(health('solo').detail,'Required healthcheck(s) failed: primary, secondary.');
   await command('stop');
   listener.listen(port,'127.0.0.1');
   await once(listener,'listening');
@@ -91,6 +102,7 @@ try{
     assert.deepEqual(blocked.blockers,['Port '+port+' is already occupied.']);
   } finally {await new Promise(resolve=>listener.close(resolve));}
   assert.equal((await service()).readiness,'ready');
+  assert.deepEqual((await service()).health,health('solo'));
   passed.push(diag);
   for(const path of ['/api/dependencies','/api/dependencies?view=full',...['%40db','api','java','solo','absent','%66rontend'].map(id=>'/api/dependencies/'+id+'/dependents?view=all')]){
     const expected=await read(ref.url,path,200);

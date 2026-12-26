@@ -854,6 +854,29 @@ fn display(value: &V, fallback: &str) -> String {
     }
     text.to_owned()
 }
+fn process_checks(m: &V) -> Option<Vec<V>> {
+    let Some(raw) = m.get("healthchecks") else {
+        return Some(vec![]);
+    };
+    let checks = raw.as_array()?;
+    if !lasso_native::process_health_profile(checks) {
+        return None;
+    }
+    let mut out = Vec::new();
+    for entry in checks {
+        if entry["type"] != "process" || entry.get("required").is_some_and(|v| !v.is_boolean()) {
+            return None;
+        }
+        let id = match entry.get("id") {
+            Some(v) => v.as_str()?,
+            None => "process",
+        };
+        lasso_native::manifest::part(id).ok()?;
+        out.push(json!({"id":id,"required":entry["required"]!=false}));
+    }
+    Some(out)
+}
+
 fn dependency_profile(
     m: &V,
     running: bool,
@@ -872,7 +895,7 @@ fn dependency_profile(
                 })
         })
     }) && m.get("portmapping").is_none()
-        && m.get("healthchecks").is_none()
+        && process_checks(m).is_some()
         && m.get("endpoints").is_none()
         && m.get("healthcheck").is_none_or(|h| h["type"] == "process");
 
@@ -1079,7 +1102,14 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 services.last_mut().unwrap()["customIsolation"] = json!(true);
             }
             if let Some((name, _)) = profile {
-                services.last_mut().unwrap()["diagnosticProfile"] = json!(name);
+                let row = services.last_mut().unwrap();
+                row["diagnosticProfile"] = json!(name);
+                if name == "process"
+                    && let Some(checks) = process_checks(m)
+                    && !checks.is_empty()
+                {
+                    row["processChecks"] = V::Array(checks);
+                }
             }
             if let Some(port) = occupied {
                 services.last_mut().unwrap()["occupiedPort"] = json!(port);
@@ -2627,12 +2657,20 @@ mod editor_projection_tests {
     }
     #[test]
     fn diagnostic_admits_entire_manifest_before_probing() {
+        let bounded = json!({"healthchecks":vec![json!({"type":"process"});16]});
+        assert_eq!(process_checks(&bounded).unwrap().len(), 16);
         let mut huge = json!({"ports":{}});
         for i in 0..129 {
             huge["ports"][format!("p{i}")] = json!(1234);
         }
         for m in [
             huge,
+            json!({"ports":{"a":123},"healthchecks":vec![json!({"type":"process"});17]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","retries":999999}]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","command":"untrusted"}]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process"},{"type":"tcp"}]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","id":"../secret"}]}),
+            json!({"ports":{"a":123},"healthchecks":[{"type":"process","required":"false"}]}),
             json!({"ports":{"a":123,"z":65536}}),
             json!({"ports":{"a":123,"z!":1}}),
             json!({"ports":{"a":123},"healthcheck":{"type":"tcp"}}),

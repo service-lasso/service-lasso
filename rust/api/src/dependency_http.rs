@@ -158,7 +158,28 @@ fn readiness(q: &Query) -> Decision {
                 } else {
                     "Service is not running.".to_owned()
                 };
-                json!({"type":"process","healthy":running,"detail":detail})
+                if let Some(checks) = s["processChecks"].as_array() {
+                    let failed = checks
+                        .iter()
+                        .filter(|c| !running && c["required"] == true)
+                        .filter_map(|c| c["id"].as_str())
+                        .collect::<Vec<_>>();
+                    let summary = if failed.is_empty() {
+                        "All required healthchecks passed.".to_owned()
+                    } else {
+                        format!("Required healthcheck(s) failed: {}.", failed.join(", "))
+                    };
+                    let rows = checks
+                        .iter()
+                        .map(|c| {
+                            json!({"id":c["id"],"type":"process",
+                        "required":c["required"],"healthy":running,"attempts":1,"detail":detail})
+                        })
+                        .collect::<Vec<_>>();
+                    json!({"type":"aggregate","healthy":failed.is_empty(),"detail":summary,"checks":rows})
+                } else {
+                    json!({"type":"process","healthy":running,"detail":detail})
+                }
             }
             _ => return q.reject(503, "diagnostic_profile_unavailable"),
         };

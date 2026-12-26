@@ -1,6 +1,7 @@
 pub mod action_payload;
 pub mod commandline;
 mod config;
+pub use config::process_health_profile;
 pub mod driver;
 pub mod endpoints;
 mod history;
