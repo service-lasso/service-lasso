@@ -34,3 +34,22 @@ is a source build. It cannot satisfy the installed catalog client gate.
 Before crediting a visit, the controller waits for the held Linux pidfds
 of the gateway, both API workers, service custodian, demonstrated service
 and TUI to report exit. A clean launcher status alone is insufficient.
+
+## Signed worker trial with Rust candidates
+
+Run `python3 -B rust/acceptance/rust_channel_refusals.py "$PINS"` then
+`python3 -B rust/acceptance/rust_channel.py "$PINS"` on Linux x64 with tmux,
+Python cryptography and the checkout's SDK dependencies. Supply a trusted
+local JSON object with these three fields.
+
+* `archives` is one verified Core and Rust CLI pair in the format above.
+* `tui` identifies an independently trusted Rust TUI build by `path` and
+  `sha256`. A hash establishes identity against the supplied pin. It cannot
+  establish the implementation language of an arbitrary executable.
+* `fixtures` maps `lasso-process-fixture`, `examples/unstable` and
+  `examples/channel-candidate` to separate Rust build pins of the same form.
+
+Source pins must come from trusted builds. The gateway, API, custodian,
+CLI and TUI run with an empty PATH. Node runs the external SDK assertions.
+A transient signing key tests worker replacement and rollback in isolation.
+This receipt stays separate from the installed catalog and multi-host gates.
