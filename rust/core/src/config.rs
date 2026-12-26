@@ -51,16 +51,28 @@ pub fn process_health_profile(items: &[Value]) -> bool {
             .iter()
             .all(|item| item["type"] == "process" && Check::parse(item, None).is_ok())
 }
+/// Parse only fixed port and health declarations. No endpoint allocation,
+/// service files, environment expansion from the workspace or network probes.
+pub fn fixed_http_profile(m: &Value) -> bool {
+    Config::with_root(
+        &serde_json::json!({"id":m["id"],"ports":m["ports"],"healthchecks":m["healthchecks"]}),
+        None,
+    )
+    .is_ok()
+}
 pub enum Health {
     Tcp(SocketAddr),
     Http(SocketAddr, String, u16),
 }
 impl Health {
     pub fn check_until(&self, end: Instant) -> bool {
-        self.test(end.min(Instant::now() + Duration::from_millis(400)))
-            .is_ok()
+        self.test(
+            end.min(Instant::now() + Duration::from_millis(400)),
+            &mut None,
+        )
+        .is_ok()
     }
-    fn test(&self, end: Instant) -> Result<()> {
+    fn test(&self, end: Instant, observed: &mut Option<(u16, u16)>) -> Result<()> {
         let remaining = || {
             end.checked_duration_since(Instant::now())
                 .filter(|d| !d.is_zero())
@@ -92,9 +104,14 @@ impl Health {
             ensure!(
                 (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
                     && matches!(buf[12], b' ' | b'\r')
-                    && std::str::from_utf8(&buf[9..12])?.parse::<u16>()? == *status,
+                    && buf[9..12].iter().all(u8::is_ascii_digit),
                 "unexpected HTTP response"
             );
+            let actual = std::str::from_utf8(&buf[9..12])?.parse::<u16>()?;
+            if (200..=599).contains(&actual) && !(300..400).contains(&actual) {
+                *observed = Some((*status, actual));
+            }
+            ensure!(actual == *status, "unexpected HTTP response");
         }
         Ok(())
     }

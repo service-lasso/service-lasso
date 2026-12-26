@@ -62,9 +62,15 @@ impl Check {
 }
 impl Config {
     pub(crate) fn healthy(&self) -> bool {
-        self.checks
-            .iter()
-            .all(|c| !c.required || c.probe(Instant::now() + c.timeout))
+        self.observe_health(&mut None)
+    }
+    pub(crate) fn observe_health(&self, observed: &mut Option<(u16, u16)>) -> bool {
+        self.checks.iter().all(|c| {
+            !c.required
+                || c.probe
+                    .as_ref()
+                    .is_none_or(|p| p.test(Instant::now() + c.timeout, observed).is_ok())
+        })
     }
     pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {
         let end = Instant::now() + Duration::from_secs(6);

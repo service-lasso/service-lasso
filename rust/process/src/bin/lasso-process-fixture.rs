@@ -31,6 +31,28 @@ fn main() {
             println!("child:{}", child.id());
             sleep();
         }
+        Some("diagnostic-http") => {
+            let port = args[2].parse::<u16>().unwrap();
+            let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+                let mut buf = [0; 4096];
+                if stream
+                    .read(&mut buf)
+                    .is_ok_and(|n| buf[..n].starts_with(b"GET /health "))
+                {
+                    let status = if std::path::Path::new(&args[3]).exists() {
+                        "503 Unavailable"
+                    } else {
+                        "200 OK"
+                    };
+                    let _ = write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    );
+                }
+            }
+        }
         Some("leaf") => {
             let listener = TcpListener::bind(&args[2]).unwrap();
             println!("leaf:{}", std::process::id());

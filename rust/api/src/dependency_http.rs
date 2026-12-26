@@ -161,7 +161,9 @@ fn readiness(q: &Query) -> Decision {
                 if let Some(checks) = s["processChecks"].as_array() {
                     let failed = checks
                         .iter()
-                        .filter(|c| !running && c["required"] == true)
+                        .filter(|c| {
+                            c["required"] == true && (!running || c["actual"] != c["expected"])
+                        })
                         .filter_map(|c| c["id"].as_str())
                         .collect::<Vec<_>>();
                     let summary = if failed.is_empty() {
@@ -172,6 +174,20 @@ fn readiness(q: &Query) -> Decision {
                     let rows = checks
                         .iter()
                         .map(|c| {
+                            if let (Some(actual), Some(expected)) =
+                                (c["actual"].as_u64(), c["expected"].as_u64())
+                            {
+                                let passed = actual == expected;
+                                let message = if passed {
+                                    format!("HTTP healthcheck returned expected status {expected}.")
+                                } else {
+                                    format!(
+                                        "HTTP healthcheck returned {actual}, expected {expected}."
+                                    )
+                                };
+                                return json!({"id":c["id"],"type":"http","required":true,
+                                    "healthy":passed,"attempts":1,"detail":message});
+                            }
                             json!({"id":c["id"],"type":"process",
                         "required":c["required"],"healthy":running,"attempts":1,"detail":detail})
                         })
