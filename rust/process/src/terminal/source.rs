@@ -82,8 +82,19 @@ impl SourceBinding {
             .file_name()
             .ok_or_else(|| failure("missing terminal source"))?;
         let directory = relative(&catalog_directory, name, libc::O_DIRECTORY)?;
-        let manifest = relative(&directory, std::ffi::OsStr::new("service.json"), 0)?;
-        let file_stamp = stamp(&manifest.metadata()?);
+        let manifest = relative(
+            &directory,
+            std::ffi::OsStr::new("service.json"),
+            libc::O_NONBLOCK,
+        )?;
+        let held = manifest.metadata()?;
+        if !held.is_file() || held.nlink() != 1 || held.len() > lasso_state::MAX_NATIVE_BYTES as u64
+        {
+            return Err(failure(
+                "terminal declaration is not a bounded single-link file",
+            ));
+        }
+        let file_stamp = stamp(&held);
         let result = Self {
             root: root.to_owned(),
             catalog,
@@ -179,5 +190,57 @@ mod tests {
         std::os::unix::fs::symlink("old.json", &file).unwrap();
         assert!(fresh.verify().is_err());
         assert!(SourceBinding::capture(&root, &value).is_err());
+    }
+    #[test]
+    fn fifo_source_refuses_before_waiting_for_a_peer() {
+        let (_temp, root, value) = root();
+        let file = root.join("service.json");
+        fs::remove_file(&file).unwrap();
+        let name = CString::new(file.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let source = root.clone();
+        let worker = std::thread::spawn(move || {
+            tx.send(SourceBinding::capture(&source, &value).is_err())
+                .unwrap();
+        });
+        let observed = rx.recv_timeout(std::time::Duration::from_millis(500));
+        if observed.is_err() {
+            // Release an old blocking implementation before reporting its red result.
+            let peer = OpenOptions::new()
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&file)
+                .unwrap();
+            worker.join().unwrap();
+            drop(peer);
+            panic!("source capture blocked on FIFO");
+        }
+        assert!(observed.unwrap());
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn directory_socket_and_hardlinked_source_files_are_refused() {
+        for kind in ["directory", "socket", "hardlink"] {
+            let (_temp, root, value) = root();
+            let file = root.join("service.json");
+            let _socket = match kind {
+                "directory" => {
+                    fs::remove_file(&file).unwrap();
+                    fs::create_dir(&file).unwrap();
+                    None
+                }
+                "socket" => {
+                    fs::remove_file(&file).unwrap();
+                    Some(std::os::unix::net::UnixListener::bind(&file).unwrap())
+                }
+                _ => {
+                    fs::hard_link(&file, root.join("alias")).unwrap();
+                    None
+                }
+            };
+            assert!(SourceBinding::capture(&root, &value).is_err());
+        }
     }
 }
