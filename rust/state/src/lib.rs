@@ -55,6 +55,8 @@ pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("required artifact lifetime custody is unavailable")]
+    ArtifactCustody,
     #[error("workspace lease is already held")]
     Busy,
     #[error("unsafe, redirected or replaced state path")]

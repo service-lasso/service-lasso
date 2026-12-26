@@ -163,6 +163,16 @@ impl Runtime {
         api: &str,
         prior: Option<&lasso_state::HttpContinuation>,
     ) -> Result<NativeInstance> {
+        self.publish_supervised_artifact_instance(key, admin, api, prior, None)
+    }
+    pub fn publish_supervised_artifact_instance(
+        &mut self,
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        api: &str,
+        prior: Option<&lasso_state::HttpContinuation>,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         if let Some(proof) = prior {
             proof.recheck(&self.workspace, &self.inventory.root)?;
         } else {
@@ -178,12 +188,21 @@ impl Runtime {
             &instance_catalog_id(&self.inventory)?,
             api,
         );
-        self.publish_instance(&id, api)
+        self.publish_artifact_instance(&id, api, artifact_tag)
     }
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
+        self.publish_artifact_instance(id, api, None)
+    }
+    pub fn publish_artifact_instance(
+        &mut self,
+        id: &str,
+        api: &str,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag,
             workspace_id: self.workspace.native_workspace_id()?,
             services_id: instance_catalog_id(&self.inventory)?,
             instance_id: id.into(),

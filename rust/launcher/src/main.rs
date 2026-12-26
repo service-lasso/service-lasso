@@ -109,6 +109,7 @@ fn run() -> Result<ExitCode> {
     if let Some(result) = information::run(&args) {
         return Ok(result);
     }
+    let _artifact = lasso_state::ArtifactGuard::from_env()?;
     if args.is_empty() {
         return runtime_launch::run(&[]);
     }

@@ -1091,6 +1091,7 @@ name = "lasso-process"
 version = "0.1.0"
 dependencies = [
  "fs2",
+ "lasso-state",
  "libc",
  "serde",
  "serde_json",

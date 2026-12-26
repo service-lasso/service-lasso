@@ -55,6 +55,7 @@ mod tests {
     fn only_current_confirmed_admin_intent_reaches_policy() {
         let record = lasso_state::NativeInstance {
             schema_version: 1,
+            artifact_tag: None,
             workspace_id: "a".repeat(64),
             services_id: "b".repeat(64),
             instance_id: format!("native-owner-{}", "c".repeat(32)),

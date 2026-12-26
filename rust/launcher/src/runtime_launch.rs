@@ -308,6 +308,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
         "LASSO_VIEWER_INGRESS_WORKSPACE",
         "LASSO_WRITABLE_CATALOG",
         "LASSO_BROWSER_SESSION_TTL_SECONDS",
+        lasso_state::ARTIFACT_CUSTODY_ENV,
         "SystemRoot",
         "SYSTEMROOT",
         "TEMP",
