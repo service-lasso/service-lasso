@@ -242,3 +242,8 @@ its old command name disappears. Within the existing three-second start budget,
 retry only typed Busy/AlreadyExists errors from that pre-spawn acquisition; no
 new retry is allowed after a child launch or uncertain service effect. Foreign
 sentinels remain blockers and are never removed by the successor.
+
+The command-name-present shortcut is not retry authority: a later launch failure
+may already have effects. Remove that shortcut entirely. All start retries must
+satisfy the typed pre-spawn acquisition predicate, pre-output gate and original
+three-second budget; unrelated phases refuse even if the command name exists.
