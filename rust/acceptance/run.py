@@ -207,6 +207,8 @@ def main():
         check("retired-replay", lambda: exact_case(
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
+        if sys.platform.startswith("linux"):
+            check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
         try:
             results["migration"] = migration_evidence.execute(BIN, ROOT)
         except (OSError, subprocess.SubprocessError) as exc:

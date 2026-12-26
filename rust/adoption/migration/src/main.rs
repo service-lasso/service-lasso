@@ -9,6 +9,8 @@ mod observe;
 #[cfg(target_os = "linux")]
 mod localcert;
 
+#[cfg(target_os = "linux")]
+mod config_return;
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -192,6 +194,10 @@ fn run() -> Result<()> {
     ) {
         ensure!(args.len() == 3, "unexpected snapshot arguments");
         return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
+    }
+    #[cfg(target_os = "linux")]
+    if args[2] == "config-return" {
+        return config_return::execute(&root, &args);
     }
     let legacy = root.join("legacy");
     let native = root.join("native");
