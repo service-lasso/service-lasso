@@ -2175,3 +2175,5 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
+
+- #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.

@@ -1916,3 +1916,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.

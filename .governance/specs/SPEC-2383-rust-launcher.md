@@ -1,0 +1,59 @@
+# Canonical Rust launcher and distribution (#2383)
+
+Active Development under #2379. This spec governs staged source integration;
+it does not admit an installed default transition, production catalog changes,
+release publication, or live workspace migration.
+
+## Requirements
+
+- **L2383-1 Command contract.** Keep a reviewed command/admission matrix against
+  the existing TypeScript entrypoint. Canonical help and version must require no
+  workspace, acquisition, credential or language runtime. Unknown commands and
+  malformed flags fail before writes. Never claim full parity from a smaller
+  command set. Maintain exact version/source/host identities for distributions.
+- **L2383-2 Native composition.** Reuse the actual native gateway, policy worker,
+  process custodian and existing updater; preserve their authenticated protocol,
+  generation, effect serialization, lease and shutdown boundaries. No duplicate
+  HTTP implementation, reduced test server, arbitrary PATH executable or Node/Go
+  fallback may supply acceptance. Distribution identity binds every required
+  component and extracted payload before execution.
+- **L2383-3 Runtime compatibility.** Preserve services/workspace discovery and
+  explicit overrides, serve/start/stop/restart lifecycle, noautostart, requested
+  port and port-policy, diagnostics and stdin/process lifetime behavior. A staged
+  implementation must explicitly refuse unsupported operations without mutation.
+  Gateway changes require coordination with its current owner. Current integration
+  needs: startup opt-out; requested listener/port policy; authenticated generation-
+  bound instance discovery and lifecycle. None is granted by a path or PID alone.
+- **L2383-4 Client catalog.** Compose #2405 without weakening its source-owned
+  provider/repository/version/target/command/digest checks, private cache,
+  credential projection, direct-origin validation or native image admission.
+  CLI #114 archives supply generated candidate qualification only. Explicit
+  on-demand acquisition, exact retained archive revalidation and offline reuse
+  remain catalog-owned. No client is bundled or discovered through PATH.
+- **L2383-5 Recovery.** Failed candidate acquisition, archive/payload identity,
+  activation or readiness must leave the prior verified selection available.
+  Re-selection must revalidate original archive and payload bytes before actual
+  execution. A generated two-version rehearsal proves only that boundary; updater
+  Core authority and catalog client authority remain distinct and unchanged.
+- **L2383-6 Evidence.** Use fresh isolated workspaces and immutable candidate
+  identities. Exercise actual native entrypoints with empty PATH, positive and
+  negative commands, no-workspace informational paths, malformed input before
+  writes, component substitution, catalog tampering, offline reuse and retained
+  previous version. Host-specific execution and generated qualification are
+  separately classified. Keep protected existing journeys and natural CI gates.
+
+## Staged delivery matrix
+
+| Surface | Current native source | Foundation obligation |
+| --- | --- | --- |
+| cli/tui | #2405 catalog-only launcher | integrate reviewed source and exact CLI114 archive trial |
+| help/version | absent canonical global mode | deterministic no-workspace informational mode |
+| serve/start | lasso-gateway plus policy/custodian | bind distribution components; coordinate startup/listener controls |
+| stop/restart/instance | separate ownership/registry contracts | coordinate authenticated discovery and generation-bound ownership |
+| diagnostics and other TS commands | existing native APIs/individual tools | record parity explicitly; refuse absent command binding |
+| Core updates | existing signed updater | preserve independent authority and verified rollback |
+
+Full #2383 acceptance requires L2383-1 through L2383-6 and the runtime compatibility
+matrix, not merely foundation compilation or launcher help. #2384 owns immutable
+published release qualification; publication and installed default changes remain
+separately authorized decisions.
