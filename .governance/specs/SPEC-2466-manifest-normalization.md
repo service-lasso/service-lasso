@@ -150,3 +150,25 @@ wrong-type/null, enum whitespace, all bounds and adjacent values, decimal/expone
 integral spelling, booleans, and raw JSON numeric cases. Include real catalog
 manifests, retain earlier domain comparisons and wire both hosted native proofs.
 No global numeric decoding feature or persisted representation change is allowed.
+
+N2-D exact d393633dd3631f3a2120ad7083065c7fa74b046e passed 152 paired
+comparisons (55 accepted, 97 refused), retained all prior domain comparisons,
+locked build/strict Clippy and distinct bounded review. No transport admission.
+
+## N2-E · Log-source declaration metadata
+
+Normalize optional logSources arrays with unique case-sensitive trimmed ASCII
+letter-leading IDs containing letters/digits/underscore/dot/hyphen, excluding
+exact default/stdout/stderr. Require trimmed labels and file/glob types, path for
+file and pattern for glob. Normalize backslashes to slashes and reject absolute
+slash/ASCII drive prefixes and exact parent segments in either path field.
+Preserve the reference's purely lexical treatment of dots, repeated separators,
+glob syntax, Unicode and other strings; no filesystem containment claim follows.
+Optional format must be exact text/json/ndjson. Ignore unknown fields.
+
+Pair unchanged full validator output/refusal through actual processes for every
+shape, reserved/duplicate ID and case distinction, Unicode trim, required and
+extra path fields, drive/UNC/parent traversal, enum whitespace and real catalog
+manifests. Keep native physical-root/alias admission untouched. No files are
+opened, logs tailed, routes enabled or runtime capability granted. Retain prior
+primitive proofs and native host workflow wiring.
