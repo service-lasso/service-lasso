@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
 Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
 
 Development #2527 under #2379 covers cold acceptance order in SPEC-2527 C1-C2.
