@@ -277,6 +277,15 @@ pub struct Operations {
     records: BTreeMap<String, Record>,
 }
 impl Operations {
+    pub fn effects_pending(&self) -> bool {
+        self.reserved.is_some()
+            || self.records.values().any(|r| {
+                matches!(
+                    r.operation["status"].as_str(),
+                    Some("queued" | "running" | "unknown_after_crash")
+                )
+            })
+    }
     /// Disposable composition wiring; retained separately from producer delivery.
     pub fn metadata(
         &mut self,

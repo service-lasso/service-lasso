@@ -4,6 +4,8 @@ mod browser;
 mod command_owner;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../doctor_operations.rs"]
+mod doctor_operations;
 #[path = "../history_reads.rs"]
 mod history_reads;
 #[path = "../inbox_pages.rs"]
@@ -248,6 +250,7 @@ impl PublicActors {
     }
 }
 struct OwnerIdentity {
+    doctor_auth: doctor_operations::Authorization,
     metadata_profiles: Vec<Role>,
     public: PublicActors,
     operations: operations::Operations,
@@ -790,6 +793,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     let mut services = Vec::new();
     if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
         // Health challenges depend only on the selected worker and generation.
+    } else if lasso_api::doctor::claimed(&call.target, &call.body) {
+        if let Some((id, lasso_api::doctor::Kind::Preview | lasso_api::doctor::Kind::Execute)) =
+            lasso_api::doctor::select(&call.method, &call.target, &call.body)
+            && rt.inventory.services.contains_key(&id)
+        {
+            services.push(json!({"id":id}));
+        }
     } else if call.role == Role::LogReader {
         let params = &call.body["params"];
         if call.target == "/api/mcp"
@@ -955,7 +965,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if call.target.starts_with("/api/operator/v2/services/")
+        body: if lasso_api::doctor::claimed(&call.target, &call.body) {
+            json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
+        } else if call.target.starts_with("/api/operator/v2/services/")
             && call.body["actionId"] == "service_remove_retain_data"
         {
             json!({"actionId":"service_remove_retain_data"})
@@ -1115,6 +1127,43 @@ fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)>
         )),
     }
 }
+fn capture_doctor_sources(
+    rt: &Runtime,
+    q: &mut Query,
+    fleet_pages: &mut lasso_api::fleet::Pages,
+    call: &Call,
+    pending: bool,
+) {
+    if let Some((id, kind)) = lasso_api::doctor::select(&call.method, &call.target, &call.body) {
+        q.body["doctorSource"] = lasso_api::doctor::capture(rt, q, &id, kind);
+        if kind == lasso_api::doctor::Kind::Preview
+            && (pending
+                || rt
+                    .inventory
+                    .services
+                    .keys()
+                    .any(|id| rt.command_occupies_service(id)))
+        {
+            q.body["doctorSource"]["available"] = json!(false);
+            q.body["doctorSource"]["commitment"] = V::Null;
+        }
+    }
+    if lasso_api::fleet::route(q).is_some() {
+        q.body = json!({"fleetSource":lasso_api::fleet::capture(rt,q,fleet_pages,&call.actor),"requestShape":lasso_api::fleet::request_shape(&call.body,matches!(lasso_api::fleet::route(q),Some(Ok(lasso_api::fleet::Route::Execute))))});
+        if (pending
+            || rt
+                .inventory
+                .services
+                .keys()
+                .any(|id| rt.command_occupies_service(id)))
+            && q.body["fleetSource"]["recovery"].is_object()
+        {
+            q.body["fleetSource"]["recovery"]["doctor"]["availability"] =
+                json!({"supported":true,"available":false,"reasonCode":"source_unavailable"});
+            q.body["fleetSource"]["recovery"]["doctor"]["expectedRevision"] = V::Null;
+        }
+    }
+}
 fn actor(
     mut rt: Runtime,
     mut path: PathBuf,
@@ -1126,6 +1175,7 @@ fn actor(
 ) -> Result<()> {
     let OwnerIdentity {
         public,
+        doctor_auth,
         binding,
         session,
         mut operations,
@@ -1135,6 +1185,7 @@ fn actor(
         mut managed,
     } = identity;
     let mut next = Instant::now();
+    let mut doctors = doctor_operations::Doctors::default();
     let mut fleet_pages = lasso_api::fleet::Pages::default();
     let mut inbox_pages = inbox_pages::Pages::new()?;
     let mut history = history_reads::Pages::default();
@@ -1154,6 +1205,7 @@ fn actor(
     let mut retry_at = Instant::now();
     loop {
         if stop.try_recv().is_ok() {
+            doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             return operations.shutdown_selected(&mut rt);
         }
         pending_commands.tick(&mut rt)?;
@@ -1168,8 +1220,18 @@ fn actor(
             .then_some(engine.epoch);
         operations.poll_setup(&mut rt, current)?;
         if Instant::now() >= next {
+            doctors.tick(
+                &mut rt,
+                engine.epoch,
+                !fenced && engine.child.try_wait()?.is_none(),
+                &doctor_auth,
+            )?;
             rt.tick()?;
-            if !operations.setup_active() && !fenced && engine.child.try_wait()?.is_none() {
+            if !operations.setup_active()
+                && !doctors.active()
+                && !fenced
+                && engine.child.try_wait()?.is_none()
+            {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
                     if q.role == Role::Admin {
                         let Some((id, "execute")) = lasso_api::operator::route(q) else {
@@ -1261,7 +1323,10 @@ fn actor(
                     continue;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
-                Err(_) => return operations.shutdown_selected(&mut rt),
+                Err(_) => {
+                    doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
+                    return operations.shutdown_selected(&mut rt);
+                }
             }
         };
         if call.reply.is_closed() {
@@ -1269,6 +1334,50 @@ fn actor(
         }
         if call.browser && public.sessions.role(&call.actor) != Some(call.role) {
             let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+            continue;
+        }
+        let readonly_rpc = call.method == "POST"
+            && call.target == "/api/mcp"
+            && (matches!(
+                call.role,
+                Role::McpReader | Role::AuditReader | Role::LogReader
+            ) || matches!(
+                call.body["method"].as_str(),
+                Some(
+                    "initialize"
+                        | "notifications/initialized"
+                        | "tools/list"
+                        | "resources/list"
+                        | "resources/templates/list"
+                )
+            ));
+        if doctors.active()
+            && (call.role == Role::Admin
+                || (call.target == "/api/mcp"
+                    && matches!(
+                        call.role,
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+                    )))
+            && call.method != "GET"
+            && !lasso_api::doctor::claimed(&call.target, &call.body)
+            && !readonly_rpc
+        {
+            let reply = if call.target == "/api/mcp" {
+                let id = if call.body["id"].is_i64()
+                    || call.body["id"].as_str().is_some_and(|s| s.len() <= 128)
+                {
+                    call.body["id"].clone()
+                } else {
+                    V::Null
+                };
+                (
+                    200,
+                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Doctor owner busy"}}),
+                )
+            } else {
+                (409, json!({"error":"doctor_busy"}))
+            };
+            let _ = call.reply.send(reply);
             continue;
         }
         #[cfg(target_os = "linux")]
@@ -1329,21 +1438,30 @@ fn actor(
             let _ = call.reply.send((409, json!({"error":"operation_busy"})));
             continue;
         }
+        capture_doctor_sources(
+            &rt,
+            &mut q,
+            &mut fleet_pages,
+            &call,
+            operations.effects_pending(),
+        );
         let command_route = command_owner::handles(&rt, &q);
         let coop = q.target.starts_with("/api/native/v3/workflows/");
-        if command_route
-            || coop
-            || (call.target.starts_with("/api/operator/v2/services/")
-                && call.body["actionId"] != "service_remove_retain_data"
-                && call
-                    .target
-                    .split('?')
-                    .next()
-                    .is_some_and(|p| p.ends_with("/preview")))
+        if !lasso_api::doctor::claimed(&call.target, &call.body)
+            && (command_route
+                || coop
+                || (call.target.starts_with("/api/operator/v2/services/")
+                    && call.body["actionId"] != "service_remove_retain_data"
+                    && call
+                        .target
+                        .split('?')
+                        .next()
+                        .is_some_and(|p| p.ends_with("/preview"))))
         {
             q.body = V::Null;
         }
-        if lasso_api::operator::route(&q).is_some()
+        if lasso_api::doctor::claimed(&call.target, &call.body)
+            || lasso_api::operator::route(&q).is_some()
             || coop
             || (!command_route && lasso_api::scheduled::route(&q))
         {
@@ -1576,6 +1694,56 @@ fn actor(
                                 .unwrap_or((503, json!({"error":"source_unavailable"})))
                         } else {
                             (200, d.result)
+                        }
+                    } else if lasso_api::doctor::claimed(&call.target, &call.body) {
+                        let expected = lasso_api::doctor::decide(&q)
+                            .context("doctor policy source missing")?;
+                        if d.status != expected.status
+                            || d.result != expected.result
+                            || d.effect.is_some()
+                        {
+                            (403, json!({"error":"doctor_denied"}))
+                        } else if !public.current(&binding, &q) {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else {
+                            if (operations.effects_pending()
+                                || rt
+                                    .inventory
+                                    .services
+                                    .keys()
+                                    .any(|id| rt.command_occupies_service(id)))
+                                && lasso_api::doctor::select(&call.method, &call.target, &call.body)
+                                    .is_some_and(|(_, kind)| {
+                                        matches!(
+                                            kind,
+                                            lasso_api::doctor::Kind::Preview
+                                                | lasso_api::doctor::Kind::Execute
+                                        )
+                                    })
+                            {
+                                (409, json!({"error":"operation_busy"}))
+                            } else {
+                                doctors.handle(&mut rt, &q, &call.body, &call.actor)?
+                            }
+                        }
+                    } else if let Some(expected) = lasso_api::fleet::decide(&q) {
+                        if expected.status != d.status
+                            || expected.result != d.result
+                            || d.effect.is_some()
+                        {
+                            (503, json!({"error":"fleet_policy_unavailable"}))
+                        } else if expected.status == 200
+                            && matches!(
+                                lasso_api::fleet::route(&q),
+                                Some(Ok(lasso_api::fleet::Route::Preview
+                                    | lasso_api::fleet::Route::Execute))
+                            )
+                        {
+                            operations.fleet_handle(&mut rt, &q, &call.body, &call.actor)?
+                        } else {
+                            (expected.status, expected.result)
                         }
                     } else if let Some(expected) = lasso_api::fleet::decide(&q) {
                         if expected.status != d.status
@@ -1867,6 +2035,10 @@ pub async fn serve(
     };
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
+    let doctor_auth = doctor_operations::Authorization {
+        admin,
+        sessions: sessions.clone(),
+    };
     let public = PublicActors {
         sessions: sessions.clone(),
         admin,
@@ -1953,6 +2125,7 @@ pub async fn serve(
             rx,
             stop,
             OwnerIdentity {
+                doctor_auth,
                 metadata_profiles,
                 public,
                 binding,
@@ -1996,6 +2169,95 @@ pub async fn serve(
 #[cfg(test)]
 mod editor_projection_tests {
     use super::*;
+    #[test]
+    fn pending_effects_do_not_add_recovery_to_unrelated_fleet_reads() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir(&catalog).unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"never launched").unwrap();
+        let mut runtime = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let (reply, _) = oneshot::channel();
+        let call = Call {
+            browser: false,
+            stdio: false,
+            catalog: None,
+            manifest: None,
+            inventory: None,
+            method: "GET".into(),
+            target: "/api/operator/v2/runtime/availability?actions=extended".into(),
+            body: V::Null,
+            role: Role::Admin,
+            key: None,
+            actor: [1; 32],
+            reply,
+        };
+        let mut q = query(&mut runtime, 1, &call, "context").unwrap();
+        let mut pages = lasso_api::fleet::Pages::default();
+        capture_doctor_sources(&runtime, &mut q, &mut pages, &call, false);
+        let expected = q.body.clone();
+        capture_doctor_sources(&runtime, &mut q, &mut pages, &call, true);
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(q.body["fleetSource"]["at"].as_str().unwrap())
+                .is_ok()
+        );
+        q.body["fleetSource"]["at"] = expected["fleetSource"]["at"].clone();
+        assert_eq!(q.body, expected);
+        assert!(q.body["fleetSource"].get("recovery").is_none());
+        assert_eq!(lasso_api::fleet::decide(&q).unwrap().status, 200);
+        runtime.shutdown().unwrap();
+    }
+    #[test]
+    fn malformed_doctor_requests_never_serialize_original_private_fields() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir_all(catalog.join("svc")).unwrap();
+        std::fs::write(
+            catalog.join("svc/service.json"),
+            json!({"id":"svc","name":"Fixture"}).to_string(),
+        )
+        .unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"never launched").unwrap();
+        let mut runtime = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        for (method, target) in [
+            ("PUT", "/api/operator/v2/services/svc/preview"),
+            ("POST", "/api/operator/v2/services/svc/preview?bad=true"),
+            ("POST", "/api/operator/v2/unknown"),
+        ] {
+            let (reply, _) = oneshot::channel();
+            let call = Call {
+                method: method.into(),
+                target: target.into(),
+                browser: false,
+                stdio: false,
+                catalog: None,
+                manifest: None,
+                inventory: None,
+                body: json!({"actionId":lasso_api::doctor::ACTION,"confirmationResponse":"private-doctor-material","command":"private-doctor-material"}),
+                role: Role::Admin,
+                key: None,
+                actor: [1; 32],
+                reply,
+            };
+            let query = query(&mut runtime, 1, &call, "private-context").unwrap();
+            assert_eq!(
+                query.body,
+                json!({"doctorRequest":{"kind":"invalid","valid":false}})
+            );
+            assert!(
+                !serde_json::to_string(&query)
+                    .unwrap()
+                    .contains("private-doctor-material")
+            );
+            assert_eq!(query.decide().unwrap().status, 400);
+        }
+        runtime.shutdown().unwrap();
+    }
     #[test]
     fn raw_editor_body_never_crosses_policy_boundary() {
         let root = tempfile::tempdir().unwrap();

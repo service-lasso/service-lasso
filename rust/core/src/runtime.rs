@@ -1,5 +1,7 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod accounting;
+mod doctor;
+pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 mod actions;
 pub mod commands;
 mod service_reload;
@@ -432,6 +434,7 @@ impl Runtime {
         }
         let (readers, coverage) = admit(&runtime)?;
         runtime.verify_coverage(&coverage)?;
+        let unresolved_doctor = runtime.recover_doctors()?;
         runtime.recover_commands()?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
@@ -441,7 +444,7 @@ impl Runtime {
         }
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
-        for id in desired {
+        for id in desired.into_iter().filter(|_| !unresolved_doctor) {
             if !runtime
                 .inventory
                 .order(&id)?
@@ -452,6 +455,9 @@ impl Runtime {
             }
         }
         runtime.persist("generation_committed", None)?;
+        if unresolved_doctor {
+            runtime.blocked = true;
+        }
         Ok((runtime, readers))
     }
     /// Receives durable phase names, never manifest or service data.
@@ -879,7 +885,18 @@ impl Runtime {
         Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
-        self.history.recovery(id)
+        let Ok(doctor) = self.doctor_history(id) else {
+            return V::Null;
+        };
+        let mut rows = self
+            .history
+            .recovery(id)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        rows.extend(doctor);
+        rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+        json!(rows)
     }
     pub fn update_status(&self, id: &str) -> V {
         self.history.update_status(id)
