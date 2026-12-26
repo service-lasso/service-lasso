@@ -348,3 +348,24 @@ retirement implementation is asserted. An initial controller run saw incomplete
 readiness and retained its private fixture; its cause remains unestablished.
 Subsequent actual accounting and standalone canonical proof passed; bounded
 controlled-child stderr diagnostics are now retained on readiness refusal.
+
+
+B3d retirement consumes only a recorded opaque capture matching the exact held
+materialization. Require its captured bound stopped checkpoint, current enrolled
+signature and retained originals, exact named/held bytes and member roles, then
+record retirement intent before releasing the caller's shared lifetime guard.
+Acquire exclusive lifetime custody, recheck stop/bytes/identity, and durably mark
+retired before deleting payload files. Unknown holders, substituted names or
+bytes, incomplete evidence and interrupted retirement are retained and refused.
+No retirement recovery reconstructs opaque capture from stored metadata.
+
+Delete only six exact known payload members, never recursively. Prefer held
+directory removal on Unix under the private installation/lifetime cooperation
+boundary. On Windows retain the private directory with its durable retired
+marker when exact target deletion cannot be guaranteed; report that residual
+cleanup explicitly. Remove active bookkeeping only after confirmed payload
+retirement, atomically preserving runtime-observed journal evidence even when
+its bounded ledger becomes empty. Test normal reuse beyond eight launches,
+late-child fence, held lifetime collision, replacement/unknown payload,
+interruption at intent/fence/removal/commit, captured binding mismatch and exact
+archive identity. Physical host qualification remains separate.
