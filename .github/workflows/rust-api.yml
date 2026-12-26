@@ -3,7 +3,10 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/operations.mjs
+      - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
+      - rust/acceptance/queue-reviews.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
@@ -104,14 +107,18 @@ jobs:
           node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs
+          node --test rust/acceptance/operation-evidence.test.mjs
+          node rust/acceptance/operations.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
