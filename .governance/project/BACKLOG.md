@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2572 under #2268 covers HTTP startup response timing in SPEC-2572 G1-G2.
+
 Development #2570 under #2261 covers guarded local certificate setup in SPEC-2570 G1-G3.
 
 Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
