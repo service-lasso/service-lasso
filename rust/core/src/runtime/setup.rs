@@ -79,7 +79,7 @@ pub(super) fn native_program(path: &Path) -> Result<()> {
     );
     Ok(())
 }
-fn literal_arguments(spec: &LaunchSpec) -> Result<()> {
+pub(super) fn literal_arguments(spec: &LaunchSpec) -> Result<()> {
     ensure!(spec.args.len() <= 32, "too many setup arguments");
     for arg in &spec.args {
         ensure!(

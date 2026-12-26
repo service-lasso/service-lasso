@@ -1,4 +1,6 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+mod actions;
+pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
