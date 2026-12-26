@@ -1,0 +1,50 @@
+# Native fleet and recovery read contracts (#2415)
+
+Development under #2379, #2207, #2248, #2155, #2157 and TUI #374.
+SPEC-2202 R5–R7. The coordinator authorized all four runtime actions and their
+operator bridge, with shared operations/route edits sequenced at integration.
+
+## Authoritative contracts
+
+Use actual TypeScript `operator-v2-fleet.ts` and server routes, actual Go
+`internal/api/operator_fleet.go`, and the TUI #374 request inventory. Successful
+responses use the closed service-lasso-operator.v2 envelope. Native supervisor
+custody and generated local proofs remain distinct from full client adoption.
+
+## Requirements
+
+- FLEET1: Serve GET `/api/operator/v2/runtime/availability`, preserving the old
+  ordered two-action shape without startup and extended four-action shape with
+  actual startup.autostart. Return actual native generation/model epoch and a
+  context-bound runtime revision. Validate the exact query. Availability and
+  nullable grants must reflect role, actual native preflight and source state;
+  no grant may be synthesized from an action label or rendered row.
+- FLEET2: Bridge runtime_start_all, runtime_stop_all, runtime_reload and
+  runtime_set_autostart through the existing native operation owner. Preserve
+  ordered actual targets, action authority, typed autostart input only for its
+  action, exact confirmation, actor/credential/context binding and expiry.
+  Runtime preview/execute use their exact request shapes and runtime scope,
+  without serviceId/definitionRevision. Persist durable operation results and
+  project their real confirmed targets. Changed source/startup/context refuses
+  dispatch; replay never substitutes a plan or repeats an effect.
+- FLEET3: Serve GET `/api/operator/v2/services/{id}/recovery` with actual bounded
+  redacted native history, strict pagination and service/definition/generation/
+  epoch binding. Doctor metadata declares the exact operator/read+logs+life-cycle
+  scopes and binding requirements, but remains unavailable with a null grant
+  while no native executor exists. #2416 owns doctor execution and its later
+  qualification. No recovery command, raw output or private path is exposed.
+- FLEET4: Prove populated, stopped, degraded/unprepared, unavailable and denied
+  states against the unchanged reference, a real native HTTP supervisor and the
+  actual Rust client. Exercise all four actual runtime actions, expiry/context
+  and wrong-role/no-effect denials, durable replay/reopen and source postconditions.
+  Keep unsupported doctor execution, unfinished clients and unrun backends open.
+
+## Delivery boundaries
+
+Own dedicated `rust/api/src/fleet*.rs` and corresponding proofs. Coordinate
+shared gateway, operator route and operation projection changes with the
+coordinator; preserve #2380 receipt/controller proof and all existing guarded
+tests. Use an isolated build target and no writes through shared dist or
+node_modules. No live migration, privileged host operation, release or deployment.
+
+No implementation or passing qualification is claimed at the spec-first head.
