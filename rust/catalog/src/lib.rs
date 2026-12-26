@@ -1,6 +1,7 @@
 //! Native, explicit catalog acquisition. SPEC-2202 R2.
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
+mod qualification;
 mod transport;
 mod update;
 use fs2::FileExt;
@@ -305,6 +306,15 @@ impl Installer {
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
+        self.acquire_inner(s, approved, offline, None)
+    }
+    fn acquire_inner(
+        &self,
+        s: &Selection,
+        approved: bool,
+        offline: bool,
+        qualification: Option<&str>,
+    ) -> Result<Receipt> {
         if !approved {
             return Err(invalid("artifact not approved"));
         }
@@ -381,7 +391,11 @@ impl Installer {
             }
             p.extend(["releases", "tags", &s.tag]);
         }
-        let release: Value = serde_json::from_slice(&self.get(api.as_str(), 4 * 1024 * 1024)?)?;
+        let metadata = match qualification {
+            Some(token) => qualification::metadata(s, api.as_str(), token)?,
+            None => self.get(api.as_str(), 4 * 1024 * 1024)?,
+        };
+        let release: Value = serde_json::from_slice(&metadata)?;
         if release["tag_name"].as_str() != Some(s.tag.as_str()) || release["draft"] == true {
             return Err(invalid("release identity mismatch"));
         }
