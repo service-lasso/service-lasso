@@ -1234,19 +1234,23 @@ impl Runtime {
         }
         drop(held);
         let started = Instant::now();
-        let mut process =
-            match terminal::Process::start(&self.custodian, spec, &self.inventory.services[id]) {
-                Ok(p) => p,
-                Err(e) => {
-                    if tracked {
-                        self.metrics
-                            .as_mut()
-                            .unwrap()
-                            .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
-                    }
-                    return Err(e);
+        let mut process = match terminal::Process::start(
+            &self.custodian,
+            spec,
+            &self.inventory.services[id],
+            &self.inventory.root.join(id),
+        ) {
+            Ok(p) => p,
+            Err(e) => {
+                if tracked {
+                    self.metrics
+                        .as_mut()
+                        .unwrap()
+                        .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
                 }
-            };
+                return Err(e);
+            }
+        };
         self.persist("process_spawned", Some(id))?;
         let pid = process.status()?.pid;
         self.saved.owners.insert(id.into(), pid);

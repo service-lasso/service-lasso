@@ -173,3 +173,28 @@ fn supervisor_loss_reacquires_pty_without_adopting_pid() -> anyhow::Result<()> {
     screen(&mut rt, &h, "size=30x100")?;
     rt.shutdown()
 }
+
+#[test]
+fn v2_terminal_cannot_inherit_same_bytes_replaced_service_root() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let value = fixture();
+    let mut rt = open(dir.path(), &value)?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    rt.verify_terminal_source(&handle)?;
+    let root = dir.path().join("services/echo-tui");
+    fs::rename(&root, root.with_file_name("retired"))?;
+    fs::create_dir(&root)?;
+    fs::write(root.join("service.json"), serde_json::to_vec(&value)?)?;
+    assert!(rt.verify_terminal_source(&handle).is_err());
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    assert!(rt.input_terminal_v2(&handle, b"must-not-arrive\n").is_err());
+    assert!(rt.resize_terminal_v2(&handle, 40, 120).is_err());
+    let private = rt.read_terminal(&handle)?;
+    assert!(
+        private.running && !String::from_utf8_lossy(&private.bytes).contains("must-not-arrive")
+    );
+    rt.shutdown()?;
+    Ok(())
+}

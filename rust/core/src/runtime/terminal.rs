@@ -3,7 +3,7 @@ use super::*;
 use std::io;
 #[cfg(target_os = "linux")]
 use {
-    lasso_process::terminal::{OwnedTerminal, Screen},
+    lasso_process::terminal::{OwnedTerminal, Screen, SourceBinding},
     std::sync::{Arc, Weak},
 };
 
@@ -45,10 +45,15 @@ pub(super) fn validate(service: &V) -> Result<()> {
 pub(super) enum Process {
     Ordinary(OwnedService),
     #[cfg(target_os = "linux")]
-    Terminal(OwnedTerminal, Arc<()>),
+    Terminal(OwnedTerminal, Arc<SourceBinding>),
 }
 impl Process {
-    pub(super) fn start(custodian: &Path, spec: LaunchSpec, service: &V) -> Result<Self> {
+    pub(super) fn start(
+        custodian: &Path,
+        spec: LaunchSpec,
+        service: &V,
+        _service_root: &Path,
+    ) -> Result<Self> {
         match declaration(service)? {
             #[cfg(target_os = "linux")]
             None if direct::enabled(service) => {
@@ -61,10 +66,10 @@ impl Process {
                 spec.env
                     .entry("TERM".into())
                     .or_insert_with(|| "xterm-256color".into());
-                Ok(Self::Terminal(
-                    OwnedTerminal::start(custodian, spec, d.rows, d.cols)?,
-                    Arc::new(()),
-                ))
+                let source = SourceBinding::capture(_service_root, service)?;
+                let terminal = OwnedTerminal::start(custodian, spec, d.rows, d.cols)?;
+                source.verify()?;
+                Ok(Self::Terminal(terminal, Arc::new(source)))
             }
             #[cfg(not(target_os = "linux"))]
             Some(_) => bail!("terminal unsupported"),
@@ -88,7 +93,7 @@ impl Process {
 #[cfg(target_os = "linux")]
 pub struct Attachment {
     service: String,
-    owner: Weak<()>,
+    owner: Weak<SourceBinding>,
 }
 #[cfg(target_os = "linux")]
 impl Runtime {
@@ -124,8 +129,31 @@ impl Runtime {
     pub fn input_terminal(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {
         Ok(self.terminal_owner(handle)?.input(bytes)?)
     }
+    /// Verify the held launch declaration, never a same-path replacement.
+    pub fn verify_terminal_source(&self, handle: &Attachment) -> Result<()> {
+        ensure!(!self.blocked, "owner unavailable");
+        let Process::Terminal(_, owner) =
+            &self.live.get(&handle.service).context("no owner")?.process
+        else {
+            bail!("not a terminal")
+        };
+        ensure!(
+            handle.owner.ptr_eq(&Arc::downgrade(owner)),
+            "stale terminal"
+        );
+        Ok(owner.verify()?)
+    }
+    pub fn read_terminal_v2(&mut self, handle: &Attachment) -> Result<Screen> {
+        self.verify_terminal_source(handle)?;
+        self.read_terminal(handle)
+    }
+    pub fn resize_terminal_v2(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {
+        self.verify_terminal_source(handle)?;
+        self.resize_terminal(handle, rows, cols)
+    }
     /// Explicit operator-v2 bounded input only; legacy input retains its bound.
     pub fn input_terminal_v2(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {
+        self.verify_terminal_source(handle)?;
         Ok(self.terminal_owner(handle)?.input_v2(bytes)?)
     }
     pub fn resize_terminal(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {

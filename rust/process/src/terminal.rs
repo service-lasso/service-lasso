@@ -6,6 +6,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod source;
+pub use source::SourceBinding;
+
 pub struct OwnedTerminal(OwnedService);
 pub struct Screen {
     pub bytes: Vec<u8>,

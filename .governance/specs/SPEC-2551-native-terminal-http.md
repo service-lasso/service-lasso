@@ -88,3 +88,12 @@ Real Linux PTYs prove full ordered single-frame delivery, a shorter actual prefi
 under backpressure, and peer interruption without complete acceptance. Process
 45 tests and strict all-target lint pass. Existing Core terminal3 pass, catalog
 Echo remains ignored in this scoped run. HTTP/client qualification is not present.
+
+The native terminal owner now holds opaque directory and declaration descriptors
+from launch, checking canonical ancestry, physical identities, single-link source
+file, source timestamps and bounded exact declaration semantics. New v2 read,
+input and resize methods verify that binding; same-byte directory replacement
+cannot inherit a running child. Existing legacy input/read methods retain their
+bounds. Actual source replacement denies v2 access while the original child stays
+owned and stoppable; source descriptor unit cases also reject edits and symlinks.
+This is a native prerequisite only; HTTP/private frame/controller proof remains open.
