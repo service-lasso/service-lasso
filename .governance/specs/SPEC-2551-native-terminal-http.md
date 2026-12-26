@@ -133,3 +133,18 @@ frames. Ordinary Snapshot serialization remains byte-identical. Actual previous
 previous custodian's missing v2 metadata while explicit legacy calls still work.
 Pinned receipts remain in verification/2551/ipc-compatibility.json outside the
 source tree. This is private IPC compatibility, not HTTP/client qualification.
+
+## T10 · Private transport preparation
+
+Worker authorization receives only a fixed terminal-owner route template, Null
+body and empty service/audit arrays. Actual service, cursor, credential hashes
+and parsed private body remain with the native HTTP owner. Static policy rejects
+dynamic service labels even when syntactically valid, so URL-carried payloads
+cannot enter a policy query. Only canonical32-byte viewer/controller hashes cross
+the native actor channel; temporary decoded credential bytes are cleared.
+
+Nine-route header preparation rejects duplicate and route-inappropriate terminal
+headers, proxy claims, unknown Service Lasso headers, idempotency and GET bodies.
+Host/Origin and actual actor checks remain required at the HTTP boundary. Six
+codec/policy/transport tests and strict API library lint pass. This helper alone
+does not establish HTTP routing, authorization, issuance or client adoption.
