@@ -49,8 +49,9 @@ def check(pins):
             require(str(exc) == "TUI identity", "wrong refusal")
             refused += 1
     require(refused == 9, "missing refusal")
-    print("PASS: 9 archive, metadata and installed process refusals")
+    return refused
 
 
 if __name__ == "__main__":
     check(decode(read(Path(sys.argv[1]), 65536)))
+    print("PASS: 9 archive, metadata and installed process refusals")

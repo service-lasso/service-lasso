@@ -4,6 +4,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import shutil
 import tempfile
 
 from client_coverage import verify_channel
@@ -33,7 +34,8 @@ def inputs(pins):
 def exercise(pins):
     files = inputs(pins)
     hashes = {name: digest(data) for name, data in files.items()}
-    with tempfile.TemporaryDirectory(prefix="rust-channel-") as folder:
+    folder = tempfile.mkdtemp(prefix="rust-channel-")
+    try:
         root = Path(folder).resolve()
         (root / "examples").mkdir(mode=0o700)
         for name, data in files.items():
@@ -51,6 +53,10 @@ def exercise(pins):
                        {name: hashes[name] for name in COMPONENTS})
         for name, expected in hashes.items():
             require(digest(read(root / name, LIMIT)) == expected, "changed candidate")
+    except BaseException:
+        print("Retained private staging:", folder, file=sys.stderr)
+        raise
+    shutil.rmtree(folder)
     return dict(qualified=False, scope="linux-x64-rust-source-channel", hashes=hashes,
                 revisions={role: row["revision"] for role, row in pins["archives"].items()},
                 stages=channel["stages"], retainedPane=True, cliReads=6, closed=True)

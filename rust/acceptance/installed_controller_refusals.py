@@ -1,0 +1,50 @@
+"""Mutate real installed trial evidence. No synthetic success path."""
+from copy import deepcopy
+from pathlib import Path
+import sys
+
+from installed_controller import identities, validate
+from installed_rust import decode, digest, read, require
+
+
+def controls(pin_file, receipt_file):
+    raw = read(pin_file, 65536)
+    report = decode(read(receipt_file, 131072))
+    pins = decode(raw)
+    hashes = identities(pins)
+    require(report["pinSetSha256"] == digest(raw) and report["hashes"] == hashes
+            and report["qualified"] is False, "unbound receipt")
+    original = report["receipts"]
+    validate(pins, hashes, original)
+    mutations = [
+        lambda r: r.pop("routes"),
+        lambda r: r["routes"].update(coldInstalls=0),
+        lambda r: r["catalog"]["runs"][1].pop("catalogLaunch"),
+        lambda r: r["catalog"]["runs"].pop(),
+        lambda r: r["catalog"]["runs"][1]["catalogLaunch"].update(tui="0"*64),
+        lambda r: r["catalog"]["checks"].remove("mcp-denial"),
+        lambda r: r["direct"]["returning"]["runs"][2]["core"].update(version="mismatch"),
+        lambda r: r["direct"]["signed"].update(retainedPane=1),
+        lambda r: r["direct"]["signed"]["stages"].reverse(),
+        lambda r: r["direct"]["signed"]["stages"][1].__setitem__(1, 0),
+        lambda r: r["direct"]["signed"]["hashes"].update(extra="unrecognized"),
+        lambda r: r["direct"].update(qualified=True),
+        lambda r: r["reload"]["runs"][1].update(effects=True),
+        lambda r: r["reload"]["runs"][0].update(stableOwner=False),
+        lambda r: r["reload"]["runs"].pop(),
+        lambda r: r.update(refusals=8),
+    ]
+    for index, mutate in enumerate(mutations):
+        rows = deepcopy(original)
+        mutate(rows)
+        try:
+            validate(pins, hashes, rows)
+        except (ValueError, KeyError):
+            continue
+        raise ValueError(f"accepted altered journey {index}")
+    print(f"PASS: {len(mutations)} altered installed receipts refused")
+
+
+if __name__ == "__main__":
+    require(len(sys.argv) == 3, "trusted pins and real installed receipt required")
+    controls(Path(sys.argv[1]), Path(sys.argv[2]))
