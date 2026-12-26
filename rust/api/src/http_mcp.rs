@@ -8,13 +8,20 @@ pub(super) enum Mode {
     Disabled,
     Invalid,
 }
+// Match the reference ECMAScript String.trim on both transports.
+pub(super) fn normalized(raw: &str) -> &str {
+    raw.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'))
+}
 impl Mode {
     pub(super) fn configured() -> Self {
         match std::env::var("SERVICE_LASSO_MCP_MODE") {
             Err(std::env::VarError::NotPresent) => Self::Scoped,
-            Ok(s) if s.trim().eq_ignore_ascii_case("guarded") => Self::Scoped,
-            Ok(s) if s.trim().eq_ignore_ascii_case("disabled") => Self::Disabled,
-            Ok(s) if s.trim().is_empty() || s.trim().eq_ignore_ascii_case("read-only") => {
+            Ok(s) if normalized(&s).eq_ignore_ascii_case("guarded") => Self::Scoped,
+            Ok(s) if normalized(&s).eq_ignore_ascii_case("disabled") => Self::Disabled,
+            Ok(s)
+                if normalized(&s).is_empty()
+                    || normalized(&s).eq_ignore_ascii_case("read-only") =>
+            {
                 Self::ReadOnly
             }
             _ => Self::Invalid,

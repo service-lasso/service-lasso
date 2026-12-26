@@ -30,18 +30,26 @@ try {
       args: ["sleep"],
     }),
   );
-  for (const mode of ["read-only", "disabled", "invalid"]) {
+  for (const [index, raw] of [
+    "read-only",
+    "disabled",
+    "invalid",
+    "\ufeffdisabled\ufeff",
+    "\ufeff",
+    "\u0085disabled",
+  ].entries()) {
+    const mode = raw.trim() || "read-only";
     const owners = [];
     try {
       const launch = async (native) => {
-        const work = join(root, mode + (native ? "-native" : "-previous"));
+        const work = join(root, index + (native ? "-native" : "-previous"));
         await mkdir(work, { mode: 0o700 });
         const env = {
           PATH: "",
           HOME: home,
           USERPROFILE: home,
           SERVICE_LASSO_WORKSPACE_ROOT: work,
-          SERVICE_LASSO_MCP_MODE: mode,
+          SERVICE_LASSO_MCP_MODE: raw,
         };
         const owner = native
           ? fixture(
@@ -123,7 +131,7 @@ try {
           now = await ask(native, method, headers);
         assert.equal(
           before.status,
-          mode === "disabled" ? 404 : mode === "invalid" ? 503 : 405,
+          mode === "disabled" ? 404 : mode === "read-only" ? 405 : 503,
         );
         assert.ok(isDeepStrictEqual(before, now), "method contract mismatch");
       }
@@ -175,8 +183,8 @@ console.log(
   JSON.stringify({
     ok: true,
     stateless: true,
-    methodPairs: 6,
-    disconnected: 2,
-    reconnected: 2,
+    methodPairs: 12,
+    disconnected: 4,
+    reconnected: 4,
   }),
 );
