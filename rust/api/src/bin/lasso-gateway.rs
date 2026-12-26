@@ -159,6 +159,8 @@ struct Call {
     reply: oneshot::Sender<(u16, V)>,
 }
 struct OwnerIdentity {
+    operations: operations::Operations,
+    scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
     session: observability_source::Session,
 }
@@ -692,7 +694,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     })
 }
 fn update_http(rt: &mut Runtime, q: &Query, action: &str, id: Option<String>) -> Result<(u16, V)> {
-    use lasso_native::runtime::{ReleaseAction, inbox::Fact};
+    use lasso_native::runtime::ReleaseAction;
     let target = if action == "check" {
         q.body["serviceId"].as_str().map(str::to_owned)
     } else {
@@ -719,11 +721,12 @@ fn update_http(rt: &mut Runtime, q: &Query, action: &str, id: Option<String>) ->
     for id in ids {
         // The supervisor owns both the generation and candidate selection. No URL
         // or path from a remote body enters acquisition or replacement.
-        let success = rt.apply_release(rt.revision(), &id, act, false).is_ok();
+        let forced = action == "install" && q.body["force"] == true;
+        let success = rt
+            .apply_release_with_force(rt.revision(), &id, act, false, forced)
+            .is_ok();
         rt.record_effect(&id, "update", &q.request_id, success)?;
         if !success {
-            let correlation = format!("{:x}", Sha256::digest(format!("{}:{id}", q.request_id)));
-            rt.observe_inbox_fact(rt.revision(), &correlation, Fact::UpdateFailed)?;
             return Ok((409, json!({"error":"update_rejected"})));
         }
         let state = rt.release_status(&id).unwrap_or(V::Null);
@@ -744,8 +747,8 @@ fn update_http(rt: &mut Runtime, q: &Query, action: &str, id: Option<String>) ->
             return Ok((
                 200,
                 json!({"action":"install","serviceId":id,"update":update,"state":{"installed":true,"running":false},
-                "forced":false,"stoppedForInstall":false,"restartRequired":false,"restartedAfterInstall":false,
-                "rollbackReadiness":{"status":"blocked","checks":[{"id":"backup_availability","status":"blocked","reason":"A restorable prior snapshot is unavailable.","evidence":{"available":false}}],"blocked":["backup_availability"],"warnings":[]}}),
+                "forced":forced,"stoppedForInstall":false,"restartRequired":false,"restartedAfterInstall":false,
+                "rollbackReadiness":rt.release_rollback_readiness(&id)}),
             ));
         }
     }
@@ -793,10 +796,13 @@ fn actor(
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity,
 ) -> Result<()> {
-    let OwnerIdentity { binding, session } = identity;
+    let OwnerIdentity {
+        binding,
+        session,
+        mut operations,
+        mut scheduled,
+    } = identity;
     let mut next = Instant::now();
-    let mut operations = operations::Operations::open(&mut rt)?;
-    let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -1197,11 +1203,12 @@ async fn main() -> Result<()> {
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
     let mut worker = tokio::task::spawn_blocking(move || {
-        let mut rt = if writable {
-            Runtime::open_writable(&args[0], &args[1], &args[2])?
-        } else {
-            Runtime::open(&args[0], &args[1], &args[2])?
-        };
+        let (mut rt, scheduled) =
+            Runtime::open_checked(&args[0], &args[1], &args[2], writable, |rt| {
+                operations::Operations::load(rt)?;
+                lasso_api::scheduled::Scheduled::open(rt)
+            })?;
+        let operations = operations::Operations::open(&mut rt)?;
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1222,7 +1229,12 @@ async fn main() -> Result<()> {
             channel,
             rx,
             stop,
-            OwnerIdentity { binding, session },
+            OwnerIdentity {
+                binding,
+                session,
+                operations,
+                scheduled,
+            },
         )
     });
     let app = Router::new()
