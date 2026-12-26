@@ -44,7 +44,10 @@ fn strings(value: Option<&Value>, nonempty: bool) -> Result<Option<Vec<String>>>
         })
         .transpose()
 }
-fn mapping(value: Option<&Value>, environment: bool) -> Result<Option<Map<String, Value>>> {
+pub(super) fn mapping(
+    value: Option<&Value>,
+    environment: bool,
+) -> Result<Option<Map<String, Value>>> {
     value
         .map(|v| {
             let source = v.as_object().context("metadata map required")?;

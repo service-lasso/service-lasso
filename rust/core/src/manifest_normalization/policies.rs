@@ -3,7 +3,7 @@ use super::LIMIT;
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, Serializer};
 use serde_json::{Value, value::RawValue};
-struct Whole(f64);
+pub(super) struct Whole(f64);
 impl Serialize for Whole {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let mut buffer = ryu_js::Buffer::new();
@@ -12,7 +12,7 @@ impl Serialize for Whole {
         raw.serialize(serializer)
     }
 }
-fn whole(v: Option<&Value>, min: u32) -> Result<Option<Whole>> {
+pub(super) fn whole(v: Option<&Value>, min: u32) -> Result<Option<Whole>> {
     v.map(|v| {
         let n = v.as_f64().context("policy number required")?;
         ensure!(
@@ -23,7 +23,7 @@ fn whole(v: Option<&Value>, min: u32) -> Result<Option<Whole>> {
     })
     .transpose()
 }
-fn boolean(v: Option<&Value>) -> Result<Option<bool>> {
+pub(super) fn boolean(v: Option<&Value>) -> Result<Option<bool>> {
     v.map(|v| v.as_bool().context("policy boolean required"))
         .transpose()
 }
