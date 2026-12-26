@@ -1,5 +1,8 @@
 # Backlog
 
+- #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
+
+
 
 - #2293 · SPEC-2293 C1–C2 · Durable actor-bound MCP update reservation, cancellation, replay and restart proof.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
