@@ -17,6 +17,28 @@ function documentPath(workspaceRoot: string): string {
   return path.join(path.resolve(workspaceRoot), ".service-lasso", "workspace-authority.json");
 }
 
+/** Presence alone establishes exclusion. Never parse or follow native data. */
+async function assertLegacyNamespace(directory: string): Promise<void> {
+  const inspect = async (file: string) => {
+    try {
+      return await lstat(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  };
+  const namespace = await inspect(directory);
+  if (!namespace) return;
+  if (!namespace.isDirectory() || namespace.isSymbolicLink()) {
+    throw new Error("Unsafe workspace state directory");
+  }
+  for (const name of ["native-state", "native-instance.json", "native-instance.pending.json"]) {
+    if (await inspect(path.join(directory, name))) {
+      throw new Error("Native workspace requires the Rust runtime");
+    }
+  }
+}
+
 function valid(value: unknown, workspaceRoot: string): value is WorkspaceAuthorityDocument {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const record = value as Record<string, unknown>;
@@ -42,8 +64,11 @@ function legacyValid(value: unknown, workspaceRoot: string): value is WorkspaceA
  */
 export async function ensureWorkspaceAuthority(input: { workspaceRoot: string; servicesRoot: string }): Promise<string> {
   const target = documentPath(input.workspaceRoot);
-  await mkdir(path.dirname(target), { recursive: true });
+  const directory = path.dirname(target);
+  await assertLegacyNamespace(directory);
+  await mkdir(directory, { recursive: true });
   return await withCrossProcessFileLock(`${target}.lock`, async () => {
+    await assertLegacyNamespace(directory);
     try {
       const info = await lstat(target);
       if (!info.isFile() || info.isSymbolicLink()) throw new Error("workspace authority is invalid");
