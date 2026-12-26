@@ -15,6 +15,15 @@ pub struct Screen {
     pub dropped: u64,
     pub running: bool,
 }
+pub struct V2Screen {
+    pub bytes: Vec<u8>,
+    pub dropped: u64,
+    pub running: bool,
+    pub rows: u16,
+    pub cols: u16,
+    pub age: Duration,
+    pub idle: Duration,
+}
 pub fn dimensions(rows: u16, cols: u16) -> io::Result<()> {
     if !(1..=1000).contains(&rows) || !(1..=1000).contains(&cols) {
         return Err(failure("invalid terminal dimensions"));
@@ -58,7 +67,42 @@ impl OwnedTerminal {
         if !(1..=48_000).contains(&bytes.len()) {
             return Err(failure("invalid terminal v2 input length"));
         }
-        self.0.request(Request::InputV2(bytes.to_vec())).map(drop)
+        self.0
+            .request_before(
+                Request::InputV2(bytes.to_vec()),
+                Instant::now() + Duration::from_secs(1),
+            )
+            .map(drop)
+    }
+    pub fn read_v2(&mut self) -> io::Result<V2Screen> {
+        let snapshot = self
+            .0
+            .request_before(Request::Screen, Instant::now() + Duration::from_millis(400))?;
+        let status = snapshot
+            .terminal
+            .ok_or_else(|| failure("terminal v2 metadata unavailable"))?;
+        dimensions(status.rows, status.cols)?;
+        if status.idle_ms > status.age_ms {
+            return Err(failure("contradictory terminal timing"));
+        }
+        Ok(V2Screen {
+            bytes: snapshot.stdout,
+            dropped: snapshot.stdout_dropped,
+            running: snapshot.running,
+            rows: status.rows,
+            cols: status.cols,
+            age: Duration::from_millis(status.age_ms),
+            idle: Duration::from_millis(status.idle_ms),
+        })
+    }
+    pub fn resize_v2(&mut self, rows: u16, cols: u16) -> io::Result<()> {
+        dimensions(rows, cols)?;
+        self.0
+            .request_before(
+                Request::Resize(rows, cols),
+                Instant::now() + Duration::from_millis(400),
+            )
+            .map(drop)
     }
     pub fn resize(&mut self, rows: u16, cols: u16) -> io::Result<()> {
         dimensions(rows, cols)?;
@@ -73,5 +117,31 @@ impl OwnedTerminal {
     }
     pub fn stop(&mut self) -> io::Result<()> {
         self.0.stop()
+    }
+}
+
+#[cfg(test)]
+mod timing_codec_tests {
+    #[test]
+    fn optional_private_metadata_preserves_ordinary_snapshot_bytes() {
+        let value = crate::Snapshot {
+            direct: None,
+            output: None,
+            terminal: None,
+            pid: 7,
+            running: true,
+            exit_code: None,
+            stdout: vec![],
+            stderr: vec![],
+            stdout_dropped: 0,
+            stderr_dropped: 0,
+        };
+        assert_eq!(
+            serde_json::to_string(&value).unwrap(),
+            r#"{"pid":7,"running":true,"exit_code":null,"stdout":[],"stderr":[],"stdout_dropped":0,"stderr_dropped":0}"#
+        );
+        let decoded: crate::Snapshot =
+            serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
+        assert!(decoded.terminal.is_none());
     }
 }

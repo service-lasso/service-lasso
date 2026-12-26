@@ -80,6 +80,7 @@ fn snapshot(
     let window = o.combined.lock().unwrap().snapshot();
     Ok(Snapshot {
         direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: status,
@@ -283,7 +284,10 @@ fn run() -> io::Result<()> {
                     .ok_or_else(|| io::Error::other("terminal not enabled"))?;
                 let mut state = snapshot(&mut active.tree, &out, &err)?;
                 match action {
-                    Request::Screen => (state.stdout, state.stdout_dropped) = pty.read()?,
+                    Request::Screen => {
+                        (state.stdout, state.stdout_dropped) = pty.read()?;
+                        state.terminal = Some(pty.status()?);
+                    }
                     Request::Input(bytes) if state.running => pty.input(&bytes)?,
                     Request::InputV2(mut bytes) if state.running => {
                         let result = pty.input_v2(&bytes);
@@ -343,6 +347,7 @@ fn snapshot_stopped(tree: &mut Tree, out: &Arc<Mutex<Ring>>, err: &Arc<Mutex<Rin
     let window = o.combined.lock().unwrap().snapshot();
     Snapshot {
         direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: false,

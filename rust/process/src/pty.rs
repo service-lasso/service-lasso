@@ -22,10 +22,26 @@ struct Buffer {
     bytes: VecDeque<u8>,
     dropped: u64,
     failed: bool,
+    last_activity: u64,
 }
 pub struct Pty {
     master: File,
     capture: Arc<Mutex<Buffer>>,
+    started: u64,
+}
+// Monotonic including suspend: sleeping the host cannot extend authority.
+fn ticks() -> io::Result<u64> {
+    let mut t: libc::timespec = unsafe { std::mem::zeroed() };
+    if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut t) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    if t.tv_sec < 0 || !(0..1_000_000_000).contains(&t.tv_nsec) {
+        return Err(failure("invalid terminal clock"));
+    }
+    (t.tv_sec as u64)
+        .checked_mul(1000)
+        .and_then(|s| s.checked_add(t.tv_nsec as u64 / 1_000_000))
+        .ok_or_else(|| failure("terminal clock exhausted"))
 }
 fn size(rows: u16, cols: u16) -> io::Result<libc::winsize> {
     dimensions(rows, cols)?;
@@ -38,6 +54,7 @@ fn size(rows: u16, cols: u16) -> io::Result<libc::winsize> {
 }
 impl Pty {
     pub fn spawn(spec: &LaunchSpec, rows: u16, cols: u16) -> io::Result<(Tree, Self)> {
+        let started = ticks()?;
         if spec.health.is_some() || !spec.ports.is_empty() {
             return Err(failure("unsupported terminal health policy"));
         }
@@ -87,7 +104,10 @@ impl Pty {
             signaled: false,
             finished: false,
         };
-        let capture = Arc::new(Mutex::new(Buffer::default()));
+        let capture = Arc::new(Mutex::new(Buffer {
+            last_activity: ticks()?,
+            ..Buffer::default()
+        }));
         let sink = capture.clone();
         let capacity = spec.log_capacity;
         thread::Builder::new().spawn(move || {
@@ -109,6 +129,13 @@ impl Pty {
                     Ok(0) => break,
                     Ok(n) => {
                         let mut ring = sink.lock().unwrap();
+                        match ticks() {
+                            Ok(now) => ring.last_activity = now,
+                            Err(_) => {
+                                ring.failed = true;
+                                break;
+                            }
+                        }
                         for byte in &buf[..n] {
                             if ring.bytes.len() == capacity {
                                 ring.bytes.pop_front();
@@ -134,7 +161,42 @@ impl Pty {
                 }
             }
         })?;
-        Ok((tree, Self { master, capture }))
+        Ok((
+            tree,
+            Self {
+                master,
+                capture,
+                started,
+            },
+        ))
+    }
+    pub fn status(&self) -> io::Result<lasso_process::TerminalStatus> {
+        let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+        if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCGWINSZ, &mut size) } < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let capture = self
+            .capture
+            .lock()
+            .map_err(|_| failure("terminal clock custody unavailable"))?;
+        let now = ticks()?;
+        Ok(lasso_process::TerminalStatus {
+            rows: size.ws_row,
+            cols: size.ws_col,
+            age_ms: now
+                .checked_sub(self.started)
+                .ok_or_else(|| failure("terminal clock regressed"))?,
+            idle_ms: now
+                .checked_sub(capture.last_activity)
+                .ok_or_else(|| failure("terminal activity regressed"))?,
+        })
+    }
+    fn activity(&self) -> io::Result<()> {
+        self.capture
+            .lock()
+            .map_err(|_| failure("terminal clock custody unavailable"))?
+            .last_activity = ticks()?;
+        Ok(())
     }
     pub fn read(&self) -> io::Result<(Vec<u8>, u64)> {
         let mut ring = self.capture.lock().unwrap();
@@ -151,9 +213,13 @@ impl Pty {
         if unsafe { libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &dimensions) } < 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok(())
+        self.activity()
     }
     pub fn input_v2(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if !(1..=48_000).contains(&bytes.len()) {
+            return Err(failure("invalid terminal v2 input length"));
+        }
+        self.activity()?;
         bounded_v2_input(&mut self.master, bytes)
     }
     pub fn input(&mut self, bytes: &[u8]) -> io::Result<()> {
@@ -161,7 +227,7 @@ impl Pty {
         if self.master.write(bytes)? != bytes.len() {
             return Err(failure("incomplete terminal write"));
         }
-        Ok(())
+        self.activity()
     }
 }
 
@@ -172,9 +238,12 @@ fn bounded_v2_input(master: &mut File, bytes: &[u8]) -> io::Result<()> {
         return Err(failure("invalid terminal v2 input length"));
     }
     let end = std::time::Instant::now() + std::time::Duration::from_millis(400);
+    let boot_end = ticks()?
+        .checked_add(400)
+        .ok_or_else(|| failure("terminal clock exhausted"))?;
     let mut written = 0;
     while written < bytes.len() {
-        if std::time::Instant::now() >= end {
+        if std::time::Instant::now() >= end || ticks()? >= boot_end {
             return Err(failure("terminal v2 write deadline"));
         }
         match master.write(&bytes[written..]) {

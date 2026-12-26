@@ -10,6 +10,7 @@ mod fixture {
     fn snapshot(running: bool) -> Snapshot {
         Snapshot {
             direct: None,
+            terminal: None,
             output: None,
             pid: std::process::id(),
             running,
@@ -56,11 +57,21 @@ mod fixture {
                 continue;
             }
             let stop = matches!(request, Request::Stop);
-            write_frame(
-                &mut output,
-                &json!({"snapshot":snapshot(!stop),"error":null}),
-            )
-            .unwrap();
+            let mut value = json!(snapshot(!stop));
+            if matches!(request, Request::Screen) {
+                value["stdout"] = json!(b"private-rejected-v2-frame".to_vec());
+                match mode.as_str() {
+                    "v2-size" => {
+                        value["terminal"] = json!({"rows":0,"cols":80,"ageMs":10,"idleMs":0})
+                    }
+                    "v2-time" => {
+                        value["terminal"] = json!({"rows":24,"cols":80,"ageMs":10,"idleMs":11})
+                    }
+                    "v2-field" => value["terminal"] = json!({"rows":24,"cols":80,"ageMs":10}),
+                    _ => (),
+                }
+            }
+            write_frame(&mut output, &json!({"snapshot":value,"error":null})).unwrap();
             if stop {
                 return;
             }

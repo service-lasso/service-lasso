@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub direct: Option<DirectStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<output::Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalStatus>,
     pub pid: u32,
     pub running: bool,
     pub exit_code: Option<i32>,
@@ -45,6 +47,15 @@ pub struct Snapshot {
     pub stderr: Vec<u8>,
     pub stdout_dropped: u64,
     pub stderr_dropped: u64,
+}
+/// Private Screen metadata only; ordinary status omits it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TerminalStatus {
+    pub rows: u16,
+    pub cols: u16,
+    pub age_ms: u64,
+    pub idle_ms: u64,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum DirectStatus {

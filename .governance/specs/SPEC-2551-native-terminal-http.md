@@ -123,3 +123,13 @@ starting authority at API attachment. Custom terminal declaration policies remai
 refused by the existing native boundary until separately qualified. Report actual
 geometry, never guesses after an unacknowledged resize. Only mechanical fields
 are added to owned test constructors; Windows EOF/stop remains with cli110.
+
+T9 foundation proof: all55 Process tests and strict all-target lint pass; seven
+Core terminal cases pass (catalog case remains ignored). Real PTY geometry,
+activity and session ages are observed. Missing nested fields poison malformed
+IPC; absent optional metadata, zero dimensions and contradictory ages refuse v2
+frames. Ordinary Snapshot serialization remains byte-identical. Actual previous
+5c80a926 library reads a new custodian, and a new reader refuses the actual
+previous custodian's missing v2 metadata while explicit legacy calls still work.
+Pinned receipts remain in verification/2551/ipc-compatibility.json outside the
+source tree. This is private IPC compatibility, not HTTP/client qualification.

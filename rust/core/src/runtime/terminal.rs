@@ -3,7 +3,7 @@ use super::*;
 use std::io;
 #[cfg(target_os = "linux")]
 use {
-    lasso_process::terminal::{OwnedTerminal, Screen, SourceBinding},
+    lasso_process::terminal::{OwnedTerminal, Screen, SourceBinding, V2Screen},
     std::sync::{Arc, Weak},
 };
 
@@ -233,9 +233,9 @@ impl Runtime {
         ensure!(authorize(), "terminal authority expired");
         self.record_observation(&handle.service, action, request, true, metadata)
     }
-    pub fn read_terminal_v2(&mut self, handle: &Attachment) -> Result<Screen> {
+    pub fn read_terminal_v2(&mut self, handle: &Attachment) -> Result<V2Screen> {
         self.verify_terminal_source(handle)?;
-        self.read_terminal(handle)
+        Ok(self.terminal_owner(handle)?.read_v2()?)
     }
     pub fn resize_terminal_v2(&mut self, handle: &Attachment, rows: u16, cols: u16) -> Result<()> {
         self.resize_terminal_v2_checked(handle, rows, cols, &|| true)
@@ -249,7 +249,7 @@ impl Runtime {
     ) -> Result<()> {
         self.terminal_control_ready(handle)?;
         ensure!(authorize(), "terminal authority expired");
-        self.resize_terminal(handle, rows, cols)
+        Ok(self.terminal_owner(handle)?.resize_v2(rows, cols)?)
     }
     /// Explicit operator-v2 bounded input only; legacy input retains its bound.
     pub fn input_terminal_v2(&mut self, handle: &Attachment, bytes: &[u8]) -> Result<()> {

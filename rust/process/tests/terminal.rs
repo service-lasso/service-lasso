@@ -202,3 +202,75 @@ fn known_v2_refusal_does_not_exempt_legacy_input_from_poisoning() {
     );
     assert!(owner.stop().is_err());
 }
+
+#[test]
+fn v2_screen_reports_kernel_geometry_and_activity_without_ordinary_status_fields() {
+    let mut owner = OwnedTerminal::start(custodian(), spec(), 30, 100).unwrap();
+    until(&mut owner, "size=30x100");
+    let before = owner.read_v2().unwrap();
+    assert_eq!((before.rows, before.cols), (30, 100));
+    assert!(before.age >= before.idle);
+    thread::sleep(Duration::from_millis(30));
+    owner.resize_v2(43, 121).unwrap();
+    owner.input_v2(b"size\n").unwrap();
+    until(&mut owner, "size=43x121");
+    let after = owner.read_v2().unwrap();
+    assert_eq!((after.rows, after.cols), (43, 121));
+    assert!(after.age - after.idle > before.age - before.idle);
+    let ordinary = owner.status().unwrap();
+    assert!(ordinary.terminal.is_none());
+    assert!(serde_json::to_value(&ordinary)
+        .unwrap()
+        .get("terminal")
+        .is_none());
+    owner.stop().unwrap();
+}
+#[test]
+fn v2_missing_metadata_refuses_without_implicit_legacy_fallback_or_new_input() {
+    let root = tempfile::tempdir().unwrap();
+    let mut launch = spec();
+    launch.cwd = root.path().into();
+    launch.args = vec!["closed".into()];
+    let mut owner = OwnedTerminal::start(
+        Path::new(env!("CARGO_BIN_EXE_lasso-process-v2-reply-fixture")),
+        launch,
+        24,
+        80,
+    )
+    .unwrap();
+    assert!(owner.read_v2().is_err());
+    assert!(!root.path().join("v2-requests").exists());
+    assert!(owner.status().unwrap().running);
+    owner.read().unwrap();
+    owner.stop().unwrap();
+}
+
+#[test]
+fn contradictory_or_missing_private_timing_never_exposes_a_v2_frame() {
+    for mode in ["v2-size", "v2-time", "v2-field"] {
+        let root = tempfile::tempdir().unwrap();
+        let mut launch = spec();
+        launch.cwd = root.path().into();
+        launch.args = vec![mode.into()];
+        let mut owner = OwnedTerminal::start(
+            Path::new(env!("CARGO_BIN_EXE_lasso-process-v2-reply-fixture")),
+            launch,
+            24,
+            80,
+        )
+        .unwrap();
+        let error = match owner.read_v2() {
+            Ok(_) => panic!("invalid timing admitted"),
+            Err(error) => error,
+        };
+        assert!(!error.to_string().contains("private-rejected-v2-frame"));
+        assert!(!root.path().join("v2-requests").exists());
+        if mode == "v2-field" {
+            assert!(owner.status().is_err());
+            assert!(owner.stop().is_err());
+        } else {
+            assert!(owner.status().unwrap().running);
+            owner.stop().unwrap();
+        }
+    }
+}
