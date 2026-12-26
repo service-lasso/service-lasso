@@ -1,5 +1,5 @@
 """Actual archive-bound canonical lifecycle qualification; never production admission."""
-import argparse,hashlib,http.client,json,os,queue,shutil,signal,socket,subprocess,sys,tempfile,threading,time
+import argparse,http.client,json,os,queue,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from qualify import verify
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);a=p.parse_args()
@@ -31,7 +31,7 @@ def request(api,path,body=None):
  if body is not None:headers['content-type']='application/json'
  c.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);r=c.getresponse();data=json.loads(r.read());c.close();assert r.status==200,(r.status,data);return data
 
-def hashes():return {str(f.relative_to(workspace)):hashlib.sha256(f.read_bytes()).hexdigest()for f in workspace.rglob('*')if f.is_file()}
+from checkpoint import checkpoint
 try:
  first,started,first_lines=launch('start');assert started['action']=='start'and started['outcome']=='started'and started['startedServices']==[],started
  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
@@ -61,21 +61,21 @@ try:
   recovery=True
  already=invoke('start');assert already.returncode==0 and json.loads(already.stdout)['outcome']=='already_running'and json.loads(already.stdout)['instanceId']==started['instanceId'],(already.stdout,already.stderr)
  observer={k:v for k,v in env.items()if k!='SERVICE_LASSO_API_TOKEN'}
- before=hashes()
+ before=checkpoint(workspace,live=True)
  for mode in ['start','restart']:
   denied=invoke(mode,selected=observer);assert denied.returncode==1 and json.loads(denied.stdout)['ok']is False and json.loads(denied.stdout)['action']==mode,(denied.stdout,denied.stderr)
- assert before==hashes(),'refused lifecycle changed workspace'
+ assert before==checkpoint(workspace,live=True),'refused lifecycle changed workspace'
  for port,extra in [('invalid',[]),('65536',[]),('0',['--port-policy','fixed'])]:
-  before=hashes();denied=invoke('restart',extra,{**env,'SERVICE_LASSO_PORT':port});assert denied.returncode==1 and json.loads(denied.stdout)['ok']is False and json.loads(denied.stdout)['blockers']==['runtime:launch_preflight_refused'],(denied.stdout,denied.stderr)
+  before=checkpoint(workspace,live=True);denied=invoke('restart',extra,{**env,'SERVICE_LASSO_PORT':port});assert denied.returncode==1 and json.loads(denied.stdout)['ok']is False and json.loads(denied.stdout)['blockers']==['runtime:launch_preflight_refused'],(denied.stdout,denied.stderr)
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
-  assert before==hashes(),'invalid restart launch changed owner/checkpoint'
+  assert before==checkpoint(workspace,live=True),'invalid restart launch changed owner/checkpoint'
  request(started['apiUrl'],'/api/services/demo/start',{'confirm':True});assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
  for profile in [{'LASSO_MCP_READ_TOKEN':env['SERVICE_LASSO_API_TOKEN']},{'LASSO_MCP_AUDIT_TOKEN':env['LASSO_OBSERVER_TOKEN']},{'LASSO_BROWSER_SESSION_TTL_SECONDS':'0'},{'LASSO_WRITABLE_CATALOG':'invalid'},{'LASSO_VIEWER_INGRESS_PUBLIC_KEY':'invalid'},{'LASSO_BROKER_STATUS_TARGET':'http://127.0.0.1:1'}]:
-  before=hashes();denied=invoke('restart',selected={**env,**profile});value=json.loads(denied.stdout)
+  before=checkpoint(workspace,live=True,demo=True);denied=invoke('restart',selected={**env,**profile});value=json.loads(denied.stdout)
   assert denied.returncode==1 and value['ok']is False and value['blockers']==['runtime:launch_preflight_refused'],(denied.stdout,denied.stderr)
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
   assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
-  assert before==hashes(),'bad profile restart changed live owner or checkpoint'
+  assert before==checkpoint(workspace,live=True,demo=True),'bad profile restart changed live owner or checkpoint'
  second,restarted,second_lines=launch('restart');assert restarted['action']=='restart'and restarted['outcome']=='restarted'and restarted['instanceId']!=started['instanceId']and restarted['stoppedServices']==['demo']and restarted['startedServices']==[],restarted
  assert first.wait(timeout=15)==0,first.stderr.read();assert (not recovery or 'recovered'in first.stderr.read());assert request(restarted['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
  request(restarted['apiUrl'],'/api/services/demo/start',{'confirm':True})
@@ -86,7 +86,7 @@ try:
  stopped=invoke('stop');assert stopped.returncode==0 and json.loads(stopped.stdout)['outcome']=='already_stopped',(stopped.stdout,stopped.stderr)
  time.sleep(.05);assert first_lines.empty()and second_lines.empty(),'lifecycle stdout contains later events'
  assert not(workspace/'.service-lasso/native-instance.json').exists()and not(workspace/'.service-lasso/workspace-command.lock').exists()
- occupied=socket.socket();occupied.bind(('127.0.0.1',0));occupied.listen();port=occupied.getsockname()[1];before=hashes();refused=invoke('start',['--port',str(port),'--port-policy','fixed']);assert refused.returncode==1 and json.loads(refused.stdout)['ok']is False,(refused.stdout,refused.stderr);assert before==hashes(),'fixed-port refusal changed stopped checkpoint';occupied.close()
+ occupied=socket.socket();occupied.bind(('127.0.0.1',0));occupied.listen();port=occupied.getsockname()[1];before=checkpoint(workspace);refused=invoke('start',['--port',str(port),'--port-policy','fixed']);assert refused.returncode==1 and json.loads(refused.stdout)['ok']is False,(refused.stdout,refused.stderr);assert before==checkpoint(workspace),'fixed-port refusal changed stopped checkpoint';occupied.close()
  free=socket.socket();free.bind(('127.0.0.1',0));port=free.getsockname()[1];free.close();third,explicit,third_lines=launch('start',['--port',str(port),'--port-policy','fixed'],{**env,'SERVICE_LASSO_PORT':'invalid-env-must-be-overridden'});assert explicit['apiPort']==port
  assert invoke('stop').returncode==0;assert third.wait(timeout=15)==0
  assert not list(staging.iterdir())
