@@ -15,7 +15,7 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from qualify import digest, verify
+from qualify import decode, digest, verify
 
 
 @contextmanager
@@ -74,7 +74,41 @@ def call(port, token, code=200, body=None, key=None):
         conn.close()
 
 
-def exercise(root, held):
+def tree(directory):
+    result = {}
+    for member in directory.iterdir():
+        if member.is_symlink():
+            raise ValueError("redirected trial")
+        if member.is_dir():
+            result[member.name] = tree(member)
+        elif member.is_file():
+            result[member.name] = digest(member.read_bytes())
+        else:
+            raise ValueError("unexpected trial entry")
+    return result
+
+
+def inspect(gateway, work, catalog):
+    before = (tree(work), tree(catalog))
+    raw = (work / ".service-lasso/native-state/state.json").read_bytes()
+    generation = decode(raw)["generation"]
+    assert type(generation) is int and generation > 0
+    result = subprocess.run([gateway, "--inspect-journals", work], env={"PATH": ""},
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    if before != (tree(work), tree(catalog)):
+        raise ValueError("inspection changed generated workspace")
+    if result.returncode != 0 or result.stderr or len(result.stdout) > 1024:
+        raise ValueError("stopped journal reader unavailable")
+    evidence = decode(result.stdout)
+    if (not isinstance(evidence, dict) or type(evidence.get("generation")) is not int
+            or evidence.get("selectionAuthorized") is not False
+            or evidence != dict(generation=generation, scope="operator-workflow-command-v2",
+                                selectionAuthorized=False)):
+        raise ValueError("unproven journal profile")
+    return generation
+
+
+def exercise(root, held, writer_only):
     installed, source, work, catalog = [root / p for p in ("bin", "source", "work", "catalog")]
     installed.mkdir(mode=0o700)
     for name, (data, mode) in held.items():
@@ -108,6 +142,9 @@ def exercise(root, held):
         accepted = (catalog / path).read_bytes()
         assert accepted != original and digest(accepted) == receipt["hash"]
         assert json.loads(accepted) == dict(manifest, name="Accepted")
+    generations = []
+    if not writer_only:
+        generations.append(inspect(gateway, work, catalog))
     with listener(cmd, env) as port:
         assert call(port, owner, 200, request, "first") == receipt
         current = call(port, owner)
@@ -129,12 +166,16 @@ def exercise(root, held):
         returned = (catalog / path).read_bytes()
         assert json.loads(returned) == dict(manifest, name="Returned")
         assert saved["hash"] == digest(returned)
+    if not writer_only:
+        generations.append(inspect(gateway, work, catalog))
+        assert generations[-1] > generations[0]
     with listener(cmd, env) as port:
         final = call(port, owner)
         assert final["hash"] == digest(returned) and final["backupCount"] == 2
     assert (source / path).read_bytes() == original
     for name, (data, _) in held.items():
         assert (installed / name).read_bytes() == data
+    return generations
 
 
 def main():
@@ -144,12 +185,14 @@ def main():
     parser.add_argument("--directory",type=Path,required=True)
     for name in ("version", "source-revision", "archive-sha256"):
         parser.add_argument("--"+name, required=True)
+    parser.add_argument("--writer-only", action="store_true",
+                        help="W1 diagnostic only, without any claim about journal compatibility")
     args = parser.parse_args()
     held = verify(args.directory,args.version,args.source_revision,"linux-x64",args.archive_sha256)
     # The distribution owner requires a non-writable ancestor chain.
     root = Path(tempfile.mkdtemp(dir=Path.home(), prefix="return-writer-")).resolve()
     try:
-        exercise(root, held)
+        generations = exercise(root, held, args.writer_only)
     except BaseException:
         print("Preserved private returning writer trial", root, file=sys.stderr)
         raise
@@ -158,7 +201,8 @@ def main():
         archiveSha256=args.archive_sha256, version=args.version, binaries={k:digest(v[0])
         for k,v in held.items() if not k.endswith(".json")}, staleHashRejected=True,
         staleRevisionRejected=True, unconditionalRefused=True, durableReadback=True,
-        replay=True, selectionAuthorized=False, liveAdoption=False)))
+        replay=True, journalGenerations=generations, journalReadback=not args.writer_only,
+        selectionAuthorized=False, liveAdoption=False)))
 
 
 if __name__ == "__main__":
