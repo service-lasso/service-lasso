@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../gateway_startup.rs"]
+mod gateway_startup;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -1069,10 +1071,7 @@ async fn main() -> Result<()> {
         println!("{}", json!({"prepared":true}));
         return Ok(());
     }
-    ensure!(
-        (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
-        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
-    );
+    let (args, startup) = gateway_startup::Startup::parse(args)?;
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
     let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
@@ -1145,10 +1144,11 @@ async fn main() -> Result<()> {
     );
     let sessions =
         std::sync::Arc::new(browser::Sessions::new(Duration::from_secs(session_seconds)));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let listener = startup.bind().await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
+    gateway_startup::signals(shutdown.clone())?;
     thread::spawn(move || {
         let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
         let _ = shutdown.send(());
@@ -1186,7 +1186,9 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        rt.apply_startup()?;
+        if startup.autostart {
+            rt.apply_startup()?;
+        }
         let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
         if let Some(value) = challenge {
             ready["viewerChallenge"] = json!(value);
