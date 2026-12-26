@@ -133,6 +133,14 @@ fn reserve(record: &mut Record) -> Result<()> {
 }
 pub(super) fn load(ws: &Workspace, marker: Option<u8>) -> Result<Ledger> {
     let document = ws.read(KEY)?;
+    let minimum = if marker.is_some() {
+        ws.snapshot()?.minimum_reader_version()
+    } else {
+        1
+    };
+    decode(document, marker, minimum)
+}
+fn decode(document: Option<V>, marker: Option<u8>, minimum: u32) -> Result<Ledger> {
     if marker.is_none() {
         ensure!(document.is_none(), "unadmitted restart journal");
         return Ok(BTreeMap::new());
@@ -141,10 +149,7 @@ pub(super) fn load(ws: &Workspace, marker: Option<u8>) -> Result<Ledger> {
         marker == Some(VERSION),
         "unsupported restart journal version"
     );
-    ensure!(
-        ws.snapshot()?.minimum_reader_version() >= READER_VERSION,
-        "missing restart reader fence"
-    );
+    ensure!(minimum >= READER_VERSION, "missing restart reader fence");
     let rows: Ledger = serde_json::from_value(document.context("missing restart journal")?)?;
     ensure!(
         !rows.is_empty() && rows.len() <= MAX_ROWS,
@@ -347,8 +352,16 @@ impl Runtime {
         Ok(false)
     }
     pub(super) fn validate_restart_doctor_links(&self) -> Result<()> {
-        for (key, row) in &self.restart_doctors {
-            let child = self.doctor_result(&child_key(key)?, &child_scope(row, key)?)?;
+        Self::validate_links(&self.restart_doctors, |key, scope| {
+            self.doctor_result(key, scope)
+        })
+    }
+    fn validate_links(
+        rows: &Ledger,
+        lookup: impl Fn(&str, &str) -> Result<Option<DoctorResult>>,
+    ) -> Result<()> {
+        for (key, row) in rows {
+            let child = lookup(&child_key(key)?, &child_scope(row, key)?)?;
             let Some(child) = child else {
                 ensure!(
                     !row.child_admitted
@@ -1012,4 +1025,36 @@ impl Runtime {
             .find(|r| r.scope == scope && r.claim.operation_id == id)
             .map(result))
     }
+}
+
+/// Read-only bounded evidence. Successful inspection never authorizes selection.
+pub fn inspect_settled_doctors(snapshot: &lasso_state::Snapshot) -> Result<()> {
+    let docs = &snapshot.documents;
+    let saved: Saved = docs
+        .get(super::KEY)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    ensure!(
+        saved.restart_doctor_epoch.is_some()
+            == (snapshot.minimum_reader_version() == READER_VERSION),
+        "inconsistent restart reader requirement"
+    );
+    let rows = decode(
+        docs.get(KEY).cloned(),
+        saved.restart_doctor_epoch,
+        snapshot.minimum_reader_version(),
+    )?;
+    let doctors = Runtime::decode_doctors(docs.get(doctor::KEY).cloned(), snapshot.generation)?;
+    ensure!(
+        doctors.values().all(|r| !doctor::unfinished(&r.status)),
+        "unsettled Doctor"
+    );
+    ensure!(
+        rows.values()
+            .all(|r| !r.phase.unfinished() && r.child_generation < snapshot.generation),
+        "unsettled restart"
+    );
+    Runtime::validate_links(&rows, |key, _| Ok(doctors.get(key).cloned()))
 }

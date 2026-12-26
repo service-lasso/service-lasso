@@ -23,6 +23,9 @@ fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     out
 }
 fn probe(root: &Path, generation: Option<u64>) {
+    profile(root, generation, false);
+}
+fn profile(root: &Path, generation: Option<u64>, doctors: bool) {
     let before = tree(root);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
     cmd.env_clear().env("PATH", "");
@@ -31,13 +34,25 @@ fn probe(root: &Path, generation: Option<u64>) {
             cmd.env(name, value);
         }
     }
-    let output = cmd.arg("--inspect-journals").arg(root).output().unwrap();
+    let output = cmd
+        .arg(if doctors {
+            "--inspect-settled-doctors"
+        } else {
+            "--inspect-journals"
+        })
+        .arg(root)
+        .output()
+        .unwrap();
     assert_eq!(tree(root), before);
     assert_eq!(output.status.success(), generation.is_some(), "{output:?}");
     if let Some(n) = generation {
         assert_eq!(
             serde_json::from_slice::<Value>(&output.stdout).unwrap(),
-            json!({"generation":n,"scope":"operator-workflow-command-v2","selectionAuthorized":false})
+            if doctors {
+                json!({"generation":n,"scope":"operator-workflow-command-doctor-v3","minimumReaderVersion":1,"selectionAuthorized":false})
+            } else {
+                json!({"generation":n,"scope":"operator-workflow-command-v2","selectionAuthorized":false})
+            }
         );
         assert!(output.stderr.is_empty());
     } else {
@@ -149,5 +164,37 @@ fn refuses_unsettled_or_incompatible_setup_roots() {
             .unwrap();
         drop(ws);
         probe(&root, ok.then_some(n));
+    }
+}
+
+#[test]
+fn standalone_doctor_phases_require_settlement_without_mutation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("work");
+    let ws = lasso_state::create_private_workspace(&root).unwrap();
+    drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
+    drop(ws);
+    let mut generation = 0;
+    for phase in [
+        "prepared",
+        "running",
+        "unknown_after_crash",
+        "private-test",
+        "succeeded",
+    ] {
+        let mut ws = Workspace::open(&root).unwrap();
+        let stamp = "2026-12-26T01:02:03.000Z";
+        let row = json!({"serviceId":"api","scope":"a".repeat(64),"binding":format!("doctor-{}","b".repeat(64)),
+        "at":stamp,"finishedAt":stamp,"stepCount":1,"completedSteps":u64::from(phase=="succeeded"),
+        "failedSteps":0,"timedOutSteps":0,"blocked":false,"status":phase});
+        generation = ws
+            .commit(
+                generation,
+                vec![Change::put("doctor-runs-v1", json!({("c".repeat(64)):row}))],
+            )
+            .unwrap();
+        drop(ws);
+        probe(&root, Some(generation));
+        profile(&root, (phase == "succeeded").then_some(generation), true);
     }
 }
