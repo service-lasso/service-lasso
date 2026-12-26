@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2503 under #2274 covers HTTP continuity evidence in SPEC-2503 C1-C2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
