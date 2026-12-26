@@ -412,6 +412,12 @@ fn live_result(
     value["health"] = json!("healthy");
     Ok(value)
 }
+fn existing_owner_services(action: &str, read: impl FnOnce() -> Result<Value>) -> Result<Value> {
+    if action != "start" {
+        return Err("restart observed an intervening native owner".into());
+    }
+    read()
+}
 fn start_once(
     options: &Options,
     action: &str,
@@ -428,7 +434,10 @@ fn start_once(
             view,
             mut channel,
         } => {
-            let rows = launch_at("active-services", channel.get("/api/services"))?;
+            let rows = launch_at(
+                "active-services",
+                existing_owner_services(action, || channel.get("/api/services")),
+            )?;
             let mut value = live_result(
                 options,
                 action,
@@ -792,6 +801,26 @@ mod tests {
         std::fs::rename(&workspace, root.path().join("original")).unwrap();
         drop(lasso_state::create_private_workspace(&workspace).unwrap());
         assert!(prior_cleanup_complete(&options, Some(&record)).is_err());
+    }
+    #[test]
+    fn restart_rejects_intervening_owner_before_reading_its_services() {
+        for action in ["restart", "unknown"] {
+            let reads = std::cell::Cell::new(0);
+            let result = existing_owner_services(action, || {
+                reads.set(reads.get() + 1);
+                Ok(json!({"services":[]}))
+            });
+            assert!(result.is_err());
+            assert_eq!(reads.get(), 0);
+        }
+        let reads = std::cell::Cell::new(0);
+        let result = existing_owner_services("start", || {
+            reads.set(reads.get() + 1);
+            Ok(json!({"services":[]}))
+        })
+        .unwrap();
+        assert_eq!(reads.get(), 1);
+        assert_eq!(result, json!({"services":[]}));
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {
