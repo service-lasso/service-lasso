@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
