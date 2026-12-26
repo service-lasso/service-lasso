@@ -23,3 +23,10 @@ Active Development under #2383 and #2379. Preserve SPEC-2177 metadata-only npm.
    help, tampered payload and receipt, alternate repo/command and missing pin.
    Also exercise a generated offline installation of actual Rust clients without
    Node or Go. Production release identity remains separately required by #2384.
+
+4. Validate the host-specific native image before invoking either client.
+   The catalog declares separate macOS x64 and arm64 assets. Admit thin,
+   little-endian 64-bit Mach-O executables matching that exact CPU and
+   executable file type. Refuse truncated headers, foreign architectures,
+   libraries, universal binaries and scripts. Test both CPU selections and
+   negative cases independently of native execution on actual macOS hosts.
