@@ -491,3 +491,29 @@ duplicate aliases, fake markers in classes/escapes and astral class-range
 refusal. The prior valid astral-name difference becomes a normal comparison;
 remaining fourteen composed input/resource refusals stay explicit. Complete
 Runtime/discovery admission remains closed.
+
+## N3-D · Generated read-only catalog qualification
+
+Build a separate Linux qualification example around the reviewed complete-object
+metadata composition. Accept only an explicit absolute generated catalog with a
+fixed qualification marker. Read direct directories, excluding only the canonical
+removed-service custody directory; missing or invalid service.json must refuse,
+and normalized manifest.id must equal the direct directory name. Preserve native
+portable-name/case-alias refusals explicitly. Never call Runtime or Inventory,
+select artifacts, acquire tools, write state, or execute manifest declarations.
+
+Return only normalized metadata and relative manifest/service paths plus canonical
+catalog provenance: source type/repository/tag, locale-sorted unique asset names,
+checksum presence and declared packaged version. Use the existing locale comparator
+and isolated manifest number/key rendering. Retain all earlier safety refusals;
+this example is not production discovery or whole-manifest admission.
+
+Bound catalog count, total input/output bytes and regular manifest files before
+collection. Hold no-follow, nonblocking descriptors; reject aliases, nonregular
+members and path/identity or size changes during reading. Require unchanged
+filesystem bytes and metadata in the actual differential fixture. Compare the
+unchanged TS discovery function over the same marked generated roots, including
+all shipped manifests, ordering/provenance, missing/invalid manifests, mismatched
+IDs, removed custody, aliases, FIFOs, case collisions and aggregate quotas. Record
+native-only safety refusals separately from genuine reference disagreement.
+Windows filesystem behavior and actual CLI/default discovery remain unqualified.

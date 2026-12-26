@@ -2205,3 +2205,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2466 · SPEC-2466 manifest normalization N1–N3 · Build reusable canonical normalization/validation primitives; first qualify partial header metadata, with no whole-manifest, Runtime or discovery admission.
 
 - #2466 remaining metadata packet: SPEC-2466-manifest-normalization N2-M ports, URLs and ordering; partial normalization only.
+
+- #2466 → SPEC-2466 N3-D: generated Linux read-only catalog discovery qualification around reviewed metadata; no Runtime/Inventory/CLI admission, Windows remains separate.
