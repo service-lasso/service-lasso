@@ -11,6 +11,9 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let catalog = Catalog::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../services"))?;
     let installer = Installer::new(cache)?;
+    let metadata = std::env::var_os("SERVICE_LASSO_QUALIFICATION_METADATA_TOKEN")
+        .map(|v| v.into_string().map_err(|_| "invalid metadata credential"))
+        .transpose()?;
     let mut evidence = serde_json::Map::new();
     for (id, repo) in [
         ("@cli", "service-lasso/service-lasso-cli"),
@@ -26,7 +29,10 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         {
             return Err("unexpected operator declaration".into());
         }
-        let cold = installer.acquire(&selection, true, false)?;
+        let cold = match &metadata {
+            Some(token) => installer.qualify_operator(&selection, true, token)?,
+            None => installer.acquire(&selection, true, false)?,
+        };
         let warm = installer.acquire(&selection, true, true)?;
         if cold.reused
             || !warm.reused
