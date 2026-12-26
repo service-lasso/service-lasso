@@ -1,4 +1,6 @@
 //! A setup request chooses a manifest step, never a program or environment.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod localcert;
 mod selected;
 use super::*;
 pub(super) use selected::SelectedSetup;
@@ -237,6 +239,13 @@ impl Runtime {
         }
         Ok((tasks, format!("{:x}", hash.finalize())))
     }
+    pub fn mcp_setup_binding(&self, id: &str, name: &str) -> Result<String> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if id == "@localcert" {
+            return self.certificate_binding(name);
+        }
+        self.setup_binding(id, name)
+    }
     pub fn setup_binding(&self, id: &str, name: &str) -> Result<String> {
         Ok(self.prepare_setup(id, name)?.1)
     }
@@ -252,6 +261,10 @@ impl Runtime {
             self.setup_task.is_none() && revision == self.revision,
             "busy or stale setup request"
         );
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if id == "@localcert" {
+            return self.apply_certificate(name, binding);
+        }
         let (tasks, actual) = self.prepare_setup(id, name)?;
         ensure!(binding == actual, "setup definition changed");
         let cfg = self.config_for_run(id)?;

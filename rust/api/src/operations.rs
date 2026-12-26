@@ -774,7 +774,14 @@ impl Operations {
             };
             if !(q.role == lasso_api::Role::Configuration
                 || (q.role == lasso_api::Role::Admin && plan.starts_with("selected-")))
-                || rt.setup_binding(id, name).ok().as_ref() != Some(bound)
+                || (if q.role == lasso_api::Role::Configuration && !plan.starts_with("selected-") {
+                    rt.mcp_setup_binding(id, name)
+                } else {
+                    rt.setup_binding(id, name)
+                })
+                .ok()
+                .as_ref()
+                    != Some(bound)
             {
                 return Ok(reject(409, "confirmation_required"));
             }

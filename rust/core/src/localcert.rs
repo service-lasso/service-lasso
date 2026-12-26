@@ -15,7 +15,8 @@ use std::{
 };
 const MANIFEST: &[u8] = include_bytes!("../../../services/@localcert/service.json");
 const POLICY: &str = "010996740f5a8705df1ac4c1aa44076a5a625439313714e526b03a62b667d113";
-const ARCHIVE: &str = "08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46";
+pub(crate) const ARCHIVE: &str = "08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46";
+pub(crate) const TOOL: &str = "6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52";
 const FILES: [&str; 5] = [
     "rootCA.pem",
     "rootCA-key.pem",
@@ -26,7 +27,7 @@ const FILES: [&str; 5] = [
 fn hash(data: &[u8]) -> String {
     format!("{:x}", Sha256::digest(data))
 }
-fn admit(manifest: &[u8], step: &str) -> Result<usize> {
+pub(crate) fn admit(manifest: &[u8], step: &str) -> Result<usize> {
     ensure!(hash(manifest) == POLICY, "unreviewed localcert declaration");
     match step {
         "generate-pfx" => Ok(3),
@@ -48,6 +49,9 @@ impl IsolatedStore {
         let dir = tempfile::Builder::new()
             .prefix("lasso-localcert-")
             .tempdir()?;
+        Self::init(dir)
+    }
+    fn init(dir: tempfile::TempDir) -> Result<Self> {
         let root = dir.path().canonicalize()?;
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
         let data = root.join("data");
@@ -140,6 +144,42 @@ impl IsolatedStore {
         Ok(tool)
     }
     pub fn generate(&mut self, manifest: &[u8], step: &str, custodian: &Path) -> Result<usize> {
+        self.generate_using(manifest, step, custodian, Self::program)
+    }
+    pub(crate) fn installed(
+        stage: &Path,
+        dest: &Path,
+        custodian: &Path,
+        mut verify: impl FnMut() -> Result<PathBuf>,
+    ) -> Result<()> {
+        let mut store = Self::init(
+            tempfile::Builder::new()
+                .prefix("localcert-")
+                .tempdir_in(stage)?,
+        )?;
+        let count = store.generate_using(MANIFEST, "generate-key-cert", custodian, |_| verify())?;
+        ensure!(
+            count == 2 && store.snapshot(&[])? == store.inventory,
+            "unconfirmed private store"
+        );
+        verify()?;
+        ensure!(
+            dest.canonicalize()? == dest && fs::read_dir(dest)?.next().is_none(),
+            "occupied destination"
+        );
+        // A directory rename cannot replace a nonempty directory. Never merge files.
+        fs::rename(&store.data, dest)?;
+        fs::File::open(dest.parent().unwrap())?.sync_all()?;
+        fs::remove_dir_all(store.root)?;
+        Ok(())
+    }
+    fn generate_using(
+        &mut self,
+        manifest: &[u8],
+        step: &str,
+        custodian: &Path,
+        mut source: impl FnMut(&mut Self) -> Result<PathBuf>,
+    ) -> Result<usize> {
         let wanted = admit(manifest, step)?;
         ensure!(
             !self.blocked && self.snapshot(&[])? == self.inventory,
@@ -148,7 +188,7 @@ impl IsolatedStore {
         self.blocked = true;
         let mut effects = 0;
         loop {
-            let program = self.program()?;
+            let program = source(self)?;
             ensure!(self.snapshot(&[])? == self.inventory, "store changed");
             if self.inventory.len() >= wanted {
                 break;
