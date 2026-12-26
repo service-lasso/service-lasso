@@ -160,6 +160,9 @@ impl ArtifactProfile {
         }
         Ok(data)
     }
+    pub fn release_fingerprint(&self) -> &str {
+        &self.release_fingerprint
+    }
     pub fn tag(&self) -> Result<String> {
         Ok(format!("{:x}", Sha256::digest(self.encoded()?.as_bytes())))
     }
@@ -241,6 +244,9 @@ pub struct ArtifactGuard {
 impl ArtifactGuard {
     pub fn from_env() -> Result<Option<Self>> {
         let Some(raw) = std::env::var_os(ARTIFACT_CUSTODY_ENV) else {
+            if env!("LASSO_ARTIFACT_CUSTODY_REQUIRED") == "1" {
+                return Err(Error::ArtifactCustody);
+            }
             return Ok(None);
         };
         let raw = raw.to_str().ok_or(Error::Corrupt)?;

@@ -317,6 +317,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag: None,
             workspace_id: state.native_workspace_id().unwrap(),
             services_id: lasso_state::native_catalog_id(&services).unwrap(),
             instance_id: format!("native-owner-{}", "e".repeat(32)),

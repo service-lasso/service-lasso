@@ -117,6 +117,7 @@ fn running(tree: &mut Tree) -> io::Result<(bool, Option<i32>)> {
     }
 }
 fn run() -> io::Result<()> {
+    let _artifact = lasso_state::ArtifactGuard::from_env().map_err(io::Error::other)?;
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let stdin = io::stdin();

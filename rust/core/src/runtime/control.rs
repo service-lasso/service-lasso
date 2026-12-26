@@ -138,9 +138,18 @@ pub fn admit_prior_after_stop(
 
 impl Runtime {
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
+        self.publish_artifact_instance(id, api, None)
+    }
+    pub fn publish_artifact_instance(
+        &mut self,
+        id: &str,
+        api: &str,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag,
             workspace_id: self.workspace.native_workspace_id()?,
             services_id: instance_catalog_id(&self.inventory)?,
             instance_id: id.into(),

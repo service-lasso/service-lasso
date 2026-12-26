@@ -150,3 +150,12 @@ Qualification must rebuild the same target without that input and prove the
 ordinary optional default returns. Selection pins the lifetime profile release
 fingerprint independently to the actual selected signed envelope. Private worker
 handshakes must match the expected tag; omitted/mismatched propagation refuses.
+
+B3a intermediate proof: actual gateway/policy worker hold the optional profile
+through policy restart and gateway loss. An orphan policy worker prevents
+retirement until it exits. Actual missing/mismatched policy-child propagation
+refuses readiness. Required-mode gateway, policy worker and custodian reject
+omitted profiles; rebuilding the same target without the build input restores
+optional behavior. State tests and API/launcher strict all-target Clippy pass.
+These are generated process tests, not installed selection, service handoff or
+custodian retention proof; those remain outstanding before runtime qualification.

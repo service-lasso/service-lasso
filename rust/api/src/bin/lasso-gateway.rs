@@ -60,9 +60,15 @@ impl Drop for Engine {
 }
 impl Engine {
     fn new(path: &Path, epoch: u64) -> Result<Self> {
-        let mut child = Command::new(path)
+        let artifact = lasso_state::ArtifactGuard::from_env()?;
+        let expected_artifact = artifact.as_ref().map(|guard| guard.tag()).transpose()?;
+        let mut command = Command::new(path);
+        command.env_clear();
+        if let Some(value) = std::env::var_os(lasso_state::ARTIFACT_CUSTODY_ENV) {
+            command.env(lasso_state::ARTIFACT_CUSTODY_ENV, value);
+        }
+        let mut child = command
             .arg(epoch.to_string())
-            .env_clear()
             .env(wire::NEGOTIATE, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -102,6 +108,14 @@ impl Engine {
             epoch,
         };
         let ready: V = serde_json::from_slice(&engine.rx.recv_timeout(Duration::from_secs(4))?)?;
+        let mut ready = ready;
+        let observed_artifact = ready
+            .as_object_mut()
+            .and_then(|value| value.remove("artifactCustody"));
+        ensure!(
+            observed_artifact == expected_artifact.map(V::String),
+            "policy artifact custody mismatch"
+        );
         engine.extended = ready
             == json!({"protocol":1,"epoch":epoch,"pid":engine.child.id(),"maxFrame":wire::MAX,"auditReader":true});
         ensure!(
@@ -1260,6 +1274,8 @@ async fn main() -> Result<()> {
     if validate_only {
         return Ok(());
     }
+    let artifact = lasso_state::ArtifactGuard::from_env()?;
+    let artifact_tag = artifact.as_ref().map(|guard| guard.tag()).transpose()?;
     let listener = startup.bind().await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
@@ -1304,7 +1320,8 @@ async fn main() -> Result<()> {
             Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
         };
         let operations = operations::Operations::open(&mut rt)?;
-        let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
+        let instance =
+            rt.publish_artifact_instance(session.id(), &format!("http://{origin}"), artifact_tag)?;
         session.bind(instance.clone())?;
         if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
             println!(
