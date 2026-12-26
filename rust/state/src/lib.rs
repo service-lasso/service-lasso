@@ -2,6 +2,8 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod command_custody;
+pub use command_custody::CommandCustody;
 mod broker;
 mod io;
 mod json;
