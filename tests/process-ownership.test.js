@@ -178,6 +178,13 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
   const { tempRoot, servicesRoot, workspaceRoot } = await makeTempServicesRoot(`service-lasso-launcher-payload-${protocolCase}-`);
   const { serviceRoot } = await writeExecutableFixtureService(servicesRoot, "echo-service");
   let apiServer;
+  let stage = "setup";
+  const report = (error) => console.error(JSON.stringify({
+    kind: "native-payload-fixture-failure",
+    protocolCase,
+    stage,
+    diagnostic: JSON.parse(lifecycleFailureDiagnostic({ error })),
+  }));
   try {
     process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = path.join(tempRoot, "instances.json");
     process.env.SERVICE_LASSO_HOST_PORT_REGISTRY_PATH = path.join(tempRoot, "ports.json");
@@ -240,15 +247,19 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
       return child;
     });
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
+    stage = "start_request";
     const start = await postJson(`${apiServer.url}/api/services/echo-service/start`, { confirm: true });
     assert.equal(start.response.status, 409);
+    stage = "public_diagnostic";
     const diagnostic = await collectStartupFailure(apiServer.url, "echo-service");
     assert.equal(diagnostic.observations[0].attemptStatus, "failed");
     assert.equal(diagnostic.observations[0].launcherPayloadFailureBoundary, expectedBoundary);
     assert.ok(diagnostic.observations[0].events.some((event) => event.failurePhase === "launcher_payload_validation"));
     assert.equal(JSON.stringify(diagnostic).includes("SERVICE_LASSO_MANAGED_LAUNCH_PAYLOAD"), false);
     assert.equal(JSON.stringify(diagnostic).includes(tempRoot), false);
+    stage = "managed_finalization";
     await waitForManagedProcessFinalization("echo-service", Date.now() + 10_000);
+    stage = "retained_ownership";
     const retained = await findProcessOwnership(workspaceRoot, "service", "echo-service");
     // These fixtures perturb the public diagnostic stream after the native
     // launcher has begun its failure path, so that stream cannot prove whether
@@ -256,9 +267,18 @@ async function assertNativePayloadLifecycleProjection(protocolCase, expectedBoun
     // if enrollment did win, preserve its recovery metadata as a stopped owner.
     assertNoLiveRetainedOwnership(retained, "echo-service");
     assert.equal(hasManagedProcess("echo-service"), false, `${protocolCase} retained a managed process after native rejection.`);
+  } catch (error) {
+    report(error);
+    throw error;
   } finally {
     setManagedProcessSpawnerForTests(null);
-    await apiServer?.stop();
+    stage = "server_cleanup";
+    try {
+      await apiServer?.stop();
+    } catch (error) {
+      report(error);
+      throw error;
+    }
     await stopManagedProcess("echo-service", 10_000).catch(() => null);
     if (priorInstanceRegistryPath === undefined) delete process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH;
     else process.env.SERVICE_LASSO_INSTANCE_REGISTRY_PATH = priorInstanceRegistryPath;
