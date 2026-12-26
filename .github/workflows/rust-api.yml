@@ -87,6 +87,8 @@ jobs:
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
+          node rust/acceptance/config-scalar.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/operator-patch.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"

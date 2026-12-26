@@ -49,6 +49,8 @@ use std::{
 mod guarded;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_config.rs"]
+mod operator_config;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -73,6 +75,7 @@ struct Reservation {
     dispatch_at: Instant,
 }
 struct Plan {
+    patch: Option<operator_config::Patch>,
     setup: Option<(String, String)>,
     deadline: Instant,
     binding: String,
@@ -134,7 +137,7 @@ impl Record {
                 .and_then(|s| s.strip_prefix("mcp-operation-"))
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
-            && v["actionId"].as_str().and_then(verb).is_some()
+            && (v["actionId"] == "config_patch" || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -308,6 +311,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "config-form" | "config-preview" => self.config_plan(rt, q, id, action),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
             "preview" => self.preview(rt, q, id),
@@ -416,6 +420,7 @@ impl Operations {
         self.plans.insert(
             plan,
             Plan {
+                patch: None,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
                 binding: q.binding.clone(),
@@ -494,7 +499,19 @@ impl Operations {
         {
             return Ok(reject(409, "confirmation_required"));
         }
-        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let patch = p.patch.clone();
+        let action = if patch.is_some() {
+            if q.role != lasso_api::Role::Admin
+                || v["actionId"] != "config_patch"
+                || v["expectedRevision"] != q.digest
+                || rt.patch_source(id).ok().as_ref() != patch.as_ref().map(|p| p.source_hash())
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            "config_patch".to_owned()
+        } else {
+            verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
+        };
         let setup = p.setup.clone();
         if action == "setup_step_run"
             && (setup.is_none() || q.role != lasso_api::Role::Configuration)
@@ -551,7 +568,9 @@ impl Operations {
         } else {
             release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if let Some(patch) = patch {
+            patch.publish(rt, id, &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {
