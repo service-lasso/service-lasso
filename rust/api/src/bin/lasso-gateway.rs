@@ -654,6 +654,8 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         target: call.target.clone(),
         body: if lasso_api::inbox_http::target(&call.target) {
             V::Null
+        } else if lasso_api::queue_http::private(&call.target, &call.body) {
+            json!({"queueExecution":true})
         } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
@@ -1033,6 +1035,23 @@ fn actor(
                         } else {
                             (403, json!({"error":"permission_denied"}))
                         }
+                    } else if lasso_api::queue_http::private(&call.target, &call.body) {
+                        if lasso_api::queue_http::permitted(&q)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"queueReview":q.method})
+                        {
+                            q.body = call.body.clone();
+                            q.binding = format!(
+                                "slrc_{:x}",
+                                Sha256::digest(
+                                    [q.binding.as_bytes(), b":queue:", &call.actor].concat()
+                                )
+                            );
+                            operations.queue(&mut rt, &q)?
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {
                         if d.effect.is_some()
                             || d.status != 200
@@ -1327,6 +1346,13 @@ mod editor_projection_tests {
         };
         let redacted = query(&mut rt, 1, &review, "binding").unwrap();
         assert!(redacted.body.is_null());
+        let review = Call {
+            method: "POST".into(),
+            target: "/api/operator/actions/record".into(),
+            ..review
+        };
+        let redacted = query(&mut rt, 1, &review, "binding").unwrap();
+        assert_eq!(redacted.body, json!({"queueExecution":true}));
         assert!(
             !serde_json::to_string(&redacted)
                 .unwrap()

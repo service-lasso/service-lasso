@@ -16,6 +16,9 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 - #2430 / SPEC-2430 I1-I4. Native Inbox pages and actor-bound review over durable lifecycle facts.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
+
+Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
@@ -1899,6 +1902,8 @@ confirmed short-lived input authority, bounded output and real native proof.
 [SPEC-1543](../specs/SPEC-1543-operator-v2-service-removal.md) defines the
 retain-data Core contract for removing a stopped service from active discovery.
 CLI and TUI adopt the contract separately through the operator v2 parity plan.
+
+Development #2424 / SPEC-2424 M1-M2 preserves native catalog verification on shared qualification runners.
 
 Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
