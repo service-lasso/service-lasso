@@ -65,6 +65,15 @@ Update the executable checks and matching coverage in run.py together.
 The runner currently exercises five tools, three resources and three
 templates. The remaining entries are listed in outsideNativeProof.
 
+### Operation evidence (#2380)
+
+Run `node rust/acceptance/operations.mjs "$CARGO_TARGET_DIR/debug"` after building
+the process and API binaries and examples. The controller requires four named
+Rust tests, SDK redaction, and four SDK observations covering owner loss,
+check and download cancellation, and install replay. A filtered test run with
+zero matches fails. The shorter `--audit-only` run leaves cancellation open
+and cannot qualify the operations suite.
+
 ### Linux catalog and unchanged operators (#2253)
 
 After the native build, run
