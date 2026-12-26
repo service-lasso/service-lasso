@@ -8,6 +8,7 @@ import platform
 import os
 import select
 import secrets
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -146,8 +147,13 @@ def main():
     args = parser.parse_args()
     held = verify(args.directory,args.version,args.source_revision,"linux-x64",args.archive_sha256)
     # The distribution owner requires a non-writable ancestor chain.
-    with tempfile.TemporaryDirectory(dir=Path.home(), prefix="return-writer-") as directory:
-        exercise(Path(directory).resolve(),held)
+    root = Path(tempfile.mkdtemp(dir=Path.home(), prefix="return-writer-")).resolve()
+    try:
+        exercise(root, held)
+    except BaseException:
+        print("Preserved private returning writer trial", root, file=sys.stderr)
+        raise
+    shutil.rmtree(root)
     print(json.dumps(dict(suite="native-writer", host="linux-x64", sourceRevision=args.source_revision,
         archiveSha256=args.archive_sha256, version=args.version, binaries={k:digest(v[0])
         for k,v in held.items() if not k.endswith(".json")}, staleHashRejected=True,
