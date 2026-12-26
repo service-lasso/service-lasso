@@ -66,7 +66,7 @@ def require(condition):
 def client_proof(value):
     def digest(text):
         return isinstance(text, str) and re.fullmatch("[0-9a-f]{64}", text)
-    require(value["reconnected"] is True and value["cliReads"] == 6)
+    require(value["reconnected"] is True and type(value["cliReads"]) is int and value["cliReads"] == 6)
     for name in ("@cli", "@tui"):
         row = value["operators"][name]
         require(row["offline"] is True and digest(row["binarySha256"]) and digest(row["sha256"]))
@@ -75,7 +75,7 @@ def client_proof(value):
     require(digest(cold["sha256"]) and cold["sha256"] == warm["sha256"])
 
 
-def assess(name, raw, code, reference, *, continuity_ok=False):
+def assess(name, raw, code, reference, *, continuity_ok=False, consumers=None):
     result = {"ok": False, "exitCode": code}
     if len(raw) > LIMIT:
         return dict(result, error="oversizedReceipt")
@@ -93,6 +93,8 @@ def assess(name, raw, code, reference, *, continuity_ok=False):
                     blocked[key] = len(entries)
         if name == "clients":
             client_proof(value)
+            if consumers is not None:
+                consumers.reconcile(value, result, blocked)
             result.update(cliReads=6, reconnected=True)
         else:
             cases = value["cases" if name == "providers" else "passed"]
@@ -174,6 +176,6 @@ def collect_receipt(argv, root, evaluate):
     return evaluate(bytes(raw), code)
 
 
-def execute(name, driver, binary, root, *args, continuity_ok=False):
+def execute(name, driver, binary, root, *args, continuity_ok=False, consumers=None):
     return collect_receipt(["node", driver, binary, *args], root, lambda raw, code: assess(
-        name, raw, code, (driver.parent / "reference.json").read_bytes(), continuity_ok=continuity_ok))
+        name, raw, code, (driver.parent / "reference.json").read_bytes(), continuity_ok=continuity_ok, consumers=consumers))

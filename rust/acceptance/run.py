@@ -11,11 +11,10 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
-import embedding_evidence
+import client_coverage
 import continuity
 import migration_evidence
 import protected_snapshot
-import admin_evidence
 import store_evidence
 import history_receipts
 import prior_schedule_reader
@@ -179,7 +178,8 @@ def main():
             if not live_continuity:
                 check("current-logs", lambda: command("node", HERE / "current-logs.mjs", BIN))
 
-        results["embedded"] = embedding_evidence.execute(ROOT, BIN, "embedded")
+        consumers = client_coverage.Consumers(ROOT, BIN)
+        results["embedded"] = consumers.run("embedded")
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
@@ -192,11 +192,11 @@ def main():
             check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
-        results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
+        results["packed-embedding"] = consumers.run("packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))
         for name in history_receipts.CASES:
             results[name] = history_receipts.execute(name, HERE, BIN, ROOT)
-        for suite in ("config", "dependency-http", "service-reload", "removal", "action-forms",
+        for suite in ("config", "service-reload", "removal", "action-forms",
                       "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",
                       "metrics-live", "inbox-reviews", "queue-reviews", "dagu"):
             check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
@@ -231,7 +231,7 @@ def main():
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("supervised-http", lambda: command(sys.executable, "-B", "rust/api/tests/supervised_http.py", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
-        results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)
+        results["catalog-admin"] = consumers.run("catalog-admin")
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", "--test", "calendar", "--test", "policies",
@@ -277,7 +277,9 @@ def main():
         for issue, name in [(2248, "http"), (2250, "operations"),
                             (2252, "providers"), (2253, "clients")]:
             path = HERE / (name + ".mjs")
-            if not path.is_file():
+            if name == "clients" and path.is_file():
+                results[name] = consumers.installed()
+            elif not path.is_file():
                 results[name] = {"ok": False, "missingSuite": issue}
             else:
                 try:
