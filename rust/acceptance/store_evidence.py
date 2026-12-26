@@ -3,6 +3,7 @@ import json
 import re
 import sys
 import platform
+import suite_receipts
 
 DECLARATIONS = {
     "@localcert": ["CAROOT", "HOME", "SERVICE_DATA_FILE_PFX", "SERVICE_DATA_FILE_KEY", "SERVICE_DATA_FILE_CERT"],
@@ -15,13 +16,13 @@ EXPECTED = {
     "echo-database": dict(READBACK, schema="echo.events", retiredSnapshots=2,
                           snapshotRefusals=4, refusals=7, declarations=DECLARATIONS,
                           supported=["echo-service/ECHO_DB_PATH"]),
-    "terminal-migration": dict(READBACK, service="echo-tui", imported=3, returned=4,
+    "echo-terminal": dict(READBACK, service="echo-tui", imported=3, returned=4,
                                previousOwnerRows=7, refusals=4),
     "openobserve-store": dict(READBACK, schema="openobserve.local.disk",
                               imported=1, returned=2, refusals=8),
     "localcert-store": dict(READBACK, schema="localcert", files=5, preservedCA=True,
                             nativeRefusals=4, readerRefusals=5),
-    "startup-return": dict(ok=True, enabledLaunch=True, disabledReopen=True,
+    "startup-handover": dict(ok=True, enabledLaunch=True, disabledReopen=True,
                            interruptedExport=True, previousReader=True),
 }
 
@@ -49,3 +50,23 @@ def assess(name, value, code):
     require(json.dumps(row, sort_keys=True, allow_nan=False) ==
             json.dumps(EXPECTED[name], sort_keys=True))
     return {"ok": True, "exitCode": 0, "previousReader": True, "generatedOnly": True}
+
+
+def validate(name, raw, code):
+    try:
+        require(len(raw) <= suite_receipts.LIMIT)
+        value = json.loads(raw.decode("utf-8"), object_pairs_hook=suite_receipts.unique,
+                           parse_constant=suite_receipts.invalid)
+        return assess(name, value, code)
+    except (KeyError, TypeError, ValueError, RecursionError):
+        return {"ok": False, "exitCode": code, "error": "invalidStoreReceipt"}
+
+
+def execute(name, directory, root, python=sys.executable):
+    script = {"echo-database": "echo.py", "echo-terminal": "echo_terminal.py",
+              "openobserve-store": "openobserve.py", "localcert-store": "localcert.py",
+              "startup-handover": "startup.mjs"}[name]
+    interpreter = ["node"] if script.endswith(".mjs") else [python, "-B"]
+    return suite_receipts.collect_receipt(
+        [*interpreter, "rust/adoption/migration/" + script, directory], root,
+        lambda raw, code: validate(name, raw, code))

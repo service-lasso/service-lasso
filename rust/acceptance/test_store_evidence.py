@@ -48,4 +48,31 @@ class StoreReceipts(unittest.TestCase):
                 for name, data in self.rows.items():
                     self.refuse(name, data)
         with patch.object(stores.platform, "machine", return_value="aarch64"):
-            self.refuse("startup-return", self.rows["startup-return"])
+            self.refuse("startup-handover", self.rows["startup-handover"])
+
+    def test_wire_receipts_are_strict_and_bounded(self):
+        import json
+        for name, data in self.rows.items():
+            raw = json.dumps(data).encode()
+            self.assertTrue(stores.validate(name, raw, 0)["ok"])
+            for bad in (b"", b"\xff", raw + raw, raw + b" " * 1048576,
+                        b'{"ok":true,' + raw[1:], b'{"private":NaN,' + raw[1:]):
+                self.assertEqual(stores.validate(name, bad, 0),
+                                 dict(ok=False, exitCode=0, error="invalidStoreReceipt"))
+            self.assertFalse(stores.validate(name, raw, 1)["ok"])
+
+    def test_driver_identity_and_interpreter(self):
+        import pathlib
+        import sys
+        directory = pathlib.Path("bin")
+        root = pathlib.Path("source")
+        for name, script in [("echo-database", "echo.py"), ("echo-terminal", "echo_terminal.py"),
+                             ("startup-handover", "startup.mjs"), ("localcert-store", "localcert.py"),
+                             ("openobserve-store", "openobserve.py")]:
+            with patch("suite_receipts.collect_receipt") as collect:
+                stores.execute(name, directory, root)
+                interpreter = ["node"] if script.endswith("mjs") else [sys.executable, "-B"]
+                self.assertEqual(collect.call_args.args[:2],
+                                 ([*interpreter, "rust/adoption/migration/" + script, directory], root))
+        with self.assertRaises(KeyError):
+            stores.execute("unknown", directory, root)
