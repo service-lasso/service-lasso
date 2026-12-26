@@ -1446,4 +1446,4 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 
 - #2467 combined-v6 C1–C3: exact required-lifetime reader candidate composition/qualification pending; no selection or adoption grant.
 
-- [ ] #2551 / SPEC-2551 T1-T8: qualify native terminal HTTP and consuming client; retain unsupported scopes and hosted gates.
+- [ ] #2551 / SPEC-2551 T1-T9: qualify native terminal HTTP and consuming client; retain unsupported scopes and hosted gates.

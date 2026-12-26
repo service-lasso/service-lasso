@@ -107,3 +107,19 @@ control and quarantine uncertain input until a fresh native launch, without
 resend or implicit restart. Request audit stores closed byte counts/geometry only,
 not a durable terminal command or outcome receipt. Real Core terminal7 cases pass
 with the catalog case still ignored in this scoped prerequisite run.
+
+## T9 · Private native timing and geometry
+
+Coordinator approved an optional private Snapshot terminal-status field, populated
+only for Screen: actual rows/cols and monotonic session/idle ages. Ordinary status
+keeps None omitted and preserves prior bytes. New v2 readers require and validate
+this field; missing or contradictory metadata cannot admit a lease or input.
+Verify actual older decoding plus legacy reader compatibility and explicit missing
+v2-field refusal. No state/journal migration or new rights are introduced.
+
+PTY capture and input/resize maintain monotonic activity. Enforce unchanged
+8h session and15min idle defaults, including pre-existing sessions, rather than
+starting authority at API attachment. Custom terminal declaration policies remain
+refused by the existing native boundary until separately qualified. Report actual
+geometry, never guesses after an unacknowledged resize. Only mechanical fields
+are added to owned test constructors; Windows EOF/stop remains with cli110.
