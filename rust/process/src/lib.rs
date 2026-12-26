@@ -77,6 +77,19 @@ pub struct Reply {
     pub snapshot: Option<Snapshot>,
     pub error: Option<String>,
 }
+fn teardown_phase(error: &io::Error) -> Option<&'static str> {
+    match error.to_string().as_str() {
+        "process tree teardown unconfirmed" => Some("process-tree"),
+        "custody marker truncation unconfirmed" => Some("marker-truncate"),
+        "custody marker sync unconfirmed" => Some("marker-sync"),
+        "capture closure unconfirmed" => Some("capture-eof"),
+        "stdout EOF unconfirmed" => Some("stdout-eof"),
+        "stderr EOF unconfirmed" => Some("stderr-eof"),
+        "stdout EOF deadline" => Some("stdout-eof-timeout"),
+        "stderr EOF deadline" => Some("stderr-eof-timeout"),
+        _ => None,
+    }
+}
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
 }
@@ -418,7 +431,14 @@ impl OwnedService {
                 } else {
                     {
                         self.poisoned = true;
-                        Err(failure("custodian did not exit successfully"))
+                        Err(failure(
+                            match result.as_ref().err().and_then(teardown_phase) {
+                                Some(phase) => {
+                                    format!("custodian did not exit successfully ({phase})")
+                                }
+                                None => "custodian did not exit successfully".into(),
+                            },
+                        ))
                     }
                 };
             }

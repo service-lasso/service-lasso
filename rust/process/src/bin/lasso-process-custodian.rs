@@ -256,13 +256,20 @@ fn run() -> io::Result<()> {
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
                 let deadline = Instant::now() + Duration::from_secs(2);
-                for completion in [&out_done, &err_done] {
-                    if completion
-                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                        .ok()
-                        != Some(true)
-                    {
-                        return Err(io::Error::other("capture closure unconfirmed"));
+                for (completion, stream) in
+                    [(&out_done, Stream::Stdout), (&err_done, Stream::Stderr)]
+                {
+                    let result =
+                        completion.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+                    if result != Ok(true) {
+                        let phase = match (stream, result) {
+                            (Stream::Stdout, Ok(false)) => "stdout EOF unconfirmed",
+                            (Stream::Stderr, Ok(false)) => "stderr EOF unconfirmed",
+                            (Stream::Stdout, _) => "stdout EOF deadline",
+                            (Stream::Stderr, _) => "stderr EOF deadline",
+                            _ => unreachable!(),
+                        };
+                        return Err(io::Error::other(phase));
                     }
                 }
                 let mut status = snapshot_stopped(&mut active.tree, &out, &err);
@@ -365,10 +372,16 @@ struct ActiveCustody {
 }
 impl ActiveCustody {
     fn shutdown(&mut self) -> io::Result<()> {
-        self.tree.stop()?;
+        self.tree
+            .stop()
+            .map_err(|_| io::Error::other("process tree teardown unconfirmed"))?;
         if let Some(lease) = &self.lease {
-            lease.set_len(0)?;
-            lease.sync_all()?;
+            lease
+                .set_len(0)
+                .map_err(|_| io::Error::other("custody marker truncation unconfirmed"))?;
+            lease
+                .sync_all()
+                .map_err(|_| io::Error::other("custody marker sync unconfirmed"))?;
         }
         Ok(())
     }
