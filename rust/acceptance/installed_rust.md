@@ -104,3 +104,27 @@ both catalog archive hashes and check that the prior receipts match.
 
 This tests local candidate archives. It cannot qualify public downloads,
 release adoption, or the other native targets.
+
+## One release set for the installed journeys
+
+On Linux x64, run the following commands with an independently verified
+pin file and a local TUI checkout containing its pinned revision. Keep the
+receipt outside the source checkout.
+
+    python3 -B rust/acceptance/installed_controller.py "$PINS" "$TUI_REPOSITORY" > "$RECEIPT"
+    python3 -B rust/acceptance/installed_controller_refusals.py "$PINS" "$RECEIPT"
+
+Use the installed-suite format with releases.prior and releases.current,
+a tui archive pin including binarySha256, and fixtures for the process
+fixture, unstable worker and channel candidate. Each fixture needs its
+trusted path and SHA-256. The source checkout must contain the matching
+acceptance drivers. The controller checks the pin file, archives and
+fixture identities before and after each stage. It exercises installed
+direct clients, launcher routing, live catalog clients, signed channel
+rollback and keyboard reload. The negative controls mutate the resulting
+receipts. Success is limited to the tested Linux development archives.
+
+Run on Linux x64 with Python 3.11 and cryptography, tmux, Cargo and
+the locked MCP client dependencies installed via npm ci. These tools
+drive the trial externally. Failed trials retain private staging paths
+reported on stderr for investigation. Keep those directories private.

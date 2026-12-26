@@ -1,6 +1,8 @@
 # Project Intent
 
 Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+Development #2563 under #2384 covers installed automation in SPEC-2563 J1-J2.
+
 Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
 
 Development #2559 under #2269 covers managed login admission in SPEC-2559 F1-F2.
