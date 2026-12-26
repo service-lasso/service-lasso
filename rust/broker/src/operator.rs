@@ -56,7 +56,7 @@ fn parse(value: &Value, force_sso: bool) -> Result<LocalOperator, Error> {
     })
 }
 impl Client {
-    async fn operator_read(&self, op: Operation) -> Result<Option<Value>, Error> {
+    async fn operator_read(&self, op: Operation<'_>) -> Result<Option<Value>, Error> {
         if self.required_pid.is_none() {
             return Err(Error::Denied);
         }
@@ -71,8 +71,8 @@ impl Client {
     }
     async fn operator_create(
         &self,
-        op: Operation,
-        read: Operation,
+        op: Operation<'_>,
+        read: Operation<'_>,
         data: Value,
     ) -> Result<Value, Error> {
         if self.required_pid.is_none() {

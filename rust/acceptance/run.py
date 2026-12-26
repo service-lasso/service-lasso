@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess
@@ -210,6 +211,8 @@ def main():
                 "node", HERE / "broker-consumer.mjs", BIN, "--focused"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined"))
+        if sys.platform == "linux" and platform.machine().lower() in ("x86_64", "amd64"):
+            check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
         results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)

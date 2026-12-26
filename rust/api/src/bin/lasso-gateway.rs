@@ -734,6 +734,28 @@ async fn handler(
     let mut response = match result {
         Ok((200, value))
             if method == Method::GET
+                && lasso_api::event_page::allowed(role)
+                && lasso_api::event_page::route(&uri.to_string())
+                && value == json!({"managementRead":"events"}) =>
+        {
+            let revoked = || session_role.is_some() && app.sessions.role(&token) != session_role;
+            if revoked() {
+                return error(401, "authentication_required");
+            }
+            let Some(page) = lasso_api::event_page::parse(&uri.to_string()) else {
+                return error(400, "invalid_request");
+            };
+            let response = match &app.broker {
+                Some(b) => b.events(&page).await,
+                None => error(503, "broker_unavailable"),
+            };
+            if revoked() {
+                return error(401, "authentication_required");
+            }
+            response
+        }
+        Ok((200, value))
+            if method == Method::GET
                 && lasso_api::management_read(&uri.to_string()).is_some_and(|read| {
                     matches!(read, "broker" | "telemetry")
                         && lasso_api::management_allowed(role, read)
@@ -1738,6 +1760,21 @@ fn actor(
                         == Some("/api/operator/v2/resource-samples")
                     {
                         resource_samples::read(&mut rt, &q, &d)
+                    } else if lasso_api::event_page::route(&q.target) {
+                        if !lasso_api::event_page::allowed(q.role)
+                            || q.method != "GET"
+                            || !q.body.is_null()
+                            || d.effect.is_some()
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if lasso_api::event_page::parse(&q.target).is_none() {
+                            (400, json!({"error":"invalid_request"}))
+                        } else if d.status == 200 && d.result == json!({"managementRead":"events"})
+                        {
+                            (200, d.result)
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        }
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if !lasso_api::management_allowed(q.role, read)
                             || q.method != "GET"
