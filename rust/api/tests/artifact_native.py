@@ -69,7 +69,7 @@ def current_component(name):
 try:
  if required:
   editor_catalog=root/'editor-catalog';editor_workspace=root/'editor-workspace'
-  editor_source=root/'editor-source';(editor_source/'demo').mkdir(parents=True,mode=0o700);(editor_source/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(tool('process-fixture')),'args':['sleep']}))
+  editor_source=root/'editor-source';(editor_source/'demo').mkdir(parents=True,mode=0o700);(editor_source/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(tool('gateway')),'args':['--version']}))
   p=subprocess.run([tool('gateway'),'--prepare-editor',editor_source,editor_catalog,editor_workspace],env=env(False),capture_output=True,timeout=10)
   assert p.returncode and b'required artifact lifetime custody is unavailable' in p.stderr and not p.stdout and not editor_catalog.exists() and not editor_workspace.exists()
   editor_workspace.mkdir(mode=0o700)

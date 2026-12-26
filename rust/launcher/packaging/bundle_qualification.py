@@ -1,5 +1,5 @@
 """Generated bundle qualification through the product archive; never enrolls trust."""
-import argparse,json,subprocess,sys,time
+import argparse,json,shutil,subprocess,sys,tempfile,time
 from pathlib import Path
 import build as packaging
 from qualify import verify
@@ -30,10 +30,17 @@ def run(a):
  'materialization':[sys.executable,'-B',scripts/'bundle_materialization.py',fixtures['bundle_stage_fixture'],identity,archive,*common],
  'canonical':[sys.executable,'-B',scripts/'bundle_materialized_execution.py',fixtures['bundle_stage_fixture'],fixtures['artifact_guard_fixture'],identity,archive,*common],
  }
+ payload=Path(tempfile.mkdtemp(prefix='native-bundle-proof-payload-',dir=Path.home()));payload.chmod(0o700)
+ for name,(raw,mode)in held.items():file=payload/name;file.write_bytes(raw);file.chmod(mode)
+ commands['lifetime']=[sys.executable,'-B',ROOT/'rust/api/tests/artifact_native.py',payload,fixtures['artifact_guard_fixture'],'--required']
  receipts={}
- for name,command in commands.items():
-  with (evidence/(name+'.log')).open('xb')as log:subprocess.run(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
-  receipts[name]=packaging.digest((evidence/(name+'.log')).read_bytes())
+ try:
+  for name,command in commands.items():
+   with (evidence/(name+'.log')).open('xb')as log:subprocess.run(command,cwd=ROOT,stdout=log,stderr=subprocess.STDOUT,check=True,timeout=600)
+   receipts[name]=packaging.digest((evidence/(name+'.log')).read_bytes())
+ except BaseException:
+  (evidence/'retained-payload.json').write_text(json.dumps({'classification':'generated-failed-qualification-retained','directory':str(payload)}));raise
+ else:shutil.rmtree(payload)
  if pins!={name:packaging.digest(path.read_bytes())for name,path in fixtures.items()}or packaging.digest(archive.read_bytes())!=a.archive_sha256:raise ValueError('qualification_input_changed')
  packaging.clean(a.qualification_source_revision)
  result={'classification':'generated-product-native-bundle-qualification','productionAdmission':False,'selectionAuthorized':False,'qualificationSourceRevision':a.qualification_source_revision,'sourceRevision':a.source_revision,'version':a.version,'target':a.expected_target,'archiveSha256':a.archive_sha256,'fixtureDigests':pins,'receiptDigests':receipts}

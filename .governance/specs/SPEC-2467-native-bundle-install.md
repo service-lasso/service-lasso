@@ -284,3 +284,14 @@ Synthetic rejected/spawn candidates are explicitly generated fault material, not
 claimed clean product builds. Original input archive identities remain pinned.
 Complete fixed-archive write-path custody and supported-host qualification remain
 outstanding; archive-reference selection grants no runtime/reader adoption.
+
+Fixed clean 5892 archives use distinct versions a/b. Archive a, SHA256
+a7d4020a2fc7969f9e90570f0839fc33295307b08d2a1e42544e0dd358edfc03,
+passed actual canonical/gateway/API/custodian lifetime and service-handoff proof,
+including both editor preparation custody cases. The product qualification driver
+now derives a generated release from the pinned closed archive, checks expected
+native host before work, pins fixture digests, requires clean qualification
+source and retains separate archive/staging/materialization/canonical/lifetime
+receipts. Runtime test payloads come only from verified archive bytes in a private
+home-rooted directory, retained on any failure. Hosted supported lanes and full
+selection/reader/runtime authority remain separate gates.
