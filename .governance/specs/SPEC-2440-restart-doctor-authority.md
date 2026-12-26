@@ -169,3 +169,31 @@ no new write. Completed current-reader reopen accepts a new explicit restart
 grant and does not infer ordinary startup rights. Evidence:
 /tmp/sl-2440-reader-fence.log. API/session/real Broker-loss and final integrated
 client execution proofs remain outstanding; this is not delivery completion.
+
+
+## Native expiry and physical termination proof
+
+The original claim expires_at is authority expiry, not a retention timestamp.
+Recheck it during polling, after preflight hashing and immediately before stop,
+after stop before launch, and both checks in verify_restart_launch around the
+last current-input/Broker verification. Expiry requests the owned Doctor cancel
+path and grants no restoration. A callback returning true cannot extend it.
+
+Five native tests now pass, including crossing expiry at durable stop intent
+and durable launch intent while authorize() always returns true. The former
+preserves the exact original process; the latter leaves the target stopped.
+Both retain exactly one main-program invocation and two Doctor invocations.
+The first two test attempts used an incorrect path for the materialized main
+counter and failed at the assertion read; those logs remain retained. The fixed
+assertion counts actual generated invocation files under the materialized run
+root. Evidence: /tmp/sl-2440-native-expiry3.log.
+
+The separate physical SIGKILL test passes at prepared/no-child, child admission,
+stopped and launch intent. Each terminates the real native owner test process
+after the named actual durable commit. The unchanged reader refuses without
+writing; current recovery marks uncertainty, refuses readiness, and repeated
+reopen performs no further write or Doctor/main effect. This test supplements
+the earlier panic seam rather than describing it as a kill. Evidence:
+/tmp/sl-2440-physical-kill3.log. Final all-target strict Core Clippy passes:
+/tmp/sl-2440-core-clippy5.log. Live-owner physical crash, public HTTP adapter,
+actual Broker-loss and integrated client execution remain outstanding.

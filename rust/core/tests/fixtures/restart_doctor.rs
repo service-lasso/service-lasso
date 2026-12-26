@@ -98,6 +98,30 @@ impl Fixture {
             .lines()
             .count()
     }
+    fn main_count(&self) -> usize {
+        fn count(path: &Path) -> usize {
+            fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|entry| {
+                    let path = entry.path();
+                    if path.is_dir() {
+                        count(&path)
+                    } else if path.file_name().is_some_and(|n| n == "invocations") {
+                        fs::read_to_string(path).unwrap().lines().count()
+                    } else {
+                        0
+                    }
+                })
+                .sum()
+        }
+        count(
+            &self
+                .root
+                .join(".service-lasso/native-state/services/run/demo"),
+        )
+    }
     fn configured(&self) -> Runtime {
         let mut rt = self.open();
         act(&mut rt, "configure").unwrap();
@@ -113,6 +137,9 @@ fn act(rt: &mut Runtime, action: &str) -> anyhow::Result<Value> {
     })
 }
 fn begin(rt: &mut Runtime, n: u32) -> RestartDoctorRun {
+    begin_for(rt, n, 120_000)
+}
+fn begin_for(rt: &mut Runtime, n: u32, millis: i64) -> RestartDoctorRun {
     let binding = rt.restart_doctor_binding("demo").unwrap();
     let claim = RestartDoctorClaim {
         operation_id: format!("restart-doctor-operation-{n:032x}"),
@@ -120,7 +147,7 @@ fn begin(rt: &mut Runtime, n: u32) -> RestartDoctorRun {
         definition_revision: rt.inventory.digest.clone(),
         generation: rt.revision(),
         epoch: 1,
-        expires_at: (chrono::Utc::now() + chrono::Duration::seconds(120))
+        expires_at: (chrono::Utc::now() + chrono::Duration::milliseconds(millis))
             .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
     };
     rt.begin_restart_doctor(
@@ -331,4 +358,158 @@ fn invalid_configuration_and_revoked_original_authority_execute_nothing() {
     assert_eq!(f.count(), 0);
     assert!(!rt.running("demo"));
     rt.shutdown().unwrap();
+}
+
+fn pause_at_restart_boundary(phase: &str) {
+    if phase == std::env::var("RESTART_KILL_PHASE").unwrap() {
+        fs::write(
+            std::env::var_os("RESTART_KILL_REACHED").unwrap(),
+            b"committed",
+        )
+        .unwrap();
+        loop {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+#[test]
+#[ignore = "owned subprocess of physical_kill_boundaries_fail_closed_without_replay"]
+fn restart_doctor_physical_kill_child() {
+    let base = PathBuf::from(std::env::var_os("RESTART_KILL_ROOT").unwrap());
+    let f = Fixture {
+        _root: None,
+        root: base.join("workspace"),
+        catalog: base.join("catalog"),
+        service: base.join("catalog/demo"),
+        custodian: PathBuf::from(std::env::var_os("RESTART_KILL_CUSTODIAN").unwrap()),
+    };
+    let mut rt = f.open();
+    rt.observe(pause_at_restart_boundary);
+    let mut run = begin(&mut rt, 1);
+    finish(&mut rt, &mut run);
+    panic!("requested kill boundary was not reached");
+}
+struct OwnedChild(std::process::Child);
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+#[test]
+#[ignore = "requires explicit immutable previous-reader binary and hash"]
+fn physical_kill_boundaries_fail_closed_without_replay() {
+    let old = PathBuf::from(std::env::var_os("RESTART_PREVIOUS_READER").unwrap());
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&old).unwrap())),
+        std::env::var("RESTART_PREVIOUS_READER_SHA256").unwrap()
+    );
+    for (phase, expected_doctors) in [
+        ("restart_doctor_prepared", 0),
+        ("restart_doctor_child_admitted", 0),
+        ("restart_doctor_stopped", 1),
+        ("restart_doctor_launch_intent", 1),
+    ] {
+        let f = Fixture::new("success", "block");
+        let mut rt = f.configured();
+        rt.shutdown().unwrap();
+        drop(rt);
+        let marker = f.root.parent().unwrap().join("kill-reached");
+        let mut child = OwnedChild(
+            Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "restart_doctor_physical_kill_child",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
+                .env("RESTART_KILL_CUSTODIAN", &f.custodian)
+                .env("RESTART_KILL_PHASE", phase)
+                .env("RESTART_KILL_REACHED", &marker)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !marker.exists() {
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "boundary child exited before {phase}"
+            );
+            assert!(Instant::now() < deadline, "boundary not reached: {phase}");
+            thread::sleep(Duration::from_millis(10));
+        }
+        child.0.kill().unwrap();
+        assert!(!child.0.wait().unwrap().success());
+        assert_eq!(f.count(), expected_doctors, "wrong Doctor count at {phase}");
+        let path = f.root.join(".service-lasso/native-state/state.json");
+        let before = fs::read(&path).unwrap();
+        let output = Command::new(&old)
+            .args([&f.root, &f.catalog, &f.custodian])
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("ready"));
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+        assert_eq!(f.count(), expected_doctors);
+        let recovered = fs::read(&path).unwrap();
+        let value: Value = serde_json::from_slice(&recovered).unwrap();
+        assert!(
+            value["documents"]["restart-doctor-v1"]
+                .as_object()
+                .unwrap()
+                .values()
+                .all(|r| r["phase"] == "unknown_after_crash")
+        );
+        assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+        assert_eq!(fs::read(&path).unwrap(), recovered);
+        assert_eq!(f.count(), expected_doctors);
+        assert_eq!(
+            f.main_count(),
+            0,
+            "new main process was launched at {phase}"
+        );
+    }
+}
+
+fn expire_at_stop_intent(phase: &str) {
+    if phase == "restart_doctor_stop_intent" {
+        thread::sleep(Duration::from_millis(1200));
+    }
+}
+fn expire_at_launch_intent(phase: &str) {
+    if phase == "restart_doctor_launch_intent" {
+        thread::sleep(Duration::from_millis(1200));
+    }
+}
+#[test]
+fn authority_expiry_crossing_preflight_cannot_stop_or_launch() {
+    for post_stop in [false, true] {
+        let f = Fixture::new("success", "block");
+        let mut rt = f.configured();
+        let mut original = begin(&mut rt, 1);
+        assert_eq!(finish(&mut rt, &mut original).status, "succeeded");
+        let original_pid = act(&mut rt, "status").unwrap()["pid"].clone();
+        rt.observe(if post_stop {
+            expire_at_launch_intent
+        } else {
+            expire_at_stop_intent
+        });
+        let mut run = begin_for(&mut rt, 2, 1000);
+        let result = finish(&mut rt, &mut run);
+        assert_ne!(result.status, "succeeded");
+        assert_eq!(f.count(), 2);
+        if post_stop {
+            assert!(!rt.running("demo"));
+        } else {
+            assert!(rt.running("demo"));
+            assert_eq!(act(&mut rt, "status").unwrap()["pid"], original_pid);
+        }
+        assert_eq!(f.main_count(), 1, "expired grant launched replacement");
+        rt.shutdown().unwrap();
+    }
 }

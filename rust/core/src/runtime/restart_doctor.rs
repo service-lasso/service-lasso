@@ -37,6 +37,10 @@ pub struct RestartDoctorClaim {
     pub expires_at: String,
 }
 impl RestartDoctorClaim {
+    fn current(&self) -> bool {
+        chrono::DateTime::parse_from_rfc3339(&self.expires_at)
+            .is_ok_and(|expires| expires.with_timezone(&Utc) > Utc::now())
+    }
     fn valid(&self) -> bool {
         opaque(&self.operation_id, "restart-doctor-operation-")
             && opaque(&self.plan_id, "restart-doctor-plan-")
@@ -584,8 +588,7 @@ impl Runtime {
                 && claim.valid()
                 && claim.generation == self.revision
                 && claim.definition_revision == self.inventory.digest
-                && chrono::DateTime::parse_from_rfc3339(&claim.expires_at)?.with_timezone(&Utc)
-                    > Utc::now(),
+                && claim.current(),
             "stale restart authority"
         );
         ensure!(
@@ -617,7 +620,8 @@ impl Runtime {
         let prior = self.restart_prior(id)?;
         ensure!(
             hash(&(inputs.clone(), &prior, self.saved.suspended.contains(id)))? == binding
-                && authorize(),
+                && authorize()
+                && claim.current(),
             "restart source or authority changed"
         );
         let at = stamp();
@@ -668,7 +672,7 @@ impl Runtime {
             child: None,
             cancelled: false,
         };
-        if !authorize() {
+        if !authorize() || !claim.current() {
             self.finish_restart(key, Phase::Cancelled)?;
             return Ok(run);
         }
@@ -782,7 +786,7 @@ impl Runtime {
         if !row.phase.unfinished() {
             return Ok(Some(result(&row)));
         }
-        if !authorize() || epoch != row.claim.epoch {
+        if !authorize() || !row.claim.current() || epoch != row.claim.epoch {
             run.request_cancel();
         }
         match row.phase {
@@ -824,7 +828,7 @@ impl Runtime {
                 {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Failed)?));
                 }
-                if !authorize() {
+                if !authorize() || !row.claim.current() {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Cancelled)?));
                 }
                 self.commit_restart_phase(
@@ -838,7 +842,7 @@ impl Runtime {
                 {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Failed)?));
                 }
-                if !authorize() {
+                if !authorize() || !row.claim.current() {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Cancelled)?));
                 }
                 if row.prior.is_some() && self.terminate(&row.service).is_err() {
@@ -854,6 +858,7 @@ impl Runtime {
             Phase::Stopped => {
                 if run.cancelled
                     || !authorize()
+                    || !row.claim.current()
                     || self
                         .restart_inputs(&row.service)
                         .map_or(true, |(inputs, _)| inputs != row.inputs)
@@ -895,20 +900,24 @@ impl Runtime {
         id: &str,
         admission: &LaunchAdmission<'_>,
     ) -> Result<()> {
-        ensure!((admission.authorize)(), "restart authority changed");
         let row = self
             .restart_doctors
             .get(admission.key)
             .context("restart launch claim missing")?;
         ensure!(
-            row.service == id
+            (admission.authorize)()
+                && row.claim.current()
+                && row.service == id
                 && row.phase == Phase::LaunchIntent
                 && self.restart_inputs(id)?.0 == row.inputs,
             "restart launch binding changed"
         );
         self.restart_absent(id)?;
         self.broker_effect_allowed()?;
-        ensure!((admission.authorize)(), "restart authority changed");
+        ensure!(
+            (admission.authorize)() && row.claim.current(),
+            "restart authority changed"
+        );
         Ok(())
     }
     pub fn restart_doctor_result(
