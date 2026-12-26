@@ -106,7 +106,7 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
      assert json.loads(stopped.stdout)['outcome']=='stopped'and json.loads(stopped.stdout)['stoppedServices']==['demo']
     elif stop=='eof':child.stdin.close()
     else:child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt'else signal.SIGTERM)
-    assert child.wait(timeout=20)==0,child.stderr.read()
+    assert child.wait(timeout=20)==0,(stop,child.returncode,child.stderr.read())
     clean_staging()
     try:
      connection=http.client.HTTPConnection(host,timeout=1);connection.request('GET','/api/health');connection.getresponse();raise AssertionError('listener survived')

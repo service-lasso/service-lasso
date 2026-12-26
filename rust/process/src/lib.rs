@@ -277,11 +277,18 @@ impl OwnedService {
             .collect::<io::Result<_>>()?;
         let deadline =
             deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
-        let mut child = Command::new(custodian)
+        let mut command = Command::new(custodian);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Gateway console events must not bypass the private Stop/EOF protocol.
+            command.creation_flags(0x00000200); // CREATE_NEW_PROCESS_GROUP
+        }
+        let mut child = command.spawn()?;
         let input = child.stdin.take();
         let stdout = child
             .stdout

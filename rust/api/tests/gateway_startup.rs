@@ -71,7 +71,11 @@ fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
         .env("SERVICE_LASSO_API_TOKEN", ADMIN)
         .env("LASSO_OBSERVER_TOKEN", OBSERVER);
     #[cfg(windows)]
-    cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
+        cmd.creation_flags(0x00000200);
+    }
     cmd.arg(workspace)
         .arg(services)
         .arg(tool("custodian"))
@@ -244,4 +248,24 @@ fn reused_port_rejects_previous_instance_and_releases_both_leases() {
         Some(202)
     );
     assert!(second.wait());
+}
+
+#[cfg(windows)]
+#[test]
+fn console_break_reaches_owner_without_killing_private_children() {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GenerateConsoleCtrlEvent(event: u32, group: u32) -> i32;
+    }
+    let (mut owner, host) = launch(false);
+    assert_eq!(running(&host), 1);
+    assert_ne!(unsafe { GenerateConsoleCtrlEvent(1, owner.child.id()) }, 0);
+    assert!(
+        owner.wait(),
+        "console break must confirm private Stop and capture EOF"
+    );
+    assert!(TcpStream::connect(&host).is_err());
+    let workspace = owner.root.as_ref().unwrap().path().join("workspace");
+    assert!(lasso_state::native_lease_available(&workspace).unwrap());
+    let _state = lasso_state::Workspace::open(&workspace).unwrap();
 }
