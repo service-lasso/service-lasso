@@ -1921,3 +1921,6 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+### #2448 · Operator registration
+Implement native allowlisted service registration with durable confirmation under SPEC-2448 P1–P3 with native workspace ownership and explicit failures.

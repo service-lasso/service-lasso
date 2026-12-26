@@ -2185,3 +2185,5 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+
+#2448 · SPEC-2448 P1–P3 · Implement native allowlisted service registration with durable confirmation
