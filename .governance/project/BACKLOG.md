@@ -1,5 +1,6 @@
 # Backlog
 
+Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
 Development #2544 under #2268 covers native isolation policy in SPEC-2544 I1-I2.
 
