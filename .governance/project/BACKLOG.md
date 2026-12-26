@@ -2150,6 +2150,8 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
 
+Core #2406 maps SPEC-2406 sections 1–3 to isolated archive catalog verification.
+
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
 #2328 · SPEC-2328 §§1–3 · Require both production-format trial receipts for #2209 qualification.
