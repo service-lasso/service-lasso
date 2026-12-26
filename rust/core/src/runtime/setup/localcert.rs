@@ -98,3 +98,41 @@ impl Runtime {
         self.persist("setup_completed", Some(ID))
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_acquisition_or_setup_authority_before_install() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("workspace");
+        drop(lasso_state::create_private_workspace(&root).unwrap());
+        let services = d.path().join("services");
+        for (id, bytes) in [
+            (ID, DECLARED),
+            (
+                "@java",
+                include_bytes!("../../../../../services/@java/service.json").as_slice(),
+            ),
+        ] {
+            fs::create_dir_all(services.join(id)).unwrap();
+            fs::write(services.join(id).join("service.json"), bytes).unwrap();
+        }
+        let mut rt = Runtime::open(&root, &services, &std::env::current_exe().unwrap()).unwrap();
+        let version = rt.revision();
+        for step in [
+            STEP,
+            "generate-pfx",
+            "install-root-ca",
+            "renew",
+            "-install",
+            "",
+        ] {
+            assert!(rt.mcp_setup_binding(ID, step).is_err());
+            assert!(rt.setup_binding(ID, step).is_err());
+            assert!(rt.apply_setup(version, ID, step, "unbound").is_err());
+        }
+        assert_eq!(rt.revision(), version);
+        assert!(!rt.base.join("artifacts").exists());
+        assert!(!rt.run_path(ID).exists());
+    }
+}
