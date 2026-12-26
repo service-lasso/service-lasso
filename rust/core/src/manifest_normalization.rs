@@ -3,10 +3,12 @@
 mod artifact;
 mod declarations;
 mod execution;
+mod interactive;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use declarations::{DeclarationMetadata, declarations};
 pub use execution::{ExecutionMetadata, execution};
+pub use interactive::{InteractiveMetadata, interactive};
 use serde::Serialize;
 use serde_json::Value;
 
