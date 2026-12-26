@@ -48,3 +48,17 @@ workflow executor and API wiring follows actual #2251 integration and distinct
 review. #2280 owns response DTOs and terminal command HTTP contract. Handler,
 Dagu, shell, arbitrary executables and live adoption have no implicit support.
 Source proof does not qualify a release, deployment or production migration.
+
+### Private preparation boundary for #2340
+
+Build the environment from authenticated execution context and the current
+manifest each time. Manual and scheduler provenance are controller choices.
+Apply the reference action ID, target ID, run source, workflow, schedule, step,
+parent, params, merged payload, reference ID, source and inline metadata fields
+after manifest env. A manual run has empty workflow, parent, schedule and step
+unless a trusted orchestration layer sets them. Bind those fields and timeout
+to the preparation digest. Reject unbound providers before command resolution.
+Preparation alone grants no effect and does not write a command record.
+The durable claim owner must repeat admission and compare the binding before
+launching via #2309. Test preparation, real child environment and refusal
+independently from the authenticated HTTP effect and recovery gates in #2340.
