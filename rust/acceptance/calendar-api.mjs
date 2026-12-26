@@ -1,5 +1,6 @@
 // Black-box proof with packaged Rust binaries and generated disposable inputs.
 import assert from 'node:assert/strict';
+import {actionProof} from './schedule-actions.mjs';
 import {spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
@@ -184,7 +185,8 @@ async function health(){return new Promise((resolve,reject)=>{const socket=conne
     assert.notEqual(old.status,0);
     // Historical b7f4070d announces readiness too early (#2425). Never
     // use that signal as a rollback grant or interpret refusal as recovery.
-    if(old.stdout.includes('"event":"ready"'))console.error('Historical reader announced early readiness before refusing ledger; rollback blocked (#2425)');
+    if(process.argv[4]==="--linked-actions")assert.ok(!old.stdout.includes('"event":"ready"'));
+    else if(old.stdout.includes('"event":"ready"'))console.error('Historical reader announced early readiness before refusing ledger; rollback blocked (#2425)');
     assert.match(old.stderr,/unsupported_schedule/);
     assert.deepEqual(await readFile(ledgerPath),before);
   }
@@ -201,7 +203,9 @@ async function health(){return new Promise((resolve,reject)=>{const socket=conne
   const finalLedger=JSON.parse(await readFile(join(workspace,'.service-lasso','native-state','workflows','ledger.json'),'utf8'));
   assert.ok(finalLedger.runs.every(r=>r.service.ownerBinding && !identities.some(identity=>JSON.stringify(r).includes(identity))));
   passed.push('private-ledger-and-owned-teardown');
-  complete=true;result={suite:'calendar-api',ok:true,qualified:false,fixtureDisposition:'removed',passed,unsupported:['command','handler','payloadRef','dagu','unknown-permissions'],platform:process.platform};
+  const full = process.argv[4] === "--linked-actions";
+  if (full) passed.push(...actionProof(bin, process.argv[3], process.argv[5]));
+  complete=true;result={suite:'calendar-api',ok:true,qualified:full,fixtureDisposition:'removed',passed,unsupported:full?[]:['command','handler','payloadRef','dagu','unknown-permissions'],platform:process.platform};
 } finally {
   console.error('Retained generated calendar fixture pending confirmed cleanup: '+root);
   assert.equal(await close(),true,'owned calendar fixture shutdown must be confirmed');

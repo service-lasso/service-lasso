@@ -1,0 +1,110 @@
+name: Rust provider export rendering
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/core/**
+      - rust/process/**
+      - rust/state/**
+      - rust/acceptance/provider-exports.mjs
+      - rust/acceptance/selected-provider-http.mjs
+      - rust/acceptance/http-fixtures.mjs
+      - rust/api/**
+      - src/runtime/**
+      - services/**/service.json
+      - package.json
+      - package-lock.json
+      - tsconfig*.json
+      - .github/workflows/rust-provider-exports.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/core/**
+      - rust/process/**
+      - rust/state/**
+      - rust/acceptance/provider-exports.mjs
+      - rust/acceptance/selected-provider-http.mjs
+      - rust/acceptance/http-fixtures.mjs
+      - rust/api/**
+      - src/runtime/**
+      - services/**/service.json
+      - package.json
+      - package-lock.json
+      - tsconfig*.json
+      - .github/workflows/rust-provider-exports.yml
+permissions:
+  contents: read
+jobs:
+  rendering:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Prove private compilation and retained receipt binding
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/sl-provider-exports-target
+        run: |
+          cargo fmt --manifest-path rust/core/Cargo.toml --check
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example provider_exports
+          cargo test --locked --manifest-path rust/core/Cargo.toml --test provider_exports --test provider_global_exports
+      - name: Compare unchanged reference export rendering
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/sl-provider-exports-target
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
+          node rust/acceptance/provider-exports.mjs "$CARGO_TARGET_DIR/debug/examples/provider_exports$suffix"
+  selected-http:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: d0837fbeb16937f30cf5c91d7b7fbc34755a592a
+          path: qualification-cli
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build same-candidate HTTP and pinned Rust CLI
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/sl-provider-http-target
+          CLI_TARGET: ${{ runner.temp }}/sl-provider-http-cli-target
+        run: |
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example selected-provider-http
+          cargo build --locked --manifest-path qualification-cli/rust/Cargo.toml --bin service-lassoctl --target-dir "$CLI_TARGET"
+      - name: Prove guarded selected-provider HTTP and actual consuming CLI
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/sl-provider-http-target
+          CLI_TARGET: ${{ runner.temp }}/sl-provider-http-cli-target
+        run: |
+          source=$(git -C qualification-cli rev-parse HEAD)
+          cli="$CLI_TARGET/debug/service-lassoctl"
+          pin=$(sha256sum "$cli" | cut -d ' ' -f1)
+          node rust/acceptance/selected-provider-http.mjs "$CARGO_TARGET_DIR/debug" "$cli" "$pin" "$source"

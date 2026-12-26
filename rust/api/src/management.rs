@@ -45,11 +45,52 @@ impl Broker {
             slots: tokio::sync::Semaphore::new(4),
         })))
     }
-    pub async fn read(&self) -> Response {
+    pub async fn inventory(&self) -> Option<Vec<lasso_broker::Metadata>> {
+        let _slot = self.slots.try_acquire().ok()?;
+        self.client.inventory().await.ok()
+    }
+    pub async fn events(&self, page: &lasso_broker::EventPage) -> Response {
+        use axum::response::IntoResponse;
+        let Ok(_guard) = self.slots.try_acquire() else {
+            return error(503, "broker_busy");
+        };
+        let Ok(value) = self.client.events(page).await else {
+            return error(503, "broker_unavailable");
+        };
+        let parse = |s: &str| chrono::DateTime::parse_from_rfc3339(s).ok();
+        let (start, end) = page.time_range();
+        let valid = |row: &V| {
+            row["ts"].as_str().and_then(parse).is_some_and(|t| {
+                start.is_none_or(|s| parse(s).is_some_and(|v| t >= v))
+                    && end.is_none_or(|s| parse(s).is_some_and(|v| t <= v))
+            })
+        };
+        if value["generatedAt"].as_str().and_then(parse).is_none()
+            || !value["events"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().all(valid))
+        {
+            return error(503, "broker_unavailable");
+        }
+        ([("cache-control", "no-store")], Json(value)).into_response()
+    }
+    pub async fn read(&self, telemetry: bool) -> Response {
         use axum::response::IntoResponse;
         let Ok(_guard) = self.slots.try_acquire() else {
             return error(503, "busy");
         };
+        if telemetry {
+            return match self.client.telemetry().await {
+                Ok(v)
+                    if v["generatedAt"]
+                        .as_str()
+                        .is_some_and(|s| chrono::DateTime::parse_from_rfc3339(s).is_ok()) =>
+                {
+                    ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(v)).into_response()
+                }
+                _ => error(503, "broker_unavailable"),
+            };
+        }
         match self.client.status().await{
             Ok(s)=>Json(json!({"serviceId":"@secretsbroker","outcome":if s.ready{"ready"}else{"unavailable"},"key":{"available":s.key_available,"secretCount":s.secret_count}})).into_response(),
             Err(_)=>error(503,"broker_unavailable")

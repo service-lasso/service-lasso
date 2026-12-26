@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/*restart*
       - rust/acceptance/operations.mjs
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
@@ -124,3 +125,31 @@ jobs:
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
           node rust/adoption/portable.mjs "$CARGO_TARGET_DIR/debug"
+
+  restart-doctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TARGET_DIR: ${{ runner.temp }}/restart-doctor-target
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build isolated restart candidate and actual reference
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/state/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/core/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+      - name: Verify proof admission fails closed
+        run: python3 -B rust/acceptance/test_restart_inputs.py
+      - name: Prove restart authority with pinned clients, previous reader and real Broker
+        run: python3 -B rust/acceptance/restart_inputs.py "$CARGO_TARGET_DIR/debug"

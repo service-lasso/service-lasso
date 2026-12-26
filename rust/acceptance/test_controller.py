@@ -11,6 +11,61 @@ from unittest.mock import patch
 import run
 
 
+class ColdTarget(unittest.TestCase):
+    def test_fixture_required_before_consumers(self):
+        for scope in ("all", "contracts"):
+            with patch.object(run.sys, "argv", ["run.py", "--scope", scope]), \
+                 patch.object(run, "native"), patch.object(run, "state_fixture") as fixture, \
+                 patch.object(run, "command", side_effect=StopIteration), \
+                 patch.object(run.broker_trial, "BrokerTrial"):
+                with self.assertRaises(StopIteration):
+                    run.main()
+                fixture.assert_called_once_with()
+
+    def test_exact_host_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "BIN", Path(tmp)), \
+             patch.object(run, "build") as build:
+            fixture = Path(tmp) / ("state-fixture" + run.EXE)
+            with self.assertRaises(RuntimeError):
+                run.state_fixture()
+            build.assert_called_once_with("state", "--bin", "state-fixture")
+            actual = Path(tmp) / "other"
+            actual.write_bytes(b"fixture")
+            actual.chmod(0o700)
+            fixture.symlink_to(actual)
+            with self.assertRaises(RuntimeError):
+                run.state_fixture()
+            fixture.unlink()
+            actual.rename(fixture)
+            run.state_fixture()
+
+
+class ScheduleReaders(unittest.TestCase):
+    @patch("run.history_receipts.execute", return_value={"ok": True})
+    @patch("run.suite_receipts.execute")
+    @patch("run.prior_schedule_reader.build", return_value=Path("/prior"))
+    @patch("run.prior_schedule_reader.identities")
+    def test_changed_and_identical_readers_block_both_receipts(self, ids, build, execute, history):
+        prior, current, changed = ({"lasso-gateway": c * 64} for c in "abc")
+        execute.return_value = {"ok": True}
+        for values in ([prior, prior], [prior, current, prior, changed]):
+            ids.side_effect = values
+            results = {}
+            run.scheduled_checks(results)
+            for name in ("scheduled-api", "calendar-api", *run.history_receipts.READERS, "schedule-readers"):
+                self.assertFalse(results[name]["ok"])
+
+    @patch("run.prior_schedule_reader.build", side_effect=OSError("private-marker"))
+    def test_missing_reader_never_falls_back(self, build):
+        results = {}
+        run.scheduled_checks(results)
+        for name in run.history_receipts.READERS:
+            self.assertFalse(results[name]["ok"])
+        self.assertFalse(results["calendar-api"]["ok"])
+        self.assertFalse(results["scheduled-api"]["ok"])
+        self.assertNotIn("private-marker", json.dumps(results))
+
+
 class Receipts(unittest.TestCase):
     def setUp(self):
         self.suite = "scheduled-api"
@@ -54,7 +109,7 @@ class Receipts(unittest.TestCase):
                                 "unknown-permissions"])
         report = self.check(row)
         self.assertFalse(report["ok"])
-        self.assertEqual(report["passedCases"], 14)
+        self.assertEqual(report["passedCases"], 18)
         self.assertEqual(report["blockers"], {"unsupported": 5, "unqualified": True})
         self.assertNotIn("error", report)
         for case in row["passed"]:
@@ -62,6 +117,24 @@ class Receipts(unittest.TestCase):
             self.assertEqual(self.check(missing)["blockers"]["missingCases"], 1)
         del row["unsupported"]
         self.assertEqual(self.check(row)["error"], "invalidReceipt")
+
+    def test_http_continuity_does_not_erase_other_gaps_or_failure(self):
+        gaps = ["subscription-streams", "reconnect-resumption", "updates"]
+        row = dict(suite="http", ok=True, qualified=False, failures=[], outsideNativeProof=gaps,
+                   passed=sorted(run.suite_receipts.REQUIRED["http"]),
+                   referenceDigest=run.hashlib.sha256(b"reference").hexdigest())
+
+        def assess(ok):
+            return run.suite_receipts.assess("http", json.dumps(row).encode(), 1,
+                                             b"reference", continuity_ok=ok)
+
+        for bad in [False, None, 1, "yes"]:
+            self.assertEqual(assess(bad)["blockers"]["outsideNativeProof"], 3)
+        self.assertEqual(assess(True)["blockers"], {"outsideNativeProof": 1, "unqualified": True})
+        gaps.pop()
+        self.assertFalse(assess(True)["ok"])
+        gaps.append(gaps[0])
+        self.assertEqual(assess(True)["error"], "invalidReceipt")
 
     def test_http_inventory_binding(self):
         self.suite = "http"
@@ -152,6 +225,16 @@ class Coverage(unittest.TestCase):
 
 
 class Disposition(unittest.TestCase):
+    def test_telemetry_requires_private_peer_on_qualified_host(self):
+        with patch.object(run, "command") as invoke:
+            with patch.object(run.sys, "platform", "win32"), self.assertRaises(RuntimeError):
+                run.broker_telemetry()
+            invoke.assert_not_called()
+            with patch.object(run.sys, "platform", "linux"):
+                run.broker_telemetry()
+            invoke.assert_called_once_with("node", "rust/api/tests/telemetry.mjs", run.BIN)
+
+
     def test_exact_requires_a_named_passing_case(self):
         for output in ["running 0 tests", "test other ... ok", "test required ... ignored"]:
             with patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)):

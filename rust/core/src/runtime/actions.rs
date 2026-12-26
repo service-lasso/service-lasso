@@ -3,18 +3,39 @@ use super::*;
 use crate::action_payload;
 use std::io::Read;
 
+/// This checks declaration compatibility only. The gateway still has to
+/// authenticate the owner and authorize each invocation independently.
+pub fn supported_run_permissions(declared: Option<&V>) -> bool {
+    declared.is_none_or(|value| {
+        value.as_array().is_some_and(|grants| {
+            grants.is_empty()
+                || matches!(grants.as_slice(), [grant] if grant == "service.action.run")
+        })
+    })
+}
+
 /// Selected by authenticated orchestration, never from caller source metadata.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CommandOrigin {
+pub enum CommandOrigin<'a> {
     Manual,
+    Reload,
     Schedule,
+    Dagu {
+        workflow: &'a str,
+        schedule: &'a str,
+    },
+    DeclaredSchedule {
+        workflow: &'a str,
+        schedule: &'a str,
+    },
 }
+#[derive(Clone, Copy)]
 pub struct CommandInput<'a> {
     pub params: &'a V,
     pub inline: Option<&'a V>,
     pub reference_id: Option<&'a str>,
     pub confirmed: bool,
-    pub origin: CommandOrigin,
+    pub origin: CommandOrigin<'a>,
 }
 impl Runtime {
     /// Binds a command declaration and its private input to current workspace
@@ -29,7 +50,7 @@ impl Runtime {
     }
 
     // The launch description and inputs never cross the policy worker boundary.
-    fn prepare_command(
+    pub(super) fn prepare_command(
         &self,
         id: &str,
         action_id: &str,
@@ -61,6 +82,7 @@ impl Runtime {
                 "label"
                     | "description"
                     | "mode"
+                    | "commandline"
                     | "command"
                     | "args"
                     | "cwd"
@@ -76,29 +98,24 @@ impl Runtime {
             )),
             "unsupported action declaration"
         );
-        ensure!(
-            action.get("mode").is_none_or(|v| v == "command"),
-            "unsupported action mode"
-        );
         for key in ["requiresConfirmation", "manualOnly"] {
             if let Some(value) = action.get(key) {
                 ensure!(value.is_boolean(), "invalid action flag");
             }
         }
         ensure!(
-            action.get("manualOnly") != Some(&json!(true)) || origin == CommandOrigin::Manual,
+            action.get("manualOnly") != Some(&json!(true))
+                || matches!(origin, CommandOrigin::Manual | CommandOrigin::Reload),
             "manual_only_action"
         );
         ensure!(
             action.get("requiresConfirmation") != Some(&json!(true)) || confirmed,
             "confirmation required"
         );
-        if let Some(permissions) = action.get("permissions") {
-            ensure!(
-                permissions.as_array().is_some_and(Vec::is_empty),
-                "unsupported action permissions"
-            );
-        }
+        ensure!(
+            supported_run_permissions(action.get("permissions")),
+            "unsupported action permissions"
+        );
         match action
             .get("requiredState")
             .and_then(V::as_str)
@@ -144,15 +161,14 @@ impl Runtime {
         )?;
         let (program, _) = self.command(id)?;
         setup::native_program(&program)?;
-        ensure!(
-            action
-                .get("command")
-                .is_none_or(|v| v == &m["executable"]
-                    || v.as_str().is_some_and(|s| Path::new(s) == program)),
-            "action requires service executable"
-        );
+        let args = crate::commandline::action_arguments(
+            &m["actions"][action_id],
+            &program,
+            &m["executable"],
+        )?;
         let file = fs::File::open(&program)?;
         let mut hash = sha2::Sha256::new();
+
         let expected = file.metadata()?.len();
         ensure!(
             expected <= 512 * 1024 * 1024
@@ -171,11 +187,6 @@ impl Runtime {
             action.get("cwd").is_none_or(|v| v == "${SERVICE_ROOT}"),
             "unsupported action cwd"
         );
-        let args: Vec<String> = action
-            .get("args")
-            .map(|v| serde_json::from_value(v.clone()))
-            .transpose()?
-            .unwrap_or_default();
         let mut env = cfg.env.clone();
         if let Some(values) = action.get("env") {
             let values = values.as_object().context("invalid action environment")?;
@@ -220,6 +231,11 @@ impl Runtime {
             lease_path: Some(self.base.join("run").join(id).join("action-custody.lock")),
         };
         setup::literal_arguments(&spec)?;
+        if origin == CommandOrigin::Reload {
+            ensure!(action_id == "reload", "invalid reload command");
+            hash.update(b"service-reload:");
+            hash.update(serde_json::to_vec(&self.reload_identity(id)?)?);
+        }
         hash.update(serde_json::to_vec(&(
             &self.workspace_root,
             &self.inventory.digest,
@@ -231,7 +247,7 @@ impl Runtime {
             &payload.metadata,
             reference_id,
             confirmed,
-            origin == CommandOrigin::Manual,
+            matches!(origin, CommandOrigin::Manual | CommandOrigin::Reload),
             &spec,
             seconds,
         ))?);
@@ -246,7 +262,7 @@ impl Runtime {
 fn bind_environment(
     env: &mut BTreeMap<String, String>,
     action: &str,
-    origin: CommandOrigin,
+    origin: CommandOrigin<'_>,
     params: &V,
     payload: &action_payload::Payload,
 ) -> Result<()> {
@@ -259,12 +275,27 @@ fn bind_environment(
         (
             "SERVICE_LASSO_RUN_SOURCE",
             match origin {
-                CommandOrigin::Manual => "manual",
-                CommandOrigin::Schedule => "scheduler",
+                CommandOrigin::Manual | CommandOrigin::Reload => "manual",
+                CommandOrigin::Dagu { .. } => "dagu",
+                CommandOrigin::Schedule | CommandOrigin::DeclaredSchedule { .. } => "scheduler",
             },
         ),
-        ("SERVICE_LASSO_WORKFLOW_ID", ""),
-        ("SERVICE_LASSO_SCHEDULE_ID", ""),
+        (
+            "SERVICE_LASSO_WORKFLOW_ID",
+            match origin {
+                CommandOrigin::Dagu { workflow, .. }
+                | CommandOrigin::DeclaredSchedule { workflow, .. } => workflow,
+                _ => "",
+            },
+        ),
+        (
+            "SERVICE_LASSO_SCHEDULE_ID",
+            match origin {
+                CommandOrigin::Dagu { schedule, .. }
+                | CommandOrigin::DeclaredSchedule { schedule, .. } => schedule,
+                _ => "",
+            },
+        ),
         ("SERVICE_LASSO_STEP_ID", ""),
         ("SERVICE_LASSO_PARENT_ACTION_ID", ""),
         (

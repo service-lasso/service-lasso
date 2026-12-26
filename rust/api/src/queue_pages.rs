@@ -249,13 +249,13 @@ fn eligible(rt: &Runtime, q: &Query, row: &V) -> Option<(&'static str, &'static 
 impl Operations {
     pub fn queue(&mut self, rt: &mut Runtime, q: &Query) -> Result<Reply> {
         ensure!(q.revision == rt.revision(), "stale queue");
-        self.pages.cache.retain(Page::live);
+        self.queue_pages.cache.retain(Page::live);
         self.plans.retain(|_, p| {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         let path = q.target.split('?').next().unwrap_or_default();
         if path == "/api/operator/v2/queue" && q.method == "GET" {
-            return Ok(self.pages.get(rt, q));
+            return Ok(self.queue_pages.get(rt, q));
         }
         if q.role != lasso_api::Role::Admin || q.target.contains('?') {
             return Ok(reject(403, "permission_denied"));
@@ -317,7 +317,7 @@ impl Operations {
             }
             _ => return Ok(bad()),
         };
-        let (page, row) = match self.pages.resolve(rt, q, id, revision) {
+        let (page, row) = match self.queue_pages.resolve(rt, q, id, revision) {
             Ok(v) => v,
             Err(reply) => return Ok(reply),
         };
@@ -340,6 +340,8 @@ impl Operations {
             self.plans.insert(
                 plan,
                 Plan {
+                    command: None,
+                    patch: None,
                     queue: Some(Intent { row, action }),
                     force: false,
                     setup: None,
@@ -359,7 +361,7 @@ impl Operations {
             return Ok(unavailable());
         }
         let rows = page.binding.rows(rt)?;
-        let revision = page.binding.revision(&self.pages.owner, &rows);
+        let revision = page.binding.revision(&self.queue_pages.owner, &rows);
         Ok(envelope(
             q,
             json!({"rowId":id,"status":if until.is_some(){"deferred"}else{"acknowledged"},"sourceRevision":revision}),

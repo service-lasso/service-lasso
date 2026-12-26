@@ -44,8 +44,9 @@ def check_cli(command, response):
         require(re.fullmatch("[a-f0-9]{64}", response["metadataRevision"])
                 and "detail" in response["supportedJourneys"], "discovery missing")
     elif command == ["operator", "availability", "demo"]:
-        require(response["serviceId"] == "demo" and response["availability"]["available"] is False
-                and response["mutationBindings"] == [], "observer gained write capability")
+        require(response["serviceId"] == "demo" and response["availability"]["available"] is True
+                and response["mutationBindings"] and response["capabilities"],
+                "authorized lifecycle availability missing")
     else:
         if command == ["operator", "detail", "demo"]:
             row = response["summary"]
@@ -168,8 +169,17 @@ def main():
             if args.cli:
                 for command in [["instance","status"],["operator","discovery"],["operator","services"],
                                 ["operator","detail","demo"],["operator","availability","demo"],["service","list"]]:
+                    credential = observer
+                    if command == ["operator", "availability", "demo"]:
+                        request("/api/operator/v2/services/demo/lifecycle-availability", observer, status=403)
+                        result = sp.run([args.cli.resolve(strict=True),"--core-url",api,*command,"--json"],
+                                        cwd=tmp, env=dict(HOME=tmp, PATH="", SERVICE_LASSO_CORE_TOKEN=credential),
+                                        text=True, capture_output=True, timeout=10)
+                        require(result.returncode != 0 and "403" in safe(result.stderr)
+                                and not safe(result.stdout).strip(), "observer lifecycle denial missing")
+                        credential = admin
                     result = sp.run([args.cli.resolve(strict=True),"--core-url",api,*command,"--json"],
-                                    cwd=tmp, env=dict(HOME=tmp, PATH="", SERVICE_LASSO_CORE_TOKEN=observer),
+                                    cwd=tmp, env=dict(HOME=tmp, PATH="", SERVICE_LASSO_CORE_TOKEN=credential),
                                     text=True, capture_output=True, timeout=10)
                     safe(result.stderr)
                     require(result.returncode == 0, f"CLI {command} failed")
