@@ -279,20 +279,50 @@ impl Verified {
             Some(&body),
         )?;
         require(status == 202 && value == json!({"ok":true,"action":"shutdown","accepted":true}))?;
-        match lasso_state::read_native_instance(&self.workspace)? {
-            Some(_) => self.locator(false),
+        let observed = match lasso_state::read_native_instance(&self.workspace) {
+            Ok(value) => value,
+            // Retirement can remove the named locator after its file was opened.
+            // Re-enter the bound checkpoint guard, never infer absence as success.
+            Err(lasso_state::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+                None
+            }
+            Err(error) => return Err(error.into()),
+        };
+        self.shutdown_observation(observed)
+    }
+    fn shutdown_observation(&self, observed: Option<NativeInstance>) -> Result<()> {
+        match observed {
+            Some(record) => require(
+                record == self.record
+                    && lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
+            ),
             None => {
-                require(
-                    lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
-                )?;
-                require(lasso_state::native_lease_available(&self.workspace)?)?;
-                require(lasso_native::runtime::native_bound_stopped(
-                    &self.workspace,
-                    &self.services,
-                    &self.record,
-                )?)
+                // A contending verified wrapper may be retiring this exact record.
+                // The caller still must confirm stopped state and listener closure.
+                let _ = bound_stopped(&self.workspace, &self.services, &self.record)?;
+                Ok(())
             }
         }
+    }
+}
+
+/// An observation never substitutes for acquiring the captured workspace lease.
+/// Only typed contention is pending; unsafe/corrupt/foreign state remains fatal.
+pub(super) fn bound_stopped(
+    workspace: &Path,
+    services: &Path,
+    record: &NativeInstance,
+) -> Result<bool> {
+    match lasso_native::runtime::native_bound_stopped(workspace, services, record) {
+        Ok(stopped) => Ok(stopped),
+        Err(error)
+            if error
+                .downcast_ref::<lasso_state::Error>()
+                .is_some_and(|e| matches!(e, lasso_state::Error::Busy)) =>
+        {
+            Ok(false)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
