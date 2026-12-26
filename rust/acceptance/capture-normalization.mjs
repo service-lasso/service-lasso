@@ -29,8 +29,8 @@ for(const atom of atoms)for(const quant of quants)patterns.push(atom+quant);
 let seed=2466;const pick=a=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return a[seed%a.length]};
 for(let i=0;i<2000;i++){let p='';for(let j=0;j<1+i%4;j++)p+=pick(atoms)+pick(quants);patterns.push(p);}
 for(const name of ['a','a0','_','$','π','é','𝒜','𐐀','名字','😀']) {
- const escaped=Array.from(name,c=>'\u{'+c.codePointAt(0).toString(16)+'}').join('');
- for(const group of [name,escaped])for(const ref of [name,escaped])patterns.push('(?<'+group+'>a)\k<'+ref+'>','\k<'+ref+'>(?<'+group+'>a)','(?<'+group+'>a)|(?<'+ref+'>b)');
+ const slash=String.fromCharCode(92), escaped=Array.from(name,c=>slash+'u{'+c.codePointAt(0).toString(16)+'}').join('');
+ for(const group of [name,escaped])for(const ref of [name,escaped])patterns.push('(?<'+group+'>a)'+slash+'k<'+ref+'>',slash+'k<'+ref+'>(?<'+group+'>a)','(?<'+group+'>a)|(?<'+ref+'>b)');
 }
 patterns.push(String.raw`\k<[😀-😁]>`,String.raw`[(?<𝒜>)]`,String.raw`[\k<𝒜>]`,String.raw`\(?<𝒜>`,String.raw`\k<(?<a>x)>`);
 for(const pattern of new Set(patterns))add('pattern '+JSON.stringify(pattern),{outputvarregex:{VALUE:pattern}});
