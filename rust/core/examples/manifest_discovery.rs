@@ -109,6 +109,54 @@ mod qualification {
         assets.dedup();
         json!({"sourcePath":format!("{name}/service.json"),"sourceType":source["type"],"repo":source["repo"],"releaseTag":source["tag"],"assetNames":assets,"checksumPresent":platforms.iter().any(|p|p.get("sha256").is_some_and(|v|v.as_str().is_some_and(|s|!s.is_empty()))||p.get("checksum").is_some_and(|v|!v.is_null())),"packagedRuntimeVersion":manifest["version"]})
     }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn held_readback_rejects_replacement_bytes_and_mode_drift() {
+            use std::os::unix::fs::PermissionsExt;
+            for drift in ["replace", "bytes", "mode", "directory"] {
+                let temporary = tempfile::tempdir().unwrap();
+                let path = temporary.path().join("service");
+                fs::create_dir(&path).unwrap();
+                fs::write(path.join("service.json"), b"first").unwrap();
+                let directory = open(None, &path, true).unwrap();
+                let directory_stamp = stamp(&directory.metadata().unwrap());
+                let file = open(Some(&directory), Path::new("service.json"), false).unwrap();
+                let (_, file_stamp) = read(&file, 16).unwrap();
+                match drift {
+                    "replace" => {
+                        fs::rename(path.join("service.json"), path.join("held")).unwrap();
+                        fs::write(path.join("service.json"), b"first").unwrap();
+                    }
+                    "bytes" => fs::write(path.join("service.json"), b"changed").unwrap(),
+                    "mode" => fs::set_permissions(
+                        path.join("service.json"),
+                        fs::Permissions::from_mode(0o400),
+                    )
+                    .unwrap(),
+                    "directory" => {
+                        fs::rename(&path, temporary.path().join("original")).unwrap();
+                        fs::create_dir(&path).unwrap();
+                    }
+                    _ => unreachable!(),
+                }
+                let refused = if drift == "directory" {
+                    same(None, &path, &directory, &directory_stamp, true).is_err()
+                } else {
+                    same(
+                        Some(&directory),
+                        Path::new("service.json"),
+                        &file,
+                        &file_stamp,
+                        false,
+                    )
+                    .is_err()
+                };
+                assert!(refused, "changed member must refuse");
+            }
+        }
+    }
     pub fn run() -> Result<()> {
         let args = std::env::args_os().skip(1).collect::<Vec<_>>();
         ensure!(args.len() == 1, "one generated root required");
