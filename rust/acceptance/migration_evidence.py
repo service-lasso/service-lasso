@@ -21,6 +21,8 @@ COMMON = ['actual reference server creates and stops production lifecycle state;
  'conflicting legacy edit refused; restore before/staged/after interruption resumed '
  'idempotently']
 SUPPORTED = 'actual old-owner strict reader sees native edits; stale CAS refused; current CAS accepted'
+REFUSAL_METADATA = ('native metadata authorization, patch, stale revision, key conflict, replay '
+                    'across restart and exported previous-reader copy')
 REFUSAL = ('independent generated-root gateway/API/custodian start/stop with empty PATH; rollback '
  'refuses unmapped writes and retains exact accepted snapshot; no subsequent old-owner '
  'mutation')
@@ -57,8 +59,8 @@ def assess(value, code, directory):
     outstanding = set()
     reserved = False
     counts = {}
-    for scenario, trial, extra in (("supported", value, SUPPORTED),
-                                   ("refusal-only", value["unmappedTrial"], REFUSAL)):
+    for scenario, trial, extra in (("supported", value, [SUPPORTED]),
+                                   ("refusal-only", value["unmappedTrial"], [REFUSAL, REFUSAL_METADATA])):
         require(isinstance(trial, dict) and trial["scenario"] == scenario)
         require(trial["schemaVersion"] == VERSION and trial["host"] == sys.platform)
         require(trial["arch"] == arch and trial["binaries"] == expected)
@@ -70,7 +72,7 @@ def assess(value, code, directory):
         require(trial["supportedSchemas"] == value["supportedSchemas"])
         require(labels(trial["supportedSchemas"]).issuperset(SCHEMAS))
         checks = labels(trial["checks"])
-        require(checks.issuperset(COMMON + [extra]))
+        require(checks.issuperset(COMMON + extra))
         counts[scenario] = len(checks)
         gaps = labels(trial["remainingCases"])
         reserved |= LIVE in gaps

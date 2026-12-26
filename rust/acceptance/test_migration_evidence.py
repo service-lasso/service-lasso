@@ -25,7 +25,7 @@ class Trials(unittest.TestCase):
                          checks=evidence.COMMON + [evidence.SUPPORTED],
                          supportedSchemas=evidence.SCHEMAS, remainingCases=[evidence.LIVE])
         refusal = copy.deepcopy(self.good)
-        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL])
+        refusal.update(scenario="refusal-only", checks=evidence.COMMON + [evidence.REFUSAL, evidence.REFUSAL_METADATA])
         self.good["unmappedTrial"] = refusal
 
     def test_live_adoption_is_separate(self):
@@ -68,6 +68,15 @@ class Trials(unittest.TestCase):
         self.files[0].write_bytes(b"replacement")
         with self.assertRaises(ValueError):
             evidence.assess(self.good, 0, self.directory)
+
+    def test_each_named_observation_is_required(self):
+        for nested in (True, False):
+            trial = self.good["unmappedTrial"] if nested else self.good
+            for case in trial["checks"]:
+                row = copy.deepcopy(self.good)
+                (row["unmappedTrial"] if nested else row)["checks"].remove(case)
+                with self.subTest(case=case, nested=nested), self.assertRaises(ValueError):
+                    evidence.assess(row, 0, self.directory)
 
     def test_receipt_wire_format(self):
         raw = json.dumps(self.good).encode()
