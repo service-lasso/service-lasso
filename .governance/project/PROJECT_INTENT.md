@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2493 under #2268 covers local variable health checks and supervisor parity in SPEC-2493 V1-V2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.

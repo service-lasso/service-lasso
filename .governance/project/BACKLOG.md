@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2493 under #2268 covers local variable health checks and supervisor parity in SPEC-2493 V1-V2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
