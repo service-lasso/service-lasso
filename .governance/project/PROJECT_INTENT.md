@@ -1910,6 +1910,7 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
 Production-format qualification requires both supported migration and rollback refusal evidence under SPEC-2328. Live adoption remains a separate decision.
+Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.

@@ -76,6 +76,7 @@ struct Reservation {
 mod queue_pages;
 struct Plan {
     queue: Option<queue_pages::Intent>,
+    force: bool,
     setup: Option<(String, String)>,
     deadline: Instant,
     binding: String,
@@ -356,13 +357,21 @@ impl Operations {
         let Some(action) = b["actionId"].as_str().and_then(verb) else {
             return Ok(reject(400, "invalid_request"));
         };
+        let force = action == "update_install" && b["input"]["force"] == true;
         if !b.as_object().is_some_and(|o| {
             o.keys().all(|k| {
                 matches!(
                     k.as_str(),
                     "actionId" | "expectedRevision" | "definitionRevision" | "input"
                 )
-            }) && o.get("input").is_none_or(|v| *v == json!({}))
+            }) && o.get("input").is_none_or(|v| {
+                *v == json!({})
+                    || (action == "update_install"
+                        && q.role == lasso_api::Role::Updates
+                        && v.as_object().is_some_and(|o| {
+                            o.len() == 1 && o.get("force").is_some_and(V::is_boolean)
+                        }))
+            })
         }) {
             return Ok(reject(400, "invalid_request"));
         }
@@ -386,7 +395,7 @@ impl Operations {
             if q.role != lasso_api::Role::Updates {
                 return Ok(reject(403, "permission_denied"));
             }
-            if rt.release_plan(id, act).is_err() {
+            if rt.release_plan_with_force(id, act, force).is_err() {
                 return Ok(reject(409, "preflight_failed"));
             }
             vec![id.to_owned()]
@@ -435,6 +444,7 @@ impl Operations {
             plan,
             Plan {
                 queue: None,
+                force,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
                 binding: q.binding.clone(),
@@ -523,6 +533,7 @@ impl Operations {
             verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
         };
         let setup = p.setup.clone();
+        let force = p.force;
         if action == "setup_step_run"
             && (setup.is_none() || q.role != lasso_api::Role::Configuration)
         {
@@ -589,7 +600,8 @@ impl Operations {
         } else if let Some(act) = runtime_action(&action, id) {
             Some(rt.apply_runtime(rt.revision(), act, targets))
         } else {
-            release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
+            release_action(&action)
+                .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
         let result = if let Some(outcome) = batch {
             if outcome.is_ok() {

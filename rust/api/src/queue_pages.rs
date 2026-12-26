@@ -341,6 +341,7 @@ impl Operations {
                 plan,
                 Plan {
                     queue: Some(Intent { row, action }),
+                    force: false,
                     setup: None,
                     deadline: page.deadline,
                     binding: q.binding.clone(),
