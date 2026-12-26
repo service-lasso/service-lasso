@@ -4,6 +4,7 @@ pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
+mod prepared_checkout;
 mod setup;
 
 mod releases;
@@ -731,7 +732,7 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str) -> Result<()> {
-        let outcome = self.try_launch(id);
+        let outcome = self.try_launch(id, false);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -739,7 +740,7 @@ impl Runtime {
         }
         outcome
     }
-    fn try_launch(&mut self, id: &str) -> Result<()> {
+    fn try_launch(&mut self, id: &str, prepared: bool) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
@@ -768,7 +769,12 @@ impl Runtime {
             .map(TcpListener::bind)
             .collect::<std::io::Result<_>>()?;
         self.persist("allocation_reserved", Some(id))?;
-        let cwd = self.materialize(id, &cfg)?;
+        let cwd = if prepared {
+            self.verify_run(id, &cfg)?;
+            self.run_path(id)
+        } else {
+            self.materialize(id, &cfg)?
+        };
         let service = self.base.join("run").join(id);
         let spec = LaunchSpec {
             program,
