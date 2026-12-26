@@ -157,3 +157,21 @@ so clients receive a gap rather than fabricated content. Future cursors and
 sequence exhaustion refuse before mutation. Eight scoped terminal tests and
 strict API library lint pass. No native final-output drain or HTTP adoption is
 claimed by this in-memory component.
+
+## T11 · Closed native output custody
+
+The current ordinary stop snapshot does not retain the PTY tail. Keep that
+interface unchanged. Add an explicit Linux terminal-v2 finish request used only
+after a successful v2 metadata admission; it uses the same existing owner stop
+authority and waits for bounded PTY capture closure before returning final bytes
+and actual geometry/ages. Failure or unconfirmed capture cannot become an empty
+success. No Windows EOF/stop implementation changes or new lifecycle rights.
+
+Runtime may retain one bounded transient closed capture per admitted service and
+exact launch/source, with v2-only read access. A fresh launch, source drift or
+shutdown destroys it; old handles cannot control or read a replacement launch.
+Ordinary terminal readers retain their stale-after-stop behavior. Neither closed
+bytes nor attachments enter state, audit, ordinary status or recovery journals.
+Prove natural exit and explicit stop tail bytes, capture deadline refusal and
+old-reader compatibility, including missing v2 producer support before admission.
+The HTTP adapter remains gated until this path and actual consumers are proved.
