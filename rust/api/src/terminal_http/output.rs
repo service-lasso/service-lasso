@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 
 const CAPACITY: usize = 256 * 1024;
 const FRAME_BYTES: usize = 3072;
+const MAX_FRAMES: usize = 256;
 struct Frame {
     sequence: u64,
     bytes: Vec<u8>,
@@ -49,13 +50,7 @@ impl Output {
             self.next()?;
         }
         for chunk in bytes.chunks(FRAME_BYTES) {
-            let sequence = self.next()?;
-            self.frames.push_back(Frame {
-                sequence,
-                bytes: chunk.to_vec(),
-            });
-            self.bytes += chunk.len();
-            while self.bytes > CAPACITY {
+            while self.frames.len() >= MAX_FRAMES || self.bytes + chunk.len() > CAPACITY {
                 self.bytes -= self
                     .frames
                     .pop_front()
@@ -63,6 +58,13 @@ impl Output {
                     .bytes
                     .len();
             }
+
+            let sequence = self.next()?;
+            self.frames.push_back(Frame {
+                sequence,
+                bytes: chunk.to_vec(),
+            });
+            self.bytes += chunk.len();
         }
         Ok(())
     }
@@ -143,5 +145,16 @@ mod tests {
         assert!(output.append(b"refused", false).is_err());
         assert_eq!(output.bytes, bytes);
         assert_eq!(output.latest(), MAX_SEQUENCE);
+    }
+    #[test]
+    fn tiny_native_writes_bound_frame_metadata_as_well_as_payload() {
+        let mut output = Output::default();
+        for _ in 0..4096 {
+            output.append(b"x", false).unwrap();
+        }
+        assert_eq!(output.frames.len(), MAX_FRAMES);
+        assert_eq!(output.bytes, MAX_FRAMES);
+        assert_eq!(output.page(0).unwrap()["gap"], true);
+        assert_eq!(output.page(4096 - MAX_FRAMES as u64).unwrap()["gap"], false);
     }
 }

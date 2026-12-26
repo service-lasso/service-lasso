@@ -191,3 +191,32 @@ retains at most256 closed captures of the existing16KiB native launch bound.
 Actual old5c80a926 reader/new custodian and new reader/old producer reproof passes;
 the missing-metadata producer cannot admit the new finish request. No HTTP,
 consuming-client, catalog or host qualification is inferred from these proofs.
+
+## T12 · Serial private grant owner
+
+Retain at most256 native session owners and256 viewer grants, one controller per
+actual session. Each output ring is bounded by256KiB and256 frames, including
+tiny native writes; pages keep the existing16-frame limit. Credentials remain
+hashes, approvals are one-use and actor-scoped, and global current-actor pruning
+releases a logged-out actor's controller. Bind to the existing runtime-owner
+generation at gateway integration, not a new fabricated process/PID identity.
+
+A held physical workspace directory poisons this private owner on identity loss.
+Source/custody loss keeps an opaque same-launch tombstone; restoring source bytes
+cannot create a replacement public session for that same launch. Only an actual
+fresh native attachment can replace it. Late source/current/deadline checks
+precede grant issuance and output delivery; checked native audit/input/resize
+retain their late callbacks. Failed issuance delivery retires the issued grant.
+Attempted incomplete input quarantines all new input/control until a fresh launch,
+without resend or implicit stop/restart. Session maximum uses actual native age;
+viewer/control/preview bounds use both BOOTTIME and UTC. Idle remains observational.
+
+Three unattended direct-owner tests use the actual Runtime/custodian/PTY: peer
+viewer isolation, explicit consuming confirmation, exclusivity, logout, real
+resize and one input, final drain, failed response delivery, source replacement
+and restored-byte refusal, actual new launch, and real48000-byte backpressure
+with exactly one audit request and subsequent control quarantine. Ten scoped
+codec/buffer/clock tests and strict API all-target lint pass. Failed generated
+test roots are retained on assertion failure. These are native owner proofs;
+HTTP transport, actual consuming clients, expiry crossing and host qualification
+remain pending and are not claimed by this intermediate slice.

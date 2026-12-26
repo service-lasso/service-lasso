@@ -132,6 +132,13 @@ pub struct Attachment {
     owner: Weak<SourceBinding>,
 }
 #[cfg(target_os = "linux")]
+impl Attachment {
+    /// Opaque same-launch comparison; never exposes or reconstructs an identity.
+    pub fn same_launch(&self, other: &Self) -> bool {
+        self.service == other.service && self.owner.ptr_eq(&other.owner)
+    }
+}
+#[cfg(target_os = "linux")]
 pub struct TerminalInputAttempted;
 #[cfg(target_os = "linux")]
 impl std::fmt::Display for TerminalInputAttempted {
@@ -201,6 +208,21 @@ impl Runtime {
             "stale terminal"
         );
         Ok(owner.verify()?)
+    }
+    pub fn verify_terminal_source_v2(&self, handle: &Attachment) -> Result<()> {
+        if self.live.contains_key(&handle.service) {
+            return self.verify_terminal_source(handle);
+        }
+        ensure!(!self.blocked, "owner unavailable");
+        let closed = self
+            .closed_terminals
+            .get(&handle.service)
+            .context("no terminal capture")?;
+        ensure!(
+            handle.owner.ptr_eq(&Arc::downgrade(&closed.owner)),
+            "stale terminal"
+        );
+        Ok(closed.owner.verify()?)
     }
     /// Readiness for new control effects, without creating a grant or receipt.
     pub fn terminal_control_ready(&self, handle: &Attachment) -> Result<()> {
