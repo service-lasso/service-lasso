@@ -51,6 +51,13 @@ def build(crate, *targets):
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
 
 
+def state_fixture():
+    build("state", "--bin", "state-fixture")
+    fixture = BIN / ("state-fixture" + EXE)
+    if fixture.is_symlink() or not fixture.is_file() or not os.access(fixture, os.X_OK):
+        raise RuntimeError("missing native state fixture")
+
+
 def native():
     build("process", "--bins")
     build("api", "--bins", "--examples")
@@ -173,6 +180,7 @@ def main():
     cache_args = trial.args if trial else ()
     check("native", native)
     if args.scope != "native":
+        check("provider-workspace-build", state_fixture)
         if not args.prepared:
             check("npm", lambda: command("npm", "ci"))
         check("reference-build", lambda: command("npm", "run", "build"))
@@ -216,7 +224,6 @@ def main():
             for case in ("direct_stdin", "session_fleet"):
                 check(case, lambda name=case: command(
                     sys.executable, "-B", ROOT / "rust/api/tests" / (name + ".py"), BIN))
-        check("provider-workspace-build", lambda: build("state", "--bins"))
         core_tests = ROOT / "rust/core/tests"
         runtime = BIN / ("lasso-native" + EXE)
         check("provider-commandline", lambda: command(

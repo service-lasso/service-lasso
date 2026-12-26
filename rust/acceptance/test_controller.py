@@ -11,6 +11,35 @@ from unittest.mock import patch
 import run
 
 
+class ColdTarget(unittest.TestCase):
+    def test_fixture_required_before_consumers(self):
+        for scope in ("all", "contracts"):
+            with patch.object(run.sys, "argv", ["run.py", "--scope", scope]), \
+                 patch.object(run, "native"), patch.object(run, "state_fixture") as fixture, \
+                 patch.object(run, "command", side_effect=StopIteration), \
+                 patch.object(run.broker_trial, "BrokerTrial"):
+                with self.assertRaises(StopIteration):
+                    run.main()
+                fixture.assert_called_once_with()
+
+    def test_exact_host_fixture(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "BIN", Path(tmp)), \
+             patch.object(run, "build") as build:
+            fixture = Path(tmp) / ("state-fixture" + run.EXE)
+            with self.assertRaises(RuntimeError):
+                run.state_fixture()
+            build.assert_called_once_with("state", "--bin", "state-fixture")
+            actual = Path(tmp) / "other"
+            actual.write_bytes(b"fixture")
+            actual.chmod(0o700)
+            fixture.symlink_to(actual)
+            with self.assertRaises(RuntimeError):
+                run.state_fixture()
+            fixture.unlink()
+            actual.rename(fixture)
+            run.state_fixture()
+
+
 class ScheduleReaders(unittest.TestCase):
     @patch("run.history_receipts.execute", return_value={"ok": True})
     @patch("run.suite_receipts.execute")
