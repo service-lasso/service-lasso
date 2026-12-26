@@ -1899,6 +1899,8 @@ confirmed short-lived input authority, bounded output and real native proof.
 retain-data Core contract for removing a stopped service from active discovery.
 CLI and TUI adopt the contract separately through the operator v2 parity plan.
 
+Development #2424 / SPEC-2424 M1-M2 preserves native catalog verification on shared qualification runners.
+
 Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
 envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already

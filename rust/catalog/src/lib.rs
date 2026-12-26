@@ -2,6 +2,7 @@
 //! Browsing never contacts the network. Only an explicitly approved Selection
 //! may be installed, into a caller-selected private cache (never a service root).
 mod operator;
+mod qualification;
 mod transport;
 mod update;
 use fs2::FileExt;
@@ -292,6 +293,11 @@ pub struct Installer {
     root: PathBuf,
     transport: transport::Transport,
 }
+enum Acquisition<'a> {
+    Standard,
+    Operator,
+    Qualification(&'a str),
+}
 impl Installer {
     pub fn new(root: &Path) -> Result<Self> {
         checked_directories(root)?;
@@ -317,14 +323,14 @@ impl Installer {
     }
     /// `approved` is an explicit policy decision, never inferred from browsing.
     pub fn acquire(&self, s: &Selection, approved: bool, offline: bool) -> Result<Receipt> {
-        self.acquire_inner(s, approved, offline, false)
+        self.acquire_inner(s, approved, offline, Acquisition::Standard)
     }
     fn acquire_inner(
         &self,
         s: &Selection,
         approved: bool,
         offline: bool,
-        operator: bool,
+        mode: Acquisition<'_>,
     ) -> Result<Receipt> {
         if !approved {
             return Err(invalid("artifact not approved"));
@@ -375,7 +381,7 @@ impl Installer {
         }
         if active.exists() {
             match read_receipt(&active, s).and_then(|r| {
-                if operator {
+                if matches!(mode, Acquisition::Operator) {
                     operator::verify_archive(&active, &r)?;
                 }
                 Ok(r)
@@ -407,7 +413,13 @@ impl Installer {
             }
             p.extend(["releases", "tags", &s.tag]);
         }
-        let release: Value = serde_json::from_slice(&self.get(api.as_str(), 4 * 1024 * 1024)?)?;
+        let metadata = match mode {
+            Acquisition::Qualification(token) => qualification::metadata(s, api.as_str(), token)?,
+            Acquisition::Standard | Acquisition::Operator => {
+                self.get(api.as_str(), 4 * 1024 * 1024)?
+            }
+        };
+        let release: Value = serde_json::from_slice(&metadata)?;
         if release["tag_name"].as_str() != Some(s.tag.as_str()) || release["draft"] == true {
             return Err(invalid("release identity mismatch"));
         }
@@ -496,7 +508,7 @@ impl Installer {
             reused: false,
             files,
         };
-        if operator {
+        if matches!(mode, Acquisition::Operator) {
             let mut archive = File::create_new(staging.path().join("source.archive"))?;
             archive.write_all(&bytes)?;
             archive.sync_all()?;
