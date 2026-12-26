@@ -33,6 +33,12 @@ fn readiness(mut reader: impl BufRead) -> Result<serde_json::Value> {
     );
     Ok(value)
 }
+#[derive(Clone, Copy)]
+enum Detach {
+    No,
+    Exit,
+    Hold,
+}
 enum Prepared<'a> {
     Borrowed(&'a mut Materialization),
     Owned(Option<Box<Materialization>>),
@@ -65,7 +71,7 @@ pub fn run(
     run_inner(
         &mut Prepared::Borrowed(prepared),
         root,
-        false,
+        Detach::No,
         |prepared, _, captured| on_capture(prepared, captured),
     )
 }
@@ -79,14 +85,19 @@ pub fn run_owned(
     ) -> Result<Materialization>,
 ) -> Result<(Materialization, lasso_native::native_socket::Captured)> {
     let mut prepared = Prepared::Owned(Some(Box::new(prepared)));
-    let captured = run_inner(&mut prepared, root, false, |slot, channel, captured| {
-        let Prepared::Owned(value) = slot else {
-            unreachable!()
-        };
-        let original = value.take().unwrap();
-        *value = Some(Box::new(on_capture(*original, channel, captured)?));
-        Ok(())
-    })?;
+    let captured = run_inner(
+        &mut prepared,
+        root,
+        Detach::No,
+        |slot, channel, captured| {
+            let Prepared::Owned(value) = slot else {
+                unreachable!()
+            };
+            let original = value.take().unwrap();
+            *value = Some(Box::new(on_capture(*original, channel, captured)?));
+            Ok(())
+        },
+    )?;
     let Prepared::Owned(Some(prepared)) = prepared else {
         unreachable!()
     };
@@ -95,6 +106,7 @@ pub fn run_owned(
 pub fn run_detached(
     prepared: &mut Materialization,
     root: &Path,
+    hold_for_kill: bool,
     mut on_capture: impl FnMut(
         &mut Materialization,
         &lasso_native::native_socket::Captured,
@@ -103,14 +115,18 @@ pub fn run_detached(
     run_inner(
         &mut Prepared::Borrowed(prepared),
         root,
-        true,
+        if hold_for_kill {
+            Detach::Hold
+        } else {
+            Detach::Exit
+        },
         |prepared, _, captured| on_capture(prepared, captured),
     )
 }
 fn run_inner(
     prepared: &mut Prepared<'_>,
     root: &Path,
-    detached: bool,
+    detached: Detach,
     mut on_capture: impl FnMut(
         &mut Prepared<'_>,
         &mut lasso_native::native_socket::Verified,
@@ -246,7 +262,7 @@ fn run_inner(
         .capture(&prepared.profile().tag()?)
         .map_err(|_| anyhow::anyhow!("controlled owner readback refused"))?;
     on_capture(prepared, &mut channel, &captured)?;
-    if detached {
+    if !matches!(detached, Detach::No) {
         // Generated Linux process-exit fixture only: the external controller
         // retains this inherited stdin pipe and owns the reparented child.
         use std::io::Write;
@@ -255,6 +271,11 @@ fn run_inner(
             serde_json::json!({"classification":"generated-private-management-frame", "workspace":workspace,"catalog":catalog,"binding":record,"admin":admin,"canonicalPid":child.0.id()})
         );
         std::io::stdout().flush()?;
+        if matches!(detached, Detach::Hold) {
+            loop {
+                std::thread::park();
+            }
+        }
         std::process::exit(0);
     }
     drop(channel);

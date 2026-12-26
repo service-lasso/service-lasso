@@ -14,11 +14,13 @@ import threading
 import time
 from pathlib import Path
 
-if not __debug__ or sys.platform != "linux" or len(sys.argv) not in (4, 5):
+if not __debug__ or sys.platform != "linux" or len(sys.argv) not in (4, 5, 6):
     raise SystemExit("Linux fixture, generated release and archive required")
 fixture, release, archive = (Path(p).resolve(strict=True) for p in sys.argv[1:4])
 identity = json.loads(release.read_text())
-case = sys.argv[4] if len(sys.argv) == 5 else "normal"
+case = sys.argv[4] if len(sys.argv) >= 5 else "normal"
+killed = len(sys.argv) == 6
+assert not killed or sys.argv[5] == "--kill-preparer"
 assert case in ("normal", "uncertain", "missing")
 source_root = Path(__file__).resolve().parents[3]
 def git(*args):
@@ -63,11 +65,22 @@ preparer = manager = None
 canonical_pid = canonical_fd = None
 validated_child = False
 passed = False
+preparer_fd = None
 try:
-    preparer = subprocess.Popen(args("prepare-management-detach-uncertain" if case == "uncertain" else "prepare-management-detach"), env=env,
+    mode = "prepare-management-detach-uncertain" if case == "uncertain" else "prepare-management-detach"
+    preparer = subprocess.Popen(args(mode + ("-kill" if killed else "")), env=env,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if killed:
+        preparer_fd = os.pidfd_open(preparer.pid)
+        proc = Path(f"/proc/{preparer.pid}")
+        status = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+        assert int(status[1]) == os.getpid(), "preparer parent changed"
+        executable = (proc / "exe").resolve(strict=True)
+        assert executable == fixture and hashlib.sha256(executable.read_bytes()).hexdigest() == fixture_sha
     private = frame(preparer.stdout)
-    assert preparer.wait(timeout=10) == 0, "preparing installer did not exit cleanly"
+    if killed:
+        signal.pidfd_send_signal(preparer_fd, signal.SIGKILL)
+    assert preparer.wait(timeout=10) == (-signal.SIGKILL if killed else 0), "preparing installer exit differs"
     canonical_pid = private["canonicalPid"]
     assert isinstance(canonical_pid, int) and canonical_pid > 1
     canonical_fd = os.pidfd_open(canonical_pid)
@@ -103,7 +116,7 @@ try:
         passed = True
         print(json.dumps(dict(classification="generated-linux-installer-exit-management-refusal",
             qualificationSourceRevision=head, fixtureSha256=fixture_sha,
-            archiveSha256=identity["sha256"], case=case, preparingInstallerExited=True,
+            archiveSha256=identity["sha256"], case=case, preparingInstallerExited=True, preparingInstallerKilled=killed,
             freshManagementRefused=True, installationUnchanged=True,
             retainedUncertainCustody=str(root), productionAdmission=False, selectionAuthorized=False)))
         raise SystemExit(0)
@@ -127,7 +140,7 @@ try:
     passed = True
     print(json.dumps(dict(classification="generated-linux-installer-process-exit-management",
         qualificationSourceRevision=head, fixtureSha256=fixture_sha,
-        archiveSha256=identity["sha256"], preparingInstallerExited=True,
+        archiveSha256=identity["sha256"], preparingInstallerExited=True, preparingInstallerKilled=killed,
         freshManagementProcess=True, liveRetirementRefused=True,
         canonicalExitConfirmed=True, removedPayloads=6,
         productionAdmission=False, selectionAuthorized=False)))
@@ -150,6 +163,8 @@ finally:
                     stream.close()
     if canonical_fd is not None:
         os.close(canonical_fd)
+    if preparer_fd is not None:
+        os.close(preparer_fd)
     if passed and case == "normal":
         shutil.rmtree(root)
     else:
