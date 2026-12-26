@@ -1,3 +1,5 @@
+import { projectStagingReportLine } from "./staging-diagnostics.mjs";
+
 const classes = new Set(['not_applicable','owned_listener','wrong_process_listener','wrong_generation_listener','listener_disappeared','listener_owner_unverifiable','ownership_evidence_mismatch']);
 const phases = new Set(['dependency_resolution','port_selection','artifact_acquisition','env_merge','process_spawn','health_check','terminal_outcome']);
 
@@ -55,6 +57,6 @@ if (process.argv[1] && import.meta.url === (await import('node:url')).pathToFile
   const { createInterface } = await import('node:readline');
   for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
     if (/^(not ok |# (tests|pass|fail|cancelled|skipped|todo|duration_ms) )/u.test(line)) console.log(line);
-    else { const projected = projectDemoSmokeReportLine(line); if (projected) console.log(projected); }
+    else { const projected = projectDemoSmokeReportLine(line) ?? projectStagingReportLine(line); if (projected) console.log(projected); }
   }
 }
