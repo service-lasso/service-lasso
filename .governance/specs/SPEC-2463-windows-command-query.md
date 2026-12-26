@@ -62,3 +62,21 @@ lifecycle workflow has a Windows diagnostic step before its unchanged complete
 host gate. Actual hosted compilation, observations, mechanism diagnosis and repair
 remain pending. Observer timing before the guard is explicitly reported; a pass
 under observation would not demonstrate a production timing repair.
+
+
+## Actual hosted diagnostic checkpoint
+
+Approved workflow51946714465 completed at exact signed f1cfca98422efbc0fefb2f01d1620b8b8ec0372d.
+Windows job160609234084 passed on Node22.24.0; the real Framework4.8 compiler
+provenance/held-exit fixture checks passed. All12 generated starts succeeded
+with mandatory positive root observations. Their closed root/descendant query
+results were ok; descendant_command_partial_copy did not reproduce. The
+unchanged complete Windows lifecycle lane passed201 tests with0 failures.
+Linux job160609233836 also passed, with Windows-only observations skipped.
+Closed host evidence: /tmp/sl-2463-windows-160609234084.log.
+
+This proves hosted diagnostic compilation/execution and a clean observed run,
+not an identified mechanism or production repair. Observer-before-guard timing
+remains explicit. Historical W1/W2 failures, actual caller coverage, independent
+production regression and protected delivery remain open under R1. No native
+inspector, custody policy, startup budget or acceptance assertion was changed.
