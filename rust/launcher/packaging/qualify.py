@@ -1,5 +1,5 @@
 """Actual source-built distribution qualification. No production adoption."""
-import argparse,copy,gzip,hashlib,http.client,io,json,os,queue,shutil,signal,subprocess,tempfile,threading,time
+import sys,argparse,copy,gzip,hashlib,http.client,io,json,os,queue,shutil,signal,subprocess,tempfile,threading,time
 from pathlib import Path
 MAX=512*1024*1024
 ADMIN='qualification-owner-000000000000000000000000'
@@ -73,7 +73,7 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   for stop in ['eof','signal','command']:
    child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/('workspace-'+stop))],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
    lines=queue.Queue();threading.Thread(target=lambda:[lines.put(line)for line in child.stdout],daemon=True).start()
-   host=None
+   host=None;stop_failure=False
    try:
     try:ready=json.loads(lines.get(timeout=20))
     except queue.Empty:
@@ -102,7 +102,13 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
     assert request('/api/dashboard')['summary']['servicesRunning']==1
     if stop=='command':
      stopped=subprocess.run([str(executable),'stop',*native_words],env=active,cwd=home,capture_output=True,text=True,timeout=40)
-     assert stopped.returncode==0,(stopped.stdout,stopped.stderr)
+     if stopped.returncode != 0:
+      stop_failure=True
+      private=home/'workspace-command'/'.service-lasso'
+      print('command stop failure',dict(exitCode=stopped.returncode,ownerExit=child.poll(),
+       marker=(private/'native-instance.json').exists(),commandLock=(private/'workspace-command.lock').exists(),
+       serviceLock=(private/'native-state/services/run/demo/custody.lock').exists()),file=sys.stderr)
+      raise AssertionError('confirmed command shutdown required')
      assert json.loads(stopped.stdout)['outcome']=='stopped'and json.loads(stopped.stdout)['stoppedServices']==['demo']
     elif stop=='eof':child.stdin.close()
     else:child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt'else signal.SIGTERM)
@@ -119,6 +125,15 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
       child.terminate()
       try:child.wait(timeout=20)
       except subprocess.TimeoutExpired:child.kill();child.wait();raise
+    if stop_failure:
+     # A surviving inherited pipe must not hold the failure reporter open.
+     errors=queue.Queue()
+     threading.Thread(target=lambda:errors.put(child.stderr.read(8192)),daemon=True).start()
+     try:message=errors.get(timeout=1)
+     except queue.Empty:message=None
+     stages=['custodian did not exit successfully','shutdown','retirement','EOF','lease','timed out','Access is denied']
+     print('owner cleanup',dict(exitCode=child.returncode,pipeClosed=message is not None,
+      categories=[label for label in stages if label in (message or '')]),file=sys.stderr)
   negatives=0
   original=held['lasso-api'+suffix][0]
   for replacement in [b'changed'+original[7:],b'']:
