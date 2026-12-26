@@ -2,9 +2,9 @@
 #[cfg(target_os = "linux")]
 mod echo;
 #[cfg(target_os = "linux")]
-mod observe;
-#[cfg(target_os = "linux")]
 mod echo_snapshot;
+#[cfg(target_os = "linux")]
+mod observe;
 
 mod startup;
 use anyhow::{Result, bail, ensure};
