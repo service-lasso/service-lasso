@@ -64,7 +64,7 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
    result=subprocess.run([str(executable),*words],cwd=home,env=env,capture_output=True,text=True,timeout=10);assert result.returncode==0,result.stderr
    if words==['--version']:assert result.stdout.strip()==version
   assert not(home/'workspace').exists()
-  for words in [['unknown'],['serve','--unknown'],['serve','--port','0'],['serve','--port-policy','fixed']]:
+  for words in [['unknown'],['serve','--unknown'],['serve','--port','0'],['serve','--port-policy','unknown']]:
    result=subprocess.run([str(executable),*words],cwd=home,env=env,capture_output=True,text=True,timeout=10);assert result.returncode!=0 and not result.stdout
   assert not(home/'workspace').exists()
   services=home/'services';(services/'demo').mkdir(parents=True)

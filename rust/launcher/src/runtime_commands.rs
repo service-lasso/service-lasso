@@ -13,10 +13,14 @@ struct Options {
     services: PathBuf,
     json: bool,
     generation: Option<String>,
+    launch: Vec<String>,
 }
 fn options(args: &[String], mode: &str) -> Result<Options> {
     let (mut workspace, mut services, mut generation) = (None, None, None);
     let mut json = false;
+    let mut launch = Vec::new();
+    let mut port = false;
+    let mut policy = false;
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -27,6 +31,25 @@ fn options(args: &[String], mode: &str) -> Result<Options> {
                 services = Some(words.next().ok_or("missing services root")?.clone())
             }
             "--json" if !json => json = true,
+            "--port" if !port && matches!(mode, "start" | "restart") => {
+                port = true;
+                let value = words.next().ok_or("missing port")?;
+                if value.is_empty()
+                    || !value.bytes().all(|b| b.is_ascii_digit())
+                    || value.parse::<u16>().ok().is_none_or(|n| n == 0)
+                {
+                    return Err("invalid port".into());
+                }
+                launch.extend([word.clone(), value.clone()]);
+            }
+            "--port-policy" if !policy && matches!(mode, "start" | "restart") => {
+                policy = true;
+                let value = words.next().ok_or("missing port policy")?;
+                if !matches!(value.as_str(), "automatic" | "preferred" | "fixed") {
+                    return Err("invalid port policy".into());
+                }
+                launch.extend([word.clone(), value.clone()]);
+            }
             "--generation" if generation.is_none() && mode == "instance" => {
                 let value = words.next().ok_or("missing generation")?;
                 if value.is_empty()
@@ -53,6 +76,7 @@ fn options(args: &[String], mode: &str) -> Result<Options> {
         services,
         json,
         generation,
+        launch,
     })
 }
 fn credential(admin: bool) -> Result<(String, &'static str)> {
@@ -81,7 +105,7 @@ enum Selection {
     },
 }
 fn probe(options: &Options, admin: bool) -> Result<Selection> {
-    if !options.workspace.exists() {
+    if !options.workspace.exists() || std::fs::read_dir(&options.workspace)?.next().is_none() {
         return Ok(Selection::Stopped(None));
     }
     let record = lasso_state::read_native_instance(&options.workspace)?;
@@ -252,29 +276,13 @@ fn stop(options: &Options) -> Result<Value> {
         }
     }
 }
-pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
-    let options = options(args, mode)?;
-    if mode == "instance" {
-        let view = match probe(&options, false) {
-            Ok(Selection::Active { view, .. }) => view,
-            Ok(Selection::Stopped(_)) => empty_view("native_owner_stopped", false),
-            Err(_) => empty_view("native_owner_unavailable", true),
-        };
-        print_instance(&view, options.json)?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    let (value, status) = match stop(&options) {
-        Ok(value) => (value, ExitCode::SUCCESS),
-        Err(_) => (
-            result(&options, "blocked", None, vec![], false),
-            ExitCode::FAILURE,
-        ),
-    };
+fn print_lifecycle(options: &Options, value: &Value) -> Result<()> {
     if options.json {
         println!("{}", serde_json::to_string_pretty(&value)?)
     } else {
         println!(
-            "[service-lasso] workspace stop {}\n- ok: {}\n- workspaceRoot: {}\n- servicesRoot: {}\n- ownership: {}\n- health: {}",
+            "[service-lasso] workspace {} {}\n- ok: {}\n- workspaceRoot: {}\n- servicesRoot: {}\n- ownership: {}\n- health: {}",
+            value["action"].as_str().unwrap(),
             value["outcome"].as_str().unwrap(),
             value["ok"],
             options.workspace.display(),
@@ -286,5 +294,231 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
             println!("- api: {api}");
         }
     }
+    Ok(())
+}
+fn live_result(
+    options: &Options,
+    action: &str,
+    outcome: &str,
+    record: &NativeInstance,
+    view: &Value,
+    rows: &Value,
+    stopped: &[String],
+) -> Result<Value> {
+    let mut value = result(options, outcome, Some(record), stopped.to_vec(), true);
+    let services = rows["services"]
+        .as_array()
+        .ok_or("invalid native service inventory")?;
+    let mut started = Vec::new();
+    for row in services {
+        if row["lifecycle"]["running"] == true {
+            started.push(
+                row["id"]
+                    .as_str()
+                    .ok_or("invalid native service identity")?
+                    .to_string(),
+            );
+        }
+    }
+    value["action"] = json!(action);
+    value["ownership"] = json!("owned");
+    value["apiReachable"] = json!(true);
+    value["ownerPid"] = view["instance"]["pid"].clone();
+    value["startedServices"] = json!(started);
+    value["health"] = json!("healthy");
+    Ok(value)
+}
+fn start_once(
+    options: &Options,
+    action: &str,
+    stopped: &[String],
+    emitted: &mut bool,
+) -> Result<ExitCode> {
+    credential(true)?;
+    match probe(options, true)? {
+        Selection::Active {
+            record,
+            view,
+            mut channel,
+        } => {
+            let rows = channel.get("/api/services")?;
+            let value = live_result(
+                options,
+                action,
+                "already_running",
+                &record,
+                &view,
+                &rows,
+                stopped,
+            )?;
+            print_lifecycle(options, &value)?;
+            *emitted = true;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Selection::Stopped(Some(_)) => {
+            return Err("native previous locator requires retained owner cleanup".into());
+        }
+        Selection::Stopped(None) => (),
+    }
+    let mut words = vec![
+        "--workspace-root".into(),
+        options
+            .workspace
+            .to_str()
+            .ok_or("invalid workspace root")?
+            .to_owned(),
+        "--services-root".into(),
+        options
+            .services
+            .to_str()
+            .ok_or("invalid services root")?
+            .to_owned(),
+    ];
+    words.extend(options.launch.clone());
+    crate::runtime_launch::run_ready(&words, true, &mut |expected| {
+        let Selection::Active {
+            record,
+            view,
+            mut channel,
+        } = probe(options, true)?
+        else {
+            return Err("native ready owner unavailable".into());
+        };
+        if &record != expected {
+            return Err("native ready owner changed".into());
+        }
+        let rows = channel.get("/api/services")?;
+        let outcome = if action == "restart" {
+            "restarted"
+        } else {
+            "started"
+        };
+        print_lifecycle(
+            options,
+            &live_result(options, action, outcome, &record, &view, &rows, stopped)?,
+        )?;
+        *emitted = true;
+        Ok(())
+    })
+}
+fn blocked(options: &Options, action: &str, stopped: Vec<String>) -> Result<ExitCode> {
+    let mut value = result(options, "blocked", None, stopped, false);
+    value["action"] = json!(action);
+    print_lifecycle(options, &value)?;
+    Ok(ExitCode::FAILURE)
+}
+fn start(options: &Options, action: &str, stopped: Vec<String>) -> Result<ExitCode> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut emitted = false;
+    loop {
+        match start_once(options, action, &stopped, &mut emitted) {
+            Ok(status) => return Ok(status),
+            Err(_)
+                if !emitted
+                    && Instant::now() < deadline
+                    && options
+                        .workspace
+                        .join(".service-lasso/workspace-command.lock")
+                        .exists() =>
+            {
+                std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(error) if emitted => return Err(error),
+            Err(_) => return blocked(options, action, stopped),
+        }
+    }
+}
+pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
+    let options = options(args, mode)?;
+    if mode == "instance" {
+        let view = match probe(&options, false) {
+            Ok(Selection::Active { view, .. }) => view,
+            Ok(Selection::Stopped(_)) => empty_view("native_owner_stopped", false),
+            Err(_) => empty_view("native_owner_unavailable", true),
+        };
+        print_instance(&view, options.json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let operation = if mode == "start" {
+        return start(&options, mode, vec![]);
+    } else if mode == "restart" {
+        let value = match stop(&options) {
+            Ok(value) => value,
+            Err(_) => return blocked(&options, mode, vec![]),
+        };
+        let stopped = value["stoppedServices"]
+            .as_array()
+            .ok_or("invalid stopped inventory")?
+            .iter()
+            .map(|s| {
+                s.as_str()
+                    .map(str::to_owned)
+                    .ok_or("invalid stopped identity")
+            })
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let until = Instant::now() + Duration::from_secs(3);
+        while options.workspace.exists()
+            && (lasso_state::read_native_instance(&options.workspace)?.is_some()
+                || options
+                    .workspace
+                    .join(".service-lasso/workspace-command.lock")
+                    .exists())
+        {
+            if Instant::now() >= until {
+                return blocked(&options, mode, stopped);
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        return start(&options, mode, stopped);
+    } else {
+        stop(&options)
+    };
+    let (value, status) = match operation {
+        Ok(value) => (value, ExitCode::SUCCESS),
+        Err(_) => (
+            result(&options, "blocked", None, vec![], false),
+            ExitCode::FAILURE,
+        ),
+    };
+    print_lifecycle(&options, &value)?;
     Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn words(values: &[&str]) -> Vec<String> {
+        values.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn lifecycle_options_are_closed_before_runtime_admission() {
+        for mode in ["start", "restart"] {
+            for args in [
+                vec!["--port", "0"],
+                vec!["--port", "65536"],
+                vec!["--port", "-1"],
+                vec!["--port-policy", "unknown"],
+                vec!["--port", "12345", "--port", "12346"],
+                vec!["--json", "--json"],
+                vec!["--noautostart"],
+                vec!["--generation", "foreign"],
+                vec!["--unknown"],
+            ] {
+                assert!(options(&words(&args), mode).is_err(), "{mode}: {args:?}");
+            }
+            let parsed = options(
+                &words(&["--port", "12345", "--port-policy", "fixed", "--json"]),
+                mode,
+            )
+            .unwrap();
+            assert!(options(&words(&["--port-policy", "fixed"]), mode).is_ok());
+            assert!(parsed.json);
+            assert_eq!(
+                parsed.launch,
+                words(&["--port", "12345", "--port-policy", "fixed"])
+            );
+        }
+        assert!(options(&words(&["--port", "12345"]), "stop").is_err());
+        assert!(options(&words(&["--port", "12345"]), "instance").is_err());
+    }
 }

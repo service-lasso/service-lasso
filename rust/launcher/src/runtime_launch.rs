@@ -83,6 +83,7 @@ fn signal(child: &std::process::Child, number: u8) -> Result<()> {
 struct Running {
     child: std::process::Child,
     binding: Option<lasso_state::NativeInstance>,
+    ready: bool,
     components: Option<Components>,
 }
 impl Drop for Running {
@@ -107,6 +108,8 @@ fn observe(
     running: &mut Running,
     workspace: &Path,
     services: &Path,
+    translate_ready: bool,
+    on_ready: &mut dyn FnMut(&lasso_state::NativeInstance) -> Result<()>,
 ) -> Result<bool> {
     let Output::Line(line) = output else {
         return match output {
@@ -129,8 +132,22 @@ fn observe(
         }
         running.binding = Some(record);
     } else {
-        if value["event"] == "ready" && running.binding.is_none() {
-            return Err("native binding missing before ready".into());
+        if value["event"] == "ready" {
+            if running.ready {
+                return Err("duplicate native readiness".into());
+            }
+            let record = running
+                .binding
+                .as_ref()
+                .ok_or("native binding missing before ready")?;
+            if value["api"] != record.api {
+                return Err("native readiness binding mismatch".into());
+            }
+            on_ready(record)?;
+            running.ready = true;
+            if translate_ready {
+                return Ok(false);
+            }
         }
         std::io::stdout().write_all(&line)?;
         std::io::stdout().flush()?;
@@ -159,6 +176,13 @@ fn prior_admission(
     }
 }
 pub fn run(args: &[String]) -> Result<ExitCode> {
+    run_ready(args, false, &mut |_| Ok(()))
+}
+pub fn run_ready(
+    args: &[String],
+    translate_ready: bool,
+    on_ready: &mut dyn FnMut(&lasso_state::NativeInstance) -> Result<()>,
+) -> Result<ExitCode> {
     let mut services = None;
     let mut workspace = None;
     let mut options = Vec::new();
@@ -200,8 +224,24 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
             _ => return Err("unsupported runtime option".into()),
         }
     }
-    if options.windows(2).any(|p| p == ["--port-policy", "fixed"]) && !port {
-        return Err("fixed port required".into());
+    if !port {
+        let value = std::env::var("SERVICE_LASSO_PORT").unwrap_or_else(|_| "18080".into());
+        if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid configured port".into());
+        }
+        let number = value
+            .parse::<u16>()
+            .map_err(|_| "invalid configured port")?;
+        if number > 0 {
+            options.extend(["--port".into(), number.to_string()]);
+        } else if options.windows(2).any(|p| p == ["--port-policy", "fixed"]) {
+            return Err("fixed port required".into());
+        } else if options
+            .windows(2)
+            .any(|p| p == ["--port-policy", "preferred"])
+        {
+            options.extend(["--port".into(), "4000".into()]);
+        }
     }
     fn selected(value: Option<String>, key: &str, default: &str) -> Result<PathBuf> {
         if let Some(value) = value {
@@ -310,6 +350,7 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     let mut running = Running {
         child,
         binding: None,
+        ready: false,
         components: Some(components),
     };
     let mut ended = false;
@@ -321,7 +362,14 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
     }
     loop {
         while let Ok(output) = receive.try_recv() {
-            ended |= observe(output, &mut running, &workspace, &services)?;
+            ended |= observe(
+                output,
+                &mut running,
+                &workspace,
+                &services,
+                translate_ready,
+                on_ready,
+            )?;
         }
         if let Some(status) = running.child.try_wait()? {
             let until = Instant::now() + Duration::from_secs(2);
@@ -329,7 +377,14 @@ pub fn run(args: &[String]) -> Result<ExitCode> {
                 let output = receive
                     .recv_timeout(until.saturating_duration_since(Instant::now()))
                     .map_err(|_| "native output completion unavailable")?;
-                ended = observe(output, &mut running, &workspace, &services)?;
+                ended = observe(
+                    output,
+                    &mut running,
+                    &workspace,
+                    &services,
+                    translate_ready,
+                    on_ready,
+                )?;
             }
             if let Some(record) = &running.binding {
                 prior_admission(&workspace, &services, record)?;

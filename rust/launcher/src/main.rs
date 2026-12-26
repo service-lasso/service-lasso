@@ -112,7 +112,7 @@ fn run() -> Result<ExitCode> {
     if args.is_empty() {
         return runtime_launch::run(&[]);
     }
-    if matches!(args[0].as_str(), "instance" | "stop") {
+    if matches!(args[0].as_str(), "instance" | "start" | "stop" | "restart") {
         return runtime_commands::run(&args[0], &args[1..]);
     }
     if args[0] == "serve" {
