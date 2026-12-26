@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import signal
+import select
 import time
 import platform
 from installed_recovery import Custody, children, worker
@@ -59,13 +60,27 @@ def keyboard(args, home, env, custody, image):
         else:
             raise ValueError("unobserved terminal")
         stdout, stderr = proc.communicate(timeout=45)
+        # A clean driver must have already reaped its own terminal.
+        require(select.select([custody.handles["terminal"]], [], [], 1)[0],
+                "terminal outlived controller")
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
     finally:
-        if proc.poll() is None:
-            os.killpg(proc.pid, signal.SIGKILL)
-            proc.wait(timeout=10)
-        proc.stdout.close()
-        proc.stderr.close()
+        try:
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+                proc.wait(timeout=10)
+        finally:
+            proc.stdout.close()
+            proc.stderr.close()
+            # A dead group leader no longer pins its numeric identifier.
+            # Kill only the observed terminal via its held process handle.
+            handle = custody.handles.get("terminal")
+            if handle is not None and not select.select([handle], [], [], 0)[0]:
+                try:
+                    signal.pidfd_send_signal(handle, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                raise ValueError("forced terminal cleanup")
 
 
 def visit(root, installed, tui, fixture, cols, rows, hashes, earlier, custody):
