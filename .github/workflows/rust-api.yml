@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/operations.mjs
+      - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
@@ -104,6 +106,8 @@ jobs:
           node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs
+          node --test rust/acceptance/operation-evidence.test.mjs
+          node rust/acceptance/operations.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
