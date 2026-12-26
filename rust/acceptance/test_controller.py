@@ -147,6 +147,16 @@ class Coverage(unittest.TestCase):
 
 
 class Disposition(unittest.TestCase):
+    def test_telemetry_requires_private_peer_on_qualified_host(self):
+        with patch.object(run, "command") as invoke:
+            with patch.object(run.sys, "platform", "win32"), self.assertRaises(RuntimeError):
+                run.broker_telemetry()
+            invoke.assert_not_called()
+            with patch.object(run.sys, "platform", "linux"):
+                run.broker_telemetry()
+            invoke.assert_called_once_with("node", "rust/api/tests/telemetry.mjs", run.BIN)
+
+
     def test_exact_requires_a_named_passing_case(self):
         for output in ["running 0 tests", "test other ... ok", "test required ... ignored"]:
             with patch.object(run.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, output)):
