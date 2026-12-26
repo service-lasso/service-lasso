@@ -1,5 +1,6 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
 mod audit;
+mod dagu;
 mod dashboard;
 mod dependencies;
 mod dependency_http;

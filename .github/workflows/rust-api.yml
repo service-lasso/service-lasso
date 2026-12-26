@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/acceptance/scheduled-api.mjs
+      - rust/acceptance/dagu.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
@@ -55,7 +56,7 @@ jobs:
           node-version: 22
       - name: Prove native action scheduling, restart and denials
         shell: bash
-        run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
+        run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug" --native-only
       - name: Prove declared calendar, policy and recovery
         shell: bash
         run: node rust/acceptance/calendar-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -85,6 +86,7 @@ jobs:
           node rust/api/tests/contracts.mjs
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
+          node --input-type=module -e 'import {referenceDagu} from "./rust/acceptance/dagu.mjs"; await referenceDagu()'
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"

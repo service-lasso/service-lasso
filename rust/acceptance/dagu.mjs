@@ -3,12 +3,6 @@
 import assert from "node:assert/strict";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { startApiServer } from "../../dist/server/index.js";
-import {
-  makeTempServicesRoot,
-  writeManifest,
-} from "../../tests/test-helpers.js";
-
 export const schedules = {
   nightly: { cron: "15 2 * * *", timezone: "Australia/Sydney" },
   disabled: { cron: "* * * * *", enabled: false },
@@ -48,6 +42,9 @@ const denied = [
 ];
 
 export async function referenceDagu() {
+  const { startApiServer } = await import("../../dist/server/index.js");
+  const { makeTempServicesRoot, writeManifest } =
+    await import("../../tests/test-helpers.js");
   const { servicesRoot, tempRoot, workspaceRoot } =
     await makeTempServicesRoot("lasso-dagu-ref-");
   const task = {
@@ -125,7 +122,6 @@ export async function exerciseDagu({
   close,
   launch,
 }) {
-  await referenceDagu();
   for (const [name, body, code, error] of denied) {
     const result = await request(route(name), {
       body: { confirm: true, ...body },
