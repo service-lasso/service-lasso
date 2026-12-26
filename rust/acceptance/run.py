@@ -141,6 +141,7 @@ def main():
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
+        check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
         check("core-build", lambda: build("core", "--bins"))
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
