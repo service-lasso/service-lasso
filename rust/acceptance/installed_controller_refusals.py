@@ -1,6 +1,7 @@
 """Mutate real installed trial evidence. No synthetic success path."""
 from copy import deepcopy
 from pathlib import Path
+from installed_linux import native
 import sys
 
 from installed_controller import identities, validate
@@ -13,12 +14,17 @@ def controls(pin_file, receipt_file):
     pins = decode(raw)
     hashes = identities(pins)
     require(report.keys() == {"qualified", "scope", "pinSetSha256", "hashes", "receipts"}
-            and report["scope"] == "linux-x64-installed-development"
+            and report["scope"] == f"{native().target}-installed-development"
             and report["pinSetSha256"] == digest(raw) and report["hashes"] == hashes
             and report["qualified"] is False, "unbound receipt")
     original = report["receipts"]
     validate(pins, hashes, original)
+    foreign = "linux-arm64" if native().arch == "x64" else "linux-x64"
     mutations = [
+        lambda r: r["catalog"].update(target=foreign),
+        lambda r: r["direct"]["returning"].update(target=foreign),
+        lambda r: r["routes"].update(scope=foreign + "-local-archive-routing"),
+        lambda r: r["reload"].update(scope=foreign + "-installed-reload"),
         lambda r: r["direct"].update(scope="released"),
         lambda r: r["direct"]["signed"].update(scope="released"),
         lambda r: r["direct"].update(extra=True),

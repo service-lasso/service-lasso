@@ -1,4 +1,5 @@
 """One Linux development candidate, all installed journeys. No release authority."""
+from installed_linux import native
 import json
 from pathlib import Path
 import sys
@@ -26,7 +27,9 @@ def identities(pins):
     hashes[rust_channel.TUI] = digest(installed_suite.extract(pins["tui"]))
     require(pins["fixtures"].keys() == rust_channel.FIXTURES, "fixture set")
     for key, pin in pins["fixtures"].items():
-        hashes[key] = digest(read(Path(pin["path"]), LIMIT))
+        data = read(Path(pin["path"]), LIMIT)
+        require(native().image(data), "fixture image")
+        hashes[key] = digest(data)
         require(hashes[key] == pin["sha256"], "fixture bytes")
     return hashes
 
@@ -38,13 +41,13 @@ def validate(pins, hashes, receipts):
     direct = receipts["direct"]
     signed = direct["signed"]
     require(direct.keys() == {"qualified", "scope", "tuiRevision", "tuiArchive", "returning", "signed"}
-            and direct["scope"] == "linux-x64-development-archives"
+            and direct["scope"] == f"{native().target}-development-archives"
             and direct["qualified"] is False and direct["tuiRevision"] == tui["revision"]
             and direct["tuiArchive"] == tui["sha256"], "TUI source")
     stages = signed["stages"]
     require(signed.keys() == {"qualified", "scope", "hashes", "revisions", "stages",
                               "retainedPane", "cliReads", "closed"}
-            and signed["scope"] == "linux-x64-rust-source-channel"
+            and signed["scope"] == f"{native().target}-rust-source-channel"
             and signed["qualified"] is False and same(signed["hashes"], hashes)
             and signed["revisions"] == {k: v["revision"] for k, v in pair.items()}
             and signed["closed"] is True and signed["retainedPane"] is True
@@ -56,7 +59,7 @@ def validate(pins, hashes, receipts):
         previous = counter
     for kind, result in [("direct", direct["returning"]), ("catalog", receipts["catalog"])]:
         require(result.keys() == {"qualified", "kind", "target", "runs", "tuiDevelopment", "checks"}
-                and result["qualified"] is False and result["target"] == "linux-x64"
+                and result["qualified"] is False and result["target"] == native().target
                 and result["kind"] == "source-archives" and result["checks"] == CHECKS
                 and result["tuiDevelopment"] == tui["binarySha256"], "installed scope")
         visits = []
@@ -67,14 +70,14 @@ def validate(pins, hashes, receipts):
                 visit["catalogLaunch"] = dict(cli=pair["cli"]["sha256"], tui=tui["sha256"])
             visits.append(visit)
         require(same(result["runs"], visits), "installed identities")
-    require(same(receipts["routes"], dict(qualified=False, scope="linux-x64-local-archive-routing",
+    require(same(receipts["routes"], dict(qualified=False, scope=f"{native().target}-local-archive-routing",
                                           coldInstalls=2, versionChecks=2, helpChecks=2, refusals=6)),
             "cold operator cache")
     require(same(receipts["refusals"], 9), "archive refusals")
     sizes = [dict(action="service_reload", status="succeeded", executePosts=1, nativeKeyboard=True,
                   terminalRestored=True, columns=c, rows=r, stableOwner=True, effects=1, closed=True,
                   undeclaredDenied=True) for c, r in ((80, 24), (120, 36))]
-    require(same(receipts["reload"], dict(qualified=False, scope="linux-x64-installed-reload", runs=sizes,
+    require(same(receipts["reload"], dict(qualified=False, scope=f"{native().target}-installed-reload", runs=sizes,
                                           coreArchive=pair["core"]["sha256"], tuiArchive=tui["sha256"],
                                           processFixture=hashes["lasso-process-fixture"])), "keyboard runs")
 
@@ -96,7 +99,7 @@ def run(pin_file, repo):
         rows[name] = driver(decode(raw))
         require(read(pin_file, 65536) == raw and identities(pins) == hashes, "changed candidate")
     validate(pins, hashes, rows)
-    return dict(qualified=False, scope="linux-x64-installed-development", pinSetSha256=digest(raw),
+    return dict(qualified=False, scope=f"{native().target}-installed-development", pinSetSha256=digest(raw),
                 hashes=hashes, receipts=rows)
 
 

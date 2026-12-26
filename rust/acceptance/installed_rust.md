@@ -1,6 +1,6 @@
 # Source archive rehearsal
 
-Run on Linux x64 with Python 3.11 or newer, tmux, a trusted native process fixture
+Run on Linux x64 or ARM64 with Python 3.11 or newer, tmux, a trusted native process fixture
 and a private working directory. Use the release controller's independent
 candidate pins. Never build a trusted pin list from a download being verified.
 
@@ -38,7 +38,7 @@ and TUI to report exit. A clean launcher status alone is insufficient.
 ## Signed worker trial with Rust candidates
 
 Run `python3 -B rust/acceptance/rust_channel_refusals.py "$PINS"` then
-`python3 -B rust/acceptance/rust_channel.py "$PINS"` on Linux x64 with tmux,
+`python3 -B rust/acceptance/rust_channel.py "$PINS"` on Linux x64 or ARM64 with tmux,
 Python cryptography and the checkout's SDK dependencies. Supply a trusted
 local JSON object with these three fields.
 
@@ -57,7 +57,7 @@ This receipt stays separate from the installed catalog and multi-host gates.
 ## Single-executable TUI archive trial
 
 Run `python3 -B rust/acceptance/installed_suite_refusals.py "$PINS"` then
-`python3 -B rust/acceptance/installed_suite.py "$PINS"` with the Linux x64
+`python3 -B rust/acceptance/installed_suite.py "$PINS"` with the Linux x64 or ARM64
 prerequisites above. The externally trusted JSON input has three fields.
 
 * `releases` is the prior/current archive pair used in the returning rehearsal.
@@ -82,7 +82,7 @@ changed source archives must fail. No cold download is credited.
 ### Installed keyboard reload (#2546)
 
 Run `python3 -B rust/acceptance/installed_reload.py ABSOLUTE_SUITE_PINS ABSOLUTE_TUI_REPOSITORY`
-on Linux x64. Use the trusted #2542 pins, including the process fixture.
+on Linux x64 or ARM64. Use the trusted #2542 pins, including the process fixture.
 The local TUI Git object database must contain the exact pinned TUI commit
 with its reviewed reload test, terminal driver and decoder. No checkout or
 live workspace is used. Two private homes exercise the packaged launcher,
@@ -94,7 +94,7 @@ The result describes development packages only.
 ## Catalog launch during worker recovery
 
 Run `python3 -B rust/acceptance/installed_catalog.py "$PINS"` on the same
-Linux x64 test host with the trusted installed-suite pins, a locked Rust
+Linux x64 or ARM64 test host with the trusted installed-suite pins, a locked Rust
 toolchain and tmux. The current visit uses the actual product launcher
 and verified CLI and TUI payloads in a separate fresh client cache. Cargo
 is used by the controller only for the #2554 local archive transport.
@@ -107,7 +107,7 @@ release adoption, or the other native targets.
 
 ## One release set for the installed journeys
 
-On Linux x64, run the following commands with an independently verified
+On Linux x64 or ARM64, run the following commands with an independently verified
 pin file and a local TUI checkout containing its pinned revision. Keep the
 receipt outside the source checkout.
 
@@ -124,7 +124,14 @@ direct clients, launcher routing, live catalog clients, signed channel
 rollback and keyboard reload. The negative controls mutate the resulting
 receipts. Success is limited to the tested Linux development archives.
 
-Run on Linux x64 with Python 3.11 and cryptography, tmux, Cargo and
+Run on Linux x64 or ARM64 with Python 3.11 and cryptography, tmux, Cargo and
 the locked MCP client dependencies installed via npm ci. These tools
 drive the trial externally. Failed trials retain private staging paths
 reported on stderr for investigation. Keep those directories private.
+
+
+Use one native Linux runner per architecture. The controller reads the
+kernel machine directly and binds every archive, fixture, catalog platform
+and receipt to that host. Provide the same pin schema on both hosts, with
+independently verified builds for each. Header tests exercise selection and
+refusal only. An x64 run gives no ARM64 execution evidence.

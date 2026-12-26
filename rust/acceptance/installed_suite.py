@@ -1,9 +1,9 @@
 """Rehearse all five installed Rust components without a wrapper or publication."""
+from installed_linux import native
 import gzip
 import io
 import json
 from pathlib import Path
-import platform
 import subprocess
 import sys
 import shutil
@@ -51,7 +51,7 @@ def stage(pin, root):
 
 
 def run(pins):
-    require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
+    native()
     require(pins.keys() == {"releases", "tui", "fixtures"}, "pin fields")
     tmp = tempfile.mkdtemp(prefix="installed-suite-")
     try:
@@ -70,7 +70,7 @@ def run(pins):
         print("Retained private staging:", tmp, file=sys.stderr)
         raise
     shutil.rmtree(tmp)
-    return dict(qualified=False, scope="linux-x64-development-archives",
+    return dict(qualified=False, scope=f"{native().target}-development-archives",
                 tuiRevision=pins["tui"]["revision"], tuiArchive=pins["tui"]["sha256"],
                 returning=returning, signed=signed)
 

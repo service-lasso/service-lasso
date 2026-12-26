@@ -1,11 +1,11 @@
 """#2546 · Actual pinned Rust packages, disposable keyboard reload only."""
+from installed_linux import native
 import http.client
 import json
 import os
 import signal
 import select
 import time
-import platform
 from installed_recovery import Custody, children, worker
 from pathlib import Path
 import secrets
@@ -156,7 +156,7 @@ def visit(root, installed, tui, fixture, cols, rows, hashes, earlier, custody):
 
 
 def run(pins, repo):
-    require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
+    native()
     require(sys.flags.optimize == 0, "assertions required")
     root = Path(tempfile.mkdtemp(prefix="installed-reload-", dir=Path.home())).resolve()
     try:
@@ -167,8 +167,7 @@ def run(pins, repo):
         fixture = "lasso-process-fixture"
         pin = pins["fixtures"][fixture]
         binary = read(Path(pin["path"]), LIMIT)
-        require(digest(binary) == pin["sha256"] and binary[:6] == b"\x7fELF\x02\x01"
-                and binary[18:20] == b"\x3e\0", "pinned native fixture")
+        require(digest(binary) == pin["sha256"] and native().image(binary), "pinned native fixture")
         payload = verify(pair) | {fixture: binary}
         for name, data in payload.items():
             path = installed / name
@@ -190,7 +189,7 @@ def run(pins, repo):
         print("Retained private reload trial", root, file=sys.stderr)
         raise
     shutil.rmtree(root)
-    return dict(qualified=False, scope="linux-x64-installed-reload", runs=results,
+    return dict(qualified=False, scope=f"{native().target}-installed-reload", runs=results,
                 coreArchive=pair["core"]["sha256"], tuiArchive=pins["tui"]["sha256"],
                 processFixture=digest(binary))
 

@@ -1,4 +1,5 @@
 """Cold local archive install and verified offline reuse. No private inputs, network acquisition or public pins."""
+from installed_linux import native
 import json
 import os
 import shutil
@@ -18,7 +19,7 @@ def provision(home, role, pin, files):
     version = pin["version"]
     manifest["version"] = manifest["artifact"]["source"]["tag"] = version
     repo = manifest["artifact"]["source"]["repo"]
-    platform = "linux-x64"
+    platform = native().target
     entry = manifest["artifact"]["platforms"][platform]
     source = Path(pin["path"])
     blob = read(source, LIMIT)
@@ -84,7 +85,7 @@ def exercise(pins):
         print("Private operator evidence retained at", root, file=sys.stderr)
         raise
     shutil.rmtree(root)
-    return dict(qualified=False, scope="linux-x64-local-archive-routing", coldInstalls=2,
+    return dict(qualified=False, scope=f"{native().target}-local-archive-routing", coldInstalls=2,
                 versionChecks=2, helpChecks=2, refusals=6)
 
 

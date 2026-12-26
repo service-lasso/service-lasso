@@ -1,4 +1,5 @@
 """Source-archive rehearsal. Never promotes or qualifies a release."""
+from installed_linux import native
 import argparse
 import gzip
 import hashlib
@@ -7,7 +8,6 @@ import io
 import json
 import os
 from pathlib import Path
-import platform
 import re
 import secrets
 import selectors
@@ -78,8 +78,7 @@ def unpack(pin, names):
                     "inventory")
             data = archive.extractfile(member).read()
             if not name.endswith(".json"):
-                require(data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\x3e\0"
-                        and int.from_bytes(data[16:18], "little") in (2, 3), "native image")
+                require(native().image(data), "native image")
             files[name] = data
         require(len(payload) >= archive.offset + 1024 and not any(payload[archive.offset:]),
                 "archive tail")
@@ -93,28 +92,28 @@ def verify(pair):
     files = unpack(core, CORE)
     manifest = decode(files["core-components.json"])
     require(same(manifest, dict(schemaVersion=1, version=core["version"],
-                             sourceRevision=core["revision"], host="linux-x86_64",
+                             sourceRevision=core["revision"], host=native().manifest,
                              components={name: digest(files[name]) for name in COMPONENTS})),
             "component identity")
     hashes = {n: digest(b) for n, b in files.items() if n != "core-provenance.json"}
     require(same(decode(files["core-provenance.json"]), dict(
         schemaVersion=1, classification="source-built-native-core-distribution",
         productionAdmission=False, version=core["version"], sourceRevision=core["revision"],
-        target="linux-x64", host="linux-x86_64", triple="x86_64-unknown-linux-gnu",
+        target=native().target, host=native().manifest, triple=native().triple,
         componentManifestSha256=hashes["core-components.json"], files=hashes,
         languageRuntimes=[])), "core provenance")
     operator = unpack(cli, CLI)
     provenance = decode(operator["provenance.json"])
     build = provenance.pop("build")
     require(build.keys() == {"target", "rustc", "cargoLockSHA256"} and
-            build["target"] == "x86_64-unknown-linux-gnu" and build["rustc"].startswith("rustc ")
+            build["target"] == native().triple and build["rustc"].startswith("rustc ")
             and re.fullmatch("[0-9a-f]{64}", build["cargoLockSHA256"]), "cli build")
     require(same(provenance, dict(
         schemaVersion=2, command="service-lassoctl", version=cli["version"],
         source={"repository": "service-lasso/service-lasso-cli", "commit": cli["revision"]},
         implementation="rust", languageRuntimes=[], executable=dict(
             name="service-lassoctl", sha256=digest(operator["service-lassoctl"]),
-            platform="linux", architecture="x64"))), "cli provenance")
+            platform="linux", architecture=native().arch))), "cli provenance")
     return files | operator
 
 
@@ -245,16 +244,16 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
 
 
 def rehearse(candidates, fixture, tui, tui_hash, *, catalog_tui=None):
-    require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
+    native()
     require(candidates.keys() == {"prior", "current"}, "release set")
     for role in ("core", "cli"):
         for key in ("version", "revision", "sha256"):
             require(candidates["prior"][role][key] != candidates["current"][role][key],
                     "distinct candidates")
     verified = {name: verify(pair) for name, pair in candidates.items()}
+    require(native().image(read(fixture, LIMIT)), "fixture image")
     terminal = read(tui, LIMIT)
-    require(digest(terminal) == tui_hash and terminal[:6] == b"\x7fELF\x02\x01" and
-            terminal[18:20] == b"\x3e\0", "development TUI pin")
+    require(digest(terminal) == tui_hash and native().image(terminal), "development TUI pin")
     home = Path(tempfile.mkdtemp(prefix="installed-rust-", dir=Path.home())).resolve()
     try:
         (home / "tui").write_bytes(terminal)
@@ -309,7 +308,7 @@ def rehearse(candidates, fixture, tui, tui_hash, *, catalog_tui=None):
         print("Retained failed isolated rehearsal", home, file=sys.stderr)
         raise
     shutil.rmtree(home)
-    return dict(qualified=False, kind="source-archives", target="linux-x64", runs=runs, tuiDevelopment=tui_hash,
+    return dict(qualified=False, kind="source-archives", target=native().target, runs=runs, tuiDevelopment=tui_hash,
                 checks=["rest", "mcp-read", "mcp-denial", "cli-list", "cli-denial", "start-stop", "replay", "live-tui", "worker-recovery", "eof"])
 
 
