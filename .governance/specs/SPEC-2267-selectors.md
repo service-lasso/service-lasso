@@ -62,3 +62,21 @@ refusal, no provider daemon, no PATH search and owned stop/recovery before full
 adoption. Retain existing Broker, Doctor, accounting and user-edit fences.
 Use exact signed source, independent review, required protected checks and
 postmerge closure. No live workspace, release or default transition authority.
+
+
+G3 development checkpoint: a private, unexported module and qualification-only
+example now compile finite owner-supplied frames without Debug/Serialize or any
+Runtime/Config wiring. Broker-bearing exporters are refused. Original selected
+provider receipt tests remain unchanged and pass alongside three new compiler
+tests; strict all-target Core Clippy passes. The actual reference differential
+passes 17 catalog plus5 generated cases, 77 exports and7 native refusals.
+
+The first full-frame fixture refused nginx because two reference variables not
+used by exports remained unresolved. The rendering-only proof now supplies only
+referenced variables from the actual reference builder and reports both omitted
+unresolved variables explicitly. It does not claim native context construction.
+Reference permits case-ambiguous names, which native portability guards refuse;
+that disagreement is reported, not relabeled parity. All output contains counts
+and digests, not values. Receipts, consumer wiring, managed launch and generated
+writes remain unqualified. CI registration, distinct review and G4's owner-held
+receipt interface are still pending; #2267/#2252 remain open.
