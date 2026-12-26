@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2501 under #2274 covers bounded HTTP connection custody in SPEC-2501 C1-C2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
