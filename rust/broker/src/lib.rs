@@ -1,7 +1,16 @@
-//! Core-owned status reads. No URL, arbitrary method, filesystem reader or proxy.
-use http_body_util::{BodyExt, Empty};
+//! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
+mod lifecycle;
+mod materialize;
+mod telemetry;
+pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
+pub mod policy;
+use http_body_util::{BodyExt, Full};
 use hyper::{Request, body::Bytes, client::conn::http1, header::HeaderValue};
 use hyper_util::rt::TokioIo;
+pub use lifecycle::{
+    Decision, Identity, LeaseRequest, ProvisionRequest, ResolveRequest, Secret, TransportBinding,
+    WritePolicy, WritebackRequest,
+};
 use serde::{Deserialize, Serialize};
 use std::{net::Ipv4Addr, time::Duration};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -16,7 +25,6 @@ pub enum Error {
     TooLarge,
 }
 use Error::*;
-mod telemetry;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
@@ -158,13 +166,13 @@ impl Client {
         })
     }
     pub async fn status(&self) -> Result<Status, Error> {
-        let data = tokio::time::timeout(
+        let value = tokio::time::timeout(
             self.deadline,
-            self.connect("/v1/management/lifecycle/status"),
+            self.connect(lifecycle::Operation::Status, Vec::new()),
         )
         .await
         .map_err(|_| Timeout)??;
-        let r: Reply = serde_json::from_slice(&data).map_err(|_| InvalidResponse)?;
+        let r: Reply = serde_json::from_value(value).map_err(|_| InvalidResponse)?;
         if r.service_id != "@secretsbroker"
             || !matches!(r.outcome.as_str(), "ready" | "unavailable")
             || r.key.secret_count > 9_007_199_254_740_991
@@ -177,14 +185,19 @@ impl Client {
             secret_count: r.key.secret_count,
         })
     }
-    async fn connect(&self, path_name: &'static str) -> Result<Vec<u8>, Error> {
+    async fn connect(
+        &self,
+        operation: lifecycle::Operation,
+        payload: Vec<u8>,
+    ) -> Result<serde_json::Value, Error> {
         match &self.target.0 {
             Endpoint::Tcp(port) => {
                 self.exchange(
                     tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, *port))
                         .await
                         .map_err(|_| Unavailable)?,
-                    path_name,
+                    operation,
+                    payload,
                 )
                 .await
             }
@@ -195,7 +208,8 @@ impl Client {
                         tokio::net::UnixStream::connect(path)
                             .await
                             .map_err(|_| Unavailable)?,
-                        path_name,
+                        operation,
+                        payload,
                     )
                     .await;
                 #[cfg(not(unix))]
@@ -211,7 +225,8 @@ impl Client {
                         tokio::net::windows::named_pipe::ClientOptions::new()
                             .open(path)
                             .map_err(|_| Unavailable)?,
-                        path_name,
+                        operation,
+                        payload,
                     )
                     .await;
                 #[cfg(not(windows))]
@@ -225,14 +240,17 @@ impl Client {
     async fn exchange<T: AsyncRead + AsyncWrite + Unpin>(
         &self,
         io: T,
-        path_name: &'static str,
-    ) -> Result<Vec<u8>, Error> {
+        operation: lifecycle::Operation,
+        payload: Vec<u8>,
+    ) -> Result<serde_json::Value, Error> {
         let (mut sender, connection) = http1::Builder::new()
             .max_buf_size(32768)
             .handshake(TokioIo::new(io))
             .await
             .map_err(|_| Unavailable)?;
-        let request = Request::get(path_name)
+        let request = Request::builder()
+            .method(operation.method())
+            .uri(operation.path())
             .header("host", "127.0.0.1")
             .header("connection", "close")
             .header("accept", "application/json")
@@ -243,7 +261,8 @@ impl Client {
                 },
                 self.header.clone(),
             )
-            .body(Empty::<Bytes>::new())
+            .header("content-type", "application/json")
+            .body(Full::new(Bytes::from(payload)))
             .map_err(|_| InvalidConfiguration)?;
         let receive = async move {
             let response = sender
@@ -267,7 +286,9 @@ impl Client {
                 }
                 data.extend_from_slice(&chunk);
             }
-            Ok(data)
+            // Reject duplicate keys as the status decoder did; typed operations
+            // correlate every response field before exposing private values.
+            lifecycle::decode(&data)
         };
         tokio::pin!(receive);
         // One deadline owns both futures. Cancellation drops the physical connection.

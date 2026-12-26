@@ -121,7 +121,7 @@ def run_case(args, api_url, api_token, rust):
             process.write("?")
             navigation_expected = ("Keyboard help", "Esc / ?") if args.stable_ga else ("d dashboard", "esc back")
             if rust:
-                navigation_expected = ("Keyboard and mouse", "Esc Close")
+                navigation_expected = ("Navigation", "inspect", "Esc Close")
             navigation_ok, text = wait_for(process, text, navigation_expected, 10)
             if not navigation_ok:
                 primary_stage = stage

@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 
 impl Client {
     pub async fn telemetry(&self) -> Result<Value, Error> {
-        let raw = tokio::time::timeout(self.deadline, self.connect("/v1/telemetry"))
-            .await
-            .map_err(|_| Error::Timeout)??;
-        let raw = lasso_state::decode_bounded_json(&raw).map_err(|_| Error::InvalidResponse)?;
+        let raw = tokio::time::timeout(
+            self.deadline,
+            self.connect(super::lifecycle::Operation::Telemetry, Vec::new()),
+        )
+        .await
+        .map_err(|_| Error::Timeout)??;
         project(&raw).ok_or(Error::InvalidResponse)
     }
 }
