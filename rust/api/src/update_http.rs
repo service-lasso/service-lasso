@@ -1,5 +1,5 @@
 //! Read service release state from the supervisor snapshot only.
-use super::{Decision, Query};
+use super::{Decision, Query, Role};
 use serde_json::{Value as V, json};
 
 fn segment(raw: &str) -> Option<String> {
@@ -19,7 +19,7 @@ fn segment(raw: &str) -> Option<String> {
     Some(id)
 }
 
-fn row(s: &V) -> Option<V> {
+pub fn row(s: &V) -> Option<V> {
     let id = s["id"].as_str()?;
     let state = &s["update"];
     let updated = state["updatedAt"].as_str()?;
@@ -73,6 +73,55 @@ fn row(s: &V) -> Option<V> {
       "installDeferred":null,"failed":failed,"hookResults":[]}}),
     )
 }
+/// Recognize the complete mutation surface before decoding any selector.
+pub fn mutation(q: &Query) -> Option<(&str, Option<String>)> {
+    if q.method != "POST" {
+        return None;
+    }
+    let path = q.target.split('?').next()?;
+    if path == "/api/updates/check" {
+        return Some(("check", None));
+    }
+    let tail = path.strip_prefix("/api/services/")?;
+    for action in ["download", "install"] {
+        if let Some(raw) = tail.strip_suffix(&format!("/update/{action}")) {
+            return Some((action, segment(raw)));
+        }
+    }
+    None
+}
+pub fn authorize(q: &Query) -> Option<Decision> {
+    let (action, id) = mutation(q)?;
+    Some(if q.role != Role::Admin {
+        q.reject(403, "permission_denied")
+    } else if action != "check" && id.is_none() {
+        q.reject(400, "invalid_service_id")
+    } else if !q.body.is_object()
+        || q.body.as_object().unwrap().keys().any(|key| match action {
+            "check" => key != "serviceId",
+            "install" => !matches!(key.as_str(), "confirm" | "force"),
+            _ => true,
+        })
+        || (action == "check"
+            && q.body.get("serviceId").is_some_and(|v| {
+                v.as_str()
+                    .is_none_or(|s| lasso_native::manifest::part(s).is_err())
+            }))
+        || (action == "install"
+            && ["force", "confirm"]
+                .iter()
+                .any(|key| q.body.get(key).is_some_and(|v| !v.is_boolean())))
+    {
+        q.reject(400, "invalid_body")
+    } else if action == "install" && q.body["confirm"] != true {
+        q.reject(409, "confirmation_required")
+    } else if action == "install" && q.body["force"] == true {
+        q.reject(409, "force_unavailable")
+    } else {
+        q.response(200, json!({"updateRoute":action,"id":id}))
+    })
+}
+
 pub(super) fn read(q: &Query, path: &str) -> Option<Decision> {
     if path == "/api/updates" {
         let Some(mut rows) = q.services.iter().map(row).collect::<Option<Vec<_>>>() else {
