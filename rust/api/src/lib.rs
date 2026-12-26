@@ -1,4 +1,6 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+pub mod action_requests;
+pub mod action_responses;
 mod audit;
 mod dashboard;
 mod dependencies;
@@ -13,6 +15,7 @@ pub mod operator;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
+pub mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
 use lasso_engine_prototype::{Request, server::route};
@@ -177,6 +180,9 @@ impl Query {
         if self.method == "PATCH" && path.ends_with("/meta") {
             return Ok(self.reject(403, "permission_denied"));
         }
+        if let Some(response) = update_http::authorize(self) {
+            return Ok(response);
+        }
         if let Some((id, action)) = operator::route(self) {
             return Ok(self.response(200, json!({"operatorRoute":action,"id":id})));
         }
@@ -206,6 +212,9 @@ impl Query {
         }
         if path == "/api/dashboard" || path.starts_with("/api/dashboard/") {
             return Ok(dashboard::read(self));
+        }
+        if let Some(response) = update_http::read(self, path) {
+            return Ok(response);
         }
         if let Some(result) = dependency_http::read(self, path) {
             return Ok(result);

@@ -88,7 +88,7 @@ fn main() {
             std::io::stdout().write_all(&[b'x'; 8192]).unwrap();
             std::io::stdout().flush().unwrap();
         }
-        Some("task-output-tree") => {
+        Some("task-output-tree" | "task-owned-tree") => {
             Command::new(std::env::current_exe().unwrap())
                 .arg("leaf")
                 .arg(&args[2])
@@ -101,6 +101,9 @@ fn main() {
             }
             println!("parent-output");
             std::io::stdout().flush().unwrap();
+            if args[1] == "task-owned-tree" {
+                sleep();
+            }
         }
         #[cfg(target_os = "linux")]
         Some("pty") => {
@@ -137,6 +140,10 @@ fn main() {
                 println!("accepted={}", line.trim());
             }
         }
+        #[cfg(unix)]
+        Some("task-signal") => unsafe {
+            libc::kill(std::process::id() as i32, libc::SIGKILL);
+        },
         Some("task-success") => (),
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
@@ -147,6 +154,16 @@ fn main() {
                 .open("data/effects")
                 .unwrap();
             f.write_all(b"x").unwrap();
+        }
+        Some("metrics-lines") => {
+            for _ in 0..1001 {
+                println!("record");
+            }
+            std::io::stdout().write_all(b"\n\r\n \nlast").unwrap();
+            std::io::stderr().write_all(b"\n\r\nerror\r\n\r").unwrap();
+            std::io::stdout().flush().unwrap();
+            std::io::stderr().flush().unwrap();
+            sleep();
         }
         Some("capture") => {
             print!("split ");
