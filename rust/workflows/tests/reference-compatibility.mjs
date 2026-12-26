@@ -53,3 +53,22 @@ for(const service of real) for(const actionId of Object.keys(service.manifest.ac
   else {assert.equal(typeof response.Err.code,'string');denied++;}
 }
 console.log(`Reference registry parity: ${cases} cases, ${real.length} real manifests; ${planned} real action plans, ${denied} explicit denials.`);
+
+// Discovery checks field count. Execution additionally validates values.
+const {validateServiceManifest}=await import('../../../dist/runtime/discovery/validateManifest.js');
+for(const [cron,fields,admitted] of [
+  ['0 3 * * *',true,true],['*/5 * * * * *',true,true],['1,12,57 15 9 * JAN MON-FRI',true,true],
+  ['@daily',false,false],['0 0 * * * * 2027',false,false],['* * * *',false,false],
+  ['60 * * * * *',true,false],['*/0 * * * * *',true,false],
+]){
+  const manifest={id:'scheduled-service',name:'Fixture',description:'Calendar proof',executable:process.execPath,
+    actions:{backup:{label:'Backup',mode:'workflow',schedules:{daily:{cron,timezone:'UTC'}}}}};
+  let discovered;
+  try{discovered=validateServiceManifest(manifest,'service.json').actions.backup.schedules.daily.cron;}
+  catch(error){assert.match(error.message,/5- or 6-field cron expression/);}
+  assert.equal(discovered===cron,fields,cron);
+  const result=spawnSync(binary,[],{input:JSON.stringify({operation:'calendar',cron}),encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout),{admitted},cron);
+}
+console.log('Calendar field-count comparison and strict execution checks passed (8 cases)');
