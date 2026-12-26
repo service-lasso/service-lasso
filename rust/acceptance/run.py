@@ -14,6 +14,7 @@ import tempfile
 import suite_receipts
 import client_coverage
 import continuity
+import browser_evidence
 import protected_snapshot
 import store_binding
 import history_receipts
@@ -336,8 +337,8 @@ def main():
             check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN, *cache_args))
             check("broker-consumer", lambda: command(
                 "node", HERE / "broker-consumer.mjs", BIN, "--focused"))
-        check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
-        check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined", *cache_args))
+        check("public-discovery", lambda: browser_evidence.run("public-discovery", ROOT, BIN))
+        check("browser", lambda: browser_evidence.run("browser", ROOT, BIN, *cache_args))
         if sys.platform == "linux" and platform.machine().lower() in ("x86_64", "amd64"):
             if not live_continuity:
                 check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))

@@ -16,10 +16,11 @@ const credential = () => randomBytes(32).toString('hex');
 const admin = credential(), observer = credential();
 try {
   // Pinned test-only tooling, automatically acquired outside the product tree.
+  const progress = process.argv[3] === '--combined' ? ['ignore', 2, 2] : 'inherit';
   const tooling = join(root, 'tooling');
-  execFileSync('npm', ['install', '--prefix', tooling, '--ignore-scripts', '--no-audit', '--no-fund', 'playwright@1.66.1'], {stdio:'inherit'});
+  execFileSync('npm', ['install', '--prefix', tooling, '--ignore-scripts', '--no-audit', '--no-fund', 'playwright@1.66.1'], {stdio:progress});
   process.env.PLAYWRIGHT_BROWSERS_PATH = join(root, 'browsers');
-  execFileSync(process.execPath, [join(tooling,'node_modules/playwright/cli.js'), 'install', 'chromium'], {stdio:'inherit'});
+  execFileSync(process.execPath, [join(tooling,'node_modules/playwright/cli.js'), 'install', 'chromium'], {stdio:progress});
   if (process.argv[3] === '--combined') {
     for (const suite of ['operator-login', 'managed-provisioning']) {
       const script = fileURLToPath(new URL(`../../../acceptance/${suite}.mjs`, import.meta.url));
@@ -107,4 +108,7 @@ try {
   } finally { await rm(root,{recursive:true,force:true}); }
 }
 
-console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry, cross-origin refusal and clean native shutdown');
+if (process.argv[3] === '--combined') {
+  console.log(JSON.stringify({suite:'token-session',ok:true,qualified:false,chromium:true,
+    login:true,observerDenied:true,logout:true,expiry:true,originDenied:true,cleanShutdown:true}));
+} else console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry, cross-origin refusal and clean native shutdown');
