@@ -93,6 +93,24 @@ def build(crate, *targets):
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
 
 
+def localcert_setup(python):
+    build("core", "--example", "localcert")
+    program = BIN / "examples/localcert"
+    custodian = BIN / "lasso-process-custodian"
+    inputs = (program, custodian, ROOT / "services/@localcert/service.json")
+    def identities():
+        if any(not p.is_file() or p.is_symlink() for p in inputs):
+            raise ValueError("bad localcert participant")
+        return [hashlib.sha256(p.read_bytes()).digest() for p in inputs]
+    before = identities()
+    raw = subprocess.run([python, "-B", HERE / "localcert_setup.py", program], cwd=ROOT,
+                         timeout=850, check=True, stdout=subprocess.PIPE).stdout
+    expected = dict(qualified=False, generatedStores=2, filesPerStore=5, repeatEffects=0)
+    if identities() != before or raw != (json.dumps(expected) + "\n").encode():
+        raise ValueError("invalid localcert setup proof")
+    return expected
+
+
 def state_fixture():
     build("state", "--bin", "state-fixture")
     fixture = BIN / ("state-fixture" + EXE)
@@ -331,8 +349,12 @@ def main():
                     command(sys.executable, "-m", "venv", directory)
                     python = Path(directory) / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
                     command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
+                    if live_continuity:
+                        check("localcert-generation", lambda: localcert_setup(python))
                     results.update(store_binding.execute(ROOT, BIN, python))
             else:
+                if live_continuity:
+                    check("localcert-generation", lambda: localcert_setup(sys.executable))
                 results.update(store_binding.execute(ROOT, BIN))
         except (OSError, subprocess.SubprocessError) as exc:
             results["store-binding"] = {"ok": False, "error": type(exc).__name__}

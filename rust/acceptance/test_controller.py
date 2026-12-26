@@ -12,6 +12,26 @@ import run
 
 
 class ColdTarget(unittest.TestCase):
+    def test_localcert_evidence(self):
+        expected = dict(qualified=False, generatedStores=2, filesPerStore=5, repeatEffects=0)
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "BIN", Path(tmp)), \
+             patch.object(run, "build"), patch.object(subprocess, "run") as invoke:
+            example = Path(tmp) / "examples/localcert"
+            example.parent.mkdir()
+            example.write_bytes(b"example")
+            (Path(tmp) / "lasso-process-custodian").write_bytes(b"custodian")
+            for bad in ({}, dict(expected, qualified=0), dict(expected, repeatEffects=False),
+                        dict(expected, generatedStores=1), dict(expected, extra="unexpected")):
+                invoke.return_value.stdout = (json.dumps(bad) + "\n").encode()
+                with self.assertRaises(ValueError):
+                    run.localcert_setup("python")
+            def drift(*args, **kwargs):
+                example.write_bytes(b"changed")
+                return subprocess.CompletedProcess(args, 0, (json.dumps(expected) + "\n").encode())
+            invoke.side_effect = drift
+            with self.assertRaises(ValueError):
+                run.localcert_setup("python")
+
     def test_fixture_required_before_consumers(self):
         for scope in ("all", "contracts"):
             with patch.object(run.sys, "argv", ["run.py", "--scope", scope]), \
