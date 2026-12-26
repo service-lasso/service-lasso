@@ -67,6 +67,11 @@ fn nonce() -> Result<String> {
     getrandom::fill(&mut b).map_err(|_| anyhow::anyhow!("entropy"))?;
     Ok(format!("{:032x}", u128::from_be_bytes(b)))
 }
+struct Reservation {
+    key: String,
+    query: Query,
+    dispatch_at: Instant,
+}
 struct Plan {
     setup: Option<(String, String)>,
     deadline: Instant,
@@ -104,6 +109,10 @@ impl Record {
         let v = &self.operation;
         let service = v["serviceId"].as_str().unwrap_or_default();
         let state = match v["status"].as_str() {
+            Some("queued") => v["phase"] == "queued" && v["outcome"].is_null() && cancellable(v),
+            Some("cancelled") => {
+                v["phase"] == "cancelled" && v["outcome"] == "cancelled" && cancellable(v)
+            }
             Some("running") => v["phase"] == "preflight" && v["outcome"].is_null(),
             Some("succeeded") => v["phase"] == "completed" && v["outcome"] == "succeeded",
             Some("failed" | "unknown_after_crash") => {
@@ -114,7 +123,7 @@ impl Record {
         v.as_object()
             .is_some_and(|o| o.len() == 12 && o.contains_key("outcome"))
             && state
-            && v["cancellationSupported"] == false
+            && v["cancellationSupported"] == (v["status"] == "queued")
             && self
                 .binding
                 .strip_prefix("slrc_")
@@ -180,13 +189,21 @@ impl Record {
             })
     }
 }
+fn cancellable(v: &V) -> bool {
+    matches!(
+        v["actionId"].as_str(),
+        Some("update_check" | "update_download")
+    )
+}
 pub struct Operations {
+    reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
 }
 impl Operations {
     pub fn open(rt: &mut Runtime) -> Result<Self> {
         let mut ops = Self {
+            reserved: None,
             plans: BTreeMap::new(),
             records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))?,
         };
@@ -197,7 +214,10 @@ impl Operations {
         // Never reissue an ambiguous invocation after loss of the supervisor.
         let mut changed = false;
         for r in ops.records.values_mut() {
-            if r.operation["status"] == "running" {
+            if r.operation["status"] == "queued" {
+                finish(&mut r.operation, "cancelled");
+                changed = true;
+            } else if r.operation["status"] == "running" {
                 finish(&mut r.operation, "unknown_after_crash");
                 changed = true;
             }
@@ -207,6 +227,66 @@ impl Operations {
         }
         ops.retire(rt)?;
         Ok(ops)
+    }
+    pub fn dispatch_due(
+        &mut self,
+        rt: &mut Runtime,
+        epoch: u64,
+        mut authorize: impl FnMut(&Query) -> bool,
+    ) -> Result<()> {
+        let Some(r) = self.reserved.as_ref() else {
+            return Ok(());
+        };
+        if Instant::now() < r.dispatch_at {
+            return Ok(());
+        }
+        let Reservation { key, query: q, .. } = self.reserved.take().unwrap();
+        let rec = &self.records[&key];
+        let op = &rec.operation;
+        ensure!(
+            op["status"] == "queued" && cancellable(op),
+            "invalid reservation"
+        );
+        let id = op["serviceId"].as_str().unwrap().to_owned();
+        let action = release_action(op["actionId"].as_str().unwrap()).unwrap();
+        let allowed = q.role == lasso_api::Role::Updates
+            && q.binding == rec.binding
+            && q.revision == rt.revision()
+            && epoch == q.epoch
+            && rt.inventory.digest == q.digest
+            && op["expiresAt"]
+                .as_str()
+                .is_some_and(|end| end > stamp(0).as_str())
+            && rt.release_plan(&id, action).is_ok()
+            && authorize(&q);
+        let op = &mut self.records.get_mut(&key).unwrap().operation;
+        if !allowed {
+            finish(op, "cancelled");
+            return self.save(rt);
+        }
+        op["status"] = json!("running");
+        op["phase"] = json!("preflight");
+        op["cancellationSupported"] = json!(false);
+        op["updatedAt"] = json!(stamp(0));
+        self.save(rt)?;
+        let ok = rt.apply_release(rt.revision(), &id, action, false).is_ok();
+        let rec = self.records.get_mut(&key).unwrap();
+        if ok {
+            let state = rt.dispatch(Request {
+                action: "status".into(),
+                service_id: Some(id.clone()),
+                generation: None,
+                offline: true,
+            })?;
+            rec.flags.push(Flags {
+                id,
+                installed: state["installed"] == true,
+                configured: state["configured"] == true,
+                running: state["running"] == true,
+            });
+        }
+        finish(&mut rec.operation, if ok { "succeeded" } else { "failed" });
+        self.save(rt)
     }
     pub fn retire(&mut self, rt: &mut Runtime) -> Result<()> {
         if rt.retire_expired_operations()? > 0 {
@@ -422,7 +502,16 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let now = stamp(0);
-        let operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        let deferred = matches!(action.as_str(), "update_check" | "update_download");
+        if deferred && self.reserved.is_some() {
+            return Ok(reject(409, "operation_busy"));
+        }
+        let mut operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        if deferred {
+            operation["status"] = json!("queued");
+            operation["phase"] = json!("queued");
+            operation["cancellationSupported"] = json!(true);
+        }
         let confirmed_targets = serde_json::from_value(v["targets"].clone())?;
         self.plans.remove(plan);
         self.records.insert(
@@ -448,6 +537,12 @@ impl Operations {
             return Ok(reject(409, "operation_capacity"));
         }
         self.save(rt)?;
+        if deferred {
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":self.records[&key].operation}),
+            ));
+        }
         let targets = &self.records[&key].confirmed_targets;
         let batch = if let Some((name, binding)) = setup {
             Some(rt.apply_setup(rt.revision(), id, &name, &binding))
@@ -504,6 +599,7 @@ impl Operations {
     }
 }
 fn finish(op: &mut V, status: &str) {
+    op["cancellationSupported"] = json!(false);
     op["status"] = json!(status);
     op["outcome"] = json!(status);
     op["phase"] = json!(if status == "succeeded" {
