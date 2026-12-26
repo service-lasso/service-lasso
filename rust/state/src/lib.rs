@@ -6,7 +6,9 @@ mod broker;
 mod io;
 mod json;
 mod legacy;
+mod native_instance;
 pub use broker::BrokerRuntimePresence;
+pub use native_instance::{NativeInstance, native_lease_available, read_native_instance};
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
