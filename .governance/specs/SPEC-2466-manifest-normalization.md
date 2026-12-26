@@ -106,3 +106,23 @@ other cross-domain rules require the later complete validator. Existing provider
 execution/export owners remain unchanged; no environment is read, exported or
 passed to a child by normalization. Use actual canonical differential and malformed
 input controls before any integration.
+
+## N2-C · File and template declaration metadata
+
+Normalize install/config declaration objects independently from materialization.
+Missing declarations are omitted; present declarations must be objects. Optional
+files/templates must be arrays of objects with required string fields. Trim and
+require nonblank file paths and template source/target strings using canonical
+JavaScript whitespace; preserve file content exactly, including empty content.
+Preserve empty arrays, ignore unknown fields, and reject any own ephemeral field
+on an entry regardless of its value. No path is resolved, selected, authorized,
+read or written. This partial result cannot authorize install/config actions,
+Broker outputs, Runtime discovery, persistence or reader migration.
+
+Compare actual unchanged full TypeScript normalization against the isolated Rust
+primitive for absent/null/wrong types, malformed arrays and entries, whitespace,
+empty arrays/content, unknown fields and explicit ephemeral false/null. Include
+all actual catalog manifests and preserve source/lock/native pins and generic
+non-echoing refusal. Existing header/artifact/execution comparisons must remain
+green. #2465 persistence/output remains held; declaration acceptance grants no
+path or effect authority and does not validate the remaining manifest domains.
