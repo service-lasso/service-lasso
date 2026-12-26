@@ -2,7 +2,7 @@
 use super::*;
 use std::{collections::BTreeMap, os::unix::fs::MetadataExt};
 
-type Tree = BTreeMap<PathBuf, Option<[u8; 32]>>;
+type Tree = BTreeMap<PathBuf, Option<(u64, [u8; 32])>>;
 
 fn scan(root: &Path) -> Result<Tree> {
     fn visit(base: &Path, dir: &Path, tree: &mut Tree, bytes: &mut u64) -> Result<()> {
@@ -33,7 +33,7 @@ fn scan(root: &Path) -> Result<Tree> {
                     &mut digest,
                 )?;
                 ensure!(count == meta.len(), "store changed");
-                tree.insert(name, Some(digest.finalize().into()));
+                tree.insert(name, Some((count, digest.finalize().into())));
             }
         }
         Ok(())
@@ -52,23 +52,33 @@ fn scan(root: &Path) -> Result<Tree> {
     Ok(tree)
 }
 
+// The scan caps the sum of these lengths. Never write even one byte beyond
+// a scanned file's share, including when an input grows during the copy.
+fn copy_exact(mut input: impl Read, output: &mut impl Write, length: u64) -> Result<()> {
+    let copied = std::io::copy(&mut input.by_ref().take(length), output)?;
+    ensure!(
+        copied == length && input.read(&mut [0])? == 0,
+        "store changed"
+    );
+    Ok(())
+}
+
 fn duplicate(source: &Path, dest: &Path, tree: &Tree) -> Result<()> {
     let pending = dest.with_extension("pending");
     fs::create_dir(&pending)?;
     for (name, hash) in tree {
         let target = pending.join(name);
-        if hash.is_none() {
-            fs::create_dir(target)?;
-        } else {
+        if let Some((length, _)) = hash {
             let mut out = OpenOptions::new()
                 .create_new(true)
                 .write(true)
                 .open(target)?;
             let path = source.join(name);
             safe(&path, false)?;
-            let mut input = fs::File::open(path)?.take(512 * 1024 * 1024 + 1);
-            std::io::copy(&mut input, &mut out)?;
+            copy_exact(fs::File::open(path)?, &mut out, *length)?;
             out.sync_all()?;
+        } else {
+            fs::create_dir(target)?;
         }
     }
     ensure!(
@@ -115,4 +125,15 @@ pub(super) fn transfer(root: &Path, rollback: bool) -> Result<()> {
         json!({"ok":true,"files":files.values().flatten().count()})
     );
     Ok(())
+}
+
+#[test]
+fn growth_after_scan_never_exceeds_the_snapshot_budget() {
+    let mut dest = Vec::new();
+    copy_exact(&b"abc"[..], &mut dest, 3).unwrap();
+    assert!(copy_exact(&b"defghi"[..], &mut dest, 2).is_err());
+    assert_eq!(dest, b"abcde");
+    assert!(copy_exact(&b"growth"[..], &mut dest, 0).is_err());
+    assert_eq!(dest, b"abcde");
+    assert!(copy_exact(&b""[..], &mut dest, 1).is_err());
 }
