@@ -1,0 +1,118 @@
+"""Generated Linux installer-exit management, never runtime selection authority."""
+import ctypes
+import hashlib
+import json
+import os
+import queue
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+if not __debug__ or sys.platform != "linux" or len(sys.argv) != 4:
+    raise SystemExit("Linux fixture, generated release and archive required")
+fixture, release, archive = (Path(p).resolve(strict=True) for p in sys.argv[1:])
+identity = json.loads(release.read_text())
+source_root = Path(__file__).resolve().parents[3]
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=source_root, text=True).strip()
+head = git("rev-parse", "HEAD")
+assert not git("status", "--porcelain")
+fixture_sha = hashlib.sha256(fixture.read_bytes()).hexdigest()
+assert hashlib.sha256(archive.read_bytes()).hexdigest() == identity["sha256"]
+# This controller becomes the explicit parent of the fixture's canonical child.
+assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0
+root = Path(tempfile.mkdtemp(prefix="sl-management-exit-", dir=Path.home()))
+root.chmod(0o700)
+env = {"PATH": ""}
+def args(mode):
+    return [fixture, release, archive, identity["sourceCommit"], identity["version"], root, mode]
+def frame(stream, timeout=150):
+    rows = queue.Queue()
+    threading.Thread(target=lambda: rows.put(stream.readline(16385)), daemon=True).start()
+    raw = rows.get(timeout=timeout)
+    assert len(raw) <= 16384 and raw.endswith(b"\n"), "incomplete private fixture frame"
+    return json.loads(raw)
+def wait_owned(pid, fd, timeout=30):
+    poll = select.poll()
+    poll.register(fd, select.POLLIN)
+    assert poll.poll(int(timeout * 1000)), "owned canonical exit deadline"
+    observed, status = os.waitpid(pid, 0)
+    assert observed == pid
+    return status
+
+preparer = manager = None
+canonical_pid = canonical_fd = None
+validated_child = False
+passed = False
+try:
+    preparer = subprocess.Popen(args("prepare-management-detach"), env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    private = frame(preparer.stdout)
+    assert preparer.wait(timeout=10) == 0, "preparing installer did not exit cleanly"
+    canonical_pid = private["canonicalPid"]
+    assert isinstance(canonical_pid, int) and canonical_pid > 1
+    canonical_fd = os.pidfd_open(canonical_pid)
+    proc = Path(f"/proc/{canonical_pid}")
+    status = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    assert int(status[1]) == os.getpid(), "canonical child not retained by controller"
+    executable = (proc / "exe").resolve(strict=True)
+    assert executable.parent.parent == root and executable.parent.name.startswith(".bundle-runtime-")
+    assert executable.name == "service-lasso"
+    assert hashlib.sha256(executable.read_bytes()).hexdigest() == identity["files"]["service-lasso"]["sha256"]
+    validated_child = True
+    # No original installer process or its preparation/installation handles remain.
+    manager = subprocess.Popen(args("manage-detached"), env=env,
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    manager.stdin.write(json.dumps(private).encode() + b"\n")
+    manager.stdin.flush()
+    del private  # ephemeral controlled credential is never included in the receipt
+    assert frame(manager.stdout)["phase"] == "LiveReopened"
+    preparer.stdin.close()  # only now deliver EOF to the inherited canonical pipe
+    assert os.waitstatus_to_exitcode(wait_owned(canonical_pid, canonical_fd)) == 0
+    validated_child = False
+    manager.stdin.write(b"stopped\n")
+    manager.stdin.flush()
+    receipt = frame(manager.stdout)
+    assert manager.wait(timeout=10) == 0
+    assert receipt["retired"]["removedPayloads"] == 6
+    assert receipt["retired"]["residualDirectory"] is None
+    assert not list(root.glob(".bundle-runtime-*"))
+    assert git("rev-parse", "HEAD") == head and not git("status", "--porcelain")
+    assert hashlib.sha256(fixture.read_bytes()).hexdigest() == fixture_sha
+    assert hashlib.sha256(archive.read_bytes()).hexdigest() == identity["sha256"]
+    passed = True
+    print(json.dumps(dict(classification="generated-linux-installer-process-exit-management",
+        qualificationSourceRevision=head, fixtureSha256=fixture_sha,
+        archiveSha256=identity["sha256"], preparingInstallerExited=True,
+        freshManagementProcess=True, liveRetirementRefused=True,
+        canonicalExitConfirmed=True, removedPayloads=6,
+        productionAdmission=False, selectionAuthorized=False)))
+finally:
+    if preparer and preparer.stdin and not preparer.stdin.closed:
+        preparer.stdin.close()
+    if validated_child:
+        poll = select.poll()
+        poll.register(canonical_fd, select.POLLIN)
+        if not poll.poll(10000):
+            signal.pidfd_send_signal(canonical_fd, signal.SIGKILL)
+        os.waitpid(canonical_pid, 0)
+    for child in (manager, preparer):
+        if child:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=10)
+            for stream in (child.stdin, child.stdout, child.stderr):
+                if stream and not stream.closed:
+                    stream.close()
+    if canonical_fd is not None:
+        os.close(canonical_fd)
+    if passed:
+        shutil.rmtree(root)
+    else:
+        print("Retained generated management fixture", root, file=sys.stderr)

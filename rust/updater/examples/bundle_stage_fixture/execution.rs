@@ -65,6 +65,7 @@ pub fn run(
     run_inner(
         &mut Prepared::Borrowed(prepared),
         root,
+        false,
         |prepared, _, captured| on_capture(prepared, captured),
     )
 }
@@ -78,7 +79,7 @@ pub fn run_owned(
     ) -> Result<Materialization>,
 ) -> Result<(Materialization, lasso_native::native_socket::Captured)> {
     let mut prepared = Prepared::Owned(Some(Box::new(prepared)));
-    let captured = run_inner(&mut prepared, root, |slot, channel, captured| {
+    let captured = run_inner(&mut prepared, root, false, |slot, channel, captured| {
         let Prepared::Owned(value) = slot else {
             unreachable!()
         };
@@ -91,9 +92,25 @@ pub fn run_owned(
     };
     Ok((*prepared, captured))
 }
+pub fn run_detached(
+    prepared: &mut Materialization,
+    root: &Path,
+    mut on_capture: impl FnMut(
+        &mut Materialization,
+        &lasso_native::native_socket::Captured,
+    ) -> Result<()>,
+) -> Result<lasso_native::native_socket::Captured> {
+    run_inner(
+        &mut Prepared::Borrowed(prepared),
+        root,
+        true,
+        |prepared, _, captured| on_capture(prepared, captured),
+    )
+}
 fn run_inner(
     prepared: &mut Prepared<'_>,
     root: &Path,
+    detached: bool,
     mut on_capture: impl FnMut(
         &mut Prepared<'_>,
         &mut lasso_native::native_socket::Verified,
@@ -152,7 +169,11 @@ fn run_inner(
             lasso_state::ARTIFACT_CUSTODY_ENV,
             prepared.profile().encoded()?,
         )
-        .stdin(Stdio::piped())
+        .stdin(if detached {
+            Stdio::inherit()
+        } else {
+            Stdio::piped()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for name in ["SystemRoot", "SYSTEMROOT", "TEMP", "TMP"] {
@@ -217,7 +238,7 @@ fn run_inner(
         &workspace,
         &catalog,
         record.clone(),
-        admin,
+        admin.clone(),
         "admin",
     )
     .map_err(|_| anyhow::anyhow!("controlled owner possession refused"))?;
@@ -225,6 +246,17 @@ fn run_inner(
         .capture(&prepared.profile().tag()?)
         .map_err(|_| anyhow::anyhow!("controlled owner readback refused"))?;
     on_capture(prepared, &mut channel, &captured)?;
+    if detached {
+        // Generated Linux process-exit fixture only: the external controller
+        // retains this inherited stdin pipe and owns the reparented child.
+        use std::io::Write;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-private-management-frame", "workspace":workspace,"catalog":catalog,"binding":record,"admin":admin,"canonicalPid":child.0.id()})
+        );
+        std::io::stdout().flush()?;
+        std::process::exit(0);
+    }
     drop(channel);
     drop(child.0.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(20);

@@ -94,6 +94,78 @@ fn main() -> Result<()> {
         policy: lasso_updater::Policy::default(),
     };
     let mut store = bundle::Store::open_pre_enrolled(root, trust.clone(), enrollment.clone())?;
+    if args[5] == "manage-detached" {
+        use std::io::{BufRead, Read};
+        let input = std::io::stdin();
+        let mut input = input.lock();
+        let mut frame = Vec::new();
+        input.by_ref().take(16385).read_until(b'\n', &mut frame)?;
+        ensure!(
+            frame.len() <= 16384 && frame.ends_with(b"\n"),
+            "bounded private management frame required"
+        );
+        let frame = lasso_state::decode_bounded_json(&frame)?;
+        let binding: lasso_state::NativeInstance =
+            serde_json::from_value(frame["binding"].clone())?;
+        let workspace = Path::new(
+            frame["workspace"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("workspace absent"))?,
+        );
+        let catalog = Path::new(
+            frame["catalog"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("catalog absent"))?,
+        );
+        ensure!(
+            workspace == root.join("generated-runtime-workspace")
+                && catalog == root.join("generated-runtime-catalog"),
+            "foreign generated management lane"
+        );
+        let tag = binding
+            .artifact_tag
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("artifact tag absent"))?;
+        let token = frame["admin"]
+            .as_str()
+            .ok_or_else(|| anyhow::anyhow!("private credential absent"))?
+            .to_owned();
+        let mut channel = lasso_native::native_socket::Verified::connect(
+            workspace, catalog, binding, token, "admin",
+        )
+        .map_err(|_| anyhow::anyhow!("fresh management connection refused"))?;
+        let before = state_bytes(root)?;
+        let (mut prepared, captured) = store.reopen_runtime(&mut channel, &tag)?;
+        ensure!(
+            store.retire_runtime(&mut prepared, &captured).is_err(),
+            "live detached runtime retired"
+        );
+        ensure!(
+            state_bytes(root)? == before,
+            "detached live management mutated state"
+        );
+        println!(
+            "{}",
+            serde_json::json!({"phase":"LiveReopened","productionAdmission":false})
+        );
+        std::io::stdout().flush()?;
+        let mut proceed = Vec::new();
+        input.by_ref().take(17).read_until(b'\n', &mut proceed)?;
+        ensure!(
+            proceed == b"stopped\n",
+            "confirmed child exit signal required"
+        );
+        ensure!(
+            captured.bound_stopped().unwrap_or(false),
+            "detached runtime not bound stopped"
+        );
+        let retired = store.retire_runtime(&mut prepared, &captured)?;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-installer-process-exit-management","retired":retired,"productionAdmission":false,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     if matches!(args[5].as_str(), "inspect-runtime" | "remove-runtime") {
         drop(store);
         let mut workspace = lasso_state::Workspace::open(root)?;
@@ -236,6 +308,13 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
+        if args[5] == "prepare-management-detach" {
+            store.record_runtime_intent(&mut prepared)?;
+            execution::run_detached(&mut prepared, root, |prepared, captured| {
+                store.record_runtime_capture(prepared, captured)
+            })?;
+            anyhow::bail!("detached fixture unexpectedly returned");
+        }
         if args[5] == "prepare-management" {
             store.record_runtime_intent(&mut prepared)?;
             let mut owner = Some(store);
