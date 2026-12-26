@@ -219,3 +219,12 @@ lifetime retirement after all holders have exited. It preserves the root on any
 unconfirmed failure. Core is a fixture-only dev dependency for that existing stop
 check; no duplicate authority or production updater dependency was introduced.
 This is generated Linux canonical execution, not selected installation admission.
+
+The controlled real listener now receives fresh per-launch random credentials,
+uses explicit automatic port policy, and creates its catalog with private mode.
+Readiness requires a complete newline-terminated frame of at most 8192 bytes,
+a live owned child and an endpoint matching the captured instance. A focused
+frame test refuses EOF fragments, oversized, empty and non-ready frames. Three
+independent actual trials passed with randomized credentials and ephemeral ports.
+The first stricter rerun had refused early EOF and retained its fixture; the
+cause was not proven, and that failure is not reclassified as a successful run.
