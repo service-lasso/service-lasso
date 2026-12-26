@@ -323,3 +323,16 @@ interruption, stale binding, substituted workspace, live custody, chmod drift,
 normal retirement and more than eight successive controlled launch cycles.
 Prior reader compatibility remains a separate qualification gate; this library
 must not convert offline partial-reader evidence into runtime admission.
+
+
+B3d first accounting stage persists a profile/release-bound runtime intent before
+child creation and replaces it only with an opaque live owner capture obtained
+through the reviewed native socket. It never creates a runtime or reconstructs
+opaque authority from serialized receipts. Intent without capture is uncertain
+and retained; duplicate or mismatched capture refuses. Persist runtime-observed
+in the existing bundle authority journal atomically with the runtime custody
+document so removal cannot resemble a fresh store and earlier bundle owners
+refuse the new state. The bounded document covers at most eight materializations.
+Current enrolled signatures, retained original bytes and exact prepared member
+custody are rechecked for each accounting transition. This accounting alone is
+neither selection, reader qualification nor retirement permission.
