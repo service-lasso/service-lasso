@@ -16,7 +16,7 @@ Development #2286 / SPEC-2286 qualifies protected credential and operator ledger
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
-Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
+Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
@@ -1909,6 +1909,7 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA-2089-1/2; provider pin changes are owned separately and precede final #2177/#2178 integration proof.
 
 Production-format qualification requires both supported migration and rollback refusal evidence under SPEC-2328. Live adoption remains a separate decision.
+Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
