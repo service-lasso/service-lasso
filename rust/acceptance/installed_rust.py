@@ -141,7 +141,7 @@ def ready(proc):
     return info["api"], url.port, info
 
 
-def exercise(home, installed, pair, env, credentials, prior_replies, hashes):
+def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody):
     admin, observer, mcp = credentials
     owner = subprocess.Popen(
         [installed / "service-lasso", "serve", "--noautostart", "--services-root",
@@ -222,7 +222,8 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes):
             require(current["lifecycle"]["pid"] == receipt["state"]["pid"], "service replaced")
 
         from installed_recovery import recover
-        recover(home, env, api, observer, owner, first, event, hashes, continuity)
+        recover(home, env, api, observer, owner, first, event, hashes, continuity,
+                custody, receipt["state"]["pid"])
         request("/api/services/demo/stop", admin, {"confirm": True})
         check(False)
     finally:
@@ -278,8 +279,12 @@ def rehearse(candidates, fixture, tui, tui_hash):
             hashes = {key: digest(verified[name][key]) for key in COMPONENTS}
             require(read(home / "tui", LIMIT) == terminal, "TUI changed")
             try:
-                runs.append(exercise(home, home / name, candidates[name], env,
-                                     credentials, prior_replies, hashes))
+                from installed_recovery import Custody
+                hashes.update(tui=tui_hash, fixture=digest(read(fixture, LIMIT)))
+                with Custody() as custody:
+                    result = exercise(home, home / name, candidates[name], env,
+                                      credentials, prior_replies, hashes, custody)
+                runs.append(result)
             except Exception as exc:
                 print(json.dumps(dict(qualified=False, completed=len(runs), failed=name,
                                       error=type(exc).__name__)), file=sys.stderr)

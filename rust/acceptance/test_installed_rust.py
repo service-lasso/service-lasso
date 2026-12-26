@@ -1,5 +1,8 @@
 """Controller negatives only. Positive installation requires independent real archives."""
 import io
+import os
+import subprocess
+import sys
 from pathlib import Path
 import tarfile
 import tempfile
@@ -10,6 +13,29 @@ import installed_rust as proof
 
 
 class Installed(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "pidfd_open"), "Linux pidfds required")
+    def test_successful_owner_exit_cannot_mask_live_descendant(self):
+        from installed_recovery import Custody
+        import hashlib
+        import select
+        command = ("import os,select; pid=os.fork(); "
+                   "select.select([0],[],[],15) if not pid else print(pid,flush=True)")
+        with subprocess.Popen([sys.executable, "-c", command],
+                              stdout=subprocess.PIPE, stdin=subprocess.PIPE) as owner:
+            pid = int(owner.stdout.readline())
+            handle = os.pidfd_open(pid)
+            try:
+                self.assertEqual(owner.wait(timeout=5), 0)
+                with self.assertRaisesRegex(ValueError, "live owned descendant"):
+                    with Custody(timeout=.1) as held:
+                        held.hold(pid, "fixture", hashlib.sha256(Path(sys.executable).read_bytes()).hexdigest())
+            finally:
+                owner.stdin.close()
+                try:
+                    self.assertTrue(select.select([handle], [], [], 5)[0])
+                finally:
+                    os.close(handle)
+
     def test_decode(self):
         for data in (b'{"same":false,"same":true}', b'{"nested":{"k":1,"k":0}}',
                      b'NaN', b'Infinity', b'{}{}', b'\xff'):

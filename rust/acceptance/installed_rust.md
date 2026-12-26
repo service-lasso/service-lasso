@@ -30,3 +30,7 @@ signalling the specific worker via pidfd. The recovered epoch and worker
 must change while service and terminal PIDs stay unchanged. Two additional
 uptime readings and fresh API, CLI and MCP reads confirm recovery. The TUI
 is a source build. It cannot satisfy the installed catalog client gate.
+
+Before crediting a visit, the controller waits for the held Linux pidfds
+of the gateway, both API workers, service custodian, demonstrated service
+and TUI to report exit. A clean launcher status alone is insufficient.

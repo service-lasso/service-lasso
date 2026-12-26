@@ -3,6 +3,7 @@ import hashlib
 import os
 from pathlib import Path
 import re
+import selectors
 import signal
 import subprocess
 import time
@@ -18,28 +19,63 @@ def children(pid):
             for item in file.read_text().split()}
 
 
-def worker(owner, event, hashes):
-    pid = event["pid"]
-    require(type(pid) is int and pid > 1, "worker identity")
-    descriptor = os.pidfd_open(pid)
-    try:
-        gates = children(owner.pid)
-        require(len(gates) == 1, "gateway count")
-        gateway = gates.pop()
-        require(pid in children(gateway), "worker ancestry")
-        for process, image in ((pid, "lasso-api"), (gateway, "lasso-gateway")):
-            with open(f"/proc/{process}/exe", "rb") as handle:
-                actual = hashlib.file_digest(handle, "sha256").hexdigest()
-            require(actual == hashes[image], "image identity")
-        require(owner.poll() is None and gateway in children(owner.pid) and
-                pid in children(gateway), "owner changed")
+class Custody:
+    """Keep handles for exit observation even after the launcher has gone."""
+
+    def __init__(self, timeout=10):
+        self.timeout = timeout
+        self.handles = {}
+
+    def hold(self, pid, role, image):
+        require(type(pid) is int and pid > 1 and role not in self.handles, "process identity")
+        descriptor = os.pidfd_open(pid)
+        self.handles[role] = descriptor
+        with open(f"/proc/{pid}/exe", "rb") as handle:
+            actual = hashlib.file_digest(handle, "sha256").hexdigest()
+        require(actual == image, "image identity")
         return descriptor
-    except BaseException:
-        os.close(descriptor)
-        raise
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        try:
+            with selectors.DefaultSelector() as selector:
+                for role, handle in self.handles.items():
+                    selector.register(handle, selectors.EVENT_READ, role)
+                until = time.monotonic() + self.timeout
+                while selector.get_map():
+                    remaining = until - time.monotonic()
+                    require(remaining > 0, "live owned descendant")
+                    for key, _ in selector.select(remaining):
+                        selector.unregister(key.fd)
+        finally:
+            for handle in self.handles.values():
+                os.close(handle)
 
 
-def recover(home, env, api, token, owner, first, event, hashes, continuity):
+def worker(owner, event, hashes, custody, service, replacement=False):
+    pid = event["pid"]
+    gates = children(owner.pid)
+    require(len(gates) == 1, "gateway count")
+    gateway = gates.pop()
+    if not replacement:
+        custody.hold(gateway, "gateway", hashes["lasso-gateway"])
+        candidates = children(gateway) - {pid}
+        require(len(candidates) == 1, "custodian count")
+        parent = candidates.pop()
+        custody.hold(parent, "custodian", hashes["lasso-process-custodian"])
+        require(service in children(parent), "service ancestry")
+        custody.hold(service, "service", hashes["fixture"])
+        require(parent in children(gateway) and service in children(parent), "custody changed")
+    require(pid in children(gateway), "worker ancestry")
+    descriptor = custody.hold(pid, "replacement" if replacement else "worker", hashes["lasso-api"])
+    require(owner.poll() is None and gateway in children(owner.pid) and
+            pid in children(gateway), "owner changed")
+    return descriptor
+
+
+def recover(home, env, api, token, owner, first, event, hashes, continuity, custody, service):
     tmux = ["/usr/bin/tmux", "-S", str(home / "term.sock"), "-f", "/dev/null"]
 
     def tm(*args, allow_gone=False):
@@ -72,16 +108,14 @@ def recover(home, env, api, token, owner, first, event, hashes, continuity):
            str(home / "tui"), "--api", api, "--token-env", "SERVICE_LASSO_API_TOKEN")
         original = pane()
         before = uptime(0)
+        custody.hold(original, "terminal", hashes["tui"])
         require(os.path.samefile(f"/proc/{original}/exe", home / "tui"), "direct terminal")
-        handle = worker(owner, first, hashes)
-        try:
-            signal.pidfd_send_signal(handle, signal.SIGKILL)
-        finally:
-            os.close(handle)
+        handle = worker(owner, first, hashes, custody, service)
+        signal.pidfd_send_signal(handle, signal.SIGKILL)
         replacement = event(owner)
         require(replacement["event"] == "recovered" and replacement["epoch"] > first["epoch"]
                 and replacement["pid"] != first["pid"], "worker replacement")
-        os.close(worker(owner, replacement, hashes))
+        worker(owner, replacement, hashes, custody, service, replacement=True)
         continuity()
         # Observe a second display change entirely after verified replacement.
         uptime(uptime(before))
