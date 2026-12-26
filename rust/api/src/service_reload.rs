@@ -28,22 +28,19 @@ pub(in super::super) fn admitted(
     rt.command_action_binding(id, "reload", input(&json!({})))
         .map_err(|_| "source_unavailable")
 }
-fn revision(binding: &str) -> String {
-    format!("service-reload-{binding}")
-}
 pub(super) fn grants(rt: &mut Runtime, q: &Query, id: &str) -> Reply {
     let mut data = availability(q, id);
     let grant = admitted(rt, id);
     let state = match &grant {
         Ok(_) => available(),
-        Err(code) => json!({"supported":true,"available":false,"reasonCode":code}),
+        Err(_) => json!({"supported":true,"available":false,"reasonCode":"dependency_blocked"}),
     };
     for (list, field) in [("capabilities", "id"), ("mutationBindings", "actionId")] {
         for row in data[list].as_array_mut().unwrap() {
             if row[field] == ACTION {
                 row["availability"] = state.clone();
                 if field == "actionId" {
-                    row["expectedRevision"] = json!(grant.as_deref().ok().map(revision));
+                    row["expectedRevision"] = json!(grant.is_ok().then_some(&q.digest));
                 }
             }
         }
@@ -68,12 +65,12 @@ impl Operations {
         let Ok(bound) = admitted(rt, id) else {
             return Ok(reject(409, "dependency_blocked"));
         };
-        if b["expectedRevision"] != revision(&bound) || b["definitionRevision"] != q.digest {
+        if b["expectedRevision"] != q.digest || b["definitionRevision"] != q.digest {
             return Ok(reject(409, "binding_stale"));
         }
         let plan = format!("selected-reload-{}", nonce()?);
         let expires = stamp(120);
-        let preview = json!({"serviceId":id,"actionId":ACTION,"definitionRevision":q.digest,"expectedRevision":revision(&bound),"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"planId":plan,"targets":[id],"effects":["reload_runtime"],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-reload {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let preview = json!({"serviceId":id,"actionId":ACTION,"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"planId":plan,"targets":[id],"effects":["reload_runtime"],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-reload {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {

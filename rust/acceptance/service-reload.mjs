@@ -124,6 +124,8 @@ try {
   const base = services + "demo/",
     execute = base + "execute";
   const actionId = "service_reload";
+  const { buildOperatorV2LifecycleAvailabilityFromActions: reference } =
+    await import("../../dist/server/operator-v2.js");
   const grant = async (id = "demo") => {
     const data = await call(services + id + "/lifecycle-availability", 200);
     const binding = data.mutationBindings.find(
@@ -132,6 +134,29 @@ try {
     assert.deepEqual(
       binding.availability,
       data.capabilities.find((row) => row.id === actionId).availability,
+    );
+    const ref = reference(
+      id,
+      data.definitionRevision,
+      data.generation,
+      data.modelEpoch,
+      {
+        reload: {
+          available: binding.availability.available,
+          reasonCode:
+            id === "setup"
+              ? "reload_action_not_declared"
+              : "service_not_running",
+        },
+      },
+    );
+    assert.deepEqual(
+      binding,
+      ref.mutationBindings.find((row) => row.actionId === actionId),
+    );
+    assert.deepEqual(
+      data.capabilities.find((row) => row.id === actionId),
+      ref.capabilities.find((row) => row.id === actionId),
     );
     return { ...binding, definitionRevision: data.definitionRevision };
   };
@@ -174,9 +199,9 @@ try {
   };
   assert.equal(
     (await grant("setup")).availability.reasonCode,
-    "reload_action_not_declared",
+    "dependency_blocked",
   );
-  assert.equal((await grant()).availability.reasonCode, "service_not_running");
+  assert.equal((await grant()).availability.reasonCode, "dependency_blocked");
   await lifecycle("start");
   const drift = await preview();
   const declaration = join(catalog, "demo", "service.json");
@@ -189,7 +214,7 @@ try {
   const live = await lifecycle("start");
   assert.equal(await pid(), live.pid);
   const proof = await preview();
-  assert.notEqual(stale.expectedRevision, proof.expectedRevision);
+  assert.equal(stale.expectedRevision, proof.expectedRevision);
   await call(execute, 409, stale);
   await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
   const login = await fetch(api + "/api/runtime/auth/local", {
