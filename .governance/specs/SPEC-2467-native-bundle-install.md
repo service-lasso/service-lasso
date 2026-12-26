@@ -460,3 +460,24 @@ complete admitted profile before introducing runtime selection/activation author
 Keep rollback freshness/floor, captured physical lane, current trust, original
 archives, materialization and lifetime checks outstanding. No new reader-admission
 API, persistence, trust override or production adoption was added by this proof.
+
+### Updated candidate · bounded v6 observation
+
+Independent generated Linux W2 reruns also passed for exact candidate
+5eac84d70d702175853dc54baca3b361fe6765e5, archive SHA256
+1f059af5aa75d14735aa5352de68935379da364d5cd950ce517c5eb6439ee87b.
+The original frozen reviewed writer/verifier recipe passed unchanged. A separate
+generated wrapper retained that original W2 inspection and additionally invoked
+--inspect-stopped-history at both stopped checkpoints, verifying the exact v6
+receipt, generation 5 then 10, minimumReaderVersion 1, metricsPresent false,
+queuePresent false and selectionAuthorized false. Full bytes and filesystem
+identities of workspace/catalog remained unchanged across both readers. Three
+controlled canonical sessions exited normally before generated-root cleanup.
+
+Frozen scripts, candidate/archive identity and receipt digests are retained in
+`/home/maxbarrass/projects/service-lasso/_verification/core2467/reader-preparation-5eac84d7/`.
+This fixture's absent metrics/queue does not independently prove their populated
+profiles, protected enrollment, all minimum-reader/host contracts or compatibility
+with the fixed installer bundles. The coordinator's distinct populated v6 proofs
+remain separate evidence. No new reader-selection API, activation, rollback,
+live adoption, production trust or installation persistence authority follows.
