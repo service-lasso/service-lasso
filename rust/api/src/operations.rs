@@ -47,8 +47,12 @@ use std::{
 };
 #[path = "guarded.rs"]
 mod guarded;
+#[path = "installed.rs"]
+mod installed;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_updates.rs"]
+mod operator_updates;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -197,6 +201,7 @@ fn cancellable(v: &V) -> bool {
     )
 }
 pub struct Operations {
+    installed: installed::Installed,
     reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
@@ -204,6 +209,7 @@ pub struct Operations {
 impl Operations {
     pub fn load(rt: &Runtime) -> Result<Self> {
         let ops = Self {
+            installed: Default::default(),
             reserved: None,
             plans: BTreeMap::new(),
             records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))
@@ -255,7 +261,7 @@ impl Operations {
         );
         let id = op["serviceId"].as_str().unwrap().to_owned();
         let action = release_action(op["actionId"].as_str().unwrap()).unwrap();
-        let allowed = q.role == lasso_api::Role::Updates
+        let allowed = matches!(q.role, lasso_api::Role::Updates | lasso_api::Role::Admin)
             && q.binding == rec.binding
             && q.revision == rt.revision()
             && epoch == q.epoch
@@ -314,8 +320,10 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "installed" => self.installed.page(rt, q),
             "logs" => Ok(logs::read(rt, q, id)),
-            "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
+            "lifecycle-availability" => Ok(envelope(q, operator_updates::lifecycle(rt, q, id))),
+            "update-form" => Ok(envelope(q, operator_updates::form(rt, q, id))),
             "preview" => self.preview(rt, q, id),
             "execute" => self.execute(rt, q, id),
             "read" | "cancel" => {
@@ -327,6 +335,24 @@ impl Operations {
                     return Ok(reject(404, "operation_not_found"));
                 };
                 let op = &r.operation;
+                if action == "cancel" && op["status"] == "queued" {
+                    let Some(reservation) = self.reserved.as_ref() else {
+                        return Ok(reject(409, "operation_busy"));
+                    };
+                    let record = self.records.get_mut(&reservation.key).unwrap();
+                    ensure!(
+                        record.binding == q.binding && record.operation["operationId"] == id,
+                        "reservation mismatch"
+                    );
+                    finish(&mut record.operation, "cancelled");
+                    let aid = record.operation["actionId"].clone();
+                    self.save(rt)?;
+                    self.reserved = None;
+                    return Ok(envelope(
+                        q,
+                        json!({"operationId":id,"actionId":aid,"status":"requested"}),
+                    ));
+                }
                 Ok(envelope(
                     q,
                     if action == "read" {
@@ -344,6 +370,11 @@ impl Operations {
         let Some(action) = b["actionId"].as_str().and_then(verb) else {
             return Ok(reject(400, "invalid_request"));
         };
+        if q.role == lasso_api::Role::Admin
+            && let Some(a) = release_action(action)
+        {
+            return self.public_update(rt, q, id, a);
+        }
         let force = action == "update_install" && b["input"]["force"] == true;
         if !b.as_object().is_some_and(|o| {
             o.keys().all(|k| {
@@ -443,23 +474,38 @@ impl Operations {
     }
     fn execute(&mut self, rt: &mut Runtime, q: &Query, id: &str) -> Result<Reply> {
         let b = &q.body;
-        if b.as_object().is_none_or(|o| o.len() != 5)
-            || [
+        let fields: &[&str] = if q.role == lasso_api::Role::Admin
+            && b["confirmationId"].is_null()
+            && b["confirmationResponse"].is_null()
+        {
+            &["idempotencyKey", "expectedRevision", "planId"]
+        } else {
+            &[
                 "idempotencyKey",
                 "confirmationId",
                 "confirmationResponse",
                 "expectedRevision",
                 "planId",
             ]
-            .iter()
-            .any(|k| {
-                !b[k].as_str().is_some_and(|s| {
-                    !s.is_empty()
-                        && s.len() <= 128
-                        && s.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
-                })
+        };
+        if b.as_object().is_none_or(|o| {
+            o.keys().any(|k| {
+                !matches!(
+                    k.as_str(),
+                    "idempotencyKey"
+                        | "confirmationId"
+                        | "confirmationResponse"
+                        | "expectedRevision"
+                        | "planId"
+                )
             })
-        {
+        }) || fields.iter().any(|k| {
+            !b[k].as_str().is_some_and(|s| {
+                !s.is_empty()
+                    && s.len() <= 128
+                    && s.bytes().all(|c| c.is_ascii_graphic() || c == b' ')
+            })
+        }) {
             return Ok(reject(400, "invalid_request"));
         }
         let key = format!(
@@ -500,7 +546,9 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         };
         let v = &p.preview;
-        if p.binding != q.binding
+        if (fields.len() == 3
+            && (v["actionId"] != "update_check" || v["confirmation"]["required"] != false))
+            || p.binding != q.binding
             || v["serviceId"] != id
             || v["expectedRevision"] != b["expectedRevision"]
             || v["confirmation"]["id"] != b["confirmationId"]
@@ -510,6 +558,12 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        if q.role == lasso_api::Role::Admin
+            && action == "update_install"
+            && operator_updates::form(rt, q, id)["expectedRevision"] != v["expectedRevision"]
+        {
+            return Ok(reject(409, "revision_conflict"));
+        }
         let setup = p.setup.clone();
         let force = p.force;
         if action == "setup_step_run"
@@ -554,6 +608,15 @@ impl Operations {
         }
         self.save(rt)?;
         if deferred {
+            if q.role == lasso_api::Role::Admin {
+                let mut query = q.clone();
+                query.revision = rt.revision();
+                self.reserved = Some(Reservation {
+                    key: key.clone(),
+                    query,
+                    dispatch_at: Instant::now() + Duration::from_millis(750),
+                });
+            }
             return Ok(envelope(
                 q,
                 json!({"kind":"accepted","operation":self.records[&key].operation}),

@@ -8,6 +8,7 @@ on:
       - rust/api/**
       - rust/acceptance/http*.mjs
       - rust/acceptance/update-http.mjs
+      - rust/acceptance/operator-updates.mjs
       - rust/acceptance/update-policy-reference.mjs
       - rust/adoption/**
       - rust/core/**
@@ -92,6 +93,7 @@ jobs:
           CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/process/Cargo.toml" --bins
           CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/api/Cargo.toml" --bins
           node rust/acceptance/update-http.mjs "$CARGO_TARGET_DIR/debug" "$update_baseline_target/debug"
+          node rust/acceptance/operator-updates.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/update-policy-reference.mjs
           git worktree remove "$update_baseline_source"
           rm -rf "$update_baseline_target"

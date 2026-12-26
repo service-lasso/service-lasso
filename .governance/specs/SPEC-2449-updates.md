@@ -11,3 +11,20 @@ Only the active workspace owner may publish changes. Recheck authority and the b
 
 ## P3 · Evidence
 Exercise real Rust HTTP with unchanged clients and isolated fixtures. Include stale, unauthorized, interrupted and replay cases, prove negative paths leave protected files unchanged and record platform limits. No automatic GA claim.
+
+## P1–P3 · Stopped service slice
+
+Keep the eight-action availability contract. Check accepts omitted or null
+confirmation fields and only an owner-issued metadata plan. Download requires
+its own phrase. Installation accepts only the selected candidate tag under
+the fresh update-form revision. The operator v2 grammar rejects force input.
+Explicit override stays on the separately confirmed MCP path. Managed hooks
+remain #2395. Revalidate the staged receipt before preview and admission.
+
+The installed page reports the committed selection and preserves its rows
+across a traversal for 60 seconds, bounded to 128 pages and 4 MiB per owner.
+Use an empty-PATH gateway with generated local v1/v2 receipts and a second
+service to test actor separation, stale input, file drift, cancellation, exact
+replay after restart, and committed tag readback. Separate SDK and legacy
+reference suites cover force and the original wire contract. This fixture
+does not qualify live provider acquisition, managed restarts or a GA host matrix.

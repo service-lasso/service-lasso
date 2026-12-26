@@ -806,6 +806,17 @@ fn actor(
             rt.tick()?;
             if !fenced && engine.child.try_wait()?.is_none() {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
+                    if q.role == Role::Admin {
+                        let Some((id, "execute")) = lasso_api::operator::route(q) else {
+                            return false;
+                        };
+                        return engine.extended
+                            && engine.decide(q).is_ok_and(|d| {
+                                d.status == 200
+                                    && d.effect.is_none()
+                                    && d.result == json!({"operatorRoute":"execute","id":id})
+                            });
+                    }
                     let name = &q.body["params"]["name"];
                     engine.extended
                         && engine.decide(q).is_ok_and(|d| {
