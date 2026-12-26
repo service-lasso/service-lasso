@@ -185,7 +185,7 @@ fn run_inner(
             lasso_state::ARTIFACT_CUSTODY_ENV,
             prepared.profile().encoded()?,
         )
-        .stdin(if detached {
+        .stdin(if !matches!(detached, Detach::No) {
             Stdio::inherit()
         } else {
             Stdio::piped()
