@@ -2270,3 +2270,5 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 - #2467 · SPEC-2467-combined-v6 C1–C3 · Exact lifetime/reader archive composition and qualification for #2379; keep production, host and adoption gates distinct.
 
 Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
+
+- [ ] #2551 — native terminal operator HTTP; SPEC-2551 T1–T8; dependency a39e181a, actual PTY/reference/client proof and protected delivery required.

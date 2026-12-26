@@ -2005,3 +2005,5 @@ Development #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Explicit single-target r
 Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A existing selected execservice aliases using the trusted receipt contract, with G4-B generated HTTP/CLI evidence. General exports, new persistence and released-provider adoption remain open; no generated rewrite authority.
 
 #2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
+
+Development #2551 · SPEC-2551 T1–T8 · Native actor/source/generation-bound terminal viewer/controller HTTP, private transient frames and v2-only bounded input; no implicit launch or live adoption.

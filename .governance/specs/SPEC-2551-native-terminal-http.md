@@ -1,0 +1,80 @@
+# SPEC-2551 · Native terminal viewer and controller HTTP
+
+Active Development. Dependency: exact integration a39e181a837a7b8350ed5851c858b4a566061beb.
+Issue #2551; consuming TUI #375. No live adoption, publication or promotion.
+
+## T1 · Existing public contract
+
+Implement only the unchanged local operator v2 service terminal routes: metadata,
+attach, output?after, input/preview, input/enable, input, resize, input/disable and
+detach. Use the existing operator envelope and closed request/response fields.
+Compare actual requests/DTOs against src/server/operator-v2-terminal.ts and the
+unchanged Go terminal client. Reject duplicate/unknown fields, invalid base64,
+invalid dimensions, cursors and methods rather than infer another interface.
+
+## T2 · Authority and custody
+
+Require the existing trusted direct-loopback Host/Origin and authenticated actor;
+keep existing role/scope and source guards. Bind viewer and exclusive controller
+to actor/client, exact runtime generation, physical workspace/service source and
+the native in-process attachment for one launch. Recheck current actor/source
+before every effect and before releasing private output. Logout, expiry, source
+replacement, restart, stale attachment and owner loss cannot transfer authority.
+Use random opaque tokens, held only as hashes; never serialize terminal bodies,
+confirmation phrases, credentials or screen bytes into policy-worker requests,
+ordinary status, logs, audit, durable records or diagnostics.
+
+## T3 · Transient viewer and control
+
+Viewer lifetime at most 15 minutes; controller at most 5 minutes and preview at
+most 60 seconds, all bounded by current session authority. One controller per
+native terminal session. Explicit preview and exact confirmation are required;
+viewer output does not grant input or resize. Disable/detach release only the
+matching reservation and never stop the managed child. Bound all transient maps
+to 256 viewers and destroy grants on gateway shutdown. No automatic control replay.
+
+## T4 · Private output
+
+Read the native destructive Screen stream once into a shared bounded transient
+history, then serve independent viewer cursors. Preserve real byte order with
+canonical base64, <=16 frames/64 KiB per reply, <=4096 encoded characters per part,
+256 KiB retained history, monotonic safe-integer sequences and explicit gap/loss
+reporting. A cursor ahead of current output is refused. Session identity changes
+on every actual launch; no PID-derived or serialized native attachment.
+
+## T5 · Input and resize
+
+Preserve existing interfaces at 4096-byte input bound. Add a separate v2-only
+primitive for the existing HTTP contract of 1..48000 decoded bytes, one native
+request with a bounded write/backpressure deadline. A partial/interrupted write
+never returns full acceptance or triggers resend/replay. Prove full input, real
+partial/backpressure, interruption and oversize refusal; retain refusal and
+report the gap if a safe extension cannot be proved. Dimensions remain1..1000.
+
+## T6 · Effects and privacy
+
+Audit attach/control/input/resize requests using closed facts and byte counts or
+dimensions only, before the effect with fresh authority/source checks afterward.
+No raw payload or terminal exception text escapes through an error response.
+All operator responses, including denials/parser/body-limit errors, remain no-store.
+Disconnect prevents new effects and discards reservations when applicable without
+killing a separately owned managed terminal. No implicit launch or configure.
+
+## T7 · Meaningful native proof
+
+Use an unattended real local native gateway and PTY child, plus the pinned catalog
+Echo terminal where feasible. Compare output bytes, input, resize, disconnect,
+multiple viewers and exclusive control with the unchanged reference. Prove
+actor/token/source/generation rotation, expiry, logout, restart, owner loss,
+missing declaration, nonterminal service, duplicate credentials, malformed bodies,
+cursor gaps, limits and private-output exclusion. Retain failed fixtures/evidence.
+Use actual consuming Go/Rust TUI methods before any client-adoption claim.
+
+## T8 · Delivery boundary
+
+Own rust/api terminal modules, narrow facade/gateway wiring, tests/acceptance and
+focused native v2 primitive changes explicitly approved by coordinator. Coordinate
+shared wiring with root and exact client contracts with tui372. Signed immediate
+pushes, distinct exact-head review, actual required/applicable hosted gates,
+normal eligible merge and postmerge issue/board/worktree closure remain required.
+Unsupported host/declaration/session policies remain explicit refusals and gaps.
