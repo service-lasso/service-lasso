@@ -11,7 +11,7 @@ import shutil
 import signal
 import sqlite3
 import socket
-from http.client import HTTPConnection
+from echo_listener import connect
 import subprocess
 import sys
 import tempfile
@@ -109,7 +109,7 @@ def previous(folder, binary, manifest, expected=()):
             except (FileNotFoundError, json.JSONDecodeError):
                 assert time.monotonic() < deadline
                 time.sleep(.025)
-        client = HTTPConnection("127.0.0.1", port, timeout=3)
+        client = connect(pid, port, deadline)
         try:
             client.request("GET", "/sqlite")
             response = client.getresponse()

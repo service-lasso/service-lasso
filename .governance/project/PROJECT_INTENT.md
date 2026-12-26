@@ -1,5 +1,6 @@
 # Project Intent
 
+Development #2555 under #2285 covers Echo listener readiness in SPEC-2555 R1-R2.
 Development #2552 under #2268 covers owned hook phases in SPEC-2552 H1-H2.
 Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
 Development #2550 under #2272 covers diagnostic metadata comparison in SPEC-2550 B1-B2.
