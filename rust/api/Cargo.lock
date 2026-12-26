@@ -972,6 +972,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "lasso-audit",
  "lasso-catalog",
  "lasso-engine-prototype",

@@ -188,6 +188,13 @@ impl Runtime {
                 serde_json::to_value(&self.releases)?,
             );
         }
+        if !self.release_snapshots.is_empty() || self.workspace.read(releases::SNAPSHOTS)?.is_some()
+        {
+            current.documents.insert(
+                releases::SNAPSHOTS.into(),
+                serde_json::to_value(&self.release_snapshots)?,
+            );
+        }
         Ok(current.documents.len() <= 128
             && serde_json::to_vec(&current)?.len().saturating_add(RESERVE)
                 <= lasso_state::MAX_NATIVE_BYTES)
