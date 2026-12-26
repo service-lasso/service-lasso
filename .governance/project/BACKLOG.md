@@ -2199,3 +2199,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2465 · SPEC-2465 I1–I5 · Implement canonical native install through established checked service owner; qualify exact reference output/effects and disclosed owner gaps before admitting flags.

@@ -1933,3 +1933,5 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2465 · SPEC-2465 I1–I5 maps canonical native service install to the established authenticated owner, preserving stopped effects, exact root/state-path projection and explicit unresolved receipt/artifactless gaps before flag admission.
