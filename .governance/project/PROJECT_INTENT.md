@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2497 under #2274 covers bounded Broker event read continuity in SPEC-2497 E1-E2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
