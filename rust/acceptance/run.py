@@ -361,6 +361,12 @@ def main():
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
             check("protected-build", lambda: build("adoption/protected", "--bins"))
             check("protected-snapshot", lambda: protected_snapshot.execute(ROOT, BIN))
+            for case in ("late_failure_keeps_prior_owner_and_only_commits_a_complete_stack",
+                         "lost_configuration_is_not_materialized",
+                         "physical_kill_does_not_adopt_partial_desired_roots"):
+                check(f"prepared-{case}", lambda name=case: exact_case(
+                    "core", "prepared_checkout", name))
+            check("prepared-supervisor", lambda: command("node", HERE / "prepared-supervisor.mjs", BIN))
             check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN, *cache_args))
         if trial:
             check("broker-cache", lambda: trial.finish(results))

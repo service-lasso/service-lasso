@@ -2597,6 +2597,30 @@ pub async fn serve(
         Err(std::env::VarError::NotPresent) => false,
         Err(e) => return Err(e.into()),
     };
+    if startup.prepared {
+        ensure!(
+            cfg!(target_os = "linux")
+                && broker_profile
+                && !validate_only
+                && !stdio_enabled
+                && !writable
+                && args.len() == 4
+                && [
+                    "LASSO_NATIVE_BINDING_PIPE",
+                    "LASSO_NATIVE_COMMAND_NONCE",
+                    "LASSO_NATIVE_COMMAND_PARENT",
+                    "LASSO_SUPERVISED_HTTP",
+                    "LASSO_BROKER_STATUS_TARGET",
+                    "LASSO_BROKER_STATUS_TOKEN"
+                ]
+                .iter()
+                .all(|k| std::env::var_os(k).is_none())
+                && ["LASSO_OWNED_BROKER_CATALOG", "LASSO_OWNED_BROKER_CACHE"]
+                    .iter()
+                    .all(|k| std::env::var_os(k).is_some()),
+            "unsupported prepared checkout profile"
+        );
+    }
     // A dedicated retained HTTP parent supplies a fixed private frame
     // before handing stdin back to the usual EOF lifetime watcher.
     let mut continuation = None;
@@ -2788,6 +2812,20 @@ pub async fn serve(
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
+        #[cfg(target_os = "linux")]
+        if startup.prepared {
+            ensure!(
+                rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized
+                    && managed
+                        .as_mut()
+                        .context("missing managed Broker")?
+                        .login_profile(&rt)?
+                        .acknowledged
+                        == Some(true),
+                "prepared checkout requires acknowledged setup"
+            );
+            rt.start_prepared_checkout(rt.revision(), false)?;
+        }
         if startup.autostart
             && (!rt.broker_profile()
                 || rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized)
