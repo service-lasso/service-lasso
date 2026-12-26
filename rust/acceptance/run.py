@@ -11,6 +11,7 @@ import sys
 import tempfile
 import suite_receipts
 import migration_evidence
+import protected_snapshot
 import admin_evidence
 import store_evidence
 import prior_schedule_reader
@@ -223,6 +224,8 @@ def main():
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         if sys.platform.startswith("linux"):
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
+            check("protected-build", lambda: build("adoption/protected", "--bins"))
+            check("protected-snapshot", lambda: protected_snapshot.execute(ROOT, BIN))
         try:
             results["migration"] = migration_evidence.execute(BIN, ROOT)
         except (OSError, subprocess.SubprocessError) as exc:
