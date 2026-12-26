@@ -415,3 +415,18 @@ through reopening and refusals. This is handle-release evidence only; actual
 installer process-death, unknown-intent/retirement interruption and host-qualified
 management proofs remain outstanding. No runtime or prior-reader adoption is
 asserted.
+
+B3e actual Linux process-exit proof passed at aaefc761a44ac52061468156a91a2985163ad627,
+fixture SHA256 e137f58922251e423f9f9196190826360ba4472c67165c26d81006f102075286,
+against unchanged fixed 5892.a archive a7d4020a2fc7969f9e90570f0839fc33295307b08d2a1e42544e0dd358edfc03.
+The preparing installer exits 0 while the real canonical descendants remain
+alive. A different manager process opens the installation and makes a fresh
+verified connection/capture, refusing live retirement without state changes.
+The explicit Linux controller retains the inherited lifetime pipe, acquires a
+pidfd before checking retained parent/executable identity and exact payload hash,
+then confirms canonical exit via that owned child before allowing retirement.
+Six exact payloads retire with no residual directory. Private generated bearer
+material stays on bounded local fixture pipes and is omitted from receipts.
+This advances the earlier handle-release proof; physical non-Linux management,
+unknown/interrupted recovery, full reader qualification, selection and production
+admission remain separate outstanding gates. Distinct source review passed.
