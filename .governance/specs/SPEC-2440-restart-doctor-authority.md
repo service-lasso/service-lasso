@@ -197,3 +197,39 @@ the earlier panic seam rather than describing it as a kill. Evidence:
 /tmp/sl-2440-physical-kill3.log. Final all-target strict Core Clippy passes:
 /tmp/sl-2440-core-clippy5.log. Live-owner physical crash, public HTTP adapter,
 actual Broker-loss and integrated client execution remain outstanding.
+
+
+## Staged public restart adapter checkpoint
+
+New restart_doctor policy and restart_doctor_operations owner modules are
+retained unexported on the issue branch, with the API/gateway wiring against
+67268f13 in fixtures/restart-doctor-api-wiring.patch. The owned composition
+compiles all API targets and passes strict all-target API Clippy. It retains
+private original bodies in the native owner, sends only closed request shape
+and native commitment to the policy worker, binds browser/direct actors and
+checks the current session after worker policy before admission and throughout
+asynchronous preflight. Public cancellation remains unavailable; owner loss
+uses private cancellation and cannot grant restoration or launch.
+
+The generated HTTP controller passes initial stopped restart, subsequent live
+replacement, exact confirmation, malformed input/Observer denial, actor-bound
+read/replay and restart reopen. An actual blocked generated Doctor child is
+cancelled after browser logout; the original service stays live. Peer browser
+and direct-token operation reads are404 and peer confirmations are409. Native
+ordinary start remains refused. The controller reports three Doctor invocations,
+not two, because the separately observed revoked attempt actually starts.
+Evidence: /tmp/sl-2440-http-client5.log.
+
+The same run invokes the unchanged pinned Rust TUI Client's Restart preview
+and unchanged pinned CLI preview with empty PATH and before/after binary hashes.
+Rust source01723902247e449561c7e488fa9243c240c1b5b1, qualification example
+binary7c16c779419da5f3deca59f3ee138d9065ceeaa1eeea6f16a7dbdcaaad00971c;
+CLI sourced0837fbeb16937f30cf5c91d7b7fbc34755a592a, binary
+2620fc4511609ce3fc27776f0fb3b0262b74c5fb8ae18e7c03fe2d4f90fdede0.
+These are preview-only invocations, not client execute or UI adoption. CLI uses
+an explicit generated local-admin connection profile with tokenEnv; its ordinary
+--core-url plus local-admin environment does not forward that header for these
+operator routes and correctly received401. Initial fixture invocations also
+omitted HOME and read the wrong service DTO field; those red logs remain.
+The current controller does not claim in-run reference comparison or real
+Broker-loss proof. Both remain required before final scope qualification.
