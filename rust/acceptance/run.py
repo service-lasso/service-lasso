@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
+import embedding_evidence
 import continuity
 import migration_evidence
 import protected_snapshot
@@ -175,7 +176,7 @@ def main():
             if not live_continuity:
                 check("current-logs", lambda: command("node", HERE / "current-logs.mjs", BIN))
 
-        check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
+        results["embedded"] = embedding_evidence.execute(ROOT, BIN, "embedded")
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
@@ -188,7 +189,7 @@ def main():
             check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
-        check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
+        results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
         check("core-build", lambda: build("core", "--bins", "--examples"))
         for suite in ("config", "history-http", "service-reload", "removal", "action-forms",
                       "operator-meta", "operator-patch", "operator-profile", "dashboard-reads",

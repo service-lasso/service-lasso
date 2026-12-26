@@ -12,7 +12,7 @@ assert.ok(bin&&isAbsolute(bin));
 const repoRoot=resolve(import.meta.dirname,'../..');
 const temp=await mkdtemp(join(tmpdir(),'lasso-packed-'));
 const consumer=join(temp,'consumer');
-let ok=false;
+let receipt;
 try {
   const staged=await stagePublishedPackage({repoRoot,outputRoot:join(temp,'stage'),releaseMetadataToken:''});
   const payload=await verifyOrdinaryPackedPayload({repoRoot,packageArchivePath:staged.packageArchivePath});
@@ -23,6 +23,10 @@ try {
   execFileSync(installer.command,installer.args,
     {shell:false,cwd:consumer,timeout:180000,stdio:'pipe'});
   const pkg=join(consumer,'node_modules/@service-lasso/service-lasso');
+  const metadata=JSON.parse(await readFile(join(pkg,'package.json'),'utf8'));
+  assert.equal(metadata.name,'@service-lasso/service-lasso');
+  assert.equal(metadata.version,staged.manifest.version);
+  assert.ok(typeof metadata.version==='string' && metadata.version.length>0);
   for(const file of ['index.js','index.d.ts','native.js']){
     const source=await readFile(join(repoRoot,'packages/core',file),'utf8');
     assert.equal(await readFile(join(pkg,file),'utf8'),source.replaceAll('../../dist/','./dist/'));
@@ -43,15 +47,15 @@ try {
   const installed=original.replace('../../packages/core/index.js','@service-lasso/service-lasso');
   assert.notEqual(original,installed);
   await writeFile(join(consumer,'trial.mjs'),installed);
-  const result=JSON.parse(execFileSync(process.execPath,['trial.mjs',bin],
+  const result=JSON.parse(execFileSync(process.execPath,['trial.mjs',...process.argv.slice(2,4)],
     {cwd:consumer,timeout:120000,encoding:'utf8',env:{PATH:process.env.PATH,HOME:consumer}}));
   assert.equal(result.ok,true);
   assert.equal(result.launches,3);
   assert.equal(result.revokedAfterRestart,2);
   assert.equal(result.exports.length,6);
-  console.log(JSON.stringify({ok:true,installed:true,payload,result}));
-  ok=true;
+  receipt={ok:true,installed:true,versionMatched:true,payload,result};
 }finally{
-  if(ok)await rm(temp,{recursive:true,force:true});
+  if(receipt)await rm(temp,{recursive:true,force:true});
   else console.error('Retained failed packed embedding trial',temp);
 }
+console.log(JSON.stringify(receipt));
