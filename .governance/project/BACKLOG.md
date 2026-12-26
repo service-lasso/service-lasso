@@ -2174,7 +2174,8 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
 - #2416 — SPEC-2416 DR1–DR5. Supervised native doctor declarations, exact grants,
   cancellable tasks and durable redacted history; depends on #2415 read projection
-  and coordinated #2340 task wiring. No execution parity claimed before proof.
+  and coordinated #2340 task wiring. Standalone execution only; #2440 maps DR5's
+  remaining implicit restart integration and separate lifecycle authority proof.
 
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 

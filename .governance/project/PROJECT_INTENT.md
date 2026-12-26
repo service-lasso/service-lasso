@@ -1912,6 +1912,8 @@ SPEC-2334 binds selected execution-provider variables to the verified local arti
 SPEC-2416 DR1–DR5 owns bounded manifest doctor execution, actor-bound grants,
 supervised cancellation and durable redacted recovery facts; #2415 remains
 explicitly unavailable until the integrated executor and history are proved.
+#2440 owns implicit restart doctor integration under DR5, with explicit lifecycle
+authority and actual old/new owner proof; standalone #2416 grants do not permit it.
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
