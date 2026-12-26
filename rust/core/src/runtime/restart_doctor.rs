@@ -917,9 +917,12 @@ impl Runtime {
                     key: &run.key,
                     authorize,
                 };
-                if let Err(_error) =
-                    self.try_launch_with_doctor(&row.service, row.prior.is_some(), Some(&admitted))
-                {
+                if let Err(_error) = self.try_launch_with_doctor(
+                    &row.service,
+                    row.prior.is_some(),
+                    false,
+                    Some(&admitted),
+                ) {
                     if self.terminate(&row.service).is_err()
                         || self.restart_absent(&row.service).is_err()
                     {

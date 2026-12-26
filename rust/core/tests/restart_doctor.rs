@@ -858,3 +858,88 @@ fn native_stopped_control_rejects_unresolved_restart_custody() {
         assert_eq!(f.count(), usize::from(completed));
     }
 }
+
+#[test]
+fn prepared_checkout_refuses_active_and_prepared_restart_with_empty_verified_roots() {
+    for prepared in [false, true] {
+        let f = Fixture::new("sleep", "block");
+        for id in [
+            "@archive",
+            "@java",
+            "@localcert",
+            "@nginx",
+            "@traefik",
+            "@node",
+            "@python",
+            "@secretsbroker",
+            "echo-service",
+            "@serviceadmin",
+            "@tui",
+            "@cli",
+        ] {
+            let dir = f.catalog.join(id);
+            fs::create_dir(&dir).unwrap();
+            fs::write(
+                dir.join("service.json"),
+                json!({"id":id,"name":id,"enabled":true}).to_string(),
+            )
+            .unwrap();
+        }
+        let mut rt = f.configured();
+        for id in [
+            "@archive",
+            "@java",
+            "@localcert",
+            "@nginx",
+            "@traefik",
+            "@node",
+            "@python",
+            "@secretsbroker",
+            "echo-service",
+            "@serviceadmin",
+            "@tui",
+            "@cli",
+        ] {
+            rt.dispatch(Request {
+                action: "configure".into(),
+                service_id: Some(id.into()),
+                generation: Some(rt.revision()),
+                offline: true,
+            })
+            .unwrap();
+        }
+        assert!(
+            rt.start_prepared_checkout(rt.revision(), false)
+                .unwrap()
+                .is_empty()
+        );
+        let mut run = if prepared {
+            rt.observe(prepared_panic);
+            assert!(
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = begin(&mut rt, 1);
+                }))
+                .is_err()
+            );
+            rt.observe(|_| {});
+            None
+        } else {
+            Some(begin(&mut rt, 1))
+        };
+        let file = f.root.join(".service-lasso/native-state/state.json");
+        let before = fs::read(&file).unwrap();
+        assert!(rt.start_prepared_checkout(rt.revision(), false).is_err());
+        assert_eq!(fs::read(&file).unwrap(), before);
+        assert_eq!(f.main_count(), 0);
+        if let Some(run) = run.as_mut() {
+            run.request_cancel();
+            assert_eq!(finish(&mut rt, run).status, "cancelled");
+            assert!(
+                rt.start_prepared_checkout(rt.revision(), false)
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        rt.shutdown().unwrap();
+    }
+}

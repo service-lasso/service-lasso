@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/baseline.mjs
+      - src/runtime/cli/bootstrap.ts
       - rust/acceptance/providers.mjs
       - rust/acceptance/provider-inventory.json
       - rust/core/**
@@ -57,6 +59,7 @@ jobs:
           suffix=""
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
+          node rust/acceptance/baseline.mjs "rust/core/target/debug/examples/baseline$suffix"
           node rust/core/tests/reference.mjs "$binary"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi

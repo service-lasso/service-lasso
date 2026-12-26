@@ -422,3 +422,30 @@ An initial positive body incorrectly used the descriptive instance projection
 instead of nativeBinding and was refused; the corrected proof uses the actual
 public native binding. Earlier red logs remain retained. Full latest-tree,
 canonical launcher and protected-host qualification remain pending.
+
+
+### SR8: verified prepared checkout integration
+
+Preserve #2517's verify-only prepared launch, all Broker/accounting fences and
+no materialization. A prepared call cannot carry typed Doctor launch admission
+or proceed while any restart parent is active, prepared or uncertain, including
+when verified no-command baseline entries leave the selected list empty.
+Prove a valid empty-plan positive control, real prepared/no-child and active
+parents refusing without byte/effect changes, cancellation followed by resumed
+empty verification, and the existing real prepared checkout crash/recovery
+suite. Preserve #2519's pre-recovery current() and all monotonic reader checks;
+repeat actual prior-reader and storage seams after the signed merge.
+
+SR8 targeted proof: the first fixture intentionally failed Doctor admission on
+unrelated disabled definitions and was not counted. With all twelve verified
+no-command entries, the pre-parent empty-plan control succeeds; the unguarded
+prepared entry then returned success during a real active parent (red retained
+in /tmp/sl-2440-2d-prepared-red2.log). A direct restart-busy admission fence now
+refuses both active and prepared/no-child parents without changing state bytes
+or launching a service. After explicit owned cancellation, empty verification
+succeeds again (/tmp/sl-2440-2d-prepared-green.log). All four original prepared
+checkout tests, including physical kill and absent-configuration refusal, pass
+(/tmp/sl-2440-2d-prepared-suite.log). The common launch preserves its prepared
+verify-only branch and rejects combined prepared/Doctor admission; Doctor's
+private launch explicitly selects the non-prepared path. Prior reader and full
+latest-merge proof remain required before accepting this integrated candidate.

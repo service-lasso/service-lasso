@@ -219,7 +219,7 @@ def execute(root, binary):
         command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
                    "--test", "restart_doctor"]
         native = run(command, root, env)
-        if "7 passed" not in native:
+        if "8 passed" not in native:
             raise ValueError("native restart tests missing")
         counts = []
         for name, prefix, physical in [
