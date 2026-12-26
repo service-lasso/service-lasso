@@ -1,3 +1,4 @@
+mod operator;
 use super::*;
 use sha2::{Digest, Sha256};
 const DOC: &str = "service-metadata-v1";
@@ -5,6 +6,8 @@ const DOC: &str = "service-metadata-v1";
 #[serde(deny_unknown_fields)]
 struct Ledger {
     services: BTreeMap<String, V>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stamps: BTreeMap<String, u64>,
     receipts: BTreeMap<String, (String, V)>,
     changes: std::collections::VecDeque<V>,
 }
@@ -32,6 +35,10 @@ impl Runtime {
         };
         ensure!(
             ledger.services.values().all(valid)
+                && ledger
+                    .stamps
+                    .iter()
+                    .all(|(id, stamp)| ledger.services.contains_key(id) && *stamp <= self.revision)
                 && ledger.receipts.len() <= 128
                 && ledger.changes.len() <= 128,
             "invalid service metadata"
@@ -113,12 +120,21 @@ impl Runtime {
             return Ok((409, json!({"error":"operation_capacity"})));
         }
         let meta = ledger.services.entry(id.into()).or_insert_with(defaults);
+        let before = meta.clone();
         let mut fields = vec![];
         for field in ["favorite", "dependencyGraphPosition"] {
             if let Some(value) = o.get(field) {
                 meta[field] = value.clone();
                 fields.push(field);
             }
+        }
+        if *meta != before {
+            ledger.stamps.insert(
+                id.to_owned(),
+                revision
+                    .checked_add(1)
+                    .ok_or_else(|| anyhow::anyhow!("metadata generation exhausted"))?,
+            );
         }
         let result = json!({"serviceId":id,"meta":meta});
         if let Some(key) = key {
