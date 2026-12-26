@@ -12,6 +12,39 @@ import run
 
 
 class ColdTarget(unittest.TestCase):
+    def test_installed_localcert_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(run, "BIN", Path(tmp)), \
+             patch.object(subprocess, "run") as invoke:
+            for name in ("lasso-api", "lasso-gateway", "lasso-process-custodian"):
+                (Path(tmp) / name).write_bytes(name.encode())
+            pins = {name: run.hashlib.sha256(path.read_bytes()).hexdigest()
+                    for name, path in [(name, run.ROOT / "services" / name / "service.json")
+                                       for name in ("@localcert", "@java")] +
+                    [(name, Path(tmp) / name) for name in ("lasso-gateway", "lasso-api", "lasso-process-custodian")]}
+            pins.update(archive="08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46",
+                        mkcert="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52")
+            expected = dict(qualified=False, suite="localcert-sdk", pins=pins, generatedStores=1,
+                            files=5, postrestartReplay=True, trustInstall=False)
+
+            def encode(value):
+                return (json.dumps(value, separators=(",", ":")) + "\n").encode()
+
+            invoke.return_value.stdout = encode(expected)
+            self.assertEqual(run.localcert_sdk("python"), expected)
+            for bad in ({}, dict(expected, generatedStores=True), dict(expected, trustInstall=0),
+                        dict(expected, pins=dict(pins, mkcert="wrong")), dict(expected, files=4),
+                        dict(expected, postrestartReplay=False), dict(expected, extra=True)):
+                invoke.return_value.stdout = encode(bad)
+                with self.assertRaises(ValueError):
+                    run.localcert_sdk("python")
+
+            def drift(*args, **kwargs):
+                (Path(tmp) / "lasso-api").write_bytes(b"changed")
+                return subprocess.CompletedProcess(args, 0, encode(expected))
+            invoke.side_effect = drift
+            with self.assertRaises(ValueError):
+                run.localcert_sdk("python")
+
     def test_localcert_evidence(self):
         expected = dict(qualified=False, generatedStores=2, filesPerStore=5, repeatEffects=0)
         with tempfile.TemporaryDirectory() as tmp, patch.object(run, "BIN", Path(tmp)), \

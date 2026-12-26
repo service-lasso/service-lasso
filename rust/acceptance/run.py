@@ -111,6 +111,28 @@ def localcert_setup(python):
     return expected
 
 
+def localcert_sdk(python):
+    script = ROOT / "rust/api/tests/localcert.mjs"
+    inputs = {name: ROOT / "services" / name / "service.json" for name in ("@localcert", "@java")}
+    inputs.update({name: BIN / name for name in ("lasso-gateway", "lasso-api", "lasso-process-custodian")})
+
+    def identities():
+        if any(not path.is_file() or path.is_symlink() for path in inputs.values()):
+            raise ValueError("bad installed localcert participant")
+        return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in inputs.items()}
+
+    before = identities()
+    pins = dict(before, archive="08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46",
+                mkcert="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52")
+    expected = dict(qualified=False, suite="localcert-sdk", pins=pins, generatedStores=1,
+                    files=5, postrestartReplay=True, trustInstall=False)
+    raw = subprocess.run(["node", script, BIN, python], cwd=ROOT, timeout=850, check=True,
+                         stdout=subprocess.PIPE).stdout
+    if identities() != before or raw != (json.dumps(expected, separators=(",", ":")) + "\n").encode():
+        raise ValueError("invalid installed localcert proof")
+    return expected
+
+
 def state_fixture():
     build("state", "--bin", "state-fixture")
     fixture = BIN / ("state-fixture" + EXE)
@@ -351,10 +373,12 @@ def main():
                     command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
                     if live_continuity:
                         check("localcert-generation", lambda: localcert_setup(python))
+                        check("localcert-sdk", lambda: localcert_sdk(python))
                     results.update(store_binding.execute(ROOT, BIN, python))
             else:
                 if live_continuity:
                     check("localcert-generation", lambda: localcert_setup(sys.executable))
+                    check("localcert-sdk", lambda: localcert_sdk(sys.executable))
                 results.update(store_binding.execute(ROOT, BIN))
         except (OSError, subprocess.SubprocessError) as exc:
             results["store-binding"] = {"ok": False, "error": type(exc).__name__}
