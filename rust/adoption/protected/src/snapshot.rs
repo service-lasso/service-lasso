@@ -375,6 +375,18 @@ fn restore_operator(
             std::thread::park();
         }
     }
+    // A complete stage may have lost its writer before the last fsync.
+    // Confirm data and bottom-up directory durability before publication.
+    if !create {
+        for (member, pin) in &selected {
+            ensure!(
+                hash(&read_member(&root.join(STAGED), member, true)?) == *pin,
+                "resumed member changed"
+            );
+        }
+        owner.sync_all()?;
+        check_copy(STAGED)?;
+    }
     publish(owner, STAGED, TARGET)?;
     check_copy(TARGET)?;
     println!(

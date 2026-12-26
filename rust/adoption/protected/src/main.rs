@@ -40,6 +40,9 @@ fn safe(path: &Path, directory: bool) -> Result<()> {
     Ok(())
 }
 fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
+    read_member(root, relative, false)
+}
+fn read_member(root: &Path, relative: &str, sync: bool) -> Result<Vec<u8>> {
     ensure!(
         !relative.is_empty() && relative.len() <= 1024,
         "invalid inventory member"
@@ -86,6 +89,22 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        if sync {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.sync_all()?;
+            for (ancestor, before) in ancestors.iter().rev() {
+                let dir = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(ancestor)?;
+                let meta = dir.metadata()?;
+                ensure!(
+                    meta.dev() == before.dev() && meta.ino() == before.ino(),
+                    "changed directory before sync"
+                );
+                dir.sync_all()?;
+            }
+        }
         for (ancestor, before) in &ancestors {
             safe(ancestor, true)?;
             let after = fs::symlink_metadata(ancestor)?;
