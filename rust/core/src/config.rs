@@ -45,6 +45,7 @@ use readiness::Check;
 pub enum Health {
     Tcp(SocketAddr),
     Http(SocketAddr, String, u16),
+    File(PathBuf, String),
 }
 impl Health {
     pub fn check_until(&self, end: Instant) -> bool {
@@ -58,6 +59,15 @@ impl Health {
                 .context("health deadline")
         };
         let addr = match self {
+            Self::File(root, name) => {
+                remaining()?;
+                ensure!(
+                    lasso_state::service_file_present(root, name),
+                    "file unavailable"
+                );
+                remaining()?;
+                return Ok(());
+            }
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
         let mut conn = TcpStream::connect_timeout(addr, remaining()?)?;
@@ -188,6 +198,7 @@ impl Config {
             for check in items {
                 let probe = match check["type"].as_str() {
                     Some("process") => None,
+                    Some("file") => Some(readiness::file(check, root)?),
                     Some("http") => {
                         let url =
                             expand(check["url"].as_str().context("missing health URL")?, &env)?;
