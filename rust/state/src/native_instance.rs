@@ -99,11 +99,14 @@ fn verify_directories(
 /// Physical catalog namespace binding; changing ordinary catalog members does
 /// not change the identity of the selected lane. This grants no execution.
 pub fn native_catalog_id(path: &Path) -> Result<String> {
-    let root = io::traverse(path)?;
+    let root = io::catalog_root(path)?;
     let mut hash = Sha256::new();
     hash.update(b"service-lasso.native-catalog.v1\0");
     io::hash_identity(&mut hash, &root.dir_metadata()?);
-    if !io::same(&root.dir_metadata()?, &io::traverse(path)?.dir_metadata()?) {
+    if !io::same(
+        &root.dir_metadata()?,
+        &io::catalog_root(path)?.dir_metadata()?,
+    ) {
         return Err(Error::UnsafePath);
     }
     Ok(format!("{:x}", hash.finalize()))

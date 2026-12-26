@@ -18,7 +18,59 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
 }
 
 pub(crate) fn traverse(path: &Path) -> Result<Dir> {
-    if !path.is_absolute() {
+    traverse_namespace(path, false)
+}
+
+// Canonical catalog identity only. Workspaces retain ordinary Disk-only input.
+pub(crate) fn catalog_root(path: &Path) -> Result<Dir> {
+    #[cfg(windows)]
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && let std::path::Prefix::VerbatimDisk(drive) = prefix.kind()
+    {
+        let mut parts = path.components();
+        parts.next();
+        if !drive.is_ascii_alphabetic() || parts.next() != Some(Component::RootDir) {
+            return Err(Error::UnsafePath);
+        }
+        let mut ordinary = std::path::PathBuf::from(format!("{}:\\", char::from(drive)));
+        for part in parts {
+            let Component::Normal(name) = part else {
+                return Err(Error::UnsafePath);
+            };
+            let text = name.to_str().ok_or(Error::UnsafePath)?;
+            let stem = text
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
+            if text.ends_with('.')
+                || text.ends_with(' ')
+                || text.contains(['/', '\\', ':'])
+                || matches!(
+                    stem.as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+                )
+                || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                    && stem.len() == 4
+                    && stem.as_bytes()[3].is_ascii_digit())
+            {
+                return Err(Error::UnsafePath);
+            }
+            ordinary.push(name);
+        }
+        let exact = traverse_namespace(path, true)?;
+        let selected = traverse(&ordinary)?;
+        if !same(&exact.dir_metadata()?, &selected.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        return Ok(exact);
+    }
+    traverse(path)
+}
+
+fn traverse_namespace(path: &Path, canonical_catalog: bool) -> Result<Dir> {
+    if !path.is_absolute() || canonical_catalog && !cfg!(windows) {
         return Err(Error::UnsafePath);
     }
     let mut anchor = std::path::PathBuf::new();
@@ -27,7 +79,10 @@ pub(crate) fn traverse(path: &Path) -> Result<Dir> {
         match component {
             Component::Prefix(prefix) => {
                 #[cfg(windows)]
-                if !matches!(prefix.kind(), std::path::Prefix::Disk(_)) {
+                if !matches!(prefix.kind(), std::path::Prefix::Disk(_))
+                    && !(canonical_catalog
+                        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
+                {
                     return Err(Error::UnsafePath);
                 }
                 anchor.push(prefix.as_os_str());
