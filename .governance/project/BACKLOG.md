@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
