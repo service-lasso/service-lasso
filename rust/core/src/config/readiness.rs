@@ -9,12 +9,37 @@ pub(super) struct Check {
     interval: Duration,
     timeout: Duration,
 }
+pub(super) fn file(item: &Value, root: Option<&Path>) -> Result<Health> {
+    let root = root.context("file readiness needs service root")?;
+    let raw = item["file"]
+        .as_str()
+        .context("missing file selector")?
+        .trim();
+    ensure!(raw.len() <= 1024, "file selector too long");
+    let name = if let Some(tail) = raw.strip_prefix("${SERVICE_DATA_PATH}/") {
+        format!("data/{tail}")
+    } else {
+        raw.strip_prefix("${SERVICE_ROOT}/")
+            .or_else(|| raw.strip_prefix("${SERVICE_PATH}/"))
+            .or_else(|| raw.strip_prefix("./"))
+            .unwrap_or(raw)
+            .to_owned()
+    };
+    ensure!(name.split('/').count() <= 16, "deep file selector");
+    for segment in name.split('/') {
+        ensure!(!segment.starts_with('@'), "invalid file selector");
+        part(segment)?;
+    }
+    Ok(Health::File(root.to_owned(), name))
+}
+
 impl Check {
     pub(super) fn parse(item: &Value, probe: Option<Health>) -> Result<Self> {
         let fields = item.as_object().context("invalid check")?;
         let allowed: &[&str] = match probe {
             None => &[],
             Some(Health::Tcp(_)) => &["port", "host"],
+            Some(Health::File(..)) => &["file"],
             Some(Health::Http(..)) => &["url", "expected_status"],
         };
         ensure!(
@@ -116,6 +141,76 @@ mod tests {
                 .unwrap()
                 .extend(extra.as_object().unwrap().clone());
             assert!(Config::parse(&json!({"id":"demo","healthchecks":[item]})).is_err());
+        }
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+    use serde_json::json;
+    #[test]
+    fn file_readiness_reopens_without_following_links() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("data");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("ready");
+        let probe = |name: &str| {
+            Config::with_root(
+                &json!({"id":"demo","healthchecks":[{"type":"file","file":name,"interval":10,"retries":4}]}),
+                Some(root),
+            )
+        };
+        let cfg = probe("${SERVICE_DATA_PATH}/ready").unwrap();
+        assert!(!cfg.healthy());
+        let mut ticks = 0;
+        cfg.wait_ready(|| {
+            ticks += 1;
+            if ticks == 3 {
+                fs::write(&path, b"")?;
+            }
+            Ok(true)
+        })
+        .unwrap();
+        assert!(cfg.healthy());
+        let alias = root.join("alias");
+        fs::hard_link(&path, &alias).unwrap();
+        assert!(!cfg.healthy());
+        fs::remove_file(&alias).unwrap();
+        assert!(cfg.healthy());
+        fs::remove_file(&path).unwrap();
+        assert!(!cfg.healthy());
+        fs::create_dir(&path).unwrap();
+        assert!(!cfg.healthy());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            fs::remove_dir(&path).unwrap();
+            fs::write(&alias, b"private").unwrap();
+            symlink(&alias, &path).unwrap();
+            assert!(!cfg.healthy());
+            fs::remove_file(&path).unwrap();
+            fs::remove_dir(&dir).unwrap();
+            symlink(root, &dir).unwrap();
+            assert!(!probe("data/alias").unwrap().healthy());
+        }
+        for name in [
+            "",
+            "/tmp/host",
+            "../a",
+            "a//b",
+            "././a",
+            "a/..",
+            "C:/host",
+            "a\\b",
+            "a:stream",
+            "${HOME}/x",
+            "${SERVICE_ROOT}/../a",
+            "NUL",
+            "data/.state/x",
+        ] {
+            assert!(probe(name).is_err());
         }
     }
 }
