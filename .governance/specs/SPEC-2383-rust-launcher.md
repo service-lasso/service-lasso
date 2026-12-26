@@ -247,3 +247,12 @@ The command-name-present shortcut is not retry authority: a later launch failure
 may already have effects. Remove that shortcut entirely. All start retries must
 satisfy the typed pre-spawn acquisition predicate, pre-output gate and original
 three-second budget; unrelated phases refuse even if the command name exists.
+
+Restart retains its captured stop binding privately, never in an expanded public
+receipt. Name/locator absence is not prior-wrapper completion: retirement removes
+the locator while the previous wrapper may still hold the State lease. Before
+starting a successor, acquire that exact workspace lease, require the bound real
+stopped checkpoint and retired locator, then require both existing command and
+recovery names absent. Wait only for typed contention within the existing cleanup
+budget, refuse every observed changed locator, and preserve physical/catalog,
+malformed/pending and foreign-name refusals. Do not broaden launch retries.
