@@ -22,3 +22,70 @@ Caddy, Traefik and OpenObserve selector values with the real reference
 builder and exercise a held-port refusal and actual child health.
 Future dynamic allocation, cross-service exports and full provider
 launch readiness retain separate acceptance obligations.
+
+
+## G3: private declaration export compilation
+
+Resume the open #2267 remainder in a separate develop-based issue worktree.
+Own rust/core/src/provider_exports.rs and its bounded qualification example,
+negative tests and actual TypeScript differential controller. Compile only one
+service's explicit globalenv declarations against a caller-supplied finite
+selector frame. Read no ambient environment, paths, credentials or process state.
+Validate keys, strings, selector syntax and aggregate sizes before returning an
+opaque result with neither Debug nor Serialize. Return no execution grant.
+
+Compare valid exports with the unchanged collectServiceGlobalEnv implementation
+for the checked-in declarations and generated precedence/endpoint/path cases.
+Fixture selector frames and synthetic artifact observations are qualification
+inputs only; they do not prove native receipt validation or consumer adoption.
+Refuse unresolved, cyclic, unsupported Broker refs, malformed/oversized inputs
+and case-ambiguous output names. Retain reference disagreements explicitly.
+Keep values private: controller reports only case counts/digests and no raw
+environment or command body. Existing declarations remain unchanged.
+
+## G4: sequenced consumer and provider integration
+
+No Runtime, Config or shared module export edit is implied by G3. Coordinate
+those interfaces with the conductor and #2465's owner-held receipt/persistence
+contract; retain active_selection, verified Installer reuse and saved digest
+checks. Combine only in owned disposable trees until exact distinct review.
+Cross-service merge/precedence, live selected ports and provider readiness need
+verified native sources before launch. Do not infer global injection authority,
+install/setup effects or a new generated-file write grant. #2515 remains separate.
+
+## G5: completion and limits
+
+G3's actual reference proof is a prerequisite, not closure of #2267 or #2252.
+Require actual prepared provider/consumer and server declaration launch, argv/env
+readback, selected endpoint behavior, unsupported denials, drift/stale receipt
+refusal, no provider daemon, no PATH search and owned stop/recovery before full
+adoption. Retain existing Broker, Doctor, accounting and user-edit fences.
+Use exact signed source, independent review, required protected checks and
+postmerge closure. No live workspace, release or default transition authority.
+
+
+G3 development checkpoint: a private, unexported module and qualification-only
+example now compile finite owner-supplied frames without Debug/Serialize or any
+Runtime/Config wiring. Broker-bearing exporters are refused. Original selected
+provider receipt tests remain unchanged and pass alongside three new compiler
+tests; strict all-target Core Clippy passes. The actual reference differential
+passes 17 catalog plus5 generated cases, 77 exports and7 native refusals.
+
+The first full-frame fixture refused nginx because two reference variables not
+used by exports remained unresolved. The rendering-only proof now supplies only
+referenced variables from the actual reference builder and reports both omitted
+unresolved variables explicitly. It does not claim native context construction.
+Reference permits case-ambiguous names, which native portability guards refuse;
+that disagreement is reported, not relabeled parity. All output contains counts
+and digests, not values. Receipts, consumer wiring, managed launch and generated
+writes remain unqualified. CI registration, distinct review and G4's owner-held
+receipt interface are still pending; #2267/#2252 remain open.
+
+## G3 automated proof registration
+
+A dedicated provider-export workflow runs the finite-frame compiler and unchanged
+TypeScript differential on Linux and Windows. Build custody companions and the
+qualification example before tests, with an isolated runner-temporary Cargo
+target. Trigger on compiler, reference variable/endpoint/lifecycle inputs, catalog
+declarations and dependency manifests. Hosted results remain distinct from local
+Linux proof; this lane does not execute providers or close G4/G5.
