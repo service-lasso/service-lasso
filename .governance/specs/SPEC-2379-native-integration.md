@@ -35,3 +35,17 @@ Node or Go as product prerequisites. Keep reference tools and user-selected
 managed runtimes separate from product dependencies. Require green, reviewed
 postmerge results and an exact candidate. No automatic release, declaration
 of GA, adoption of user data or mutation of the running installation.
+
+## I3 · Automated provider and migration evidence
+Run actual provider, selector, lockfile, readiness, inbox and protected Broker
+consumption proofs as part of the full controller. Treat scoped evidence
+as independent from the remaining host and provider qualification.
+
+For #2287 require real reference HTTP service metadata mutation and readback
+on an independent generated copy, plus identical native requests and response
+bodies for favorite and graph position. Require malformed input refusal,
+persisted metadata equality, restart, replay and unchanged exported bytes.
+The protected native trial must continue to refuse unmapped lifecycle return.
+A missing reference comparison, substituted binary or skipped refusal trial
+must fail the aggregate. Preserve independent store, operator custody and
+lifecycle translation blockers. No live migration.
