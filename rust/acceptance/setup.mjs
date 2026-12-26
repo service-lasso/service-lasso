@@ -57,6 +57,7 @@ export async function runSetupAcceptance(
       ],
       {
         PATH: "",
+        TMPDIR: tmpdir(),
         SERVICE_LASSO_API_TOKEN: admin,
         LASSO_MCP_CONFIG_TOKEN: config,
         LASSO_OBSERVER_TOKEN: observer,
@@ -117,7 +118,12 @@ export async function runSetupAcceptance(
     }
   };
   const command = (args, env = { PATH: "" }) =>
-    spawnSync(gateway, args, { env, encoding: "utf8", timeout: 10000 });
+    spawnSync(gateway, args, {
+      // Rust and the reference producer derive the same socket from this root.
+      env: { ...env, TMPDIR: tmpdir() },
+      encoding: "utf8",
+      timeout: 10000,
+    });
   try {
     assert.equal(
       process.platform,
