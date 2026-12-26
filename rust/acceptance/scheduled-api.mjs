@@ -10,6 +10,15 @@ import {join,isAbsolute} from 'node:path';
 import {createInterface} from 'node:readline';
 import {setTimeout as delay} from 'node:timers/promises';
 const bin=process.argv[2];assert.ok(bin && isAbsolute(bin),'absolute binary directory required');
+if(process.argv[3]==="--reference"){
+  const {actorHasPermission,permissionActorFromRuntimeAuth}=await import("../../dist/runtime/permissions/enforcement.js");
+  const owner=permissionActorFromRuntimeAuth({actor:{kind:"local-token",actorId:"owner",authenticated:true}});
+  assert.equal(actorHasPermission(owner,"service.action.run"),true);
+  for(const [permissions,ok] of [[["service.action.run"],true],[["workspace:read"],false],[[],false]]){
+    const scoped=permissionActorFromRuntimeAuth({actor:{kind:"zitadel-user",actorId:"scoped",authenticated:true,permissions}});
+    assert.equal(actorHasPermission(scoped,"service.action.run"),ok);
+  }
+}
 const exe=process.platform==='win32'?'.exe':'';
 const tool=n=>join(bin,n+exe);
 const key=()=>randomBytes(32).toString('hex');
@@ -25,11 +34,14 @@ await mkdir(join(catalog,'demo'),{recursive:true});
 const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
 const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
 const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),args:['health',`127.0.0.1:${port}`],ports:{health:port},
-  actions:{start:{mode:'built-in',nativeAction:'start',requiresConfirmation:true},stop:{mode:'built-in',nativeAction:'stop',schedules:{minute:{cron:'* * * * *'}}},
+  actions:{start:{mode:'built-in',nativeAction:'start',permissions:['service.action.run'],requiresConfirmation:true},stop:{mode:'built-in',nativeAction:'stop',schedules:{minute:{cron:'* * * * *'}}},
     restart:{mode:'built-in',nativeAction:'restart'},command:{mode:'command',command:sentinel},
     restricted:{mode:'built-in',nativeAction:'start',permissions:['ungranted']},
     manual:{mode:'built-in',nativeAction:'start',manualOnly:true,schedules:{minute:{cron:'* * * * *'}}},
-    cycle:{mode:'workflow',steps:[{id:'start',actionId:'start'},{id:'stop',actionId:'stop'}],
+    mixed:{mode:'built-in',nativeAction:'start',permissions:['service.action.run','service:configure']},
+    badParent:{mode:'workflow',permissions:['*'],steps:[{id:'start',actionId:'start'}]},
+    badChild:{mode:'workflow',permissions:['service.action.run'],steps:[{id:'mixed',actionId:'mixed'}]},
+    cycle:{mode:'workflow',permissions:['service.action.run'],steps:[{id:'start',actionId:'start'},{id:'stop',actionId:'stop'}],
       schedules:{minute:{cron:'* * * * *',timezone:'UTC',parameters:{}},invalid:{cron:'*/0 * * * *'},disabled:{cron:'* * * * *',enabled:false}}}}};
 await writeFile(manifestPath,JSON.stringify(manifest));
 let gateway,api,events=[],closed=true;const passed=[];
@@ -71,7 +83,7 @@ try{
   await request(route('start'),{body:{confirm:true},token:observer,status:403,idempotency:key()});
   await request(route('start'),{body:{},status:409,idempotency:key()});
   await request(route('start'),{body:{confirm:true},status:409});
-  for(const [action,extra] of [['command',{}],['restricted',{}],['start',{actor:'admin'}],['start',{payloadRef:'private'}],['start',{payload:{password:sentinel}}],['start',{workflowId:root}]])
+  for(const [action,extra] of [['command',{}],['restricted',{}],['mixed',{}],['badParent',{}],['badChild',{}],['start',{actor:'admin'}],['start',{payloadRef:'private'}],['start',{payload:{password:sentinel}}],['start',{workflowId:root}]])
     await request(route(action),{body:{confirm:true,...extra},status:409,idempotency:key()});
   assert.equal((await status()).running,false);passed.push('authentication-confirmation-capability-denials');
   const manualKey=key();const first=await submit('start',manualKey);assert.equal((await terminal('start',first.run.runId)).status,'succeeded');
