@@ -64,6 +64,22 @@ pub fn native_bound_stopped(
     let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
     bound_stopped_locked(&workspace, path, services, expected)
 }
+/// Confirm prior retirement under the exact captured workspace lease.
+/// Locator absence before acquiring this lease is not completion authority.
+pub fn native_bound_retired(
+    path: &Path,
+    services: &Path,
+    expected: &NativeInstance,
+) -> Result<bool> {
+    expected.validate()?;
+    ensure!(
+        lasso_state::native_catalog_id(services)? == expected.services_id,
+        "native catalog mismatch"
+    );
+    let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
+    Ok(bound_stopped_locked(&workspace, path, services, expected)?
+        && lasso_state::read_native_instance(path)?.is_none())
+}
 fn bound_stopped_locked(
     workspace: &Workspace,
     path: &Path,
