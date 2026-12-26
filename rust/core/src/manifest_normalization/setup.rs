@@ -26,6 +26,7 @@ struct Step {
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "depend_on")]
     depend_on: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     execservice: Option<String>,
