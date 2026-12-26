@@ -10,7 +10,7 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -101,7 +101,8 @@ const tool = async (client, name, args = {}) => {
   clean(response);
   return response;
 };
-await mkdir(work, { mode: 0o700 });
+await writeFile(join(root, "UPDATE-HTTP-FIXTURE"), "generated-update-http-v1\n");
+execFileSync(join(bin, "examples/update-http-fixture"), [work], {stdio:"inherit"});
 await mkdir(join(catalog, "demo"), { recursive: true });
 await writeFile(
   join(catalog, "demo", "service.json"),
@@ -375,7 +376,7 @@ await session(enabled, async (client) => {
   });
   await confirmed(client, "download_update", pinned);
   assert.equal(
-    (await confirmed(client, "install_update", pinned)).status,
+    (await confirmed(client, "install_update", {...pinned, force: true})).status,
     "succeeded",
   );
   assert.equal(

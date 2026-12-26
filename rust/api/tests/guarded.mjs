@@ -1,6 +1,6 @@
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -172,13 +172,14 @@ async function session(run, identity = operator) {
     }
   }
 }
-async function plan(call, action, ttl = 30, serviceId = "demo") {
-  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl });
+async function plan(call, action, ttl = 30, serviceId = "demo", extra = {}) {
+  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl, ...extra });
   assert.equal(data.status, "preflight");
   assert.equal(data.confirmation.status, "pending");
   assert.equal(data.safety.mutating, false);
   assert.deepEqual(data.preflight.targets, [serviceId]);
   const args = {
+    ...extra,
     execute: true,
     serviceId,
     confirmationId: data.confirmation.id,
@@ -191,7 +192,8 @@ async function plan(call, action, ttl = 30, serviceId = "demo") {
 import {catalogFixture} from "./catalog-fixture.mjs";
 let start, first, id, install, installed;
 try {
-  await mkdir(work, { mode: 0o700 });
+  await writeFile(join(root,"UPDATE-HTTP-FIXTURE"),"generated-update-http-v1\n");
+  execFileSync(join(bin,"examples/update-http-fixture"),[work],{stdio:"inherit"});
   await catalogFixture(work,catalog);
   await mkdir(join(catalog, serviceId), { recursive: true });
   await writeFile(
@@ -456,8 +458,8 @@ try {
     );
     await completed(updates, "download_update", download);
     assert.equal((await state()).downloadedCandidate.tag, "v2");
-    applyUpdate = await plan(updates, "install_update", 30, "pinned");
-    await updates("install_update", { ...applyUpdate, force: true }, true);
+    applyUpdate = await plan(updates, "install_update", 30, "pinned", { force: true });
+    await updates("install_update", { ...applyUpdate, force: false }, true);
     assert.equal(
       (await updates("install_update", applyUpdate)).status,
       "succeeded",

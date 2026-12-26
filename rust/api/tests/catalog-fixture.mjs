@@ -70,7 +70,7 @@ export async function catalogFixture(work, catalog) {
       id: "pinned",
       name: "Pinned",
       enabled: false,
-      updates: { mode: "notify", track: "v2", candidate },
+      updates: { mode: "install", track: "v2", candidate },
       version: "1",
       artifact: { kind: "archive", source, platforms: { default: platform } },
     }),
