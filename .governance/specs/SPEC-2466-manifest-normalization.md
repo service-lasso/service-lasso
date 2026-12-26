@@ -457,3 +457,21 @@ legacy escapes, classes, backrefs, assertions, named groups/Unicode aliases,
 closed prefix refusals, bounded generated grammar and all real catalog inputs.
 Bind exact dependency lock and bytes, preserve research disagreements and prove
 existing state decoder behavior. Any further discrepancy remains explicit.
+
+
+## N3-Q · Composed qualification projection only
+
+Compose all reviewed domain results inside the standalone qualification example,
+then compare the complete normalized object with unchanged TypeScript. Reparse
+serialized partial results only through the isolated manifest decoder and render
+finite numeric/property spelling as JavaScript. Preserve canonical full field
+ordering, omission and overlapping-field consistency; fail atomically on any
+domain or cross-domain refusal. Unknown fields remain ignored as reference.
+
+Exercise all real catalog manifests, valid combined domains, cross-domain
+provider/Broker/health/update relationships, malformed inputs and raw numeric
+parameters. Retain the input and capture-syntax refusal envelopes separately.
+This example-only composition creates no public whole-manifest constructor,
+Runtime/Inventory/discovery callsite, supported command, persistence boundary or
+authority. Full admission remains closed until refusal differences are resolved
+or a bounded contract is explicitly approved and separately integrated.
