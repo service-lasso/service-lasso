@@ -14,7 +14,8 @@ pub mod commands;
 mod service_reload;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 pub use control::{
-    admit_prior_after_stop, instance_catalog_id, native_bound_stopped, native_quiescent,
+    admit_prior_after_stop, instance_catalog_id, native_bound_retired, native_bound_stopped,
+    native_quiescent,
 };
 mod control;
 pub mod inbox;

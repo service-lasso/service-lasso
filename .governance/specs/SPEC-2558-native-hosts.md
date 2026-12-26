@@ -25,3 +25,10 @@ first trial fails. Preserve the first failure, skip on cancellation and
 do not promote partial evidence. For a failed command stop capture only
 bounded generated owner outcome facts before teardown and controlled
 shutdown categories after cleanup. Do not emit environments or credentials.
+
+## M5 · Launch failures
+A valid start or restart reporting failure must fail qualification and retain
+its generated fixture. Report only the requested action and a known launcher
+phase from bounded stderr, including on early exit. Refuse ambiguous, unknown
+or incomplete lines and do not log raw child streams or lifecycle documents.
+Do not change the passing recovery stream, retry policy or success criteria.
