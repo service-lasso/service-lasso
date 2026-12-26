@@ -3,6 +3,8 @@
 mod actions;
 mod artifact;
 mod broker;
+mod capture_syntax;
+mod captures;
 mod declarations;
 mod decode;
 mod endpoints;
@@ -23,6 +25,7 @@ pub use actions::{ActionMetadata, actions};
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use broker::{BrokerMetadata, broker};
+pub use captures::{CaptureMetadata, captures};
 pub use declarations::{DeclarationMetadata, declarations};
 pub use decode::decode_manifest;
 pub use endpoints::{EndpointMetadata, endpoints};

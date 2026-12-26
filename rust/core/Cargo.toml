@@ -13,6 +13,7 @@ ryu-js = "1"
 sha2 = "0.10"
 tempfile = "3"
 regex = "1"
+regress = { version = "=0.12.0", default-features = false, features = ["std", "prohibit-unsafe"] }
 lasso-process = { path = "../process" }
 lasso-state = { path = "../state" }
 lasso-audit = {path="../audit"}

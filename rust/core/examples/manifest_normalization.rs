@@ -27,12 +27,18 @@ fn run() -> Result<()> {
             || args == ["updates"]
             || args == ["setup"]
             || args == ["broker"]
-            || args == ["actions"],
+            || args == ["actions"]
+            || args == ["captures"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["captures"] {
+        println!(
+            "{}",
+            serde_json::to_string(&lasso_native::manifest_normalization::captures(&value)?)?
+        );
     } else if args == ["actions"] {
         println!(
             "{}",
