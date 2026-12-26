@@ -7,10 +7,15 @@ before implementation. Standalone Doctor success grants no restart authority.
 ## RD1 · Explicit original restart grant
 
 Initially admit only an explicitly confirmed HTTP Admin service restart for one
-currently owned target with no dependencies or dependents. Keep runtime-wide
+target with no dependencies or dependents. An initial stopped target is eligible
+only when installed/configured and its actual absence is verified. That grant
+binds priorOwner=None and confers no prior stop or restore rights. A live target
+must bind the actual original owner lifetime. Keep runtime-wide
 restart, autostart, MCP roles, updates, schedules and arbitrary hooks outside this
 slice. Their current launch refusals remain. Reuse the original service restart
-plan and include its Doctor preflight effects before confirmation; do not invent
+plan and bind its Doctor preflight effects before confirmation; preserve the
+canonical public restart_runtime effect and bind individual Doctor programs in
+the private original grant, as the unchanged reference does. Do not invent
 a second implicit grant after standalone execution. Preserve unchanged public
 field grammar or report an explicit unsupported client contract.
 
@@ -83,3 +88,21 @@ single-target implementation in disposable composition until reviewed dependenci
 can integrate normally. Keep #2395 managed updates separate. Full #2248 HTTP,
 backend/host qualification, installed distribution, release and user data adoption
 remain outside this bounded result.
+
+## Actual stopped-reference eligibility checkpoint
+
+The coordinator approved the stopped-target amendment conditionally on actual
+unchanged reference behavior. A generated reference HTTP run with an explicit
+local Admin token installs/configures a stopped native service with an enabled
+Doctor, consumes its actual service_restart availability/preview/confirmation,
+runs the Doctor once, starts the service and returns a succeeded operation. The
+owned service is explicitly stopped before listener shutdown. Evidence:
+/tmp/sl-2440-reference3.log. Initial fixture runs omitted required description
+and failed at install; those negative setup logs remain retained.
+
+The reference public plan retains effects:[restart_runtime] and canonical
+confirm service-restart phrase. Source server/index.ts binds Doctor executable
+revisions into the private original restart grant and rechecks them before
+execution. This observation grants no native ordinary start bypass. Actual
+current CLI/TUI preview acceptance and all native execution/recovery proofs
+remain outstanding. No runtime code is implemented at this checkpoint.
