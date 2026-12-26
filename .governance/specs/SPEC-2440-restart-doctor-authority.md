@@ -106,3 +106,35 @@ revisions into the private original restart grant and rechecks them before
 execution. This observation grants no native ordinary start bypass. Actual
 current CLI/TUI preview acceptance and all native execution/recovery proofs
 remain outstanding. No runtime code is implemented at this checkpoint.
+
+## Native initial-state admission and reader-fence design
+
+An actual current native listener refuses config for the enabled Doctor manifest
+with409; install409 alone is not evidence of Doctor rejection because native
+plain-executable services have no artifact to install. The native status contract
+already treats a plain executable declaration as installed. Evidence:
+/tmp/sl-2440-native-eligibility2.log. The first fixture attempt used nonprivate
+workspace permissions and failed before readiness; that setup failure is retained.
+
+For the bounded initial transition, admit explicitly authorized configuration of
+a stopped plain-native target only after the existing Doctor declaration/program
+binding validates read-only. Materialization executes no Doctor step. Preserve
+every other configuration restriction and all ordinary launch/autostart refusals.
+Do not mutate or strip the inventory manifest. Artifact installation remains under
+its existing separate authority and is not broadened by this first eligibility
+proof. The same original service_restart grant then controls Doctor and launch.
+
+Use a private bounded restart ledger with explicit linkage to its separately
+namespaced Doctor child claim. Persist original restart intent before child
+admission, stop intent and launch intent before those effects. A new optional
+closed lifecycle schema marker records adoption of this restart journal. Older
+readers that do not understand the marker must refuse before writing or launching;
+they cannot ignore a prepared parent before a child Doctor record exists and
+resume old desired intent. This deliberately fences completed as well as
+interrupted new-schema workspaces from those readers; rollback requires a proved
+compatible snapshot. No automatic downgrade or marker removal is admitted.
+
+Validate marker/ledger/linkage under the retained reader leases before recovery.
+Interrupted parent or child records become uncertain, suppress desired startup
+and keep the workspace fail-closed. A committed standalone Doctor result is not
+restart evidence. Native implementation and proof for this design remain pending.
