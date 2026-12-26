@@ -58,7 +58,7 @@ impl Installer {
         {
             return Err(invalid("invalid client release binding"));
         }
-        let receipt = self.acquire_inner(&s, true, offline, true)?;
+        let receipt = self.acquire_inner(&s, true, offline, Acquisition::Operator)?;
         let command = if id == "@tui" {
             let companion = format!("service-lasso-tui-rs{suffix}");
             if receipt.files.contains_key(&companion) {
