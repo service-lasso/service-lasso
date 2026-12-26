@@ -105,7 +105,7 @@ def run_case(name, connected, rust=False):
                 time.sleep(0.3)
             os.write(fd, b"?")
             expected_help = [b"Keyboard help", b"Esc / ?"] if stable_ga else [b"d dashboard", b"esc back"]
-            if rust: expected_help = [b"Keyboard and mouse", b"Esc Close"]
+            if rust: expected_help = [b"Navigation", b"inspect", b"Esc Close"]
             if not read_until(expected_help, 10): raise RuntimeError(name + " keyboard navigation did not render help")
         if connected and stable_ga:
             os.write(fd, bytes([27]))

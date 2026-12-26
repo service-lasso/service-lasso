@@ -333,7 +333,7 @@
       "summary": "Keyboard-first terminal client prepared at startup and launched on demand.",
       "enabled": true,
       "role": "provider",
-      "releaseTag": "2026.12.20-124c24d"
+      "releaseTag": "2026.12.25-378f5e4"
     }
   ]
 }
