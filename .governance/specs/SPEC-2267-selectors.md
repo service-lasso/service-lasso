@@ -185,3 +185,15 @@ Catalog raw parser refuses all 13 unsupported headers (ten L plus three links).
 Upstream lasso-node #15 owns a distinct USTAR link-free candidate without changing
 Catalog trust or current pins. Native selection-only CI now proves current Java
 and Node Linux selections and Python's explicit host refusal without acquisition.
+
+Actual isolated Java rehearsal: the unchanged public asset is present and its
+acquisition fails the existing tar policy. A fresh explicit catalog-only
+diagnostic confirms unsupported tar member type; no retry or relaxed parser is
+added to ordinary admission. The API-matched 46,976,318-byte archive SHA256
+95f107c58f1f8129616efe7d29eb34bb37b310829708e2ff9d6b4c893555b918
+contains 110 regular files, 64 directories and 148 symbolic license links. All
+links are legal/<module> entries targeting regular java.base text: 49 each of
+ASSEMBLY_EXCEPTION, ADDITIONAL_LICENSE_INFO and LICENSE, plus one cldr.md. Required
+bin/java is regular 0755. Inspection extracts nothing. Upstream lasso-java #9
+tracks a separate link-free candidate; no current artifact/pin or Catalog trust
+change is authorized. Public Java execution remains blocked on that admission.

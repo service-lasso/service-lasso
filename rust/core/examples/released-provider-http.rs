@@ -1,6 +1,6 @@
 //! Declared-release rehearsal only; no publication or existing workspace adoption.
 use anyhow::{Result, ensure};
-use lasso_catalog::{Host, resolve};
+use lasso_catalog::{Host, Installer, resolve};
 use lasso_native::runtime::{Runtime, inbox};
 use lasso_state::{Change, create_private_workspace};
 use serde_json::{Value, json};
@@ -9,7 +9,9 @@ use std::{fs, path::Path};
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
     ensure!(
-        args.len() == 4 || (args.len() == 5 && args[4] == "select-only"),
+        args.len() == 4
+            || (args.len() == 5
+                && matches!(args[4].as_str(), "select-only" | "acquire-diagnostic")),
         "fixture arguments required"
     );
     let parent = Path::new(&args[1]);
@@ -56,7 +58,7 @@ fn main() -> Result<()> {
     }
     let selection = resolve(&provider, &Host::current())
         .map_err(|_| anyhow::anyhow!("declared selection unavailable"))?;
-    if args.len() == 5 {
+    if args.len() == 5 && args[4] == "select-only" {
         println!(
             "{}",
             json!({"selection":selection,"declarationSha256":format!("{:x}",Sha256::digest(serde_json::to_vec(&provider)?)),"selectionOnly":true,"noEffects":true})
@@ -80,6 +82,24 @@ fn main() -> Result<()> {
     ws.commit(0, vec![Change::put(inbox::KEY, fresh)])?;
     drop(ws);
     let mut rt = Runtime::open(&workspace, &services, custodian)?;
+    if args.len() == 5 {
+        let cache = rt
+            .physical_root()
+            .join(".service-lasso/native-state/services/artifacts");
+        match Installer::new(&cache)
+            .and_then(|installer| installer.acquire(&selection, true, false))
+        {
+            Ok(receipt) => println!(
+                "{}",
+                json!({"catalogOnly":true,"acquired":true,"sha256":receipt.sha256})
+            ),
+            Err(error) => {
+                fs::write(parent.join("acquisition-diagnostic"), error.to_string())?;
+                anyhow::bail!("catalog diagnostic refused");
+            }
+        }
+        return Ok(());
+    }
     let installed = rt.dispatch(serde_json::from_value(
         json!({"action":"install","serviceId":id,"generation":rt.revision(),"offline":false}),
     )?)?;

@@ -7,8 +7,9 @@ import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
 import {fixture} from './http-fixtures.mjs';
-const [bin,cli,cliSha,cliSource]=process.argv.slice(2);
-assert.ok(process.argv.length===6&&isAbsolute(bin)&&isAbsolute(cli));assert.match(cliSha,/^[a-f0-9]{64}$/);assert.equal(cliSource,'d0837fbeb16937f30cf5c91d7b7fbc34755a592a');
+const [bin,cli,cliSha,cliSource,only]=process.argv.slice(2);
+assert.ok(only===undefined||only==='--java-only');const providers=only?['@java']:['@node','@java'];
+assert.ok((process.argv.length===6||process.argv.length===7)&&isAbsolute(bin)&&isAbsolute(cli));assert.match(cliSha,/^[a-f0-9]{64}$/);assert.equal(cliSource,'d0837fbeb16937f30cf5c91d7b7fbc34755a592a');
 const digest=data=>createHash('sha256').update(data).digest('hex');
 const names=['lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture','examples/released-provider-http'];
 const identities=Object.fromEntries(await Promise.all(names.map(async name=>[name,digest(await readFile(join(bin,name)))])));
@@ -34,7 +35,7 @@ function consuming(action,expected=0,service='consumer',credential=admin){
 }
 try{
  const unsupported=join(root,'python');await mkdir(unsupported);await writeFile(join(unsupported,'RELEASED-PROVIDER-FIXTURE'),'declared-provider-http-v1\n');const refused=JSON.parse(execFileSync(join(bin,'examples/released-provider-http'),[unsupported,'@python',join(bin,'lasso-process-custodian')],{encoding:'utf8',timeout:20000}));assert.equal(refused.hostUnsupported,true);assert.equal(refused.noEffects,true);assert.deepEqual(await readdir(unsupported),['RELEASED-PROVIDER-FIXTURE']);
- for(const id of ['@node','@java']){
+ for(const id of providers){
   const folder=join(root,id.slice(1));await mkdir(folder);await writeFile(join(folder,'RELEASED-PROVIDER-FIXTURE'),'declared-provider-http-v1\n');
   const program=join(folder,'program');await mkdir(program);
   if(id==='@node')await writeFile(join(program,'consumer.js'),`const fs=require('node:fs');const path=require('node:path');if(process.env.PATH!==undefined||process.env.MARKER!=='consumer'||fs.realpathSync(process.execPath)!==fs.realpathSync(process.env.NODE)||path.dirname(process.env.NODE)!==path.join(process.env.NODE_HOME,'bin'))throw Error('alias');fs.writeFileSync('ready','verified');setInterval(()=>{},1000);`);
@@ -80,5 +81,5 @@ try{
  }
  for(const [name,pin] of Object.entries(identities))assert.equal(digest(await readFile(join(bin,name))),pin);
  assert.equal(digest(await readFile(cli)),cliSha);passed=true;
- console.log(JSON.stringify({ok:true,scope:'declared-linux-selected-provider-http',providers:2,guardedStarts:2,pythonLinuxUnsupported:true,actualCliExecutions:cliExecutions,actualCliSuccesses:8,actualCliRefusals:2,cliSource,cliSha256:cliSha,candidates:identities,readReplayReopen:true,independentAliasChild:true,observerAndStaleRefusals:true,receiptAndPayloadRefusals:4,noProviderDaemon:true,releasedDistribution:true,generalExports:false,composedTransport:false}));
+ console.log(JSON.stringify({ok:true,scope:'declared-linux-selected-provider-http',providers:providers.length,guardedStarts:providers.length,pythonLinuxUnsupported:true,actualCliExecutions:cliExecutions,actualCliSuccesses:providers.length*4,actualCliRefusals:providers.length,cliSource,cliSha256:cliSha,candidates:identities,readReplayReopen:true,independentAliasChild:true,observerAndStaleRefusals:true,receiptAndPayloadRefusals:providers.length*2,noProviderDaemon:true,releasedDistribution:true,generalExports:false,composedTransport:false}));
 }finally{if(owner)await close();if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained declared-provider proof',root);}
