@@ -140,9 +140,28 @@ fn main() -> Result<()> {
             }
         })?;
         prepared.check()?;
+        let mut permission_cases = 0;
+        #[cfg(unix)]
+        if args[5] == "prepare-live-modes" {
+            use std::os::unix::fs::PermissionsExt;
+            for (name, identity) in &release.files {
+                let path = prepared.directory().join(name);
+                let expected = if identity.executable { 0o500 } else { 0o400 };
+                for changed in [
+                    if identity.executable { 0o400 } else { 0o500 },
+                    expected | 0o4000,
+                ] {
+                    fs::set_permissions(&path, fs::Permissions::from_mode(changed))?;
+                    ensure!(prepared.check().is_err(), "live permission drift admitted");
+                    fs::set_permissions(&path, fs::Permissions::from_mode(expected))?;
+                    prepared.check()?;
+                    permission_cases += 1;
+                }
+            }
+        }
         println!(
             "{}",
-            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false})
+            serde_json::json!({"classification":"generated-materialization-only","directory":prepared.directory(),"profile":prepared.profile(),"selectionAuthorized":false,"permissionDriftRefusals":permission_cases})
         );
         return Ok(());
     }

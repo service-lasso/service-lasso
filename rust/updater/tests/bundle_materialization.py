@@ -6,16 +6,16 @@ fixture,release,archive=map(lambda s:Path(s).resolve(strict=True),sys.argv[1:4])
 root=Path(tempfile.mkdtemp(prefix='native-materialization-'));root.chmod(0o700);passed=False;cases=0
 mini={k:v for k,v in os.environ.items() if k in ['SystemRoot','SYSTEMROOT','TEMP','TMP']};mini['PATH']=''
 def args(home,mode):return [fixture,release,archive,source,version,home,mode]
-def run(home,ok=True):
- p=subprocess.run(args(home,'prepare'),env=mini,capture_output=True,timeout=30);assert (p.returncode==0)==ok,p.stderr[:160]
+def run(home,ok=True,mode='prepare'):
+ p=subprocess.run(args(home,mode),env=mini,capture_output=True,timeout=30);assert (p.returncode==0)==ok,p.stderr[:160]
  return json.loads(p.stdout) if ok else None
 def home(name):
  p=root/name;p.mkdir(mode=0o700);return p
 def state(p):
- return {str(f.relative_to(p)):(f.stat().st_ino,hashlib.sha256(f.read_bytes()).hexdigest()) for f in p.rglob('*') if f.is_file()}
+ return {str(f.relative_to(p)):(f.stat().st_ino,f.stat().st_mode,hashlib.sha256(f.read_bytes()).hexdigest()) for f in p.rglob('*') if f.is_file()}
 try:
  p=home('normal');first=run(p);directory=Path(first['directory']);assert directory.is_dir() and first['selectionAuthorized'] is False
- second=run(p);assert second['directory']!=first['directory'] and directory.is_dir();cases+=1
+ second=run(p,mode='prepare-live-modes' if os.name=='posix' else 'prepare');assert second['permissionDriftRefusals']==(12 if os.name=='posix' else 0);assert second['directory']!=first['directory'] and directory.is_dir();cases+=1
  for phase in ['Intent','Directory','FileIdentity','Copied','Complete']:
   p=home('kill-'+phase);child=subprocess.Popen(args(p,'prepare:'+phase),env=mini,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
   try:
@@ -27,10 +27,13 @@ try:
   if phase=='Complete':assert run(p)['selectionAuthorized'] is False
   else:run(p,False);assert state(p)==before
   cases+=1
- for kind in ['modified','replacement','unknown','missing-lease','marker-modified','directory-replaced']:
+ for kind in ['modified','replacement','unknown','missing-lease','marker-modified','directory-replaced']+(['missing-executable','metadata-executable','special-mode'] if os.name=='posix' else []):
   p=home(kind);receipt=run(p);directory=Path(receipt['directory']);victim=directory/'lasso-api'
   if kind=='modified':victim.chmod(0o600);raw=bytearray(victim.read_bytes());raw[-1]^=1;victim.write_bytes(raw)
   elif kind=='replacement':raw=victim.read_bytes();victim.rename(directory/'retained-original');victim.write_bytes(raw);victim.chmod(0o500)
+  elif kind=='missing-executable':victim.chmod(0o400)
+  elif kind=='metadata-executable':(directory/'core-components.json').chmod(0o500)
+  elif kind=='special-mode':victim.chmod(0o4500)
   elif kind=='unknown':(directory/'foreign').write_bytes(b'unknown retained bytes')
   elif kind=='missing-lease':(directory/'.bundle-lifetime.json').rename(directory/'retained-lease')
   elif kind=='marker-modified':

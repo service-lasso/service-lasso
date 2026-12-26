@@ -208,6 +208,29 @@ impl Files {
         );
         Ok(())
     }
+    pub(super) fn runtime_mode(file: &File, executable: bool) -> Result<()> {
+        #[cfg(unix)]
+        {
+            let expected = if executable { 0o500 } else { 0o400 };
+            ensure!(
+                file.metadata()?.mode() & 0o7777 == expected,
+                "materialized member permissions changed"
+            );
+        }
+        #[cfg(not(unix))]
+        let _ = (file, executable);
+        Ok(())
+    }
+    pub(super) fn read_runtime(
+        &self,
+        name: &str,
+        id: &Identity,
+        expected: &FileIdentity,
+    ) -> Result<File> {
+        let (file, _) = self.read(name, id, expected.size, &expected.sha256, 1)?;
+        Self::runtime_mode(&file, expected.executable)?;
+        Ok(file)
+    }
     pub(super) fn read(
         &self,
         name: &str,

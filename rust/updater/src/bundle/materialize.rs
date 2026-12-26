@@ -56,9 +56,8 @@ impl Materialization {
         );
         for (index, (name, id)) in self.identities.iter().enumerate() {
             let expected = &self.release.files[name];
-            let (file, _) = self
-                .files
-                .read(name, id, expected.size, &expected.sha256, 1)?;
+            let file = self.files.read_runtime(name, id, expected)?;
+            Files::runtime_mode(&self.held[index], expected.executable)?;
             ensure!(
                 self.files.held_identity(&self.held[index], id)?
                     && file.metadata()?.len() == self.held[index].metadata()?.len(),
@@ -125,7 +124,7 @@ impl Store {
             );
             for (name, id) in &record.files {
                 let expected = &prior.release().files[name];
-                files.read(name, id, expected.size, &expected.sha256, 1)?;
+                files.read_runtime(name, id, expected)?;
             }
             prior_guard.check()?;
         }
@@ -183,7 +182,7 @@ impl Store {
             }
             drop(file);
             let expected = &verified.release().files[name];
-            held.push(files.read(name, &id, expected.size, &expected.sha256, 1)?.0);
+            held.push(files.read_runtime(name, &id, expected)?);
             observed(MaterializePhase::Copied);
         }
         records.get_mut(&nonce).unwrap().complete = true;

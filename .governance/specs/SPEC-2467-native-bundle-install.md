@@ -198,3 +198,12 @@ are reverified before each fresh materialization. Older non-qualified archives
 refuse materialization. Full updater tests and strict all-target Clippy pass.
 An additional same-inode lifetime-marker substitution case is being run against
 this candidate. No prepared directory is automatically adopted for execution.
+
+The exact 12-case preparation rerun passed, including same-inode lifetime-marker
+substitution. Before any execution, live held/named reads and prior-record reopen
+now enforce exactly 0500 for each signed native-image member and 0400 for each
+metadata member, including refusal of special bits. The expanded process proof
+adds twelve live role/special-mode changes across all six members and three
+chmod-only reopen cases. All six consuming lockfiles now pass full locked Cargo
+metadata resolution; the earlier --no-deps observation was insufficient for the
+standalone Core lock and has been replaced with the complete graph check.
