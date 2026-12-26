@@ -80,3 +80,18 @@ not an identified mechanism or production repair. Observer-before-guard timing
 remains explicit. Historical W1/W2 failures, actual caller coverage, independent
 production regression and protected delivery remain open under R1. No native
 inspector, custody policy, startup budget or acceptance assertion was changed.
+
+
+## Additional real caller evidence
+
+PR2453 Windows job160663929259, run51964148955 at signed
+de988504b91ab57c86391e0d26b6a73e5230d5e2 failed the original
+process-ownership.test.js:2355 managed output-stream-close case. The closed
+receipt records stabilized_tree_inspection at20 attempts/19 retries and53/52,
+both last-retry descendant_command_partial_copy, followed by the original
+stream-close-service enrollment-and-containment error. This is W2 native
+snapshot/query-class evidence on another unchanged caller, rather than evidence
+that closing streams is itself the cause. Exact closed log:
+/tmp/sl-2463-job-160663929259.log. Coordinator retains2453's separate client
+assertion correction/rerun; no duplicate job retry is submitted by this owner.
+The passing12-observation diagnostic does not resolve this historical failure.
