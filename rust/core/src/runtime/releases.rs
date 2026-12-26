@@ -259,6 +259,7 @@ impl Runtime {
     }
     /// Trusted orchestration only: no remote rollback route or filesystem input.
     pub fn restore_release(&mut self, revision: u64, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release restoration"
@@ -366,6 +367,7 @@ impl Runtime {
         offline: bool,
         force: bool,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && revision == self.revision,
             "stale release approval"

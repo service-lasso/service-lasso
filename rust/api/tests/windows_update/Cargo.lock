@@ -903,6 +903,7 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "libc",
  "regex",
  "ring",
  "rustix",
@@ -912,6 +913,7 @@ dependencies = [
  "subtle",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

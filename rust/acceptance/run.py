@@ -132,6 +132,8 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+        if sys.platform.startswith("linux"):
+            check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
