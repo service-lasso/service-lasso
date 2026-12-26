@@ -72,3 +72,25 @@ qualified. Keep incomplete receipt fields and native owner prerequisites explici
 normal issue-scoped delivery targets develop with signed pushes, independent
 exact-head review, required checks, merge, postmerge proof and clean worktree
 closure. This spec grants no release, publication, deployment or migration.
+
+## I6 · Proposed writer/reader semantics (review pending)
+
+Retain lifecycle-v1 as installation authority; never write compatibility .state
+mirrors merely to reproduce output paths. Proposed typed optional install receipt
+and pending fence is absent for untouched old workspaces and present before the
+first additional install-file write. Earlier strict Saved readers must refuse a
+workspace containing it. Current owner validates all receipt members, stage
+identities, physical roots and declared file hashes before any reconciliation.
+This requires updating the explicit minimum-reader contract and its actual prior
+reader proof; partial reader inspection cannot admit it.
+
+Split install declarations from configuration declarations. Initial install may
+prepare only install outputs under existing private native run custody and must
+not create config outputs or mark data_paths/configured. Reinstall may replace
+only previously recorded exact install outputs after verified preimages, while
+preserving configuration, user data, desired roots and unrelated owners. Commit
+receipt and artifact selection only after all named outputs verify. An uncertain
+interrupted transition remains fenced and refuses startup before reconciliation;
+never overwrite or delete unknown bytes. Failure compensation must prove exact
+preimages and named identity before restoring files. Additional transaction and
+statePaths projection semantics require coordinator review before implementation.
