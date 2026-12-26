@@ -8,6 +8,7 @@ import path from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { readAuditEvents } from "../dist/runtime/audit/store.js";
+import { withCrossProcessFileLock } from "../dist/runtime/security/cross-process-file-lock.js";
 import { readPrivateJson } from "../dist/runtime/security/private-json.js";
 import { discoverServices } from "../dist/runtime/discovery/discoverServices.js";
 import {
@@ -717,9 +718,12 @@ test("#1465 same-process durable claim replays an exact request and rejects an a
     // Observe the runner's durable write without reconciling its pending terminal.
     // The subsequent locked read waits for the writer to release the ledger.
     const deadline = Date.now() + 30_000;
+    const statePath = mcpOperationStatePath(workspaceRoot);
     let record;
     do {
-      const state = await readPrivateJson(workspaceRoot, mcpOperationStatePath(workspaceRoot));
+      const state = await withCrossProcessFileLock(`${statePath}.lock`, () =>
+        readPrivateJson(workspaceRoot, statePath),
+      );
       assert.equal(state.operations.length, 1);
       [record] = state.operations;
       if (record.completedAt !== null) break;
