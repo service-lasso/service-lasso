@@ -1,5 +1,6 @@
 # Backlog
 
+Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
 Development #2550 under #2272 covers diagnostic metadata comparison in SPEC-2550 B1-B2.
 Development #2548 under #2287 covers stopped action return in SPEC-2548 L1-L2.
 
