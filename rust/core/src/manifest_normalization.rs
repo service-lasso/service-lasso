@@ -1,6 +1,7 @@
 //! Canonical metadata primitives only. Results never validate a whole manifest
 //! or grant filesystem, discovery, execution, catalog or writer authority.
 mod artifact;
+mod broker;
 mod declarations;
 mod decode;
 mod endpoints;
@@ -18,6 +19,7 @@ mod setup;
 mod updates;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
+pub use broker::{BrokerMetadata, broker};
 pub use declarations::{DeclarationMetadata, declarations};
 pub use decode::decode_manifest;
 pub use endpoints::{EndpointMetadata, endpoints};
