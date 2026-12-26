@@ -156,3 +156,13 @@ refusal tests pass with admission before doctor recovery. The actual previous
 reader at develop 556058342d112866a3d0154f00b8bfd3f6a742e5 also preserves completed
 and unresolved doctor custody across real stop/write/reopen operations. Final
 branch integration, hosted gates and postmerge qualification remain pending.
+
+Develop #2425 J1 is now integrated. Its retained reader admission runs before
+`recover_doctors`; doctor authorization and Operations/Scheduled reader state are
+carried into the actor without a second open. A controlled refusing admission
+callback leaves a real prepared doctor claim and the entire state file unchanged
+with zero process effects; a later admitted reopen records unknown custody and
+still launches nothing. This complements the separate actual malformed operator/
+workflow journal gateway tests, rather than claiming the controlled callback is
+a real journal parser. Broker and fleet integration remain disposable until their
+own protected landings; implicit lifecycle doctor authority remains #2440.
