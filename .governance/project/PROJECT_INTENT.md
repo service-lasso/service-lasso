@@ -1933,3 +1933,5 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2466 · SPEC-2466 C1–C3 maps canonical native command adapters to exact existing owners; T1 begins a pure template upgrade projection with no launcher flag or runtime adoption admission.
