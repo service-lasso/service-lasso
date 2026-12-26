@@ -49,4 +49,9 @@ jobs:
         run: |
           command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
           python3 -B rust/api/tests/test_recovery_controller.py
+      - name: Acquire pinned operators and verify real recovery
+        if: runner.os == 'Linux'
+        env:
+          SERVICE_LASSO_QUALIFICATION_METADATA_TOKEN: ${{ github.token }}
+        run: |
           node rust/acceptance/clients.mjs "$GITHUB_WORKSPACE/rust/api/target/debug" --linux-operators
