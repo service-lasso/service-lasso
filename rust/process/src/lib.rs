@@ -1,5 +1,6 @@
 //! Explicit trusted process launch and private-pipe custody. No PID adoption API.
 pub mod output;
+pub mod task;
 #[cfg(target_os = "linux")]
 pub mod terminal;
 use serde::{Deserialize, Serialize};
@@ -157,6 +158,7 @@ impl TcpHealth {
 }
 /// Move this owner into the supervisor actor. Dropping it revokes the pipe lease.
 pub struct OwnedService {
+    launch_pid: u32,
     child: Child,
     input: Option<ChildStdin>,
     replies: Receiver<io::Result<Reply>>,
@@ -283,6 +285,7 @@ impl OwnedService {
             }
         });
         let mut owner = Self {
+            launch_pid: 0,
             child,
             input,
             replies,
@@ -290,7 +293,7 @@ impl OwnedService {
             poisoned: false,
         };
         drop(reservations);
-        owner.request_before(request, deadline)?;
+        owner.launch_pid = owner.request_before(request, deadline)?.pid;
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
@@ -395,13 +398,29 @@ impl OwnedService {
                 Ok(())
             };
         }
-        let result = self.request(Request::Stop).map(|_| ());
+        self.stop_snapshot().map(|_| ())
+    }
+    /// Final private capture only after confirmed descendant teardown and EOF.
+    pub fn stop_snapshot(&mut self) -> io::Result<Snapshot> {
+        if self.closed {
+            return Err(failure(
+                "custody already closed; final snapshot unavailable",
+            ));
+        }
+        let result = self.request(Request::Stop);
         self.input.take();
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            if self.child.try_wait()?.is_some() {
+            if let Some(status) = self.child.try_wait()? {
                 self.closed = true;
-                return result;
+                return if status.success() {
+                    result
+                } else {
+                    {
+                        self.poisoned = true;
+                        Err(failure("custodian did not exit successfully"))
+                    }
+                };
             }
             if Instant::now() >= deadline {
                 return Err(failure("custodian teardown deadline; custody retained"));
