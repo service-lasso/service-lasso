@@ -51,13 +51,24 @@ try{
   const install=await plan(call,'install_service',args);
   await call('install_service',{...install,confirmationPhrase:'wrong'},true);
   assert.equal((await call('install_service',install)).status,'succeeded');
+  const artifacts=join(work,'.service-lasso','native-state','services','artifacts');
+  const receipts=[];for(const name of await readdir(artifacts)){const path=join(artifacts,name);if((await lstat(path)).isDirectory())receipts.push(JSON.parse(await readFile(join(path,'receipt.json'),'utf8')));}
+  assert.equal(receipts.length,1);const receipt=receipts[0];
+  assert.equal(receipt.selection.service_id,'@localcert');
+  assert.equal(receipt.sha256,'08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46');
+  assert.equal(hash(await readFile(join(receipt.root,'mkcert'))),'6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52');
+  pins.archive=receipt.sha256;pins.mkcert=receipt.files.mkcert;
   phase='setup';const step={serviceId:'@localcert',stepId:'generate-key-cert'};
   invocation=await plan(call,'run_setup_step',step);
-  const before=await snapshot(work);
+  const services=join(work,'.service-lasso','native-state','services');
+  const before=await snapshot(services);
+  await assert.rejects(read('run_setup_step',step));
+  await call('run_setup_step',{...invocation,stepId:'missing'},true);
+  await call('run_setup_step',{...invocation,confirmationPhrase:'wrong'},true);
   await call('run_setup_step',{...invocation,stepId:'install-root-ca'},true);
   await call('run_setup_step',{...invocation,args:['-install']},true);
-  // Denied requests may record audit facts; generated certificate stores must not exist.
-  assert.ok(!(await snapshot(work)).some(r=>r[0].endsWith('/mkcert.pem')));
+  // Audit facts are separate; service bytes and metadata must be unchanged.
+  assert.deepEqual(await snapshot(services),before);
   assert.equal((await call('run_setup_step',invocation)).status,'succeeded');
  });
  phase='verify';
