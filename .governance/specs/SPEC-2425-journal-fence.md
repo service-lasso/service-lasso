@@ -45,3 +45,10 @@ This probe supplies necessary evidence for a stopped workspace. It is never a
 launch permit. Keep selection fenced pending the exact executable identity,
 linked command, doctor, release and trust checks and fresh validation under
 the launch owner's lease. Historical binaries lacking the probe are unproven.
+
+## W1 · Windows contention proof
+Windows mandatory byte-range locks can deny even the test's file reads.
+Initialize the real workflow journal, snapshot every file before taking
+each independent owner, retain that owner through the child process exit,
+then release it before the full post-exit byte comparison. Require refusal
+with no writes on all hosts. Keep product locks and probe behavior unchanged.
