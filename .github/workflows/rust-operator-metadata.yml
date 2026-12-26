@@ -3,15 +3,12 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
-      - rust/api/**
-      - rust/core/**
-      - rust/state/**
-      - rust/process/**
-      - rust/acceptance/operator-metadata*
-      - rust/acceptance/http-fixtures.mjs
-      - src/server/operator-v2-admin-projections.ts
-      - src/runtime/operator/**
+      - rust/**
+      - src/**
+      - package.json
       - package-lock.json
+      - tsconfig.json
+      - scripts/copy-runtime-assets.mjs
       - .github/workflows/rust-operator-metadata.yml
   push:
     branches: [develop]
@@ -37,6 +34,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version-file: .metadata-tui-reference/go.mod
+          cache: false
       - name: Verify exact sources and build the actual references
         shell: bash
         run: |
@@ -52,6 +53,7 @@ jobs:
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
           cargo build --locked --manifest-path .metadata-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
           go version
+          (cd .metadata-tui-reference && go mod download)
           python3 - <<'PYCODE'
           import json, os
           from pathlib import Path
