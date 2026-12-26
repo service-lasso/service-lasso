@@ -240,3 +240,26 @@ new manifest path correctly refuses the established decimals. No state reader,
 writer, Runtime parser or global numerical representation is changed. Require
 actual raw paired regressions for terminal/port boundaries and all prior domains.
 Unbounded-number output canonicalization remains separate and unadmitted.
+
+N2-N exact 6dc6eb8b4d4054f8d2b5a526c9ce6ef134ce7002 received distinct
+bounded review. Interactive404 and endpoint187 include established raw rounding
+regressions; all prior comparisons and strict Clippy passed. The next quota
+correction enforces array capacity during collection rather than after allocation.
+
+## N2-I · Monitoring, restart and execution-order policy metadata
+
+Normalize optional monitoring/restartPolicy/execconfig objects without starting
+monitoring, restarting a process or altering service order. Optional booleans are
+strict. Monitoring intervalSeconds/unhealthyThreshold minimum1, startupGraceSeconds
+minimum0; restart maxAttempts/backoffSeconds minimum0; execconfig serviceorder
+minimum0 follow JavaScript finite whole-number semantics, including large values
+beyond u64. Preserve absent fields and ignore unknown ones per the reference.
+
+Use the dedicated manifest raw decoder and an isolated serialized-number type
+with established ryu-js formatting to match JSON.stringify spelling (including
+large decimal/exponent thresholds and negative zero). No global numeric feature,
+persisted journal decoder or Runtime policy representation changes. The private
+number representation cannot authorize scheduling or execution. Pair actual
+unchanged TypeScript with large integers, exponent/decimal lexemes, rounding
+boundaries, booleans, null/types, minima and every real catalog manifest. Keep
+all earlier primitive proofs and state-decoder contrast test green.
