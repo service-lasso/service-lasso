@@ -1909,6 +1909,8 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 Production-format qualification requires both supported migration and rollback refusal evidence under SPEC-2328. Live adoption remains a separate decision.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
+Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled actions to verified authority.
+
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
 ### #2366 · Certificate validity
