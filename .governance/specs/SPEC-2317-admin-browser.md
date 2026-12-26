@@ -19,3 +19,10 @@ stop and running state before login and after restart. Both populated logins
 must observe every required endpoint. Preserve the fresh endpoint gaps and
 the independent release qualification condition. Never infer that a staged
 build has been published or that the pristine API is fully compatible.
+
+With #2436 the first audited login can initialize a proven pristine producer.
+Check the fresh producer before login and verify a stable native epoch with
+zero launches and stops after both rendered logins. For the populated pair
+also verify the original epoch and counts after login. A successful HTTP
+status alone cannot establish provenance. Keep qualification gated on the
+installed release and its own rendered browser traffic.
