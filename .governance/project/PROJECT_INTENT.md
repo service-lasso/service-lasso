@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2540 under #2272 covers supervised diagnostics bundles in SPEC-2540 C1-C2.
+
 Development #2534 under #2379 covers managed HTTP health diagnostics in SPEC-2534 C1-C2.
 
 Development #2536 under #2379 covers offline history validation in SPEC-2536 C1-C2.
