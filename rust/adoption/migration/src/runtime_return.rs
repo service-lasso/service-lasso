@@ -55,7 +55,12 @@ fn actions(life: &Value, generation: u64) -> Result<Value> {
     )
 }
 
-pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<()> {
+pub(super) fn export(
+    root: &Path,
+    target: &Workspace,
+    expected: u64,
+    pause: Option<&str>,
+) -> Result<()> {
     let snapshot = target.snapshot()?;
     ensure!(snapshot.generation == expected, "stale history generation");
     lasso_native::runtime::inspect_stopped_accounting(&snapshot)?;
@@ -76,6 +81,11 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
     let state = previous.join(".state");
     safe(&state, true)?;
     let output = state.join("runtime.json");
+    ensure!(
+        matches!(fs::symlink_metadata(&output), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "occupied runtime output"
+    );
+    let stage = state.join("runtime.history-pending");
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -83,11 +93,35 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    // Private derivative only. A partial file is never reused or overwritten.
-    let mut file = options.open(&output)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    drop(file);
+    match options.open(&stage) {
+        Ok(mut file) => {
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    // A killed writer may have completed the bytes but missed the flush.
+    ensure!(read(&stage)? == bytes, "changed runtime stage");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        ensure!(
+            fs::symlink_metadata(&stage)?.mode() & 0o7777 == 0o600,
+            "nonprivate history stage"
+        );
+    }
+    OpenOptions::new().write(true).open(&stage)?.sync_all()?;
+    #[cfg(unix)]
+    fs::File::open(&state)?.sync_all()?;
+    phase(pause, "HistoryStaged");
+    safe(&previous, true)?;
+    safe(&state, true)?;
+    ensure!(
+        read(&stage)? == bytes && target.snapshot()? == snapshot,
+        "history changed"
+    );
+    publish_history(&stage, &output)?;
     #[cfg(unix)]
     fs::File::open(&state)?.sync_all()?;
     ensure!(
@@ -95,6 +129,46 @@ pub(super) fn export(root: &Path, target: &Workspace, expected: u64) -> Result<(
         "runtime export not confirmed"
     );
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn publish_history(stage: &Path, output: &Path) -> Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let from = std::ffi::CString::new(stage.as_os_str().as_bytes())?;
+    let to = std::ffi::CString::new(output.as_os_str().as_bytes())?;
+    // Both paths are live and NUL terminated in the same private directory.
+    if unsafe {
+        libc::renameat2(
+            libc::AT_FDCWD,
+            from.as_ptr(),
+            libc::AT_FDCWD,
+            to.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn publish_history(stage: &Path, output: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+    let from = wide(stage);
+    let to = wide(output);
+    // Both buffers are live and terminated. Deliberately omit REPLACE_EXISTING.
+    if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) } == 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn publish_history(_: &Path, _: &Path) -> Result<()> {
+    bail!("unsupported history publication host")
 }
 
 #[cfg(test)]
