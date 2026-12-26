@@ -295,3 +295,31 @@ source and retains separate archive/staging/materialization/canonical/lifetime
 receipts. Runtime test payloads come only from verified archive bytes in a private
 home-rooted directory, retained on any failure. Hosted supported lanes and full
 selection/reader/runtime authority remain separate gates.
+
+
+## B3d · Captured runtime custody and owned retirement
+
+Reuse the reviewed native owner socket implementation in Core without changing
+its closed HTTP parser, fresh possession proof, same-socket credential exchange,
+locator/catalog rechecks, lease checks or shutdown contract. The launcher keeps
+the same interface through a re-export. This move creates no new HTTP endpoint,
+credential source, runtime trust override or installation selection authority.
+
+A runtime association must originate in that verified connection and match the
+materialization's exact artifact lifetime tag and signed release fingerprint.
+Persist intent before launching; retain unknown or interrupted launch custody.
+A PID, absent listener, wrapper exit, informational version trial or partial
+journal inspection cannot substitute for captured owner and stopped evidence.
+Recheck signed source bytes, current policy, physical workspace/catalog identity,
+materialized bytes and exact member modes before use and before retirement.
+
+Retirement requires the captured bound stopped checkpoint and exclusive lifetime
+lease. Persist the retired marker before deleting only exact known named/held
+members. Refuse or retain partial, unknown, redirected, replaced or modified
+material. Recovery must not infer ownership from a reused device/inode identity.
+Release Windows handles before removing their owned directory, preserving
+unknown directory entries. Exercise late descendants, wrapper/installer loss,
+interruption, stale binding, substituted workspace, live custody, chmod drift,
+normal retirement and more than eight successive controlled launch cycles.
+Prior reader compatibility remains a separate qualification gate; this library
+must not convert offline partial-reader evidence into runtime admission.

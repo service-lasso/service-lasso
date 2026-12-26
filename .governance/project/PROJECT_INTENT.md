@@ -1926,3 +1926,5 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
 #2425 · Verify stopped native journals with the exact candidate reader before rollback. A probe alone cannot authorize selection.
+
+#2467 B3d stages opaque verified native owner association and exact owned materialization retirement; reader qualification and production admission remain separate.
