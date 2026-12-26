@@ -146,3 +146,15 @@ before binding a listener, opening a workspace/journal or spawning policy/servic
 children. It grants no workspace admission. Bad optional role collisions or
 profile settings must preserve the existing live owner and checkpoint. Retain
 resolved environment and exact components through the subsequent launch.
+
+
+### Integrated direct MCP stdio teardown
+
+A successful direct stdio gateway shutdown must retire only its exact published
+native locator after the real bound stopped checkpoint, while its Runtime still
+holds the workspace lease. This supports consecutive SDK sessions on the same
+workspace. Foreign, replaced or malformed locators and failed stop remain
+retained and refused. Canonical wrapper and ordinary HTTP gateway lifecycle
+remain unchanged. Qualify the actual packaged gateway/policy/custodian bytes
+with the unchanged SDK suite and explicit post-EOF locator absence; preserve the
+observed pre-fix second-launch migration refusal as failed evidence.
