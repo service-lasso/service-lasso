@@ -1918,3 +1918,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+- #2438 / SPEC-2438 P1-P4. Provision generated declarations and reconnect managed consumers under private Broker custody.
