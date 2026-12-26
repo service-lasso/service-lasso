@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2512 under #2272 covers process health diagnostics in SPEC-2512 P1-P2.
+
 Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
 
 
