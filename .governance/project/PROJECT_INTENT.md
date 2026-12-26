@@ -10,9 +10,14 @@ Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generatio
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
 
+Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
+
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+- #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
+
+Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
 
@@ -30,6 +35,9 @@ Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command re
 
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
 
+
+- **#2441 · Action permissions**
+Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
@@ -1897,6 +1905,8 @@ confirmed short-lived input authority, bounded output and real native proof.
 retain-data Core contract for removing a stopped service from active discovery.
 CLI and TUI adopt the contract separately through the operator v2 parity plan.
 
+Development #2424 / SPEC-2424 M1-M2 preserves native catalog verification on shared qualification runners.
+
 Core #1973 adds a bounded authenticated diagnostic operator/v2 telemetry read
 from the existing runtime producer using the shared Admin read projection
 envelope and pagination. SPEC-1973 TEL-1 through TEL-4 preserves the already
@@ -1914,6 +1924,8 @@ Production-format qualification requires both supported migration and rollback r
 Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 SPEC-2334 binds selected execution-provider variables to the verified local artifact without ambient environment inheritance.
 
+Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled actions to verified authority.
+
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
 ### #2366 · Certificate validity
@@ -1922,5 +1934,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
-### #2441 · Action permissions
-Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
+### #2444 · Transition safety
+Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
