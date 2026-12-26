@@ -249,6 +249,9 @@ impl Query {
                     let endpoints=s["ports"].as_object().into_iter().flatten().filter(|(_,n)|n.as_u64().is_some_and(|v|(1..65536).contains(&v))).map(|(label,port)|json!({"label":label,"port":port,"protocol":"tcp","availability":available})).collect::<Vec<_>>();
                     json!({"summary":summary,"provider":{"role":if s["role"]=="provider"{"provider"}else{"service"},"availability":available},"dependencies":dependencies,"endpoints":endpoints,"variableMetadata":[],"setupMetadata":[],"actionMetadata":[]})
                 }
+                "lifecycle-availability" if self.role == Role::Observer => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "lifecycle-availability" => {
                     json!({"serviceId":id,"definitionRevision":null,"generation":null,"modelEpoch":null,"capabilities":[],"mutationBindings":[],"availability":{"supported":false,"available":false,"reasonCode":"unsupported_capability"}})
                 }

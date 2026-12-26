@@ -161,7 +161,45 @@ struct Call {
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
+struct PublicActors {
+    sessions: std::sync::Arc<browser::Sessions>,
+    admin: [u8; 32],
+    observer: [u8; 32],
+}
+impl PublicActors {
+    fn binding(&self, workspace: &str, role: Role, actor: &[u8; 32]) -> String {
+        let direct = if role == Role::Admin {
+            &self.admin
+        } else {
+            &self.observer
+        };
+        // Preserve existing direct-token receipts. Browser sessions get a separate namespace.
+        if bool::from(direct.ct_eq(actor)) {
+            format!("slrc_{:x}", Sha256::digest(format!("{workspace}:{role:?}")))
+        } else {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest(
+                    [format!("{workspace}:{role:?}:browser:").as_bytes(), actor].concat()
+                )
+            )
+        }
+    }
+    fn current(&self, workspace: &str, q: &Query) -> bool {
+        let direct = if q.role == Role::Admin {
+            &self.admin
+        } else {
+            &self.observer
+        };
+        matches!(q.role, Role::Admin | Role::Observer)
+            && (q.binding == self.binding(workspace, q.role, direct)
+                || self.sessions.any_active(q.role, |actor| {
+                    q.binding == self.binding(workspace, q.role, actor)
+                }))
+    }
+}
 struct OwnerIdentity {
+    public: PublicActors,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
@@ -421,7 +459,7 @@ async fn handler(
     {
         return error(503, "busy");
     }
-    match rx.await {
+    let mut response = match rx.await {
         Ok((200, value))
             if role == Role::Admin
                 && method == Method::GET
@@ -447,7 +485,13 @@ async fn handler(
             response
         }
         Err(_) => error(503, "unavailable"),
+    };
+    if uri.path().starts_with("/api/operator/v2/") {
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
     }
+    response
 }
 // Free-form manifest labels may contain paths, terminal commands or
 // diagnostics. Keep an entire suspect field out of the worker and clients.
@@ -804,6 +848,7 @@ fn actor(
     identity: OwnerIdentity,
 ) -> Result<()> {
     let OwnerIdentity {
+        public,
         binding,
         session,
         mut operations,
@@ -825,6 +870,18 @@ fn actor(
             rt.tick()?;
             if !fenced && engine.child.try_wait()?.is_none() {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
+                    if q.role == Role::Admin {
+                        let Some((id, "execute")) = lasso_api::operator::route(q) else {
+                            return false;
+                        };
+                        return engine.extended
+                            && engine.decide(q).is_ok_and(|d| {
+                                d.status == 200
+                                    && d.effect.is_none()
+                                    && d.result == json!({"operatorRoute":"execute","id":id})
+                            })
+                            && public.current(&binding, q);
+                    }
                     let name = &q.body["params"]["name"];
                     engine.extended
                         && engine.decide(q).is_ok_and(|d| {
@@ -914,6 +971,9 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if lasso_api::operator::route(&q).is_some() {
+            q.binding = public.binding(&binding, q.role, &call.actor);
+        }
         if call.method == "GET"
             && let Some(kind) =
                 lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
@@ -1074,6 +1134,7 @@ fn actor(
                         if d.status == 200
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
+                            && public.current(&binding, &q)
                         {
                             operations.handle(&mut rt, &q, &id, action)?
                         } else {
@@ -1227,6 +1288,11 @@ async fn main() -> Result<()> {
     };
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
+    let public = PublicActors {
+        sessions: sessions.clone(),
+        admin,
+        observer,
+    };
     let mut worker = tokio::task::spawn_blocking(move || {
         let (mut rt, scheduled) =
             Runtime::open_checked(&args[0], &args[1], &args[2], writable, |rt| {
@@ -1257,6 +1323,7 @@ async fn main() -> Result<()> {
             rx,
             stop,
             OwnerIdentity {
+                public,
                 binding,
                 session,
                 operations,

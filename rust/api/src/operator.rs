@@ -18,6 +18,12 @@ pub fn verb(s: &str) -> Option<&str> {
         .filter(|a| matches!(*a, "start" | "stop" | "restart" | "configure"))
 }
 pub fn route(q: &Query) -> Option<(String, &str)> {
+    if matches!(q.role, Role::Admin | Role::Observer)
+        && q.method == "GET"
+        && q.target.split('?').next() == Some("/api/operator/v2/installed")
+    {
+        return Some((String::new(), "installed"));
+    }
     if q.role == Role::Admin && q.method == "GET" {
         let path = q.target.split('?').next()?;
         if let Some(raw) = path
@@ -28,6 +34,18 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
             if q.services.iter().any(|s| s["id"] == id) {
                 return Some((id, "logs"));
             }
+        }
+    }
+    if q.role == Role::Observer
+        && q.method == "GET"
+        && let Some(raw) = q
+            .target
+            .strip_prefix("/api/operator/v2/services/")
+            .and_then(|v| v.strip_suffix("/update-form"))
+    {
+        let id = raw.replace("%40", "@");
+        if q.services.iter().any(|s| s["id"] == id) {
+            return Some((id, "update-form"));
         }
     }
     if q.role != Role::Admin || q.target.contains('?') {
@@ -52,7 +70,9 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
         return None;
     }
     match (q.method.as_str(), action) {
-        ("GET", "lifecycle-availability") | ("POST", "preview" | "execute") => Some((id, action)),
+        ("GET", "lifecycle-availability" | "update-form") | ("POST", "preview" | "execute") => {
+            Some((id, action))
+        }
         _ => None,
     }
 }

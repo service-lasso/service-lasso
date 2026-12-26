@@ -11,6 +11,7 @@ on:
       - rust/api/**
       - rust/acceptance/http*.mjs
       - rust/acceptance/update-http.mjs
+      - rust/acceptance/operator-updates.mjs
       - rust/acceptance/update-policy-reference.mjs
       - rust/adoption/**
       - rust/core/**
@@ -79,6 +80,14 @@ jobs:
           node rust/acceptance/calendar-legacy.mjs "$calendar_baseline_target/debug" "$CARGO_TARGET_DIR/debug"
           git worktree remove "$calendar_baseline_source"
           rm -rf "$calendar_baseline_target"
+      - name: Check out the consuming Rust update client
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 62969fc4273e673e529c30068d403098f15fa4c3
+          path: .update-tui-reference
+          persist-credentials: false
       - name: Prove update snapshots against the prior gateway
         if: runner.os == 'Linux'
         shell: bash
@@ -95,6 +104,11 @@ jobs:
           CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/process/Cargo.toml" --bins
           CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/api/Cargo.toml" --bins
           node rust/acceptance/update-http.mjs "$CARGO_TARGET_DIR/debug" "$update_baseline_target/debug"
+          node rust/acceptance/operator-updates.mjs "$CARGO_TARGET_DIR/debug"
+          client_target=$(mktemp -d "$RUNNER_TEMP/update-client-XXXXXX")
+          CARGO_TARGET_DIR="$client_target" cargo build --locked --manifest-path .update-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          probe="$client_target/debug/examples/contract_probe"
+          node rust/acceptance/operator-updates.mjs "$CARGO_TARGET_DIR/debug" "$probe" "$(sha256sum "$probe" | cut -d ' ' -f1)"
           node rust/acceptance/update-policy-reference.mjs
           git worktree remove "$update_baseline_source"
           rm -rf "$update_baseline_target"
