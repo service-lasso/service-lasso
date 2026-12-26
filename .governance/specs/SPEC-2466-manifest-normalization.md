@@ -263,3 +263,22 @@ number representation cannot authorize scheduling or execution. Pair actual
 unchanged TypeScript with large integers, exponent/decimal lexemes, rounding
 boundaries, booleans, null/types, minima and every real catalog manifest. Keep
 all earlier primitive proofs and state-decoder contrast test green.
+
+## N2-J · Hook and Doctor declaration metadata
+
+Normalize optional Doctor and lifecycle hooks objects without executing commands
+or authorizing repairs/restarts. Doctor strict optional enabled, whole timeout
+minimum1, exact block/warn/continue failure policy and optional steps reuse the
+scoped canonical number and environment-map primitives. Each step requires
+nonblank trimmed name/command; optional string-array args are trimmed including
+empty strings, cwd wrong types are omitted and string cwd trimmed even empty,
+timeout minimum1, exact failure policy and canonical env map. Unknown step/Doctor
+fields are ignored. Lifecycle hooks reject unknown phases and admit only
+preRestart/postRestart/preUpgrade/postUpgrade/rollback/onFailure arrays.
+
+Pair unchanged full TypeScript with wrong/null shapes, optional omission,
+Unicode trimming, empty args/cwd, wrong argument types, large/raw numeric
+timeouts, enum whitespace, unknown phases and every real catalog manifest.
+Reuse private helpers without exporting execution or ambient environment access.
+Retain all earlier proofs and state-decoder contrast. Successful metadata remains
+partial and cannot authorize commands, Doctor mutations or Runtime discovery.
