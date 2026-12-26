@@ -40,3 +40,11 @@ The existing gateway still owns API, MCP, updates, service custody and shutdown.
 Canonical instance discovery, stop/restart, reservation-ledger/range and remaining
 legacy command parity are staged obligations, not established by this foundation.
 The installed default and production catalog remain unchanged.
+
+Product source archives are built with rust/launcher/packaging/build.py using an
+explicit matching host, exact clean source revision and candidate version. The
+qualify.py reader checks the exact archive digest and closed USTAR payload, then
+launches the actual gateway and custodian with an empty PATH, exercises a real
+service and verifies EOF teardown and tampered-component refusal. The shared
+Native Core launcher distribution workflow invokes this same product path on
+Linux/Windows; generated results do not replace #2384 published qualification.
