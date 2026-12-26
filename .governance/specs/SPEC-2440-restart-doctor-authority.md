@@ -449,3 +449,21 @@ checkout tests, including physical kill and absent-configuration refusal, pass
 verify-only branch and rejects combined prepared/Doctor admission; Doctor's
 private launch explicitly selects the non-prepared path. Prior reader and full
 latest-merge proof remain required before accepting this integrated candidate.
+
+
+### SR9: cold controller input ordering
+
+On exact2788f147, process/API inputs and both required examples are built by
+native(), but lasso-native is first built after restart_inputs.execute in all
+scope and never before it in contracts scope. Isolated reproduction with a
+fresh target confirms ValueError before pinning because native is absent, even
+though both examples exist (/tmp/sl-2440-2788-cold-red.json).
+
+The shared Linux restart entry must build State and Process binaries, Core
+binaries and API binaries/examples before candidate_identity. Keep the strict
+before/after identity check; do not repin after effects or mask stale inputs.
+Use the same entry for contracts and all. Preserve the separate earlier #2527
+state_fixture preparation and the later full Core examples needed elsewhere.
+Prove real cold missing-input denial, then preparation replacing an actual stale
+Core binary and full unattended restart execution with stable candidate bytes.
+No candidate build or source write is allowed in a parent's shared target.
