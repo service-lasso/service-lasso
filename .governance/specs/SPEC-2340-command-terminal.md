@@ -63,3 +63,22 @@ unchanged supported consumers. Preserve lifecycle/guarded SDK/workflow gates.
 Linux/Windows applicable proof, distinct review, normal exact-head eligible merge,
 postmerge verification and clean closure are required. No live state, release or
 deployment authority is implied.
+
+## Journal and endpoints
+
+A first admission co-commits a versioned command journal and a digest in
+Saved.actionsEpoch. Older strict readers must reject that lifecycle document.
+Rows contain the owner-scoped run identifier, service/action, private binding
+digest and observed outcome only. Validate the journal before any startup
+effects. A claim without a terminal record is uncertain after owner loss.
+Require the same stopped custody markers as ordinary services on reopen.
+Do not permit another effect from an uncertain claim.
+
+Accept command POSTs on the existing service action runs route with an
+authenticated administrator, explicit idempotency key, manual provenance
+and the current action permission/confirmation checks. Preserve the separate
+workflow contract. Expose redacted explicit native status and cancellation
+at GET /api/native/command-runs/{runId} and POST on its /cancel suffix.
+Require the same owner and a confirmed cancellation. No pending result may
+be represented as successful legacy command completion. The dispatch path
+must not copy input bodies or action environment into policy worker frames.
