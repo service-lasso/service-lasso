@@ -574,3 +574,138 @@ fn contradictory_terminal_counts_and_nonhex_binding_fail_closed_on_reopen() {
         assert_eq!(fixture.count(), 1);
     }
 }
+
+fn pause_crash_worker(phase: &str) {
+    use std::sync::atomic::Ordering;
+    static FINALIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if phase == "doctor_finalizing" {
+        FINALIZING.store(true, Ordering::SeqCst);
+    }
+    let target = std::env::var("DOCTOR_CRASH_PHASE").unwrap();
+    if phase == target
+        && (!phase.starts_with("doctor_persistence:") || FINALIZING.load(Ordering::SeqCst))
+    {
+        let root = PathBuf::from(std::env::var_os("DOCTOR_CRASH_ROOT").unwrap());
+        fs::write(root.join("paused"), phase).unwrap();
+        loop {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+#[test]
+fn interrupted_doctor_worker() {
+    let Some(root) = std::env::var_os("DOCTOR_CRASH_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    assert!(root.is_absolute());
+    assert_eq!(
+        fs::read(root.join("DOCTOR-CRASH-FIXTURE")).unwrap(),
+        b"generated-doctor-crash-v1\n"
+    );
+    let custodian = PathBuf::from(std::env::var_os("DOCTOR_CRASH_CUSTODIAN").unwrap());
+    let mut runtime =
+        Runtime::open(&root.join("workspace"), &root.join("catalog"), &custodian).unwrap();
+    runtime.observe(pause_crash_worker);
+    let mut run = begin(&mut runtime);
+    finish(&mut runtime, &mut run);
+    panic!("requested crash seam was not observed");
+}
+#[test]
+fn forced_owner_loss_keeps_intent_and_completion_at_actual_commit_points() {
+    use std::{
+        net::{TcpListener, TcpStream},
+        process::Stdio,
+    };
+    for phase in [
+        "doctor_prepared",
+        "doctor_launch_intent",
+        "doctor_task_admitted",
+        "doctor_persistence:CandidateSynced",
+        "doctor_persistence:JournalSynced",
+        "doctor_persistence:Published",
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let mut declaration = step(
+            if phase == "doctor_task_admitted" {
+                "tree"
+            } else {
+                "success"
+            },
+            "block",
+        );
+        declaration["timeoutSeconds"] = json!(30);
+        declaration["env"] = json!({"DOCTOR_TEST_ADDRESS":address.to_string()});
+        let fixture = Fixture::new(json!([declaration]));
+        let root = fixture._root.path();
+        fs::write(
+            root.join("DOCTOR-CRASH-FIXTURE"),
+            b"generated-doctor-crash-v1\n",
+        )
+        .unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "interrupted_doctor_worker", "--nocapture"])
+            .env("DOCTOR_CRASH_ROOT", root)
+            .env("DOCTOR_CRASH_PHASE", phase)
+            .env("DOCTOR_CRASH_CUSTODIAN", &fixture.custodian)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !root.join("paused").exists() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "crash worker exited before {phase}"
+            );
+            assert!(Instant::now() < deadline, "crash seam deadline {phase}");
+            thread::sleep(Duration::from_millis(10));
+        }
+        if phase == "doctor_task_admitted" {
+            while TcpStream::connect(address).is_err() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        if phase == "doctor_task_admitted" {
+            let end = Instant::now() + Duration::from_secs(8);
+            while TcpStream::connect(address).is_ok() {
+                assert!(
+                    Instant::now() < end,
+                    "custodian did not tear down descendant after creator loss"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let mut reopened = fixture.open();
+        let result = reopened
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .unwrap()
+            .unwrap();
+        let committed = phase == "doctor_persistence:Published";
+        assert_eq!(
+            result.status,
+            if committed {
+                "succeeded"
+            } else {
+                "unknown_after_crash"
+            },
+            "{phase}"
+        );
+        assert_eq!(
+            fixture.count(),
+            usize::from(!matches!(phase, "doctor_prepared" | "doctor_launch_intent")),
+            "{phase}"
+        );
+        if committed {
+            reopened.shutdown().unwrap();
+        } else {
+            assert!(reopened.doctor_binding("fixture").is_err());
+        }
+    }
+}

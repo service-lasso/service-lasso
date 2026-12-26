@@ -88,4 +88,12 @@ A real final CandidateSynced write failure prevents committed or same-owner
 success replay; reopening retains unknown custody without repeating the process.
 Seven focused native tests, strict all-target Clippy and formatting pass. The
 explicit pinned old-reader preservation test passes separately; subprocess kill
-matrix and HTTP integration remain pending.
+matrix and HTTP integration were pending at that checkpoint.
+
+The actual child-kill matrix now passes prepared, launch-intent, admitted live
+tree, final CandidateSynced, JournalSynced and Published boundaries. The parent
+kills only its spawned child; admitted-tree proof first observes its actual
+descendant listener and then confirms custodian teardown on creator loss. Only
+Published reopens as succeeded. Other points retain unknown/fenced custody,
+with zero effects before launch or one observed effect after launch and no repeat.
+HTTP integration and actor-scoped operation claims remain pending.
