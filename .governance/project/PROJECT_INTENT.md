@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2269 under #2379 covers first-run parity in SPEC-2269 F1-F2.
+
 Development #2516 under #2379 covers client evidence in SPEC-2516 C1-C2.
 
 Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R3.
