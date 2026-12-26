@@ -1933,3 +1933,5 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2466 · SPEC-2466 manifest normalization N1–N3 stages canonical metadata and strict validation primitives, with Runtime/discovery integration held until complete differential proof and existing native alias safeguards retained.

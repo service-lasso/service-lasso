@@ -1,0 +1,52 @@
+# Development · #2466 · Canonical manifest normalization primitives
+
+## N1 · Canonical metadata primitives
+
+Prepare reusable Rust normalization/validation primitives against the unchanged
+validateServiceManifest reference. First isolate metadata/header parsing: service
+identity, required name/description, version, role, enabled/autostart and forbidden
+top-level schedules. Match JavaScript trimming (BOM included, NEL retained),
+canonical portable identifier syntax/reserved names, optional-field omission and
+exact field ordering. Preserve reference behavior where malformed optional
+version/enabled/autostart values are omitted instead of inventing a stricter rule.
+Metadata parsing is separate from existing native filesystem admission: keep
+native case-fold/redirect/owner refusals unchanged and do not grant path authority.
+
+The header result is explicitly partial; it must never be treated as acceptance
+of a whole manifest. Do not expose a complete normalized-manifest type until every
+supported domain has its actual canonical validation and normalization proof.
+Bound decoding/output and fail malformed influenced fields without echoing private
+values. No Runtime, discovery, catalog or launcher integration is enabled by N1.
+
+## N2 · Complete validation/normalization map
+
+Map the canonical parser's fields and cross-field rules before each domain:
+dependencies and provider references, execution configuration, environment/selectors,
+ports/endpoints, health checks, setup/materialization, artifacts/checksums/updates,
+actions/schedules/forms, hooks/Doctor/restart, files/logs/stdin/terminal, isolation
+and Broker policy/collisions. Unknown fields follow the actual reference policy;
+unsupported known domains cannot be silently treated as validated. Reuse existing
+catalog registration identity/checksum/authority admission where appropriate,
+while keeping read-only normalization separate from release acquisition authority.
+
+Do not weaken native alias/physical-root safeguards to mimic permissive reference
+path access. Missing direct-child manifests and malformed known fields must not
+be silently skipped in future canonical discovery. Existing Runtime Inventory
+behavior remains untouched until a separately reviewed integration and complete
+relevant differential proof establish its new contract.
+
+## N3 · Differential and integration gates
+
+Use an isolated issue branch from develop, pin the unchanged TypeScript validator
+and locked compiler inputs, and compare actual accepted normalized metadata and
+refused inputs through real Rust/Node processes. Exercise whitespace/Unicode,
+reserved names and size boundaries, absent/null/wrong types, enums, optional
+omission and forbidden schedules. Preserve exact source/native/reference pins,
+failed observations and unexecuted host limitations. Pure primitive proof creates
+no discovery, Runtime, writer, reader-migration or command admission.
+
+Subsequent domain and discovery integration require specs, meaningful differential
+and negative tests, distinct exact review, relevant hosted gates and normal
+eligible develop delivery. No additional persistence, compatibility files,
+installation output contract, production trust/default, live migration or release
+authority is granted. #2465's owner-held persistence/output decision stays separate.
