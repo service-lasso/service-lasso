@@ -20,7 +20,6 @@ if not __debug__ or len(sys.argv) != 2:
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
 work = root / "workspace"
-work.mkdir(mode=0o700)
 catalog = root / "catalog"
 folder = catalog / "demo"
 folder.mkdir(parents=True)
@@ -109,6 +108,9 @@ def until(fn):
 
 lookup = "/api/native/command-runs/by-key"
 try:
+    env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
+    subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], env=dict(env, PATH=""), check=True,
+                   timeout=10, stdout=subprocess.DEVNULL)
     launch()
     post("capture", "unauth", token=observer, status=403)
     for action, data in [("denied", body), ("revoked", body), ("capture", dict(body, confirm=False)),

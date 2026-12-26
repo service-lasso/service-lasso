@@ -154,7 +154,7 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
-        if scheduled::route(self) {
+        if scheduled::route(self) || self.target.starts_with("/api/native/command-runs/") {
             return Ok(if self.role == Role::Admin {
                 self.response(200, json!({"scheduledRoute":true}))
             } else {

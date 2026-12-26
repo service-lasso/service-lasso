@@ -1,5 +1,6 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
+pub mod commands;
 pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
 pub mod metrics;
@@ -38,6 +39,12 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(
+        default,
+        rename = "actionsEpoch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    actions_epoch: Option<String>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired_segments: Vec<String>,
@@ -83,6 +90,7 @@ struct Running {
     probe_at: Instant,
 }
 pub struct Runtime {
+    commands: commands::Journal,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -218,7 +226,9 @@ impl Runtime {
                 inbox = inbox::Source::load(None);
             }
         }
+        let commands = commands::Journal::open(&workspace, &saved)?;
         let mut runtime = Self {
+            commands,
             editor,
             retention,
             releases: BTreeMap::new(),
@@ -254,6 +264,7 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        runtime.recover_commands()?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
@@ -871,11 +882,13 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        let cleanup = self.stop_commands();
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
             self.terminate(&key)?;
         }
+        cleanup?;
         self.persist("stopped", None)
     }
 }
@@ -1204,26 +1217,28 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     for e in fs::read_dir(run)? {
         let service = e?.path();
         plain(&service, true)?;
-        let lock = service.join("custody.lock");
-        match fs::symlink_metadata(&lock) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-            Ok(_) => plain(&lock, false)?,
-        }
-        let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
-        loop {
-            match file.try_lock() {
-                Ok(()) => break,
-                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(20))
-                }
-                Err(e) => bail!("custody not released: {e}"),
+        for name in ["custody.lock", "action-custody.lock"] {
+            let lock = service.join(name);
+            match fs::symlink_metadata(&lock) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+                Ok(_) => plain(&lock, false)?,
             }
+            let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
+            loop {
+                match file.try_lock() {
+                    Ok(()) => break,
+                    Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(20))
+                    }
+                    Err(e) => bail!("custody not released: {e}"),
+                }
+            }
+            ensure!(
+                file.metadata()?.len() == 0,
+                "unconfirmed previous service tree teardown"
+            );
         }
-        ensure!(
-            file.metadata()?.len() == 0,
-            "unconfirmed previous service tree teardown"
-        );
     }
     Ok(())
 }

@@ -53,6 +53,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Prove terminal commands, cancellation, owner loss and replay
+        shell: bash
+        run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
