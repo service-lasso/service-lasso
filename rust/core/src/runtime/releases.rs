@@ -612,8 +612,18 @@ pub fn inspect_settled_updates(snapshot: &lasso_state::Snapshot) -> Result<()> {
     }
     for (id, pair) in &snapshots {
         let release = rows.get(id).context("orphan release snapshot")?;
-        catalog(pair.current.candidate.validate_record())?;
-        catalog(pair.previous.candidate.validate_record())?;
+        for endpoint in [&pair.current, &pair.previous] {
+            if endpoint.baseline {
+                // The snapshot decoder checked length, controls and pin. Catalog
+                // baselines allow literal slash tags and "pinned", unlike updates.
+                ensure!(
+                    !matches!(endpoint.candidate.tag.as_str(), "latest" | "stable"),
+                    "moving baseline"
+                );
+            } else {
+                catalog(endpoint.candidate.validate_record())?;
+            }
+        }
         ensure!(
             pair.manifest == release.manifest
                 && pair.current.candidate != pair.previous.candidate

@@ -36,7 +36,18 @@ export async function probeUpdates(bin,work){
     }
   };
   await probe(true);
+  for(const tag of ['release/v1','pinned']){
+    const altered=structuredClone(state);
+    const baseline=altered.documents['service-release-snapshots-v1'].pinned.previous;
+    assert.equal(baseline.baseline,true);
+    baseline.candidate.tag=tag;
+    for(const path of paths)await writeFile(path,JSON.stringify(altered));
+    await probe(true);
+  }
   const changes=[
+    d=>{d['service-release-snapshots-v1'].pinned.previous.candidate.tag='stable';},
+    d=>{d['service-release-snapshots-v1'].pinned.previous.candidate.tag='latest';},
+    d=>{d['service-releases-v1'].pinned.active.tag='release/v1';},
     ...['prepared','stopped','installed','restarting','uncertain','unknown'].map(phase=>d=>{
       const row=Object.values(d['managed-updates-v1']).find(r=>r.phase==='succeeded');
       assert.ok(row);row.phase=phase;
@@ -58,5 +69,5 @@ export async function probeUpdates(bin,work){
   }
   for(const [i,path] of paths.entries())await writeFile(path,original[i]);
   await probe(true);
-  console.log(JSON.stringify({offlineUpdate:true,refusals:changes.length,selectionAuthorized:false}));
+  console.log(JSON.stringify({offlineUpdate:true,baselineTags:2,refusals:changes.length,selectionAuthorized:false}));
 }
