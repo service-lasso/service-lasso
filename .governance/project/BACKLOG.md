@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2584 under #2248 covers lifecycle audit HTTP reads in SPEC-2584 A1-A2.
+
 Development #2582 under #2454 covers prepared supervisor startup in SPEC-2582 C1-C2.
 
 Development #2581 under #2249 covers HTTP MCP discovery in SPEC-2581 M1-M2.
