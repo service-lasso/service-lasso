@@ -158,6 +158,7 @@ impl TcpHealth {
 }
 /// Move this owner into the supervisor actor. Dropping it revokes the pipe lease.
 pub struct OwnedService {
+    launch_pid: u32,
     child: Child,
     input: Option<ChildStdin>,
     replies: Receiver<io::Result<Reply>>,
@@ -284,6 +285,7 @@ impl OwnedService {
             }
         });
         let mut owner = Self {
+            launch_pid: 0,
             child,
             input,
             replies,
@@ -291,7 +293,7 @@ impl OwnedService {
             poisoned: false,
         };
         drop(reservations);
-        owner.request_before(request, deadline)?;
+        owner.launch_pid = owner.request_before(request, deadline)?.pid;
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {

@@ -144,3 +144,59 @@ fn terminal_timing_is_recorded_before_late_actor_poll() {
         .as_millis();
     assert!(u128::from(timing.finished_at_ms.unwrap()) + 250 < now);
 }
+
+#[test]
+fn inconsistent_successful_custodian_cannot_release_output() {
+    let fault = PathBuf::from(env!(
+        "CARGO_BIN_EXE_lasso-process-failed-task-reply-fixture"
+    ));
+    for mode in ["wrong-pid", "still-running", "wrong-code", "stop-running"] {
+        let mut task = OwnedTask::start(&fault, spec(mode), Duration::from_secs(1)).unwrap();
+        assert!(
+            matches!(terminal(&mut task), Err(TaskFailure::ProtocolAmbiguous)),
+            "{mode}"
+        );
+    }
+}
+#[test]
+fn overflow_cannot_claim_complete_private_output() {
+    let mut task = OwnedTask::start(
+        &custodian(),
+        spec("task-output-overflow"),
+        Duration::from_secs(5),
+    )
+    .unwrap();
+    let out = terminal(&mut task).unwrap();
+    assert_eq!(out.completion(), Completion::Exited);
+    assert_eq!(out.stdout().len(), 1024);
+    assert_eq!(out.stdout_dropped(), 8192 - 1024);
+    assert!(!out.output_complete());
+}
+
+#[test]
+fn cancellation_while_custodian_is_busy_preserves_observed_outcome() {
+    let fault = PathBuf::from(env!(
+        "CARGO_BIN_EXE_lasso-process-failed-task-reply-fixture"
+    ));
+    for (mode, expected) in [
+        ("pause-launch", Completion::Cancelled),
+        ("pause-finish", Completion::Exited),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let mut launch = spec(mode);
+        launch.cwd = root.path().to_owned();
+        launch.startup_timeout_ms = 5000;
+        let mut task = OwnedTask::start(&fault, launch, Duration::from_secs(8)).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !root.path().join("paused").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        let start = Instant::now();
+        task.request_cancel();
+        assert!(matches!(task.poll().unwrap(), TaskState::Running));
+        assert!(start.elapsed() < Duration::from_millis(500));
+        std::fs::write(root.path().join("resume"), []).unwrap();
+        assert_eq!(terminal(&mut task).unwrap().completion(), expected);
+    }
+}

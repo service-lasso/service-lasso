@@ -212,14 +212,10 @@ fn execute(
             None
         };
         if let Some(completion) = completion {
-            return owner
+            let snapshot = owner
                 .stop_snapshot()
-                .map(|snapshot| TerminalOutcome {
-                    completion,
-                    snapshot: Some(Box::new(snapshot)),
-                    timing: TaskTiming::default(),
-                })
-                .map_err(|_| TaskFailure::CleanupAmbiguous);
+                .map_err(|_| TaskFailure::CleanupAmbiguous)?;
+            return confirmed(snapshot, owner.launch_pid, None, completion);
         }
         // The control reply has its own bounded budget. Expiring the task
         // deadline while reading a valid status must not poison teardown IPC.
@@ -229,18 +225,38 @@ fn execute(
         if cancel.load(Ordering::Acquire) || Instant::now() >= deadline {
             continue;
         }
+        if state.pid != owner.launch_pid || (state.running && state.exit_code.is_some()) {
+            return Err(TaskFailure::ProtocolAmbiguous);
+        }
         if !state.running {
-            return owner
+            let snapshot = owner
                 .finish_task()
-                .map(|snapshot| TerminalOutcome {
-                    completion: Completion::Exited,
-                    snapshot: Some(Box::new(snapshot)),
-                    timing: TaskTiming::default(),
-                })
-                .map_err(|_| TaskFailure::CleanupAmbiguous);
+                .map_err(|_| TaskFailure::CleanupAmbiguous)?;
+            return confirmed(
+                snapshot,
+                owner.launch_pid,
+                state.exit_code,
+                Completion::Exited,
+            );
         }
         thread::sleep(
             Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now())),
         );
     }
+}
+
+fn confirmed(
+    snapshot: Snapshot,
+    pid: u32,
+    code: Option<i32>,
+    completion: Completion,
+) -> Result<TerminalOutcome, TaskFailure> {
+    if pid == 0 || snapshot.running || snapshot.pid != pid || snapshot.exit_code != code {
+        return Err(TaskFailure::ProtocolAmbiguous);
+    }
+    Ok(TerminalOutcome {
+        completion,
+        snapshot: Some(Box::new(snapshot)),
+        timing: TaskTiming::default(),
+    })
 }
