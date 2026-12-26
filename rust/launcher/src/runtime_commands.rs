@@ -8,6 +8,43 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
+struct LaunchFailure {
+    phase: &'static str,
+    source: Box<dyn std::error::Error + Send + Sync>,
+}
+impl std::fmt::Display for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "native launch failed at {}", self.phase)
+    }
+}
+impl std::fmt::Debug for LaunchFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+impl std::error::Error for LaunchFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+fn launch_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
+    result.map_err(|source| Box::new(LaunchFailure { phase, source }) as _)
+}
+fn launch_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
+    let mut next = Some(error);
+    let mut phase = "other";
+    while let Some(error) = next {
+        if let Some(failure) = error.downcast_ref::<LaunchFailure>() {
+            phase = match failure.phase {
+                "credential" | "owner-selection" | "active-services" | "components"
+                | "owner-launch" | "ready-selection" | "ready-services" => failure.phase,
+                _ => "other",
+            };
+        }
+        next = error.source();
+    }
+    phase
+}
 struct Options {
     workspace: PathBuf,
     services: PathBuf,
@@ -329,14 +366,14 @@ fn start_once(
     components: Option<crate::components::Components>,
     stop_mode: &str,
 ) -> Result<ExitCode> {
-    credential(true)?;
-    match probe(options, true)? {
+    launch_at("credential", credential(true))?;
+    match launch_at("owner-selection", probe(options, true))? {
         Selection::Active {
             record,
             view,
             mut channel,
         } => {
-            let rows = channel.get("/api/services")?;
+            let rows = launch_at("active-services", channel.get("/api/services"))?;
             let mut value = live_result(
                 options,
                 action,
@@ -358,32 +395,35 @@ fn start_once(
     }
     let components = match components {
         Some(value) => value,
-        None => crate::components::Components::load()?,
+        None => launch_at("components", crate::components::Components::load())?,
     };
-    crate::runtime_launch::run_resolved(resolved.clone(), components, true, &mut |expected| {
-        let Selection::Active {
-            record,
-            view,
-            mut channel,
-        } = probe(options, true)?
-        else {
-            return Err("native ready owner unavailable".into());
-        };
-        if &record != expected {
-            return Err("native ready owner changed".into());
-        }
-        let rows = channel.get("/api/services")?;
-        let outcome = if action == "restart" {
-            "restarted"
-        } else {
-            "started"
-        };
-        let mut value = live_result(options, action, outcome, &record, &view, &rows, stopped)?;
-        value["stopMode"] = json!(stop_mode);
-        print_lifecycle(options, &value)?;
-        *emitted = true;
-        Ok(())
-    })
+    launch_at(
+        "owner-launch",
+        crate::runtime_launch::run_resolved(resolved.clone(), components, true, &mut |expected| {
+            let Selection::Active {
+                record,
+                view,
+                mut channel,
+            } = launch_at("ready-selection", probe(options, true))?
+            else {
+                return Err("native ready owner unavailable".into());
+            };
+            if &record != expected {
+                return Err("native ready owner changed".into());
+            }
+            let rows = launch_at("ready-services", channel.get("/api/services"))?;
+            let outcome = if action == "restart" {
+                "restarted"
+            } else {
+                "started"
+            };
+            let mut value = live_result(options, action, outcome, &record, &view, &rows, stopped)?;
+            value["stopMode"] = json!(stop_mode);
+            print_lifecycle(options, &value)?;
+            *emitted = true;
+            Ok(())
+        }),
+    )
 }
 fn blocked(
     options: &Options,
@@ -432,7 +472,11 @@ fn start(
                 std::thread::sleep(Duration::from_millis(50))
             }
             Err(error) if emitted => return Err(error),
-            Err(_) => {
+            Err(error) => {
+                eprintln!(
+                    "[service-lasso] native launch unconfirmed at {}",
+                    launch_phase(error.as_ref())
+                );
                 return blocked(
                     options,
                     action,
@@ -565,6 +609,15 @@ mod tests {
     use super::*;
     fn words(values: &[&str]) -> Vec<String> {
         values.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn launch_diagnostics_never_format_private_source_errors() {
+        let error =
+            launch_at::<()>("owner-selection", Err("PRIVATE-CREDENTIAL-PATH".into())).unwrap_err();
+        assert_eq!(launch_phase(error.as_ref()), "owner-selection");
+        assert!(!format!("{error} {error:?}").contains("PRIVATE"));
+        let error = launch_at::<()>("owner-launch", Err(error)).unwrap_err();
+        assert_eq!(launch_phase(error.as_ref()), "owner-selection");
     }
     #[test]
     fn lifecycle_options_are_closed_before_runtime_admission() {
