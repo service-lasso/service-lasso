@@ -57,7 +57,7 @@ fn private(p: &Path, bytes: &[u8]) {
 #[test]
 fn refuses_incomplete_or_owned_journals_without_recovery() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("work");
+    let root = dir.path().join("work");
     let mut ws = lasso_state::create_private_workspace(&root).unwrap();
     let n = ws
         .commit(0, vec![Change::put("operator-operations-v1", json!({}))])
@@ -79,10 +79,12 @@ fn refuses_incomplete_or_owned_journals_without_recovery() {
         state.join("state.json"),
         wf.join("owner.lock"),
     ] {
-        let saved = fs::read(&p).unwrap();
-        fs::remove_file(&p).unwrap();
+        // Restore the original identity and ACL before testing the next refusal.
+        let saved = dir.path().join("held");
+        fs::rename(&p, &saved).unwrap();
         probe(&root, None);
-        private(&p, &saved);
+        fs::rename(&saved, &p).unwrap();
+        probe(&root, Some(n));
     }
     for p in [
         state.join("journal.json"),
@@ -115,7 +117,7 @@ fn refuses_incomplete_or_owned_journals_without_recovery() {
 #[test]
 fn refuses_unsettled_or_incompatible_setup_roots() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("work");
+    let root = dir.path().join("work");
     drop(lasso_state::create_private_workspace(&root).unwrap());
     drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
     let at = "2026-12-26T00:00:00Z";
