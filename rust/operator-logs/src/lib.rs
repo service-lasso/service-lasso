@@ -88,7 +88,7 @@ fn replace(text: &str, pattern: &str, replacement: &str) -> String {
     regex(pattern).replace_all(text, replacement).into_owned()
 }
 // ECMAScript String.trim whitespace, used by the reference captured-record reader.
-fn js_whitespace(c: char) -> bool {
+pub fn js_whitespace(c: char) -> bool {
     matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
 }
 /// Redact one complete line after custody has suppressed multiline private material.

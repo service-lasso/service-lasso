@@ -45,6 +45,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use lasso_api::wire::{self, read_frame};
+#[path = "../current_log_http.rs"]
+mod current_log_http;
 #[path = "../direct_http.rs"]
 mod direct_http;
 use lasso_api::{Decision, Query, Role};
@@ -793,7 +795,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
+    let log_endpoint = lasso_api::current_logs::endpoint(&call.target);
+    if log_endpoint.is_some() {
+        // Only authorize the route here. Select private capture after the reply.
+    } else if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
         // Health challenges depend only on the selected worker and generation.
     } else if lasso_api::doctor::claimed(&call.target, &call.body) {
         if let Some((id, lasso_api::doctor::Kind::Preview | lasso_api::doctor::Kind::Execute)) =
@@ -966,8 +971,8 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         request_id,
         role: call.role,
         method: call.method.clone(),
-        target: call.target.clone(),
-        body: if lasso_api::direct::claimed(&call.target) {
+        target: log_endpoint.unwrap_or(&call.target).to_owned(),
+        body: if log_endpoint.is_some() || lasso_api::direct::claimed(&call.target) {
             V::Null
         } else if lasso_api::doctor::claimed(&call.target, &call.body) {
             json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
@@ -1508,7 +1513,9 @@ fn actor(
             let _ = call.reply.send((503, json!({"error":code})));
             continue;
         }
-        if lasso_api::direct::claimed(&q.target) {
+        if lasso_api::direct::claimed(&q.target)
+            || lasso_api::current_logs::endpoint(&q.target).is_some()
+        {
             q.binding = public.binding(&binding, q.role, &call.actor);
             q.services.clear();
             q.body = V::Null;
@@ -1531,6 +1538,16 @@ fn actor(
                         && !schedule_current(&q.binding)
                     {
                         let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        continue;
+                    }
+                    if lasso_api::current_logs::endpoint(&q.target).is_some() {
+                        let reply = if public.current(&binding, &q) {
+                            current_log_http::respond(&mut rt, &q, &d, &call.target)
+                                .unwrap_or_else(|_| (503, json!({"error":"logs_unavailable"})))
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
+                        };
+                        let _ = call.reply.send(reply);
                         continue;
                     }
                     if lasso_api::direct::claimed(&q.target) {

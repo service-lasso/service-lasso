@@ -11,21 +11,6 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, body: &V) -> Re
     }
     let missing = (404, json!({"error":"unknown_service"}));
     match route(&q.method, &q.target) {
-        Some(Route::Info(mut id, kind)) => {
-            if !rt.inventory.services.contains_key(&id) {
-                id = format!("@{id}");
-            }
-            if !rt.inventory.services.contains_key(&id) {
-                return Ok(missing);
-            }
-            let channel = rt.stdin_capability(&id)?;
-            // No file-backed log reader is advertised for in-memory custody.
-            Ok((
-                200,
-                json!({"serviceId":id,"type":kind,"path":"","available":false,
-                "availableTypes":[],"sources":[],"stdin":channel,"capabilities":{"stdin":channel}}),
-            ))
-        }
         Some(Route::Write(id)) => {
             if !rt.inventory.services.contains_key(&id) {
                 return Ok(missing);

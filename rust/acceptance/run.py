@@ -166,6 +166,7 @@ def main():
             check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
             check("managed-update", lambda: command("node", HERE / "managed-update.mjs", BIN))
             check("managed-update-broker", lambda: command("node", HERE / "managed-update-broker.mjs", BIN))
+            check("current-logs", lambda: command("node", HERE / "current-logs.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)

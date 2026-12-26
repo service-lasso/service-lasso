@@ -3,6 +3,7 @@ pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod current_logs;
 mod dagu;
 pub use dagu::external_occurrence;
 mod dashboard;
@@ -170,6 +171,9 @@ impl Query {
             }
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
+        }
+        if current_logs::endpoint(&self.target).is_some() {
+            return Ok(current_logs::policy(self));
         }
         if direct::claimed(&self.target) {
             return Ok(direct::policy(self));
