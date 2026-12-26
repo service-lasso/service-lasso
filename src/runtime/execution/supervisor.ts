@@ -1732,6 +1732,32 @@ export function resolveManagedProcessLaunch(
   };
 }
 
+// Only the retained live child handle can vouch for these Linux root readings.
+// Epochs are scoped to the object, independent of PID reuse or service restarts.
+const resourceEpochs = new WeakMap<ManagedProcessRecord, string>();
+export async function managedRootCounters(service: DiscoveredService, hz: number) {
+  const id = service.manifest.id;
+  const record = managedProcesses.get(id);
+  if (!record || record.service.serviceRoot !== service.serviceRoot || !record.child.pid) return null;
+  const current = () => managedProcesses.get(id) === record && !record.stopping &&
+    probeManagedChildHandle(record.child) === "owned";
+  if (!current()) return null;
+  try {
+    const dir = `/proc/${record.child.pid}`;
+    const [stat, status] = await Promise.all([readFile(dir + "/stat", "utf8"), readFile(dir + "/status", "utf8")]);
+    const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ticks = Number(fields[11]) + Number(fields[12]);
+    const rssKiB = Number(/^VmRSS:\s+(\d+)\s+kB$/m.exec(status)?.[1]);
+    if (fields[0] === "Z" || !Number.isSafeInteger(ticks) || ticks < 0 ||
+        !Number.isSafeInteger(rssKiB) || rssKiB < 0 || !current()) return null;
+    const epoch = resourceEpochs.get(record) ?? randomBytes(16).toString("hex");
+    resourceEpochs.set(record, epoch);
+    return { epoch, cpuMs: Math.floor(ticks * 1000 / hz), rssKiB };
+  } catch {
+    return null;
+  }
+}
+
 export function hasManagedProcess(serviceId: string): boolean {
   return managedProcesses.has(serviceId) || adoptedProcesses.has(serviceId);
 }

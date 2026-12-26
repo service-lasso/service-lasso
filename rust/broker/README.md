@@ -22,3 +22,16 @@ disposable peers with a synthetic credential. The reference comparison uses
 the unchanged TypeScript selector and the selection example after npm build.
 Gateway enrollment, peer identity, monitoring and other Broker operations
 remain separate work under #2207. No live configuration is consumed.
+
+The native lifecycle client also supports fixed resolve and writeback routes with
+Broker-issued scoped leases. It rejects incomplete, duplicate or foreign refs and
+correlation mismatches. Resolved values have no Serialize or Debug implementation.
+The CLI issuer arguments remain fixed and operator-selected; no signing algorithm
+is implemented here. Production reference Broker requires Unix sockets or Windows
+named pipes with matching transport-bound leases.
+
+`node rust/broker/tests/reference-lifecycle.mjs ABSOLUTE_REFERENCE_BROKER ABSOLUTE_NATIVE_EXAMPLE`
+exercises the actual pinned reference peer with synthetic credentials and encrypted
+disposable data. Build the `lifecycle` example first. This is protocol evidence;
+Core consumer materialization, generation policy and restart integration remain
+required by #2266. It does not qualify the full provider/migration acceptance lane.
