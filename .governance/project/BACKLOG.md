@@ -1,6 +1,6 @@
 # Backlog
 
-- #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility.
+- #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
 
 - #2361 — SPEC-2361 NR1–NR3. Native gateway observations for the Rust TUI.
@@ -8,9 +8,9 @@
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
 
 
-- #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads.
+- #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
-- #2372 · SPEC-2372 U1–U2/P1 · In progress: guarded operator update install for exact verified candidate.
+- #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
@@ -2158,10 +2158,12 @@ Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and intera
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
-#2364 · SPEC-2364 H1–H3/P1 · In progress: measured operator inventory health and refresh failure/recovery proof.
+#2364 · SPEC-2364 H1–H3/P1 · Measured operator inventory health and refresh failure/recovery proof. Done via #2368 at 674dd36c with postmerge proof recorded on #2364.
 
 #2355 · SPEC-2316 D1-D4 · Bounded instance/network and explicit unavailable producer baseline; parent #2316 retains producer/global registry/general resolution gaps.
 
 - #2359 — SPEC-2359 RS1–RS3. Read-only operator resource samples for the Rust TUI.
 
-- #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure.
+- #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
+
+- #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
