@@ -38,15 +38,22 @@ under existing Core release ownership and pre-enrolled policy. Existing API-only
 installation/enrollment never implies bundle opt-in. Maintain independent
 monotonic sequence/equivocation protection for bundle identity; API-image
 sequence state is neither reset nor borrowed. Do not write user workspaces,
-package-manager paths or foreign command names. A versioned staged directory and
-closed journal record must bind the complete bundle, candidate/prior identities
-and transition state. Serialize installers with an actual retained installation
+package-manager paths or foreign command names. Retain the original versioned verified archives in that root; materialize each
+selected bundle into a fresh private held directory before launch. A closed
+journal record binds archive, materialized directory identity, candidate/prior
+identities and transition state. Serialize installers with an actual retained installation
 lease. Atomically select only a completely verified admitted bundle. Interrupted
 or uncertain activation never implies readiness or permits a blind retry.
 Reopen validates journal and all selected/prior bytes before use. Preserve the
 verified prior selection on acquisition, validation, trial or activation failure.
 Read-only/offline selection rechecks the original signed evidence, archive and
-extracted payload. No PATH search, language-runtime fallback or catalog discovery.
+extracted payload. A materialized directory lifetime covers all direct
+descendants, policy restarts and service handoff. Direct installer/launcher exit
+alone never authorizes its deletion. Persist uncertain launch custody and retain
+files until the existing native owner proves the captured bound runtime fully
+stopped; foreign, live or unknown bindings cannot authorize retirement. Explicit
+no-effect informational trials and OS spawn failures require separate evidence.
+No PATH search, language-runtime fallback or catalog discovery.
 CLI/TUI remain on-demand catalog-only acquisitions, outside the Core bundle.
 
 ## B4 · Command ownership and production boundary
@@ -66,7 +73,9 @@ launcher/gateway/API/custodian with empty PATH. Cover cold, warm/offline, repeat
 selection, failed replacement and prior reuse; invalid signature/product/host,
 archive/payload substitution, unknown inventory, foreign/redirected destinations,
 concurrent installers and interruption at every durable transition. Verify normal,
-error and signal cleanup and fail closed when teardown is unconfirmed. Record
+error and signal cleanup and fail closed when teardown is unconfirmed. Kill or
+exit installer and launcher independently while descendants remain, assert files
+retained across reopen, then confirm actual bound shutdown before owned cleanup. Record
 source, signed release, archive, extracted identities, command selection and actual
 lifecycle effects distinctly. Keep historical/current reader compatibility honest;
 never imply an older API-only reader can consume the bundle journal. Require each
