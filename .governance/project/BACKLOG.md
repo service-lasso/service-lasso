@@ -2159,6 +2159,8 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 
 #2328 · SPEC-2328 §§1–3 · Require both production-format trial receipts for #2209 qualification.
 Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and automated reverse-reader checks under #2285.
+Core #2413 maps SPEC-2413 A1-A3 to guarded operator forms and actual declared command custody under #2340.
+
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.

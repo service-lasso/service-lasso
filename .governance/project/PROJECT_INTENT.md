@@ -1847,6 +1847,8 @@ journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
 
+Development #2413 / SPEC-2413 A1-A3 binds v2 setup and action forms to native preflight and supervised effects.
+
 Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
 
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
