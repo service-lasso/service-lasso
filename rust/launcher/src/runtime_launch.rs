@@ -312,6 +312,47 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
         environment,
     })
 }
+/// Reuse the verified gateway's complete profile parser without any listener,
+/// workspace admission or service effects. Never passes credentials to policy.
+pub fn validate_profile(resolved: &Resolved, mut components: Components) -> Result<Components> {
+    components.check()?;
+    let mut command = Command::new(components.gateway());
+    command
+        .arg(&resolved.workspace)
+        .arg(&resolved.services)
+        .arg(components.custodian())
+        .arg(components.policy())
+        .args(&resolved.options)
+        .arg("--validate-launch")
+        .env_clear()
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    for (name, value) in &resolved.environment {
+        command.env(name, value);
+    }
+    let child = command.spawn()?;
+    let mut running = Running {
+        child,
+        binding: None,
+        ready: false,
+        components: Some(components),
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(status) = running.child.try_wait()? {
+            if !status.success() {
+                return Err("native launch profile refused".into());
+            }
+            running.components.as_mut().unwrap().check()?;
+            return Ok(running.components.take().unwrap());
+        }
+        if Instant::now() >= deadline {
+            return Err("native launch profile deadline".into());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
 pub fn run_resolved(
     resolved: Resolved,
     mut components: Components,

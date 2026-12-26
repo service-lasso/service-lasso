@@ -70,6 +70,12 @@ try:
   assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
   assert before==hashes(),'invalid restart launch changed owner/checkpoint'
  request(started['apiUrl'],'/api/services/demo/start',{'confirm':True});assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
+ for profile in [{'LASSO_MCP_READ_TOKEN':env['SERVICE_LASSO_API_TOKEN']},{'LASSO_MCP_AUDIT_TOKEN':env['LASSO_OBSERVER_TOKEN']},{'LASSO_BROWSER_SESSION_TTL_SECONDS':'0'},{'LASSO_WRITABLE_CATALOG':'invalid'},{'LASSO_VIEWER_INGRESS_PUBLIC_KEY':'invalid'},{'LASSO_BROKER_STATUS_TARGET':'http://127.0.0.1:1'}]:
+  before=hashes();denied=invoke('restart',selected={**env,**profile});value=json.loads(denied.stdout)
+  assert denied.returncode==1 and value['ok']is False and value['blockers']==['runtime:launch_preflight_refused'],(denied.stdout,denied.stderr)
+  assert request(started['apiUrl'],'/api/runtime/instance')['instance']['instanceId']==started['instanceId']
+  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==1
+  assert before==hashes(),'bad profile restart changed live owner or checkpoint'
  second,restarted,second_lines=launch('restart');assert restarted['action']=='restart'and restarted['outcome']=='restarted'and restarted['instanceId']!=started['instanceId']and restarted['stoppedServices']==['demo']and restarted['startedServices']==[],restarted
  assert first.wait(timeout=15)==0,first.stderr.read();assert (not recovery or 'recovered'in first.stderr.read());assert request(restarted['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
  request(restarted['apiUrl'],'/api/services/demo/start',{'confirm':True})
@@ -85,7 +91,7 @@ try:
  assert invoke('stop').returncode==0;assert third.wait(timeout=15)==0
  assert not list(staging.iterdir())
  passed=True
- report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
+ report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','bad-profile-restart-preserves-live-demo','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
 finally:
  for child in children:
   if child.poll()is None:

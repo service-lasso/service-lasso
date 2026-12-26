@@ -1148,6 +1148,11 @@ async fn main() -> Result<()> {
         println!("{}", json!({"prepared":true}));
         return Ok(());
     }
+    let mut args = args;
+    let validate_only = args.last().is_some_and(|p| p == "--validate-launch");
+    if validate_only {
+        args.pop();
+    }
     let (args, startup) = gateway_startup::Startup::parse(args)?;
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
@@ -1221,6 +1226,17 @@ async fn main() -> Result<()> {
     );
     let sessions =
         std::sync::Arc::new(browser::Sessions::new(Duration::from_secs(session_seconds)));
+    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
+    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
+    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
+        Ok(v) if v == "1" => true,
+        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
+        Err(std::env::VarError::NotPresent) => false,
+        Err(e) => return Err(e.into()),
+    };
+    if validate_only {
+        return Ok(());
+    }
     let listener = startup.bind().await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
@@ -1238,14 +1254,6 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
-    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
-    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
-    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
-        Ok(v) if v == "1" => true,
-        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
-        Err(std::env::VarError::NotPresent) => false,
-        Err(e) => return Err(e.into()),
-    };
     let origin = host.clone();
     let mut session = observability_source::Session::new(format!("http://{host}"))?;
     let native: native_proof::Slot = std::sync::Arc::new(std::sync::Mutex::new(None));

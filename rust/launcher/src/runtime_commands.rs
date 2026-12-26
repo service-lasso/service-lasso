@@ -482,9 +482,13 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let prepared = if matches!(mode, "start" | "restart") {
-        match crate::runtime_launch::resolve(&launch_words(&options)?)
-            .and_then(|resolved| Ok((resolved, crate::components::Components::load()?)))
-        {
+        match crate::runtime_launch::resolve(&launch_words(&options)?).and_then(|resolved| {
+            let components = crate::runtime_launch::validate_profile(
+                &resolved,
+                crate::components::Components::load()?,
+            )?;
+            Ok((resolved, components))
+        }) {
             Ok(value) => Some(value),
             Err(_) => {
                 return blocked(
