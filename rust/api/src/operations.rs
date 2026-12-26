@@ -49,6 +49,8 @@ use std::{
 mod guarded;
 #[path = "logs.rs"]
 mod logs;
+#[path = "removal.rs"]
+mod removal;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -134,7 +136,7 @@ impl Record {
                 .and_then(|s| s.strip_prefix("mcp-operation-"))
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
-            && v["actionId"].as_str().and_then(verb).is_some()
+            && (v["actionId"].as_str().and_then(verb).is_some() || v["actionId"] == removal::ACTION)
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -494,7 +496,21 @@ impl Operations {
         {
             return Ok(reject(409, "confirmation_required"));
         }
-        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let removal = v["actionId"] == removal::ACTION;
+        let action = if removal {
+            if self.reserved.is_some()
+                || q.role != lasso_api::Role::Admin
+                || v["definitionRevision"] != q.digest
+                || !rt
+                    .removal_revision(id)
+                    .is_ok_and(|r| v["expectedRevision"] == r)
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            removal::ACTION.to_owned()
+        } else {
+            verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
+        };
         let setup = p.setup.clone();
         if action == "setup_step_run"
             && (setup.is_none() || q.role != lasso_api::Role::Configuration)
@@ -551,7 +567,9 @@ impl Operations {
         } else {
             release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if removal {
+            rt.detach_registration(id, b["expectedRevision"].as_str().unwrap(), &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {

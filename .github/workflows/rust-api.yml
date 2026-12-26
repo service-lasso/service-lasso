@@ -20,6 +20,7 @@ on:
       - rust/broker/**
       - rust/acceptance/dashboard-reads.mjs
       - rust/acceptance/discovery*.mjs
+      - rust/acceptance/removal.mjs
       - rust/acceptance/config*.mjs
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
@@ -86,6 +87,7 @@ jobs:
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/removal.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"

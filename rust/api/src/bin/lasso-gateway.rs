@@ -427,11 +427,19 @@ async fn handler(
                 None => error(503, "broker_unavailable"),
             }
         }
-        Ok((status, value)) => (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(value),
-        )
-            .into_response(),
+        Ok((status, value)) => {
+            let mut response = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(value),
+            )
+                .into_response();
+            if uri.path().starts_with("/api/operator/v2/") {
+                response
+                    .headers_mut()
+                    .insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }
         Err(_) => error(503, "unavailable"),
     }
 }
@@ -635,7 +643,11 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        body: if call.target.starts_with("/api/operator/v2/services/")
+            && call.body["actionId"] == "service_remove_retain_data"
+        {
+            json!({"actionId":"service_remove_retain_data"})
+        } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -1029,7 +1041,18 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            if operations.removal_route(&q, &id, action, &call.actor) {
+                                operations.removal_request(
+                                    &mut rt,
+                                    &q,
+                                    &id,
+                                    action,
+                                    &call.actor,
+                                    &call.body,
+                                )?
+                            } else {
+                                operations.handle(&mut rt, &q, &id, action)?
+                            }
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }

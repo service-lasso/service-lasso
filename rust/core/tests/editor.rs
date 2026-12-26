@@ -442,3 +442,26 @@ fn live_registration_cannot_be_removed() {
     rt.shutdown().unwrap();
     assert!(f.catalog.join("demo/service.json").is_file());
 }
+
+#[cfg(unix)]
+#[test]
+fn dependents_and_baseline_services_protect_registration() {
+    let f = Fixture::new();
+    for id in ["dependent", "echo-service", "provider"] {
+        fs::create_dir(f.source.join(id)).unwrap();
+        let mut m = json!({"id":id,"name":id,"description":"fixture","executable":tool("fixture"),"args":["sleep"]});
+        if id == "dependent" {
+            m["depend_on"] = json!(["demo"]);
+        }
+        if id == "provider" {
+            m["role"] = json!("provider");
+        }
+        fs::write(f.source.join(id).join("service.json"), m.to_string()).unwrap();
+    }
+    f.prepare();
+    let rt = f.open().unwrap();
+    assert_eq!(rt.removal_revision("demo"), Err("service_has_dependents"));
+    for id in ["echo-service", "provider"] {
+        assert_eq!(rt.removal_revision(id), Err("service_protected"));
+    }
+}
