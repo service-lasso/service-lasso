@@ -10,14 +10,15 @@ import {
   stat,
 } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
+import { brokerTrial } from "./broker-trial.mjs";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import {referenceJourney, publicReveal, acknowledged, denied} from "./first-run-reference.mjs";
 import { fixture } from "./http-fixtures.mjs";
+const trial = await brokerTrial(process.argv.slice(4));
 const bin = resolve(process.argv[2]),
   tool = (name) => join(bin, "lasso-" + name);
-const root = await mkdtemp(join(tmpdir(), "lasso-auth-"));
+const root = await mkdtemp(join(trial.parent, "lasso-auth-"));
 const work = join(root, "workspace"),
   services = join(root, "services");
 const token = () => randomBytes(32).toString("hex"),
@@ -37,7 +38,7 @@ async function start() {
       LASSO_OBSERVER_TOKEN: observer,
       LASSO_BROKER_WORKSPACE: "1",
       LASSO_OWNED_BROKER_CATALOG: resolve("services"),
-      LASSO_OWNED_BROKER_CACHE: join(root, "cache"),
+      LASSO_OWNED_BROKER_CACHE: trial.cache(root),
     },
     { startupMs: 60000 },
   );

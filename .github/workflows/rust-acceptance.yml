@@ -37,6 +37,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           python3 rust/acceptance/test_controller.py
+          python3 -B rust/acceptance/test_broker_trial.py
           python3 rust/acceptance/test_continuity.py
           python3 rust/acceptance/test_embedding_evidence.py
           python3 rust/acceptance/test_migration_evidence.py

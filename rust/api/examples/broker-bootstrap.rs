@@ -1,12 +1,19 @@
 //! Disposable generated-profile trial. No command, credentials or target supplied.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[path = "common/broker_cache.rs"]
+mod broker_cache;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     use anyhow::ensure;
     use lasso_api::broker_bootstrap::provision;
     use lasso_state::{BrokerSetupState, open_generated_broker_workspace};
     use std::path::PathBuf;
-    let args = std::env::args_os().collect::<Vec<_>>();
+    let mut args = std::env::args_os().collect::<Vec<_>>();
+    let shared = args.last().is_some_and(|arg| arg == "--suite-cache");
+    if shared {
+        args.pop();
+    }
     ensure!(
         args.len() == 2 || (args.len() == 3 && args[2] == "pending"),
         "private rehearsal directory required"
@@ -22,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
     );
     let workspace = dir.join("workspace");
     let catalog = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../services");
-    let cache = dir.join("cache");
+    let cache = broker_cache::directory(&dir, shared)?;
     let custodian = std::env::current_exe()?
         .parent()
         .unwrap()
@@ -97,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
     ensure!(first.private_material() == reopened.private_material());
     let current = Profile::open(&w, &reopened)?;
     ensure!(current.pending());
-    if std::env::args().nth(2).is_none() {
+    if args.len() == 2 {
         current.acknowledge(&w, &reopened)?;
         ensure!(!Profile::onboard(&w, &reopened)?.pending());
         ensure!(

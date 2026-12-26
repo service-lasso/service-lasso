@@ -1,16 +1,18 @@
+import {tmpdir} from "node:os";
 // Generated roots only. Compare the actual Rust producer with the previous reader.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { brokerTrial } from "./broker-trial.mjs";
 import { join, resolve } from "node:path";
 import { readSecretsBrokerRuntimeCredentials } from "../../dist/runtime/broker/runtime.js";
 import { readRuntimeSetupStatus } from "../../dist/runtime/setup/first-run.js";
 
 assert.equal(process.platform, "linux");
 assert.equal(process.arch, "x64");
+const trial = await brokerTrial(process.argv.slice(3));
 const bin = resolve(process.argv[2]);
-const root = await mkdtemp(join(tmpdir(), "lasso-bootstrap-"));
+const root = await mkdtemp(join(trial.parent, "lasso-bootstrap-"));
 const workspaceRoot = join(root, "workspace");
 const state = join(workspaceRoot, ".service-lasso");
 const identity = join(state, "secretsbroker", "runtime-credentials.json");
@@ -33,7 +35,7 @@ try {
   run("lasso-gateway", ["--prepare-broker-workspace", workspaceRoot], {
     prepared: true,
   });
-  run("examples/broker-bootstrap", [root], {
+  run("examples/broker-bootstrap", [root, ...trial.flags], {
     ok: true,
     enrolled: true,
     duplicateDenied: true,

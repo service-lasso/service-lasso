@@ -7,13 +7,14 @@ import {
 import { spawnSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { mkdtemp, rm, stat, readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { brokerTrial } from "./broker-trial.mjs";
 import assert from "node:assert/strict";
+const trial = await brokerTrial(process.argv.slice(3));
 const bin = resolve(process.argv[2]);
 assert.equal(process.platform, "linux");
 assert.equal(process.arch, "x64");
 for (const pending of [true, false]) {
-  const root = await mkdtemp(join(tmpdir(), "lasso-bootstrap-"));
+  const root = await mkdtemp(join(trial.parent, "lasso-bootstrap-"));
   const workspace = join(root, "workspace");
   let passed = false;
   try {
@@ -35,7 +36,7 @@ for (const pending of [true, false]) {
     });
     native(
       "examples/operator-profile",
-      [root, ...(pending ? ["pending"] : [])],
+      [root, ...(pending ? ["pending"] : []), ...trial.flags],
       {
         ok: true,
         enrolled: true,

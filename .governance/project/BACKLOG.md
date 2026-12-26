@@ -1,5 +1,9 @@
 # Backlog
 
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
+
+Development #2521 under #2379 covers Broker test cache in SPEC-2521 A1-A2.
+
 Development #2269 under #2379 covers first-run parity in SPEC-2269 F1-F2.
 
 Development #2516 under #2379 covers client evidence in SPEC-2516 C1-C2.
