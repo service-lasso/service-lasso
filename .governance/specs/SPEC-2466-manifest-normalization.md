@@ -340,3 +340,20 @@ and unchanged generic non-echoing refusal. This test must not weaken decoding,
 change limits, reconstruct malformed text or grant any discovery/path/effect
 authority. Keep finite bounded domain comparisons independent and all remaining
 known unvalidated domains explicit before future admission/integration.
+
+
+## N2-M · Port, URL and ordering metadata
+
+Normalize optional ports as trimmed-key integer maps in 0..65535; preserve
+canonical JavaScript property ordering and trimmed-key collision semantics.
+Port mappings admit string or finite number values and convert numbers with
+JavaScript number spelling. URL entries require string label and URL, preserve
+empty trimmed strings, and include trimmed kind only when its input is a string.
+These declarations grant no socket, URL, filesystem or service admission.
+
+Validate top-level serviceorder as a whole number with minimum zero and prefer
+it over nested execconfig.serviceorder, while still validating the nested input.
+Retain omission and explicit-invalid distinctions. Pair actual unchanged canonical
+TypeScript with raw number boundaries, keys, empty strings, malformed shapes,
+precedence and all applicable catalog manifests. Keep whole-manifest admission
+and discovery disabled; this packet extends only private partial metadata.
