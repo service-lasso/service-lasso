@@ -705,63 +705,123 @@ fn published_marker_refusal_preserves_native_recovery_files() {
         format!("{:x}", Sha256::digest(fs::read(&old).unwrap())),
         std::env::var("RESTART_PREVIOUS_READER_SHA256").unwrap()
     );
-    let f = Fixture::new("success", "block");
-    let mut rt = f.configured();
-    rt.shutdown().unwrap();
-    drop(rt);
-    previous_reader_control(&f, &old);
-    let marker = f.root.parent().unwrap().join("published-held");
-    let mut child = OwnedChild(
-        Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "restart_doctor_physical_kill_child", "--ignored"])
-            .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
-            .env("RESTART_KILL_CUSTODIAN", &f.custodian)
-            .env("RESTART_KILL_PHASE", "persistence:Published")
-            .env("RESTART_KILL_REACHED", &marker)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn()
-            .unwrap(),
-    );
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while !marker.exists() {
-        assert!(child.0.try_wait().unwrap().is_none());
-        assert!(Instant::now() < deadline);
-        thread::sleep(Duration::from_millis(5));
+    for phase in [
+        "CandidateSynced",
+        "JournalSynced",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let f = Fixture::new("success", "block");
+        let mut rt = f.configured();
+        rt.shutdown().unwrap();
+        drop(rt);
+        previous_reader_control(&f, &old);
+        let marker = f.root.parent().unwrap().join("publication-held");
+        let mut child = OwnedChild(
+            Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "restart_doctor_physical_kill_child", "--ignored"])
+                .env("RESTART_KILL_ROOT", f.root.parent().unwrap())
+                .env("RESTART_KILL_CUSTODIAN", &f.custodian)
+                .env("RESTART_KILL_PHASE", format!("persistence:{phase}"))
+                .env("RESTART_KILL_REACHED", &marker)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while !marker.exists() {
+            assert!(child.0.try_wait().unwrap().is_none());
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(5));
+        }
+        child.0.kill().unwrap();
+        child.0.wait().unwrap();
+        let directory = f.root.join(".service-lasso/native-state");
+        let names = [
+            "state.json",
+            "accepted.json",
+            "candidate.json",
+            "journal.json",
+            "accepted.tmp",
+        ];
+        let image = || {
+            names
+                .iter()
+                .map(|n| fs::read(directory.join(n)).ok())
+                .collect::<Vec<_>>()
+        };
+        let before = image();
+        let output = Command::new(&old)
+            .arg("supervise")
+            .args([&f.root, &f.catalog, &f.custodian])
+            .output()
+            .unwrap();
+        let uncommitted = matches!(phase, "CandidateSynced" | "JournalSynced");
+        let allowed = phase == "CandidateSynced";
+        if allowed {
+            assert!(output.status.success());
+            let ready: Value = serde_json::from_slice(
+                &lasso_process::read_frame(&mut std::io::Cursor::new(&output.stdout)).unwrap(),
+            )
+            .unwrap();
+            assert_eq!(ready["ok"], true);
+        } else {
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            assert!(String::from_utf8_lossy(&output.stderr).contains("invalid or corrupt state"));
+            assert!(
+                before == image(),
+                "prior reader changed recovery data at {phase}"
+            );
+        }
+        if uncommitted {
+            let mut reopened = f.open();
+            assert!(!reopened.running("demo"));
+            reopened.shutdown().unwrap();
+            drop(reopened);
+            let value: Value =
+                serde_json::from_slice(&fs::read(directory.join("state.json")).unwrap()).unwrap();
+            assert!(value.get("minimumReaderVersion").is_none());
+            assert!(value["documents"].get("restart-doctor-v1").is_none());
+        } else {
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            let mut ws = lasso_state::Workspace::open(&f.root).unwrap();
+            let prior = ws.read("restart-doctor-v1").unwrap().unwrap();
+            assert!(
+                prior
+                    .as_object()
+                    .unwrap()
+                    .values()
+                    .all(|r| r["phase"] == "unknown_after_crash")
+            );
+            let revision = ws.generation().unwrap();
+            ws.commit(
+                revision,
+                vec![Change::put("unrelated", json!("preserve custody"))],
+            )
+            .unwrap();
+            assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 2);
+            assert_eq!(ws.read("restart-doctor-v1").unwrap().unwrap(), prior);
+            drop(ws);
+            assert!(Runtime::open(&f.root, &f.catalog, &f.custodian).is_err());
+            let before = image();
+            let output = Command::new(&old)
+                .arg("supervise")
+                .args([&f.root, &f.catalog, &f.custodian])
+                .output()
+                .unwrap();
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            assert!(image() == before);
+        }
+        assert_eq!(f.count(), 0);
+        assert_eq!(f.main_count(), 0);
+        println!(
+            "restart_publication_case={}",
+            json!({"phase":phase,"previousControl":true,"uncommitted":uncommitted,"oldReaderAllowed":allowed,"beforeWritesFenced":!allowed,"newReaderRecoveryChecked":true,"minimumAfterRecovery":if uncommitted{1}else{2},"automaticEffects":0})
+        );
     }
-    child.0.kill().unwrap();
-    child.0.wait().unwrap();
-    let directory = f.root.join(".service-lasso/native-state");
-    let names = [
-        "state.json",
-        "accepted.json",
-        "candidate.json",
-        "journal.json",
-    ];
-    let before: Vec<_> = names
-        .iter()
-        .map(|n| fs::read(directory.join(n)).ok())
-        .collect();
-    let output = Command::new(&old)
-        .arg("supervise")
-        .args([&f.root, &f.catalog, &f.custodian])
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(output.stdout.is_empty());
-    let after: Vec<_> = names
-        .iter()
-        .map(|n| fs::read(directory.join(n)).ok())
-        .collect();
-    let changed: Vec<_> = names
-        .iter()
-        .enumerate()
-        .filter_map(|(i, n)| (before[i] != after[i]).then_some(n))
-        .collect();
-    println!("published_reader_changed_files={changed:?}");
-    assert!(
-        changed.is_empty(),
-        "older reader changed native recovery files before marker refusal"
-    );
 }

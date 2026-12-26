@@ -118,6 +118,31 @@ def witnesses(text, prefix, physical):
     return len(rows)
 
 
+def publication_witnesses(text):
+    prefix = "restart_publication_case="
+    rows = [decode(line[len(prefix):]) for line in text.splitlines() if line.startswith(prefix)]
+    phases = {"CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned"}
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or type(row.get("phase")) is not str:
+            raise ValueError("invalid publication witness")
+        phase = row["phase"]
+        if phase not in phases or phase in seen:
+            raise ValueError("duplicate publication witness")
+        seen.add(phase)
+        uncommitted = phase in ("CandidateSynced", "JournalSynced")
+        allowed = phase == "CandidateSynced"
+        expected = dict(phase=phase, previousControl=True, uncommitted=uncommitted,
+                        oldReaderAllowed=allowed, beforeWritesFenced=not allowed,
+                        newReaderRecoveryChecked=True, minimumAfterRecovery=1 if uncommitted else 2,
+                        automaticEffects=0)
+        if row != expected or any(type(row[k]) is not type(v) for k, v in expected.items()):
+            raise ValueError("publication contract incomplete")
+    if seen != phases:
+        raise ValueError("publication cases incomplete")
+    return len(rows)
+
+
 def receipt(text, required):
     value = decode(text)
     if not isinstance(value, dict) or any(type(value.get(k)) is not type(v) or value[k] != v
@@ -153,8 +178,7 @@ def execute(root, binary):
             counts.append(witnesses(output, prefix, physical))
         run(["cargo", "test", "--locked", "--manifest-path", root / "rust/state/Cargo.toml", "--test", "minimum_reader"], root, env)
         publication=run([*command,"published_marker_refusal_preserves_native_recovery_files","--","--ignored","--nocapture"],root,env)
-        if "published_reader_changed_files=[]" not in publication:
-            raise ValueError("published reader write fence missing")
+        publication_count = publication_witnesses(publication)
         http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env),
                        {"nativeRestart": True, "plainRestartPreserved": True, "initialStopped": True,
                         "liveReplacement": True, "readReplayReopen": True, "doctorInvocations": 3,
@@ -171,7 +195,7 @@ def execute(root, binary):
             if digest(path) != identity["sha256"]:
                 raise ValueError("pinned consumer changed during proof")
         return {"ok": True, "host": "linux-x64", "sources": identities,
-                "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True,
+                "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True, "publicationCases": publication_count,
                 "http": http, "broker": peer, "boundaries": boundaries,
                 "clientExecutionClaimed": False, "uiAdoptionClaimed": False, "liveMigrationAuthorized": False}
 

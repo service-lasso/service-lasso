@@ -328,3 +328,20 @@ Actual old-reader Published refusal now preserves all recovery-file bytes:
 pre-adoption controls also pass: /tmp/sl-2440-minimum-physical1.log.
 SR4 all prior-reader journal phases and SR6 offline/range compositions remain
 pending; keep the integration gate blocked and do not infer their results.
+
+
+SR4-SR5 standalone actual-reader checkpoint passes all five storage seams:
+CandidateSynced is uncommitted v1, so the prior reader may discard it and open
+with zero effects; no reader-fence adoption is claimed there. JournalSynced's
+future header in journal.after refuses the prior reader before any recovery-file
+write, while a compatible reader discards the unpublished transaction at v1.
+Published/Accepted/Cleaned refuse the prior reader without changing any of the
+five recovery files; compatible recovery preserves minimum2 and quarantines the
+parent before readiness. An unrelated compatible commit preserves the minimum
+and unresolved custody; repeated old/current reads cannot replay an effect.
+Evidence: /tmp/sl-2440-minimum-publications1.log. CI admission requires all five
+closed witnesses with exact types, including the intentionally allowed
+uncommitted Candidate case; four negative admission-control tests pass.
+The min-reader implementation preserves default serialization, rejects null/
+unknown values and decreasing journal transitions. Standalone State4 tests and
+corrected physical12 tests pass; joint offline/range qualification remains SR6.
