@@ -96,13 +96,19 @@ impl Engine {
         if let Some(value) = std::env::var_os(lasso_state::ARTIFACT_CUSTODY_ENV) {
             command.env(lasso_state::ARTIFACT_CUSTODY_ENV, value);
         }
-        let mut child = command
+        command
             .arg(epoch.to_string())
             .env(wire::NEGOTIATE, "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // The gateway owns shutdown; console break cannot kill its worker early.
+            command.creation_flags(0x00000200); // CREATE_NEW_PROCESS_GROUP
+        }
+        let mut child = command.spawn()?;
         let mut input = child.stdin.take().unwrap();
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let (send, rx) = mpsc::sync_channel(1);

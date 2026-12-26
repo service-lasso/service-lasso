@@ -48,6 +48,7 @@ jobs:
         env:
           REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          python3 -B -m unittest discover -s rust/launcher/packaging -p test_checkpoint.py
           python3 -B rust/launcher/packaging/host.py '${{ matrix.target }}' '${{ matrix.triple }}' '${{ matrix.suffix }}' "$REVISION"
           rustup target add '${{ matrix.triple }}'
       - name: Locked source and startup checks
