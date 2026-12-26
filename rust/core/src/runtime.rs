@@ -2,6 +2,7 @@
 mod actions;
 pub use actions::{CommandInput, CommandOrigin};
 pub mod inbox;
+mod inbox_review;
 pub mod metrics;
 mod orchestration;
 mod setup;
@@ -610,7 +611,7 @@ impl Runtime {
             "{:x}",
             Sha256::digest(format!("native-inbox:{domain}:{id}:{}", self.revision).as_bytes())
         );
-        self.inbox.record(&identity, fact)?;
+        self.inbox.record_for(&identity, fact, Some(id))?;
         Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
@@ -1015,7 +1016,8 @@ impl Runtime {
                 "{:x}",
                 Sha256::digest(format!("native-inbox:failed-effect:{key}").as_bytes())
             );
-            self.inbox.record(&identity, inbox::Fact::LifecycleFailed)?;
+            self.inbox
+                .record_for(&identity, inbox::Fact::LifecycleFailed, Some(id))?;
         }
         if self.saved.audit.len() >= 128 {
             self.saved.audit.pop_front();

@@ -56,7 +56,7 @@ fn stamp(seconds: i64) -> String {
 fn reject(code: u16, name: &str) -> Reply {
     (code, json!({"error":name,"code":name}))
 }
-fn envelope(q: &Query, data: V) -> Reply {
+pub(super) fn envelope(q: &Query, data: V) -> Reply {
     (
         200,
         json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),

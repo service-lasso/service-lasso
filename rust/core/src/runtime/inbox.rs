@@ -1,4 +1,6 @@
 //! Closed native Inbox metadata. No body/action/credential/path is accepted.
+#[path = "inbox/review.rs"]
+mod review;
 use anyhow::{Result, ensure};
 use lasso_state::Workspace;
 use serde::{Deserialize, Serialize};
@@ -42,6 +44,10 @@ enum Origin {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Item {
+    #[serde(rename = "t", default, skip_serializing_if = "Option::is_none")]
+    created: Option<i64>,
+    #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")]
+    service: Option<String>,
     #[serde(rename = "type")]
     kind: Kind,
     severity: Severity,
@@ -88,6 +94,10 @@ impl Ledger {
             && self.revision <= 9_007_199_254_740_991
             && self.initialized
             && self.items.len() == 4
+            && self.items.iter().flat_map(|b| b.values()).all(|i| {
+                i.service.as_deref().is_none_or(review::service_id)
+                    && i.created.is_none_or(|n| (0..=253402300799999).contains(&n))
+            })
             && self.items.iter().all(|bucket| bucket.len() <= 250)
             && self
                 .items
@@ -150,6 +160,8 @@ impl Fact {
             }
         };
         Item {
+            created: Some(chrono::Utc::now().timestamp_millis()),
+            service: None,
             kind,
             severity,
             source,
@@ -193,14 +205,28 @@ impl Source {
         self.ledger.as_ref().is_some_and(|v| !v.capacity_exceeded)
     }
     pub(crate) fn record(&mut self, id: &str, fact: Fact) -> Result<bool> {
+        self.record_for(id, fact, None)
+    }
+    pub(crate) fn record_for(
+        &mut self,
+        id: &str,
+        fact: Fact,
+        service: Option<&str>,
+    ) -> Result<bool> {
         ensure!(digest(id), "invalid Inbox observation identity");
         let Some(ledger) = &mut self.ledger else {
             return Ok(false);
         };
-        let item = fact.item();
+        let mut item = fact.item();
+        item.service = service
+            .filter(|id| review::service_id(id))
+            .map(String::from);
         if let Some(old) = ledger.items.iter().find_map(|bucket| bucket.get(id)) {
             ensure!(
-                old.kind == item.kind && old.severity == item.severity && old.source == item.source,
+                old.kind == item.kind
+                    && old.severity == item.severity
+                    && old.source == item.source
+                    && (old.created.is_none() || old.service == item.service),
                 "Inbox observation identity conflict"
             );
             return Ok(false);

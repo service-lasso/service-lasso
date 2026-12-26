@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../inbox_pages.rs"]
+mod inbox_pages;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -369,7 +371,8 @@ async fn handler(
         if !(method == Method::POST
             || (method == Method::PUT
                 && lasso_api::service_config::route(method.as_str(), &uri.to_string()).is_some())
-            || (method == Method::PATCH && uri.path().ends_with("/meta")))
+            || (method == Method::PATCH
+                && (uri.path().ends_with("/meta") || lasso_api::inbox_http::target(uri.path()))))
             || headers
                 .get("content-type")
                 .and_then(|s| s.to_str().ok())
@@ -427,11 +430,19 @@ async fn handler(
                 None => error(503, "broker_unavailable"),
             }
         }
-        Ok((status, value)) => (
-            StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
-            Json(value),
-        )
-            .into_response(),
+        Ok((status, value)) => {
+            let mut response = (
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+                Json(value),
+            )
+                .into_response();
+            if uri.path().starts_with("/api/operator/v2/") {
+                response
+                    .headers_mut()
+                    .insert("cache-control", "no-store".parse().unwrap());
+            }
+            response
+        }
         Err(_) => error(503, "unavailable"),
     }
 }
@@ -635,7 +646,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::service_config::route(&call.method, &call.target).is_some() {
+        body: if lasso_api::inbox_http::target(&call.target) {
+            V::Null
+        } else if lasso_api::service_config::route(&call.method, &call.target).is_some() {
             json!({"editorIntent":true})
         } else if matches!(
             call.role,
@@ -783,6 +796,7 @@ fn actor(
 ) -> Result<()> {
     let OwnerIdentity { binding, session } = identity;
     let mut next = Instant::now();
+    let mut inbox_pages = inbox_pages::Pages::new()?;
     let mut operations = operations::Operations::open(&mut rt)?;
     let mut scheduled = lasso_api::scheduled::Scheduled::open(&rt)?;
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
@@ -989,6 +1003,16 @@ fn actor(
                                 Ok(v) => (200, v),
                                 Err(_) => (409, json!({"error":"catalog_unavailable"})),
                             }
+                        }
+                    } else if lasso_api::inbox_http::target(&q.target) {
+                        if lasso_api::inbox_http::allowed(&q)
+                            && d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"inboxReview":q.method})
+                        {
+                            inbox_pages.handle(&mut rt, &q, &call)
+                        } else {
+                            (403, json!({"error":"permission_denied"}))
                         }
                     } else if let Some(target) = lasso_api::service_meta::route(&q) {
                         if d.effect.is_some()
@@ -1259,6 +1283,18 @@ mod editor_projection_tests {
         assert!(
             !serialized.contains("fixture-private-credential")
                 && !serialized.contains("private-reason")
+        );
+        let review = Call {
+            method: "PATCH".into(),
+            target: format!("/api/operator/v2/inbox/{}", "a".repeat(64)),
+            ..call
+        };
+        let redacted = query(&mut rt, 1, &review, "binding").unwrap();
+        assert!(redacted.body.is_null());
+        assert!(
+            !serde_json::to_string(&redacted)
+                .unwrap()
+                .contains("private-reason")
         );
         rt.shutdown().unwrap();
     }
