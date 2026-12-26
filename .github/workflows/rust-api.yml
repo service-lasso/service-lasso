@@ -116,6 +116,8 @@ jobs:
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-diff.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-http.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"

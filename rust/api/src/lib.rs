@@ -237,7 +237,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -376,3 +378,5 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+pub mod config_history;

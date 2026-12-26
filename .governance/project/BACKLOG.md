@@ -2182,6 +2182,8 @@ Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
 Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
+Core #2412 maps SPEC-2412 H1-H3 to native editor history, diff, drift and recovery under #2270.
+
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
 #2364 · SPEC-2364 H1–H3/P1 · Measured operator inventory health and refresh failure/recovery proof. Done via #2368 at 674dd36c with postmerge proof recorded on #2364.

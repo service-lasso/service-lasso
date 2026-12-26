@@ -18,6 +18,9 @@ pub fn verb(s: &str) -> Option<&str> {
         .filter(|a| matches!(*a, "start" | "stop" | "restart" | "configure"))
 }
 pub fn route(q: &Query) -> Option<(String, &str)> {
+    if let Some(route) = crate::config_history::route(q) {
+        return Some(route);
+    }
     if q.role == Role::Admin && q.method == "GET" {
         let path = q.target.split('?').next()?;
         if let Some(raw) = path
