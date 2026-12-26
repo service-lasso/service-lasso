@@ -430,6 +430,9 @@ pub fn run_resolved(
 
             running.components.as_mut().unwrap().check()?;
             identity?;
+            if translate_ready && !running.ready {
+                return Err("native launch ended before readiness".into());
+            }
             return Ok(ExitCode::from(
                 status
                     .code()
