@@ -12,8 +12,9 @@ use std::{
     sync::LazyLock,
     time::{Duration, Instant},
 };
-static TOKEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*)\}").unwrap());
+static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\$\{([A-Za-z_][A-Za-z_0-9]*|endpoint\.[A-Za-z0-9_-]+\.[a-z]+)\}").unwrap()
+});
 fn expand(text: &str, vars: &BTreeMap<String, String>) -> Result<String> {
     let mut result = String::new();
     let mut pos = 0;
@@ -39,14 +40,13 @@ fn local(addr: &str) -> Result<SocketAddr> {
     );
     Ok(address)
 }
+mod readiness;
+use readiness::Check;
 pub enum Health {
     Tcp(SocketAddr),
     Http(SocketAddr, String, u16),
 }
 impl Health {
-    pub fn check(&self) -> bool {
-        self.check_until(Instant::now() + Duration::from_millis(400))
-    }
     pub fn check_until(&self, end: Instant) -> bool {
         self.test(end.min(Instant::now() + Duration::from_millis(400)))
             .is_ok()
@@ -92,8 +92,9 @@ impl Health {
 }
 pub struct Config {
     pub env: BTreeMap<String, String>,
+    selectors: BTreeMap<String, String>,
     pub ports: Vec<SocketAddr>,
-    pub checks: Vec<Health>,
+    checks: Vec<Check>,
     files: BTreeMap<PathBuf, String>,
     declarations: Vec<String>,
 }
@@ -129,7 +130,9 @@ impl Config {
             ensure!(Path::new(&root).is_absolute(), "invalid Windows SystemRoot");
             env.insert("SystemRoot".into(), root);
         }
-        let mut ports = Vec::new();
+        let allocation = crate::endpoints::allocate(v)?;
+        let mut ports = allocation.ports;
+        env.extend(allocation.variables);
         if let Some(p) = v.get("ports") {
             for (key, value) in p.as_object().context("invalid ports")? {
                 ensure!(
@@ -158,6 +161,7 @@ impl Config {
                     ensure!(
                         !k.is_empty()
                             && !k.contains(['=', '\0'])
+                            && !k.to_ascii_lowercase().starts_with("endpoint.")
                             && !env.keys().any(|name| if cfg!(windows) {
                                 name.eq_ignore_ascii_case(&k)
                             } else {
@@ -182,8 +186,8 @@ impl Config {
             let items = items.as_array().context("healthchecks")?;
             ensure!(items.len() <= 16, "too many checks");
             for check in items {
-                match check["type"].as_str() {
-                    Some("process") => (),
+                let probe = match check["type"].as_str() {
+                    Some("process") => None,
                     Some("http") => {
                         let url =
                             expand(check["url"].as_str().context("missing health URL")?, &env)?;
@@ -205,7 +209,7 @@ impl Config {
                                 .context("invalid status")?,
                             None => 200,
                         };
-                        checks.push(Health::Http(addr, format!("/{path}"), status as u16));
+                        Some(Health::Http(addr, format!("/{path}"), status as u16))
                     }
                     Some("tcp") => {
                         let port = expand(
@@ -221,10 +225,11 @@ impl Config {
                                 && check.get("host").is_none_or(|h| h == "127.0.0.1"),
                             "invalid TCP endpoint"
                         );
-                        checks.push(Health::Tcp(addr));
+                        Some(Health::Tcp(addr))
                     }
                     _ => bail!("unsupported health check"),
-                }
+                };
+                checks.push(Check::parse(check, probe)?);
             }
         }
         let mut files = BTreeMap::new();
@@ -264,7 +269,10 @@ impl Config {
                 }
             }
         }
+        let selectors = env.clone();
+        env.retain(|k, _| !k.starts_with("endpoint."));
         Ok(Self {
+            selectors,
             env,
             ports,
             checks,
@@ -272,8 +280,30 @@ impl Config {
             files,
         })
     }
+    pub fn commandline(&self, line: &str) -> Result<Vec<String>> {
+        // A variable may supply argument data but never additional quote syntax.
+        for cap in TOKEN.captures_iter(line) {
+            let name = &cap[1];
+            let value = self
+                .selectors
+                .get(name)
+                .context("unresolved commandline variable")?;
+            ensure!(
+                !value.contains(['\'', '"', '\n', '\r']) && !value.ends_with('\\'),
+                "ambiguous commandline variable"
+            );
+        }
+        let expanded = expand(line, &self.selectors)?;
+        let args = crate::commandline::parse(&expanded)?;
+        // Reject unquoted substitutions that would change argument boundaries.
+        ensure!(
+            self.args(&crate::commandline::parse(line)?)? == args,
+            "ambiguous argument boundaries"
+        );
+        Ok(args)
+    }
     pub fn args(&self, raw: &[String]) -> Result<Vec<String>> {
-        raw.iter().map(|arg| expand(arg, &self.env)).collect()
+        raw.iter().map(|arg| expand(arg, &self.selectors)).collect()
     }
     /// Only declared config files are inspected. Install inputs are separate.
     pub(crate) fn drift(&self, workspace: &Path, root: &Path, id: &str) -> Result<Value> {
