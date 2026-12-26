@@ -96,3 +96,13 @@ requests on that same verified socket, never reconnect or follow redirects
 without a new proof. Recheck the private locator and lease before each exchange.
 Free-lease stale records never receive credentials. Lost connections and reused
 ports must refuse, including valid-looking foreign-instance replies.
+
+Prior-reader admission may retire only this launcher's transient instance locator,
+identified through its retained verified gateway child and private stdout protocol.
+After that actual child exits, acquire the now-free native workspace lease and
+verify the complete stopped checkpoint, physical workspace/catalog binding and
+exact expected locator. Preserve control receipts and all user/runtime data.
+Mismatched, live, malformed or foreign pending state stays fenced. The ordinary
+gateway protocol remains unchanged unless its parent explicitly negotiates this
+private binding event. EOF, signals and confirmed shutdown all require the same
+safe retirement before the installed previous launcher can reuse the workspace.
