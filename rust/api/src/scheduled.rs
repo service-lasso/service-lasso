@@ -180,7 +180,12 @@ fn declared_schedule(
         expression: cron.into(),
         timezone: timezone.into(),
     };
-    let floor = now() / 60_000 * 60_000;
+    let unit = if cron.split_whitespace().count() == 6 {
+        1_000
+    } else {
+        60_000
+    };
+    let floor = now() / unit * unit;
     let mut due = schedule
         .next_after(floor.saturating_sub(1))?
         .ok_or_else(|| denied("unsupported_schedule"))?;
