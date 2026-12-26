@@ -2263,3 +2263,5 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 - #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Exact restart grant, minimum reader and offline/range proof; no implicit generated rewrite, cross-target effects or live adoption.
 
 - #2467 · SPEC-2467-combined-v6 C1–C3 · Exact lifetime/reader archive composition and qualification for #2379; keep production, host and adoption gates distinct.
+
+Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.

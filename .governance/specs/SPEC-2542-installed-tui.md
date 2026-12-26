@@ -11,3 +11,11 @@ Keep existing source and catalog qualification classes separate.
 Exercise the actual prior/current/prior and signed recovery paths using
 the same pinned TUI and current CLI. Test inventory, identity and byte
 changes. Preserve host, packaging, release and product-parity gates.
+
+## C3 · Launcher and catalog cache
+Using the exact same independently pinned archives, reproduce the installed
+operator cache layout in a new private root with generated catalog copies.
+Run the packaged launcher for CLI and TUI identity and help with no PATH.
+Refuse missing, changed and mixed cached payloads. This proves verified
+offline reuse and routing only. It does not prove cold network acquisition
+or authorize production catalog changes.
