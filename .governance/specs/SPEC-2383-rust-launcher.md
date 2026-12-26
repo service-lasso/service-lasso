@@ -57,3 +57,24 @@ Full #2383 acceptance requires L2383-1 through L2383-6 and the runtime compatibi
 matrix, not merely foundation compilation or launcher help. #2384 owns immutable
 published release qualification; publication and installed default changes remain
 separately authorized decisions.
+
+## Native discovery and shutdown integration
+
+L2383-3 uses a fixed private native instance sidecar under `.service-lasso`,
+published atomically only by the current workspace lease holder. It binds an
+opaque physical workspace identity, selected catalog identity, current random
+supervisor instance and numeric loopback endpoint. It contains no credential or
+PID authority. Readers validate the physical private namespace and compare an
+authenticated live instance response with those bindings; a stale record, reused
+port or unknown lease holder never authorizes an effect. The existing native
+state journal and TypeScript registry formats are not reinterpreted or migrated.
+
+Use the existing `/api/runtime/actions/shutdown` route with Admin authorization,
+explicit confirmation and current instance/workspace/catalog binding. The actual
+owner serializes admission, records the request under its lease before accepting,
+then completes the same service shutdown path as EOF/signals. The policy worker
+receives a bounded intent projection. Canonical stop waits for both endpoint and
+lease release; restart may start only after verified closure. No PID-based kill,
+unknown-owner adoption or unauthenticated reachability shortcut is permitted.
+Concurrent requests, stale bindings, role/confirmation refusal, port reuse and
+failed persistence require executable negative proof.
