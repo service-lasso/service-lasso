@@ -9,6 +9,8 @@ on:
       - services/echo-service/service.json
       - src/**
       - packages/core/**
+      - scripts/publish-package-lib.mjs
+      - tests/npm-packed-payload.test.js
       - package*.json
       - .github/workflows/rust-acceptance.yml
   push:
@@ -36,6 +38,7 @@ jobs:
         run: |
           python3 rust/acceptance/test_controller.py
           python3 rust/acceptance/run.py --scope contracts
+          node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"
       - if: runner.os == 'Windows'
         run: python rust/acceptance/run.py --scope native
       - name: Verify cold catalog installation and unchanged CLI and Rust TUI recovery
