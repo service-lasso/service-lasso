@@ -166,3 +166,15 @@ and candidate/CLI bytes; retain download/refusal failures. Distinguish source
 fixtures, declared-release acquisition and unsupported host outcomes. This proof
 grants no Windows/Darwin credit, generalized environment injection, release or
 live migration authority. Broader host publication remains an existing #2179 gap.
+
+G4-C interim evidence: actual declared Node Linux acquisition refuses unsupported
+tar member type. The API-matched 56,909,548-byte archive (SHA256
+83f064cb53e05396a7a83243e3405f8cb8369aaf0066d7434ba0f4baea614ef3)
+has 4,527 regular files, 1,044 directories and exactly three type-2 symbolic
+links: bin/npm, bin/npx and bin/corepack. Each target is a regular member; required
+bin/node itself is regular0755. Inspection extracted nothing and wrote no links.
+Native actual Java Linux selection succeeds; Python's actual unsupported-platform
+refusal precedes workspace/services writes. Released Node/Java HTTP execution
+remains unqualified. The independently built Rust CLI runs but cannot bypass
+provider acquisition. Upstream link-free packaging is separately authorized;
+current pins, default packages and Catalog tar trust remain unchanged.
