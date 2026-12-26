@@ -1819,8 +1819,13 @@ fn validate_service_policy_inner(v: &V, admitted_doctor: bool) -> Result<()> {
     direct::validate(v)?;
     crate::provider::aliases(v)?;
     broker_consumer::validate(v)?;
+    if let Some(policy) = v.get("isolation") {
+        ensure!(
+            crate::isolation::status(policy)?["startBlocked"] == false,
+            "required isolation unavailable"
+        );
+    }
     for field in [
-        "isolation",
         "execconfig",
         "requires",
         "portmapping",

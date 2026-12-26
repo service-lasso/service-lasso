@@ -1527,3 +1527,26 @@ fn ranged_endpoint_wraps_and_releases_partial_reservations() {
     assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
     call(&mut rt, "stop", "ranged").unwrap();
 }
+
+#[test]
+fn isolation_is_checked_before_dependency_launch() {
+    let s = Stack::new();
+    for require in ["hardened", "dedicated-user", "limits", "none"] {
+        put(
+            &s.services,
+            "web",
+            json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"],"isolation":{"require":require,"limits":{"cpuPercent":25},"mode":"compose-scripts","workspace":["var"]}}),
+        );
+        let mut rt = s.open().unwrap();
+        for action in ["start", "restart"] {
+            let outcome = call(&mut rt, action, "web");
+            assert_eq!(
+                outcome.is_ok(),
+                require == "none",
+                "{action} {require}: {outcome:?}"
+            );
+            assert_eq!(rt.running("web"), require == "none");
+            assert_eq!(rt.running("db"), require == "none");
+        }
+    }
+}

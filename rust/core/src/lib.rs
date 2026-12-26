@@ -7,6 +7,7 @@ pub mod diagnostics;
 pub mod driver;
 pub mod endpoints;
 mod history;
+pub mod isolation;
 pub mod manifest;
 pub mod packages;
 mod provider;

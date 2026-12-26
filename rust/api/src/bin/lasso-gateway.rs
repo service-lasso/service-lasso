@@ -1158,7 +1158,10 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
                 }
             }
             if call.target.starts_with("/api/dashboard") && m.get("isolation").is_some() {
-                services.last_mut().unwrap()["customIsolation"] = json!(true);
+                services.last_mut().unwrap()["customIsolation"] =
+                    lasso_native::isolation::status(&m["isolation"])
+                        .map(|_| m["isolation"].clone())
+                        .unwrap_or(V::Null);
             }
             if diagnostic
                 && status["running"] == true
