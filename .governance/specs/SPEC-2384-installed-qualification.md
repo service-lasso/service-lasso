@@ -34,3 +34,14 @@ evidence only. The release owner declares GA.
 The first isolated slice exercises exact local Core and CLI archives with
 real HTTP and MCP requests. Keep the overall gate explicitly closed pending
 published artifacts, all host proofs, TUI and rollback integration.
+
+## Q4. Linux live recovery
+
+During each version visit keep the actual Rust TUI connected in a private
+terminal. Use a separately pinned development executable only as explicitly
+unqualified evidence until the catalog points to an admitted Rust archive.
+Require original service and TUI continuity and advancing service uptime.
+Interrupt only the exact child worker of this rehearsal's held launcher and
+gateway, after verifying ancestry and executable identity with an open
+pidfd. Require a newer epoch and verified replacement, then compare the
+original receipt and live service PID. No signal to records or foreign PIDs.
