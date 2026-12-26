@@ -34,13 +34,8 @@ jobs:
           node-version: 22
       - if: runner.os == 'Linux'
         run: |
-          python3 rust/acceptance/test_controller.py
-          python3 -B rust/acceptance/test_broker_trial.py
-          python3 rust/acceptance/test_continuity.py
-          python3 rust/acceptance/test_embedding_evidence.py
-          python3 rust/acceptance/test_migration_evidence.py
-          python3 -B rust/acceptance/test_store_binding.py
-          python3 -B rust/acceptance/test_store_evidence.py
+          test -s rust/acceptance/test_browser_evidence.py
+          python3 -B -m unittest discover -s rust/acceptance -p 'test_*.py'
           python3 rust/acceptance/run.py --scope contracts
           node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"
       - if: runner.os == 'Windows'

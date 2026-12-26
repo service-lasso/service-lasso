@@ -13,8 +13,20 @@ class PolicyCases(unittest.TestCase):
         with patch.object(run, "exact_case") as case, patch.object(run, "isolation_readback") as http:
             run.policy_cases(lambda name, fn: calls.setdefault(name, fn()))
         http.assert_called_once_with()
-        self.assertEqual(len(calls), 9)
-        self.assertEqual(len(case.call_args_list), 8)
+        expected = [
+            ("lifecycle", "unsupported_launch_requirements_block_before_dependency_effects"),
+            ("lifecycle", "isolation_is_checked_before_dependency_launch"),
+            ("lifecycle", "isolation_refusal_keeps_live_restart_target_and_dependency"),
+            ("lifecycle", "owned_slow_http_rolls_back_on_exit_and_trickle"),
+            ("lifecycle", "ordered_readiness_honors_required_retries_and_rolls_back_owned_children"),
+            ("terminal", "handle_is_bound_to_one_launch"),
+            ("terminal", "rejects_incompatible_terminal_before_launch"),
+            ("terminal", "supervisor_loss_reacquires_pty_without_adopting_pid"),
+            ("terminal", "catalog_echo_terminal"),
+        ]
+        self.assertEqual(set(calls), {"isolation-readback", *("policy-" + n for _, n in expected)})
+        self.assertCountEqual([c.args for c in case.call_args_list],
+                              [("core", suite, name) for suite, name in expected])
         self.assertEqual([c.args for c in case.call_args_list if c.kwargs["ignored"]],
                          [("core", "terminal", "catalog_echo_terminal")])
 
