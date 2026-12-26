@@ -41,7 +41,7 @@ def build(output,target_dir,expected_target,revision,version):
  env={k:v for k,v in os.environ.items()if not k.startswith(('SERVICE_LASSO_','LASSO_'))};env['CARGO_INCREMENTAL']='0'
  def cargo(crate,extra=(),additional=None):
   subprocess.run(['cargo','build','--locked','--release','--target',triple,'--target-dir',str(target_dir),'--manifest-path',str(ROOT/'rust'/crate/'Cargo.toml'),*extra],cwd=ROOT,env=dict(env,**(additional or {})),check=True,timeout=1200)
- cargo('process');cargo('api')
+ cargo('process');cargo('api',additional={'SERVICE_LASSO_CANDIDATE_VERSION':version})
  output.mkdir(mode=0o700);payload=output/'payload';payload.mkdir(mode=0o700)
  names=['lasso-gateway','lasso-api','lasso-process-custodian'];components={}
  for name in names:

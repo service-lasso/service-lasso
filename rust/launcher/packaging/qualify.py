@@ -70,7 +70,7 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   services=home/'services';(services/'demo').mkdir(parents=True)
   (services/'demo/service.json').write_text(json.dumps({'id':'demo','name':'Demo','executable':str(fixture),'args':['sleep']}))
   active={**env,'SERVICE_LASSO_API_TOKEN':ADMIN,'LASSO_OBSERVER_TOKEN':OBSERVER}
-  for stop in ['eof','signal']:
+  for stop in ['eof','signal','command']:
    child=subprocess.Popen([str(executable),'serve','--noautostart','--services-root',str(services),'--workspace-root',str(home/('workspace-'+stop))],env=active,cwd=home,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=='nt' else 0)
    lines=queue.Queue();threading.Thread(target=lambda:[lines.put(line)for line in child.stdout],daemon=True).start()
    host=None
@@ -84,11 +84,27 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
      connection=http.client.HTTPConnection(host,timeout=5);headers={'x-service-lasso-admin-token':ADMIN}
      if body is not None:headers['content-type']='application/json'
      connection.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);response=connection.getresponse();data=json.loads(response.read());connection.close();assert response.status==200,(path,response.status,data);return data
+    assert request('/api/health')['api']['version']==version
     assert request('/api/dashboard')['summary']['servicesRunning']==0
     request('/api/services/demo/start',{'confirm':True});assert request('/api/dashboard')['summary']['servicesRunning']==1
     if cli:
      result=subprocess.run([str(cli),'--core-url',ready['api'],'service','list','--json'],env={**active,'SERVICE_LASSO_CORE_TOKEN':ADMIN},cwd=home,capture_output=True,text=True,timeout=15);assert result.returncode==0,result.stderr;assert 'demo'in result.stdout
-    if stop=='eof':child.stdin.close()
+    native_words=['--workspace-root',str(home/('workspace-'+stop)),'--services-root',str(services),'--json']
+    instance=subprocess.run([str(executable),'instance',*native_words],env=active,cwd=home,capture_output=True,text=True,timeout=15)
+    assert instance.returncode==0,instance.stderr
+    live=json.loads(instance.stdout);assert live['nativeBinding']==request('/api/runtime/instance')['nativeBinding']
+    assert live['instance']['version']==version
+    observer={k:v for k,v in active.items()if k!='SERVICE_LASSO_API_TOKEN'}
+    read=subprocess.run([str(executable),'instance',*native_words],env=observer,cwd=home,capture_output=True,text=True,timeout=15)
+    assert read.returncode==0 and json.loads(read.stdout)['nativeBinding']==live['nativeBinding']
+    denied=subprocess.run([str(executable),'stop',*native_words],env=observer,cwd=home,capture_output=True,text=True,timeout=15)
+    assert denied.returncode==1 and json.loads(denied.stdout)['ok']is False
+    assert request('/api/dashboard')['summary']['servicesRunning']==1
+    if stop=='command':
+     stopped=subprocess.run([str(executable),'stop',*native_words],env=active,cwd=home,capture_output=True,text=True,timeout=40)
+     assert stopped.returncode==0,(stopped.stdout,stopped.stderr)
+     assert json.loads(stopped.stdout)['outcome']=='stopped'and json.loads(stopped.stdout)['stoppedServices']==['demo']
+    elif stop=='eof':child.stdin.close()
     else:child.send_signal(signal.CTRL_BREAK_EVENT if os.name=='nt'else signal.SIGTERM)
     assert child.wait(timeout=20)==0,child.stderr.read()
     clean_staging()
@@ -118,6 +134,6 @@ def qualify(directory,version,revision,target,pin,fixture,cli=None):
   (installed/('lasso-api'+suffix)).write_bytes(original);manifest_path.write_bytes(manifest_raw)
   bad=dict(active,SERVICE_LASSO_COMPONENT_MANIFEST_SHA256='0'*64)
   result=subprocess.run([str(executable),'--version'],env=bad,cwd=home,capture_output=True,text=True,timeout=10);assert result.returncode==0 and result.stdout.strip()==version
-  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':['stdin-eof-owned-exit','signal-owned-exit'],'componentStagingCleanAfter':['normal','early-error','signal'],'tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['instance-discovery','stop-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
+  return {'classification':'generated-native-core-distribution-qualification','productionAdmission':False,'sourceRevision':revision,'target':target,'archiveSha256':pin,'actualGateway':True,'actualCustodianService':True,'emptyPath':True,'teardown':['stdin-eof-owned-exit','signal-owned-exit','confirmed-command-stop'],'componentStagingCleanAfter':['normal','early-error','signal'],'tamperedComponentRefusals':negatives,'rustCli':({'sha256':digest(cli.read_bytes())}if cli else None),'remaining':['start-restart','configured-port-range-ledger','remaining-legacy-commands','published-release-qualification']}
 if __name__=='__main__':
  p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);p.add_argument('--cli',type=Path);a=p.parse_args();print(json.dumps(qualify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256,a.fixture,a.cli)))

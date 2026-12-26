@@ -411,7 +411,7 @@ impl Session {
         Ok(())
     }
     fn view(&self, revision: u64) -> V {
-        let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("CARGO_PKG_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
+        let instance = json!({"instanceId":self.id,"generationId":self.id,"pid":std::process::id(),"apiUrl":self.api,"advertisedUrls":[self.api],"phase":"running","status":"active","version":env!("SERVICE_LASSO_BUILD_VERSION"),"startedAt":self.started,"updatedAt":Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis,true),"servicesRoot":null,"workspaceRoot":null,"runtimeRoot":null,"leaseExpiresAt":null,"leaseTtlMs":null});
         json!({"nativeBinding":self.native,"instance":instance,"registry":{"path":null,"activeCount":1,"staleCount":0,"unknownCount":0,"instances":[instance],"scope":"current-supervisor"},"generations":{"path":null,"activeGenerationId":self.id,"generations":[{"generationId":self.id,"instanceId":self.id,"phase":"running","startedAt":self.started}]},"selection":{"classification":"selected","reason":"native_current_supervisor_verified","selectedGenerationId":self.id,"selectedInstanceId":self.id,"candidateGenerationIds":[self.id],"endpoint":self.api,"runtimeIdentity":null,"workspaceRoot":null,"servicesRoot":null},"provenance":{"scope":"current-supervisor","workspaceRevision":revision,"unavailable":["global-instance-registry","reference-generation-registry","expiring-lease-metadata"]}})
     }
 }
