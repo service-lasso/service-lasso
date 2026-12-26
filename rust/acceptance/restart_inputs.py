@@ -12,12 +12,14 @@ import tarfile
 TUI = "01723902247e449561c7e488fa9243c240c1b5b1"
 CLI = "d0837fbeb16937f30cf5c91d7b7fbc34755a592a"
 READER = "556058342d112866a3d0154f00b8bfd3f6a742e5"
+OFFLINE_READER = "e976fb325e58e77bbe50b969f376844481c6817e"
 PHASES = {"restart_doctor_prepared", "doctor_prepared", "doctor_live_child",
           "restart_doctor_child_admitted", "restart_doctor_stopped", "restart_doctor_launch_intent"}
 SOURCES = [
     ("service-lasso-tui", TUI, "rust/Cargo.toml", ["-p", "lasso-core", "--example", "restart_preview"], "examples/restart_preview"),
     ("service-lasso-cli", CLI, "rust/Cargo.toml", ["--bin", "service-lassoctl"], "service-lassoctl"),
     ("service-lasso", READER, "rust/core/Cargo.toml", ["--bins"], "lasso-native"),
+    ("service-lasso", OFFLINE_READER, "rust/api/Cargo.toml", ["--bin", "lasso-gateway"], "lasso-gateway"),
 ]
 
 
@@ -61,7 +63,7 @@ def run(args, root, env):
 
 def build(root, base, descriptor):
     repository, revision, manifest, flags, name = descriptor
-    work = Path(base) / repository
+    work = Path(base) / (repository + "-" + revision[:8])
     work.mkdir(mode=0o700)
     local = Path(os.environ.get("LASSO_ACCEPTANCE_CORE_SOURCE", root)) if repository == "service-lasso" else Path(os.environ.get(
         "LASSO_ACCEPTANCE_" + ("TUI" if repository.endswith("-tui") else "CLI") + "_SOURCE",
@@ -143,6 +145,42 @@ def publication_witnesses(text):
     return len(rows)
 
 
+def range_witnesses(text):
+    rows = [decode(line.split("=", 1)[1]) for line in text.splitlines() if line.startswith("restart_range_case=")]
+    refusal = [decode(line.split("=", 1)[1]) for line in text.splitlines() if line.startswith("restart_range_refusal=")]
+    edits = [decode(line.split("=", 1)[1]) for line in text.splitlines() if line.startswith("restart_range_edit_refusal=")]
+    if len(rows) != 3 or {r.get("case") for r in rows} != {1, 2, 3}:
+        raise ValueError("range cases incomplete")
+    ports = {}
+    for row in rows:
+        if type(row.get("case")) is not int or type(row.get("selected")) is not int or not 1 <= row["selected"] <= 65535:
+            raise ValueError("range case malformed")
+        if row.get("fallback") is not (row["case"] != 3) or any(row.get(k) is not True for k in
+                ("renderVerified", "healthy", "networkAllocated", "fleetAddressAbsent", "sourceUnchanged")):
+            raise ValueError("range observation missing")
+        ports[row["case"]] = row["selected"]
+    if ports[1] != ports[2] or ports[3] != ports[1] + 1 or len(refusal) != 1:
+        raise ValueError("range identity or refusal missing")
+    receipt(json.dumps(refusal[0]), {"generatedRewriteRefused": True, "doctorInvocations": 1,
+            "replacementLaunched": False, "sourceUnchanged": True, "priorRenderedBytesPreserved": True})
+    if len(edits) != 1:
+        raise ValueError("edited render refusal missing")
+    receipt(json.dumps(edits[0]), {"originalOwnerRetained": True, "replacementLaunched": False,
+            "doctorInvocations": 2, "deliberateEditPreserved": True, "sourceUnchanged": True})
+    return len(rows)
+
+
+def offline_witnesses(text):
+    rows = [decode(line.split("=", 1)[1]) for line in text.splitlines() if line.startswith("restart_offline_case=")]
+    if len(rows) != 2 or {r.get("completed") for r in rows} != {False, True}:
+        raise ValueError("offline cases incomplete")
+    for row in rows:
+        if type(row.get("completed")) is not bool or row.get("selectionAuthorized") is not False or any(row.get(k) is not True for k in
+                ("previousControl", "minimumReaderFenced", "compatibleInspect", "custodyPreserved")):
+            raise ValueError("offline proof missing")
+    return len(rows)
+
+
 def receipt(text, required):
     value = decode(text)
     if not isinstance(value, dict) or any(type(value.get(k)) is not type(v) or value[k] != v
@@ -163,7 +201,9 @@ def execute(root, binary):
                    RESTART_RUST_PREVIEW_SHA256=identities[0]["sha256"], RESTART_RUST_CLIENT_SOURCE=TUI,
                    RESTART_CLI_PREVIEW_PROBE=str(built[1][0]),
                    RESTART_CLI_PREVIEW_SHA256=identities[1]["sha256"], RESTART_CLI_CLIENT_SOURCE=CLI,
-                   RESTART_PREVIOUS_READER=str(built[2][0]), RESTART_PREVIOUS_READER_SHA256=identities[2]["sha256"])
+                   RESTART_PREVIOUS_READER=str(built[2][0]), RESTART_PREVIOUS_READER_SHA256=identities[2]["sha256"],
+                   RESTART_PREVIOUS_OFFLINE_READER=str(built[3][0]),
+                   RESTART_PREVIOUS_OFFLINE_READER_SHA256=identities[3]["sha256"])
         command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
                    "--test", "restart_doctor"]
         native = run(command, root, env)
@@ -179,6 +219,11 @@ def execute(root, binary):
         run(["cargo", "test", "--locked", "--manifest-path", root / "rust/state/Cargo.toml", "--test", "minimum_reader"], root, env)
         publication=run([*command,"published_marker_refusal_preserves_native_recovery_files","--","--ignored","--nocapture"],root,env)
         publication_count = publication_witnesses(publication)
+        range_command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/api/Cargo.toml", "--test", "restart_doctor_range"]
+        ranged = run([*range_command, "--", "--nocapture"], root, env)
+        range_count = range_witnesses(ranged)
+        offline = run([*range_command, "actual_offline_readers_preserve_prepared_and_completed_custody", "--", "--ignored", "--nocapture"], root, env)
+        offline_count = offline_witnesses(offline)
         http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env),
                        {"nativeRestart": True, "plainRestartPreserved": True, "initialStopped": True,
                         "liveReplacement": True, "readReplayReopen": True, "doctorInvocations": 3,
@@ -195,7 +240,7 @@ def execute(root, binary):
             if digest(path) != identity["sha256"]:
                 raise ValueError("pinned consumer changed during proof")
         return {"ok": True, "host": "linux-x64", "sources": identities,
-                "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True, "publicationCases": publication_count,
+                "schemaCases": counts[0], "physicalCases": counts[1], "publishedRecoveryFence": True, "publicationCases": publication_count, "rangeCases": range_count, "offlineCases": offline_count,
                 "http": http, "broker": peer, "boundaries": boundaries,
                 "clientExecutionClaimed": False, "uiAdoptionClaimed": False, "liveMigrationAuthorized": False}
 

@@ -1,3 +1,4 @@
+diff --git a/.github/workflows/rust-api.yml b/.github/workflows/rust-api.yml
 --- a/.github/workflows/rust-api.yml
 +++ b/.github/workflows/rust-api.yml
 @@ -3,6 +3,7 @@
@@ -5,10 +6,10 @@
      branches: [develop]
      paths: &inputs
 +      - rust/acceptance/*restart*
+       - rust/acceptance/operations.mjs
+       - rust/acceptance/operation-evidence*.mjs
        - rust/acceptance/scheduled-api.mjs
-       - rust/acceptance/calendar*.mjs
-       - rust/api/**
-@@ -117,3 +118,28 @@
+@@ -124,3 +125,31 @@
            /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
            /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
            node rust/adoption/portable.mjs "$CARGO_TARGET_DIR/debug"
@@ -18,6 +19,9 @@
 +    timeout-minutes: 25
 +    env:
 +      CARGO_TARGET_DIR: ${{ runner.temp }}/restart-doctor-target
++      CARGO_PROFILE_DEV_DEBUG: '0'
++      CARGO_PROFILE_TEST_DEBUG: '0'
++      CARGO_INCREMENTAL: '0'
 +    steps:
 +      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 +        with:
@@ -37,9 +41,10 @@
 +        run: python3 -B rust/acceptance/test_restart_inputs.py
 +      - name: Prove restart authority with pinned clients, previous reader and real Broker
 +        run: python3 -B rust/acceptance/restart_inputs.py "$CARGO_TARGET_DIR/debug"
+diff --git a/rust/acceptance/run.py b/rust/acceptance/run.py
 --- a/rust/acceptance/run.py
 +++ b/rust/acceptance/run.py
-@@ -17,6 +17,7 @@
+@@ -19,6 +19,7 @@
  import store_evidence
  import prior_schedule_reader
  import client_inputs
@@ -47,12 +52,12 @@
  
  HERE = Path(__file__).resolve().parent
  ROOT = HERE.parents[1]
-@@ -175,6 +176,8 @@
+@@ -181,6 +182,8 @@
          check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
          check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
          client_inputs.run_consumers(check, ROOT, BIN)
 +        if sys.platform == "linux":
 +            check("restart-doctor", lambda: restart_inputs.execute(ROOT, BIN))
-         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
+         if not live_continuity:
+             check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
  
-         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))

@@ -362,3 +362,26 @@ must hold the preferred port, observe fallback, exercise stopped and live Doctor
 restart, verify rendered/health and Network allocation projection, and show that
 Fleet exposes no invented address. This section is an obligation, not a passing
 result; the isolated composition remains unqualified until observed.
+
+
+SR6 isolated integration checkpoint: e976fb32 plus the retained command-v2
+offline inspector and #2451 a79cca8f correction passes the full strict helper
+(/tmp/sl-2440-range-full1.json). Four freshly built pins include CLI/TUI preview,
+55605834 native reader and e976fb32 offline gateway. Six native tests, schema2,
+physical12, publication5, range3 and offline2 controls pass; HTTP/reference and
+both actual Broker-loss phases pass. The public cancellation flag remains false;
+client execute and UI adoption are not claimed. API strict Clippy passes.
+
+Private originalPorts now commits the ordered selected original configuration
+with prior owner identity. Restart inputs bind declared intent separately;
+original render is verified before stop and after stop, selected launch render
+is verified again immediately before launch. Only existing bounded reservation
+selects new addresses. Actual held-preferred fallback, live fallback restart and
+preferred-now-free transitions pass health, selected Network allocation, source
+immutability and no invented Fleet address. Deliberate render edits after
+admission retain the original PID and bytes without replacement. Endpoint-
+dependent existing render mismatch remains failed, preserves original bytes and
+launches nothing; #2515 owns any future guarded reconciliation. No rewrite was
+added. This checkpoint does not replace distinct review, #2513 joint proof,
+required hosted gates or protected delivery. Wiring fixtures now target exact
+e976fb32 instead of the superseded 67268f13/3ace activation bases.

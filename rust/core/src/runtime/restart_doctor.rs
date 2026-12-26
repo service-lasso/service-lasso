@@ -98,6 +98,7 @@ pub(super) struct Record {
     doctor_binding: String,
     claim: RestartDoctorClaim,
     prior: Option<Prior>,
+    original_ports: Vec<std::net::SocketAddr>,
     desired: bool,
     suspended: bool,
     child_generation: u64,
@@ -106,6 +107,15 @@ pub(super) struct Record {
     created_at: String,
     updated_at: String,
     capacity: String,
+}
+fn validate_selection(ports: &[std::net::SocketAddr]) -> Result<()> {
+    ensure!(
+        ports.len() <= 256
+            && ports.iter().all(|p| p.ip().is_loopback() && p.port() != 0)
+            && ports.iter().collect::<BTreeSet<_>>().len() == ports.len(),
+        "invalid restart port observation"
+    );
+    Ok(())
 }
 fn reserve(record: &mut Record) -> Result<()> {
     record.capacity.clear();
@@ -153,6 +163,7 @@ pub(super) fn load(ws: &Workspace, marker: Option<u8>) -> Result<Ledger> {
             "invalid restart record digest"
         );
         ensure!(row.claim.valid(), "invalid restart claim");
+        validate_selection(&row.original_ports)?;
         ensure!(
             row.child_generation
                 == row
@@ -167,7 +178,12 @@ pub(super) fn load(ws: &Workspace, marker: Option<u8>) -> Result<Ledger> {
             "duplicate restart operation"
         );
         ensure!(
-            hash(&(row.inputs.clone(), &row.prior, row.suspended))? == row.binding,
+            hash(&(
+                row.inputs.clone(),
+                &row.prior,
+                &row.original_ports,
+                row.suspended
+            ))? == row.binding,
             "restart commitment changed"
         );
         ensure!(
@@ -501,8 +517,7 @@ impl Runtime {
         ensure!(m["autostart"] != true, "restart autostart unsupported");
         validate_service_policy_with_doctor(m)?;
         let doctor = self.doctor_binding(id)?;
-        let cfg = self.config_for_run(id)?;
-        self.verify_run(id, &cfg)?;
+        let cfg = self.config_for_ports(id, None)?;
         ensure!(
             m.get("artifact").is_none() || self.saved.installed.contains_key(id),
             "restart installation required"
@@ -558,7 +573,15 @@ impl Runtime {
         );
         let (inputs, _) = self.restart_inputs(id)?;
         let prior = self.restart_prior(id)?;
-        hash(&(inputs, prior, self.saved.suspended.contains(id)))
+        let config = self.config_for_run(id)?;
+        validate_selection(&config.ports)?;
+        self.verify_run(id, &config)?;
+        hash(&(
+            inputs,
+            prior,
+            &config.ports,
+            self.saved.suspended.contains(id),
+        ))
     }
     fn commit_restart_phase(&mut self, key: &str, phase: Phase, event: &str) -> Result<()> {
         let row = self
@@ -623,8 +646,16 @@ impl Runtime {
         );
         let (inputs, doctor_binding) = self.restart_inputs(id)?;
         let prior = self.restart_prior(id)?;
+        let config = self.config_for_run(id)?;
+        validate_selection(&config.ports)?;
+        self.verify_run(id, &config)?;
         ensure!(
-            hash(&(inputs.clone(), &prior, self.saved.suspended.contains(id)))? == binding
+            hash(&(
+                inputs.clone(),
+                &prior,
+                &config.ports,
+                self.saved.suspended.contains(id)
+            ))? == binding
                 && authorize()
                 && claim.current(),
             "restart source or authority changed"
@@ -639,6 +670,7 @@ impl Runtime {
             doctor_binding,
             claim: claim.clone(),
             prior,
+            original_ports: config.ports,
             desired: self.saved.desired.contains(id),
             suspended: self.saved.suspended.contains(id),
             child_generation: self
@@ -827,7 +859,7 @@ impl Runtime {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Cancelled)?));
                 }
                 if self
-                    .restart_inputs(&row.service)
+                    .restart_original_inputs(&row)
                     .map_or(true, |(inputs, _)| inputs != row.inputs)
                     || !self.prior_matches(&row)?
                 {
@@ -842,7 +874,7 @@ impl Runtime {
                     "restart_doctor_stop_intent",
                 )?;
                 if !self
-                    .restart_inputs(&row.service)
+                    .restart_original_inputs(&row)
                     .is_ok_and(|(inputs, _)| inputs == row.inputs)
                 {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Failed)?));
@@ -865,7 +897,7 @@ impl Runtime {
                     || !authorize()
                     || !row.claim.current()
                     || self
-                        .restart_inputs(&row.service)
+                        .restart_original_inputs(&row)
                         .map_or(true, |(inputs, _)| inputs != row.inputs)
                 {
                     return Ok(Some(self.finish_restart(&run.key, Phase::Failed)?));
@@ -900,10 +932,20 @@ impl Runtime {
             _ => bail!("unresumable restart phase"),
         }
     }
+    fn restart_original_inputs(&self, row: &Record) -> Result<(String, String)> {
+        let config = self.config_for_ports(&row.service, Some(&row.original_ports))?;
+        ensure!(
+            config.ports == row.original_ports,
+            "original restart selection changed"
+        );
+        self.verify_run(&row.service, &config)?;
+        self.restart_inputs(&row.service)
+    }
     pub(super) fn verify_restart_launch(
         &self,
         id: &str,
         admission: &LaunchAdmission<'_>,
+        selected: Option<&Config>,
     ) -> Result<()> {
         let row = self
             .restart_doctors
@@ -917,6 +959,11 @@ impl Runtime {
                 && self.restart_inputs(id)?.0 == row.inputs,
             "restart launch binding changed"
         );
+        if let Some(config) = selected {
+            self.verify_run(id, config)?;
+        } else {
+            self.restart_original_inputs(row)?;
+        }
         self.restart_absent(id)?;
         self.broker_effect_allowed()?;
         ensure!(

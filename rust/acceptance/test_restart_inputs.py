@@ -36,6 +36,36 @@ class Admission(unittest.TestCase):
             with self.assertRaises(ValueError):
                 proof.publication_witnesses(text(bad))
 
+    def test_range_identity_and_refusal_cannot_be_omitted(self):
+        rows=[dict(case=n, selected=4000 if n<3 else 4001, fallback=n<3,
+                   renderVerified=True, healthy=True, networkAllocated=True,
+                   fleetAddressAbsent=True, sourceUnchanged=True) for n in (1,2,3)]
+        refused=dict(generatedRewriteRefused=True,doctorInvocations=1,replacementLaunched=False,
+                     sourceUnchanged=True,priorRenderedBytesPreserved=True)
+        edited=dict(originalOwnerRetained=True,replacementLaunched=False,doctorInvocations=2,
+                    deliberateEditPreserved=True,sourceUnchanged=True)
+        def text(items, refusal=refused, edit=edited):
+            return "\n".join([*("restart_range_case="+json.dumps(r) for r in items),
+                "restart_range_refusal="+json.dumps(refusal),"restart_range_edit_refusal="+json.dumps(edit)])
+        self.assertEqual(proof.range_witnesses(text(rows)),3)
+        for bad in [text(rows[:-1]),text(rows+[rows[0]]),
+                    text([rows[0],{**rows[1],"selected":4002},rows[2]]),
+                    text([{**rows[0],"healthy":False},*rows[1:]]),
+                    text(rows,edit={**edited,"deliberateEditPreserved":False}),
+                    text(rows,refusal={**refused,"replacementLaunched":True})]:
+            with self.assertRaises(ValueError):proof.range_witnesses(bad)
+
+    def test_offline_requires_positive_control_and_both_custody_states(self):
+        rows=[dict(completed=v,previousControl=True,minimumReaderFenced=True,
+                   compatibleInspect=True,custodyPreserved=True,selectionAuthorized=False)
+              for v in (False,True)]
+        text=lambda items:"\n".join("restart_offline_case="+json.dumps(r) for r in items)
+        self.assertEqual(proof.offline_witnesses(text(rows)),2)
+        for bad in [rows[:-1],rows+[rows[0]],[{**rows[0],"previousControl":False},rows[1]],
+                    [{**rows[0],"completed":0},rows[1]],
+                    [rows[0],{**rows[1],"selectionAuthorized":True}]]:
+            with self.assertRaises(ValueError):proof.offline_witnesses(text(bad))
+
     def test_missing_client_or_reference_contract_cannot_pass(self):
         required = {"actualClients": True, "referenceCompared": True, "doctorInvocations": 3}
         self.assertEqual(proof.receipt(json.dumps(required), required), required)

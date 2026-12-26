@@ -1,3 +1,4 @@
+diff --git a/rust/core/src/runtime.rs b/rust/core/src/runtime.rs
 --- a/rust/core/src/runtime.rs
 +++ b/rust/core/src/runtime.rs
 @@ -1,6 +1,8 @@
@@ -9,7 +10,7 @@
  mod managed_update;
  pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
  pub use managed_update::ManagedUpdateOptions;
-@@ -63,6 +65,8 @@
+@@ -62,6 +64,8 @@
  #[derive(Default, Clone, Serialize, Deserialize)]
  #[serde(deny_unknown_fields)]
  struct Saved {
@@ -18,7 +19,7 @@
      #[serde(
          default,
          rename = "metricsEpoch",
-@@ -137,6 +141,7 @@
+@@ -136,6 +140,7 @@
      releases: BTreeMap<String, releases::Release>,
      release_snapshots: BTreeMap<String, releases::Snapshot>,
      managed_updates: BTreeMap<String, managed_update::Record>,
@@ -26,7 +27,7 @@
      saved: Saved,
      history: History,
      revision: u64,
-@@ -404,6 +409,7 @@
+@@ -403,6 +408,7 @@
              releases: BTreeMap::new(),
              release_snapshots: releases::load_snapshots(&workspace)?,
              managed_updates: managed_update::load(&workspace)?,
@@ -34,7 +35,7 @@
              history: History::load(workspace.read(history::KEY)?)?,
              inbox,
              workspace,
-@@ -437,9 +443,15 @@
+@@ -436,9 +442,15 @@
              });
              runtime.saved.digest = runtime.inventory.digest.clone();
          }
@@ -50,7 +51,7 @@
          runtime.recover_commands()?;
          runtime.recover_managed_updates();
          runtime.reconcile_releases()?;
-@@ -617,6 +629,12 @@
+@@ -616,6 +628,12 @@
                  serde_json::to_value(&self.release_snapshots)?,
              ));
          }
@@ -63,7 +64,7 @@
          let observer = self.observer;
          if !self.managed_updates.is_empty() || self.workspace.read(managed_update::KEY)?.is_some() {
              changes.push(Change::put(
-@@ -624,11 +642,18 @@
+@@ -623,11 +641,18 @@
                  serde_json::to_value(&self.managed_updates)?,
              ));
          }
@@ -87,7 +88,7 @@
          if next.is_err() {
              self.blocked = true
          }
-@@ -994,7 +1019,12 @@
+@@ -999,7 +1024,12 @@
              "explicit installation required"
          );
          self.validate_current()?;
@@ -101,7 +102,7 @@
          let cfg = self.config_for_run(id)?;
          if self.inventory.services[id]["role"] == "provider" {
              self.command(id)
-@@ -1018,12 +1048,25 @@
+@@ -1023,12 +1053,25 @@
          outcome
      }
      fn try_launch(&mut self, id: &str, restart: bool) -> Result<()> {
@@ -117,28 +118,28 @@
              return Ok(());
          }
          self.persist("preflight_reconciliation", Some(id))?;
-         let cfg = self.config_for_run(id)?;
+         let mut cfg = self.config_for_ports(id, None)?;
 -        validate_service_policy(&self.inventory.services[id])?;
 +        if let Some(admission) = admission {
-+            self.verify_restart_launch(id, admission)?;
++            self.verify_restart_launch(id, admission, None)?;
 +            validate_service_policy_with_doctor(&self.inventory.services[id])?;
 +        } else {
 +            validate_service_policy(&self.inventory.services[id])?;
 +        }
-         let (program, args) = self.command(id)?;
-         let args = if let Some(line) =
-             crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
-@@ -1065,6 +1108,9 @@
+         let held = crate::endpoints::reserve(&self.inventory.services[id], &cfg.ports)?;
+         let selected = held
+             .iter()
+@@ -1074,6 +1117,9 @@
              false
          };
          self.persist("configuration_materialized", Some(id))?;
 +        if let Some(admission) = admission {
-+            self.verify_restart_launch(id, admission)?;
++            self.verify_restart_launch(id, admission, Some(&cfg))?;
 +        }
          drop(held);
          let started = Instant::now();
          let mut process =
-@@ -1439,6 +1485,7 @@
+@@ -1448,6 +1494,7 @@
              }
              _ => (),
          }
@@ -146,7 +147,7 @@
          self.broker_effect_allowed()?;
          self.audit_ready()?;
          ensure!(
-@@ -1480,6 +1527,9 @@
+@@ -1489,6 +1536,9 @@
      pub fn tick(&mut self) -> Result<()> {
          ensure!(!self.blocked, "lost custody");
          for id in self.order.clone() {
@@ -156,7 +157,7 @@
              if let Some(r) = self.live.get_mut(&id) {
                  let s = match r.process.status() {
                      Ok(s) => s,
-@@ -1622,6 +1672,12 @@
+@@ -1631,6 +1681,12 @@
      validate_service_policy(v)
  }
  fn validate_service_policy(v: &V) -> Result<()> {
@@ -169,7 +170,7 @@
      terminal::validate(v)?;
      direct::validate(v)?;
      crate::provider::aliases(v)?;
-@@ -1637,6 +1693,9 @@
+@@ -1646,6 +1702,9 @@
          "outputvarregex",
          "healthcheck",
      ] {
@@ -179,6 +180,18 @@
          ensure!(v.get(field).is_none(), "unsupported launch policy: {field}");
      }
      ensure!(
+diff --git a/rust/core/src/runtime/orchestration.rs b/rust/core/src/runtime/orchestration.rs
+--- a/rust/core/src/runtime/orchestration.rs
++++ b/rust/core/src/runtime/orchestration.rs
+@@ -136,6 +136,7 @@
+         action: RuntimeAction,
+         approved: &[String],
+     ) -> Result<()> {
++        ensure!(!self.restart_doctor_busy(), "restart operation busy");
+         self.broker_runtime_effect_allowed(action)?;
+         ensure!(
+             revision == self.revision && self.runtime_targets(action)? == approved,
+diff --git a/rust/core/src/runtime/doctor.rs b/rust/core/src/runtime/doctor.rs
 --- a/rust/core/src/runtime/doctor.rs
 +++ b/rust/core/src/runtime/doctor.rs
 @@ -354,6 +354,10 @@
@@ -192,13 +205,3 @@
          );
          let mut ledger = self.doctor_ledger()?;
          ensure!(
---- a/rust/core/src/runtime/orchestration.rs
-+++ b/rust/core/src/runtime/orchestration.rs
-@@ -136,6 +136,7 @@
-         action: RuntimeAction,
-         approved: &[String],
-     ) -> Result<()> {
-+        ensure!(!self.restart_doctor_busy(), "restart operation busy");
-         self.broker_runtime_effect_allowed(action)?;
-         ensure!(
-             revision == self.revision && self.runtime_targets(action)? == approved,
