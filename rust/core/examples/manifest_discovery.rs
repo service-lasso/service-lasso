@@ -129,6 +129,7 @@ mod qualification {
         let mut names = BTreeSet::new();
         let mut rows = Vec::new();
         let mut total = 0usize;
+        let mut output_bytes = 2usize;
         for (count, entry) in
             fs::read_dir(format!("/proc/self/fd/{}", root.as_raw_fd()))?.enumerate()
         {
@@ -146,6 +147,7 @@ mod qualification {
             if name == ".service-lasso-removed" {
                 continue;
             }
+            ensure!(held.len() < 1000, "catalog service limit");
             lasso_native::manifest::part(&name)?;
             ensure!(
                 names.insert(name.to_ascii_lowercase()),
@@ -163,7 +165,11 @@ mod qualification {
                 manifest["id"].as_str() == Some(&name),
                 "directory ID mismatch"
             );
-            rows.push(json!({"manifest":manifest,"manifestPath":format!("{name}/service.json"),"serviceRoot":name,"catalogProvenance":provenance(&manifest,&name)}));
+            let row = json!({"manifest":manifest,"manifestPath":format!("{name}/service.json"),"serviceRoot":name,"catalogProvenance":provenance(&manifest,&name)});
+            let length = super::composed::render(&row)?.len() + usize::from(!rows.is_empty());
+            ensure!(length <= MAX - output_bytes, "catalog output limit");
+            output_bytes += length;
+            rows.push(row);
             held.push((name, directory, directory_stamp, file, file_stamp));
         }
         rows.sort_by(|a, b| {
