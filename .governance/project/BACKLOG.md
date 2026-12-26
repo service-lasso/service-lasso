@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2580 under #2248 covers local login responses in SPEC-2580 A1-A2.
+
 Development #2579 under #2245 and #2283 covers browser evidence in SPEC-2579 B1-B2.
 
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
