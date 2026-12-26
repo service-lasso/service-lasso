@@ -13,11 +13,11 @@ DECLARATIONS = {
 }
 READBACK = dict(ok=True, qualified=False, previousOwnerReadback=True)
 EXPECTED = {
-    "echo-database": dict(READBACK, schema="echo.events", retiredSnapshots=2,
+    "echo-database": dict(READBACK, schema="echo.events", inventoryRefusals=9, retiredSnapshots=2,
                           snapshotRefusals=4, refusals=7, declarations=DECLARATIONS,
                           supported=["echo-service/ECHO_DB_PATH"]),
     "echo-terminal": dict(READBACK, service="echo-tui", imported=3, returned=4,
-                               previousOwnerRows=7, retiredSnapshots=2, snapshotRefusals=7, refusals=4),
+                               previousOwnerRows=7, inventoryRefusals=9, retiredSnapshots=2, snapshotRefusals=7, refusals=4),
     "openobserve-store": dict(READBACK, schema="openobserve.local.disk",
                               imported=1, returned=2, refusals=8),
     "localcert-store": dict(READBACK, schema="localcert", files=5, preservedCA=True,

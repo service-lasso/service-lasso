@@ -2,6 +2,10 @@
 
 Development #2527 under #2379 covers cold acceptance order in SPEC-2527 C1-C2.
 
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
+
+Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
+
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
 
 Development #2521 under #2379 covers Broker test cache in SPEC-2521 A1-A2.

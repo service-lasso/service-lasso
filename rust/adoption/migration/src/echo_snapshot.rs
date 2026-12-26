@@ -2,7 +2,7 @@
 use super::*;
 use anyhow::Context;
 
-fn checked_snapshot(path: &Path, native: bool, terminal: bool) -> Result<Vec<u8>> {
+pub(super) fn checked_snapshot(path: &Path, native: bool, terminal: bool) -> Result<Vec<u8>> {
     let bytes = read(path)?;
     let value = lasso_state::decode_bounded_json(&bytes)
         .map_err(|_| anyhow::anyhow!("invalid Echo snapshot"))?;

@@ -76,3 +76,7 @@ class StoreReceipts(unittest.TestCase):
                                  ([*interpreter, "rust/adoption/migration/" + script, directory], root))
         with self.assertRaises(KeyError):
             stores.execute("unknown", directory, root)
+
+
+if __name__ == "__main__":
+    unittest.main()
