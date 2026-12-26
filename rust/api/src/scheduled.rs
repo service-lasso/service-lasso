@@ -111,7 +111,7 @@ fn declared_schedule(
     action: &str,
     body: &V,
 ) -> lasso_workflows::Result<(Schedule, u64, Option<Policy>)> {
-    if service["source"] == "manual" {
+    if service["source"] == "manual" || service["source"] == "dagu" {
         return Ok((Schedule::Once, 0, None));
     }
     let id = body["scheduleId"]
@@ -287,10 +287,15 @@ impl Scheduled {
             return failure("unsupported_request");
         }
         let source = q.body["source"].as_str().unwrap_or("manual");
-        if !matches!(source, "manual" | "scheduler")
+        if !matches!(source, "manual" | "scheduler" | "dagu")
             || (q.body.get("source").is_some() && !q.body["source"].is_string())
         {
             return failure("unsupported_source");
+        }
+        if source == "dagu"
+            && let Err((status, code)) = crate::dagu::admit(&manifest["actions"][action], &q.body)
+        {
+            return (status, json!({"ok":false,"error":code,"code":code}));
         }
         if ["workflowId", "scheduleId"].iter().any(|k| {
             q.body

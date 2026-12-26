@@ -2,6 +2,7 @@
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+mod dagu;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
