@@ -2178,6 +2178,8 @@ Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and au
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
+
+Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
@@ -2197,3 +2199,6 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 - #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.
+
+
+#2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.

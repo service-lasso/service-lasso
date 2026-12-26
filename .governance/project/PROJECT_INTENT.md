@@ -1933,3 +1933,6 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
+
+### #2444 · Transition safety
+Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
