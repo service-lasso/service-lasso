@@ -13,3 +13,6 @@ pub mod packages;
 mod provider;
 mod provider_exports;
 pub mod runtime;
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub mod localcert;
