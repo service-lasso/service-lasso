@@ -19,3 +19,9 @@ No returned credential, session or protected payload in public evidence.
 Retain failed private trials. Count only authenticated flows under the
 same real peer identity, separately from full protected legacy enrollment,
 ledger replay and cross-platform qualification.
+
+## A3 · Session response cache policy
+The initial return trial observed a successful logout without Cache-Control.
+Require no-store on the authenticated logout reply and the repeated logout
+denial, retaining existing HTTP status, payload and revocation behavior.
+Exercise this on the ordinary gateway and the managed profile journey.

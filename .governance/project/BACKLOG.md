@@ -2188,4 +2188,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
-#2489 · SPEC-2489 A1–A2 · Previous writer authentication through supervised restart.
+#2489 · SPEC-2489 A1–A3 · Previous writer authentication through supervised restart.
