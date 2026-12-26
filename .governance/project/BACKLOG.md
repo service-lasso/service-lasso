@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2505 under #2289 covers native embedding evidence in SPEC-2505 E1-E2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
