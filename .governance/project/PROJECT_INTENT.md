@@ -1921,3 +1921,6 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+### #2461 · Scheduled command payload custody
+Bind stored inputs to each supervised command under SPEC-2461 P1–P3.
