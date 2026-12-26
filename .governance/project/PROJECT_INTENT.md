@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2564 under #2384 covers installed Linux architecture in SPEC-2564 L1-L2.
+
 Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
 Development #2563 under #2384 covers installed automation in SPEC-2563 J1-J2.
 
