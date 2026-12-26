@@ -116,6 +116,31 @@ fn main() {
         Some("task-signal") => unsafe {
             libc::kill(std::process::id() as i32, libc::SIGKILL);
         },
+        Some("external-receipt") => {
+            let env = |name: &str| std::env::var(name).unwrap_or_default();
+            let source = env("SERVICE_LASSO_RUN_SOURCE");
+            let reference = env("SERVICE_LASSO_ACTION_PAYLOAD_REF");
+            if !matches!(source.as_str(), "dagu" | "scheduler")
+                || env("SERVICE_LASSO_WORKFLOW_ID") != "external.workflow"
+                || env("SERVICE_LASSO_SCHEDULE_ID") != "minute"
+                || env("SERVICE_LASSO_ACTION_PARAMS") != r#"{"slot":7}"#
+                || (!reference.is_empty()
+                    && (reference != "request"
+                        || !serde_json::from_str::<serde_json::Value>(&env(
+                            "SERVICE_LASSO_ACTION_PAYLOAD",
+                        ))
+                        .is_ok_and(|v| v["input"].as_str().is_some_and(|s| s.len() == 48))))
+            {
+                std::process::exit(42);
+            }
+            let mut f = std::fs::OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open("data/deliveries")
+                .unwrap();
+            writeln!(f, "{source}|{reference}").unwrap();
+            f.sync_all().unwrap();
+        }
         Some("task-success") => (),
         Some("task-first") => std::fs::write("data/first", b"ok").unwrap(),
         Some("task-next") => {
