@@ -221,3 +221,22 @@ optional omission, cross-field requirements, range bounds/order, null/wrong
 types and raw decimal/exponent numeric controls plus all real catalog manifests.
 Retain all prior primitive proofs and generic non-echoing refusal. Review this
 related packet together while preserving signed immediate pushes per commit.
+
+## N2-N · Manifest-only raw number decoding correction
+
+A targeted 252-case boundary probe found four input decimals rounded to integers
+by the previous generic JSON decoder before primitive validation. For example
+terminal.rows 0.9999999999999999 incorrectly became 1. Replace the qualification
+input path with an explicitly manifest-only bounded raw decoder that interprets
+number lexemes using Rust's correctly rounded f64 parser before domain checks.
+Preserve existing byte/depth/array/object/string quotas and duplicate-key refusal.
+Keep malformed/non-finite numeric refusal explicit. All values have JavaScript
+Number interpretation in this dedicated path, including integer lexemes.
+
+Enable only serde_json raw_value support to retain lexemes, not float_roundtrip
+or arbitrary_precision. Raw-value support must not alter ordinary persisted
+serde decoding; prove the existing state decoder retains its behavior while the
+new manifest path correctly refuses the established decimals. No state reader,
+writer, Runtime parser or global numerical representation is changed. Require
+actual raw paired regressions for terminal/port boundaries and all prior domains.
+Unbounded-number output canonicalization remains separate and unadmitted.
