@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import selectors
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,7 +31,8 @@ def execute(new, old, old_sha):
     new_sha = digest(new)
     refused = 0
     rows = []
-    with tempfile.TemporaryDirectory(prefix="sl2515-reader-") as tmp:
+    tmp = tempfile.mkdtemp(prefix="sl2515-reader-")
+    try:
         for phase in ["CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned", "complete"]:
             root = Path(tmp) / phase
             if phase == "complete":
@@ -66,11 +68,17 @@ def execute(new, old, old_sha):
             if result.stdout != expected:
                 raise ValueError("new reader changed commit point or unrelated commit fence")
             rows.append({"phase": phase, "priorReaderRefusals": 3, "laterMinimum": int(expected)})
-    if digest(new) != new_sha or digest(old) != old_sha:
-        raise ValueError("reader identity changed during proof")
-    return {"previousReaderSha256": old_sha, "candidateSha256": new_sha,
-        "priorReaderRefusals": refused, "phases": rows, "stateFenceOnly": True,
-        "runtimeReconciliation": False, "activation": False, "qualified": False}
+        if digest(new) != new_sha or digest(old) != old_sha:
+            raise ValueError("reader identity changed during proof")
+        result = {"previousReaderSha256": old_sha, "candidateSha256": new_sha,
+            "priorReaderRefusals": refused, "phases": rows, "stateFenceOnly": True,
+            "runtimeReconciliation": False, "activation": False, "qualified": False}
+    except BaseException:
+        print(f"retained failed reader fixture: {tmp}", file=sys.stderr)
+        raise
+    else:
+        shutil.rmtree(tmp)
+        return result
 
 
 if __name__ == "__main__":
