@@ -62,4 +62,25 @@ the allowed policy with the actual reference, distinguishing intentionally
 refused broader reference orchestration. Windows and hosted evidence remain
 unqualified until their actual backends run.
 
-No runtime implementation or completion claim is recorded at this staging head.
+## Staged implementation
+
+The coordinator approved MA1–MA6 at signed `91e7c280` for isolated development,
+requiring intent and rollback capacity before stopping, uncertain/failed
+distinction, both process identities and changed-receipt denial.
+
+The native controller and separate Admin HTTP confirmation modules are staged
+without exports or production wiring until #2385 and #2300 land. Disposable
+composition of their reviewed candidates compiles. Six native tests pass in that
+composition: actual old/new process replacement, replay without another process,
+coherent candidate receipt alteration refusal before stop, near-quota workspace
+refusal before stop, failed new launch with verified prior running restoration,
+and actual child kills/reopen at six durable phases. Uncertain phases do not
+relaunch. The helper child test is included in that six-test total.
+
+The 256KiB native workspace quota is checked against the actual projected ledger
+with conservative 64KiB reserved for bounded one-target rollback, snapshot,
+audit and notification growth, in addition to four Inbox facts. Initial staging
+tests caught and corrected an impossible whole-quota reservation and a filler
+fixture that violated native string bounds. These failures are not passing
+evidence. Real HTTP role/confirmation and integrated dependency proofs remain
+pending. No PR or completion claim is recorded at this staging head.
