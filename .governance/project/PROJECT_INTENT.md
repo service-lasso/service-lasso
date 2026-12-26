@@ -2004,4 +2004,4 @@ Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A exi
 
 #2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
 
-- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G11; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
+- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G12; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.

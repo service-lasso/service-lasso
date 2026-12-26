@@ -82,3 +82,9 @@ Doctor fence. The version cannot decrease, and unrelated commits preserve it.
 Actual pre-reconciliation version-2 readers must refuse candidate/journal/accepted
 states before writes. Existing settled-Doctor inspection remains fail-closed on
 version 3; this work grants it no compatibility or selection authority.
+
+G12. Bootstrap only a fresh, explicitly configured generated generation. Its
+actual writer must commit ordered path/hash/size and selected-address bindings.
+A pre-existing generation without that exact committed receipt remains refused;
+matching scanned bytes never infer ownership or admit adoption. Retain immutable
+prior commitments through reconciliation, crash recovery and guarded rollback.
