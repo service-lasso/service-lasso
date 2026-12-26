@@ -1921,3 +1921,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+#2471 · Keep external schedule delivery single-shot, actor-bound and separate from native recurrence.
