@@ -3,12 +3,14 @@
 mod artifact;
 mod declarations;
 mod execution;
+mod files;
 mod interactive;
 mod logs;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
 pub use declarations::{DeclarationMetadata, declarations};
 pub use execution::{ExecutionMetadata, execution};
+pub use files::{FilesMetadata, files};
 pub use interactive::{InteractiveMetadata, interactive};
 pub use logs::{LogMetadata, logs};
 use serde::Serialize;

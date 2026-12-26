@@ -15,12 +15,18 @@ fn run() -> Result<()> {
             || args == ["execution"]
             || args == ["declarations"]
             || args == ["interactive"]
-            || args == ["logs"],
+            || args == ["logs"]
+            || args == ["files"],
         "unknown primitive mode"
     );
     if args.is_empty() {
         let header = lasso_native::manifest_normalization::header(&value)?;
         println!("{}", serde_json::to_string(&header)?);
+    } else if args == ["files"] {
+        println!(
+            "{}",
+            serde_json::to_string(&lasso_native::manifest_normalization::files(&value)?)?
+        );
     } else if args == ["logs"] {
         println!(
             "{}",
