@@ -250,7 +250,7 @@ fn stop(options: &Options) -> Result<Value> {
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
-                if crate::native_socket::bound_stopped(
+                if crate::native_socket::shutdown_progress(
                     &options.workspace,
                     &options.services,
                     &record,

@@ -280,15 +280,7 @@ impl Verified {
             Some(&body),
         )?;
         require(status == 202 && value == json!({"ok":true,"action":"shutdown","accepted":true}))?;
-        let observed = match lasso_state::read_native_instance(&self.workspace) {
-            Ok(value) => value,
-            // Retirement can remove the named locator after its file was opened.
-            // Re-enter the bound checkpoint guard, never infer absence as success.
-            Err(lasso_state::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
-                None
-            }
-            Err(error) => return Err(error.into()),
-        };
+        let observed = capture_shutdown_locator(&self.workspace)?;
         self.shutdown_observation(observed)
     }
     fn shutdown_observation(&self, observed: Option<NativeInstance>) -> Result<()> {
@@ -305,6 +297,30 @@ impl Verified {
             }
         }
     }
+}
+
+fn capture_shutdown_locator(workspace: &Path) -> Result<Option<NativeInstance>> {
+    match lasso_state::read_native_instance(workspace) {
+        Ok(value) => Ok(value),
+        // Exact retirement may remove the named file after it was opened.
+        // None is pending evidence only, never authority for completed shutdown.
+        Err(lasso_state::Error::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
+            Ok(None)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+/// Observe a successor immediately, even while it retains the workspace lease.
+/// Only the following bound open may establish actual completion.
+pub(super) fn shutdown_progress(
+    workspace: &Path,
+    services: &Path,
+    record: &NativeInstance,
+) -> Result<bool> {
+    if let Some(observed) = capture_shutdown_locator(workspace)? {
+        require(observed == *record)?;
+    }
+    bound_stopped(workspace, services, record)
 }
 
 /// An observation never substitutes for acquiring the captured workspace lease.
@@ -427,9 +443,15 @@ mod tests {
         assert!(bound_stopped(&workspace, &services, &record).unwrap());
         let contender =
             lasso_state::Workspace::open_bound(&workspace, &record.workspace_id).unwrap();
+        assert!(!shutdown_progress(&workspace, &services, &record).unwrap());
+        let mut successor = record.clone();
+        successor.instance_id = format!("native-owner-{}", "c".repeat(32));
+        contender.publish_native_instance(&successor).unwrap();
         assert!(!bound_stopped(&workspace, &services, &record).unwrap());
+        assert!(shutdown_progress(&workspace, &services, &record).is_err());
+        contender.retire_native_instance(&successor).unwrap();
         drop(contender);
-        assert!(bound_stopped(&workspace, &services, &record).unwrap());
+        assert!(shutdown_progress(&workspace, &services, &record).unwrap());
         let mut foreign = record.clone();
         foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
         assert!(bound_stopped(&workspace, &services, &foreign).is_err());
