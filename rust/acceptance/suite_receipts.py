@@ -75,7 +75,7 @@ def client_proof(value):
     require(digest(cold["sha256"]) and cold["sha256"] == warm["sha256"])
 
 
-def assess(name, raw, code, reference):
+def assess(name, raw, code, reference, *, continuity_ok=False):
     result = {"ok": False, "exitCode": code}
     if len(raw) > LIMIT:
         return dict(result, error="oversizedReceipt")
@@ -105,6 +105,18 @@ def assess(name, raw, code, reference):
         if name == "http":
             require(value["referenceDigest"] == hashlib.sha256(reference).hexdigest())
             require(isinstance(value["failures"], list) and isinstance(value["qualified"], bool))
+            gaps = value["outsideNativeProof"]
+            require(all(isinstance(gap, str) and gap.strip() for gap in gaps))
+            require(len(gaps) == len(set(gaps)))
+            # Reconcile only named gaps. Never override a failed process or upgrade
+            # the standalone suite's qualification flag.
+            if continuity_ok is True:
+                covered = {"subscription-streams", "reconnect-resumption"}.intersection(gaps)
+                result["continuityCases"] = len(covered)
+                if len(gaps) > len(covered):
+                    blocked["outsideNativeProof"] = len(gaps) - len(covered)
+                else:
+                    blocked.pop("outsideNativeProof", None)
         if name == "providers":
             require(isinstance(value["runtimes"], list))
             require(sorted(value["runtimes"]) == ["@java", "@node", "@python"])
@@ -162,6 +174,6 @@ def collect_receipt(argv, root, evaluate):
     return evaluate(bytes(raw), code)
 
 
-def execute(name, driver, binary, root, *args):
+def execute(name, driver, binary, root, *args, continuity_ok=False):
     return collect_receipt(["node", driver, binary, *args], root, lambda raw, code: assess(
-        name, raw, code, (driver.parent / "reference.json").read_bytes()))
+        name, raw, code, (driver.parent / "reference.json").read_bytes(), continuity_ok=continuity_ok))

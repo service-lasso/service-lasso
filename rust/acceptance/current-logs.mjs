@@ -182,12 +182,19 @@ try {
   await req(api, search + "&q=last", 200, session);
   await req(api, "/api/runtime/auth/logout", 200, session, {});
   await req(api, read, 401, session);
-  console.log(
-    "PASS current child streams, reference HTTP pages and search, expired window, selectors, roles and logout",
-  );
   ok = true;
 } finally {
   const stopped = await Promise.all(children.map((c) => c.close()));
   assert.ok(stopped.every(Boolean));
   if (ok) await rm(root, { recursive: true, force: true });
 }
+console.log(
+  JSON.stringify({
+    ok: true,
+    trial: process.argv[3],
+    reference: true,
+    search: true,
+    expired: true,
+    logout: true,
+  }),
+);

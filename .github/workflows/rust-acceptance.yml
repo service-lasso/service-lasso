@@ -37,6 +37,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           python3 rust/acceptance/test_controller.py
+          python3 rust/acceptance/test_continuity.py
           python3 rust/acceptance/test_migration_evidence.py
           python3 rust/acceptance/run.py --scope contracts
           node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"

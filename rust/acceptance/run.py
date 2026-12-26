@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import suite_receipts
+import continuity
 import migration_evidence
 import protected_snapshot
 import admin_evidence
@@ -157,6 +158,9 @@ def main():
             # Never mirror arbitrary response bodies or command environments.
             results[name] = {"ok": False, "error": type(exc).__name__}
 
+    # A full Linux x64 run collects the same drivers once with fresh challenges.
+    live_continuity = (args.scope == "all" and sys.platform == "linux"
+                       and platform.machine().lower() in ("x86_64", "amd64"))
     check("native", native)
     if args.scope != "native":
         if not args.prepared:
@@ -168,14 +172,16 @@ def main():
             check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
             check("managed-update", lambda: command("node", HERE / "managed-update.mjs", BIN))
             check("managed-update-broker", lambda: command("node", HERE / "managed-update-broker.mjs", BIN))
-            check("current-logs", lambda: command("node", HERE / "current-logs.mjs", BIN))
+            if not live_continuity:
+                check("current-logs", lambda: command("node", HERE / "current-logs.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         client_inputs.run_consumers(check, ROOT, BIN)
-        check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
+        if not live_continuity:
+            check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
         if args.scope == "all" or sys.platform.startswith("linux"):
@@ -212,8 +218,10 @@ def main():
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN, "--combined"))
         if sys.platform == "linux" and platform.machine().lower() in ("x86_64", "amd64"):
-            check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))
-        check("mcp-http-continuity", lambda: command("node", HERE / "http-continuity.mjs", BIN))
+            if not live_continuity:
+                check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))
+        if not live_continuity:
+            check("mcp-http-continuity", lambda: command("node", HERE / "http-continuity.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
         results["catalog-admin"] = admin_evidence.execute(HERE / "admin.mjs", BIN, ROOT)
@@ -255,6 +263,7 @@ def main():
         check("calendar-fixture-custody", lambda: command(
             "node", "--test", HERE / "http-fixtures.test.mjs", HERE / "calendar-fixtures.test.mjs"))
         check("session-schedule",lambda:command(sys.executable,"-Bu","rust/api/tests/session_schedule.py",BIN))
+        results["http-continuity"] = continuity.run(ROOT, BIN)
         scheduled_checks(results)
         # Require executable receipts for every parity lane. A missing suite
         # cannot turn green by shrinking the reference snapshot.
@@ -265,7 +274,9 @@ def main():
                 results[name] = {"ok": False, "missingSuite": issue}
             else:
                 try:
-                    results[name] = suite_receipts.execute(name, path, BIN, ROOT)
+                    results[name] = suite_receipts.execute(
+                        name, path, BIN, ROOT,
+                        continuity_ok=name == "http" and results["http-continuity"]["ok"] is True)
                 except (OSError, subprocess.SubprocessError) as exc:
                     results[name] = {"ok": False, "error": type(exc).__name__}
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))

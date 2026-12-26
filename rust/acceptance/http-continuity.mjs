@@ -182,6 +182,7 @@ try {
 console.log(
   JSON.stringify({
     ok: true,
+    trial: process.argv[3],
     stateless: true,
     methodPairs: 12,
     disconnected: 4,

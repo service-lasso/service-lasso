@@ -318,6 +318,7 @@ try {
 console.log(
   JSON.stringify({
     ok: true,
+    trial: process.argv[3],
     pages: 3,
     restarted: true,
     abandoned: 10,

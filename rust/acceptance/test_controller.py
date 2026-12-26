@@ -86,6 +86,24 @@ class Receipts(unittest.TestCase):
         del row["unsupported"]
         self.assertEqual(self.check(row)["error"], "invalidReceipt")
 
+    def test_http_continuity_does_not_erase_other_gaps_or_failure(self):
+        gaps = ["subscription-streams", "reconnect-resumption", "updates"]
+        row = dict(suite="http", ok=True, qualified=False, failures=[], outsideNativeProof=gaps,
+                   passed=sorted(run.suite_receipts.REQUIRED["http"]),
+                   referenceDigest=run.hashlib.sha256(b"reference").hexdigest())
+
+        def assess(ok):
+            return run.suite_receipts.assess("http", json.dumps(row).encode(), 1,
+                                             b"reference", continuity_ok=ok)
+
+        for bad in [False, None, 1, "yes"]:
+            self.assertEqual(assess(bad)["blockers"]["outsideNativeProof"], 3)
+        self.assertEqual(assess(True)["blockers"], {"outsideNativeProof": 1, "unqualified": True})
+        gaps.pop()
+        self.assertFalse(assess(True)["ok"])
+        gaps.append(gaps[0])
+        self.assertEqual(assess(True)["error"], "invalidReceipt")
+
     def test_http_inventory_binding(self):
         self.suite = "http"
         row = dict(suite="http", ok=True, qualified=True, failures=[], outsideNativeProof=[],
