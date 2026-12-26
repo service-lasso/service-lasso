@@ -161,6 +161,9 @@ def main():
             results["migration"] = {"ok": False, "error": type(exc).__name__}
         check("startup-handover", lambda: command("node", "rust/adoption/migration/startup.mjs", BIN))
         check("echo-database", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo.py", BIN))
+        check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
+        check("openobserve-store", lambda: command(
+            sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", signed_trial)
         for name in ["isolation", "scale"]:
