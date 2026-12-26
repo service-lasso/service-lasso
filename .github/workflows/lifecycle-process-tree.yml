@@ -74,6 +74,6 @@ jobs:
         run: |
           1..3 | ForEach-Object {
             Write-Host "Bounded supervision proof iteration $_"
-            node --test --test-concurrency=1 --test-name-pattern='backoff records the next restart time|API restart preserves and can stop truthful replacement|whole-runtime shutdown reports safe service|Windows acknowledgement containment retains launching|AC-4BJ[.]9b fails closed for duplicate|start blocks on a failed required healthchecks item and names the check id' tests/lifecycle-actions.test.js tests/process-ownership.test.js
+            node --test --test-concurrency=1 --test-name-pattern='backoff records the next restart time|API restart preserves and can stop truthful replacement|whole-runtime shutdown reports safe service|Windows acknowledgement containment retains launching|AC-4BJ[.]9b fails closed for duplicate|start blocks on a failed required healthchecks item and names the check id|managed unexpected root exit terminates the remaining verified process tree' tests/lifecycle-actions.test.js tests/process-ownership.test.js
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }

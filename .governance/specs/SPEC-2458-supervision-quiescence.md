@@ -83,3 +83,33 @@ The expanded focused command passes locally: three Linux cases passed, three
 existing Windows-only cases explicitly skipped, no failures. Evidence
 /tmp/sl-2458-w1b-focused.log. The Windows payload/stop failure remains unresolved;
 closed stage output is an observation aid, not a convergence repair.
+
+## Q1b · Root-exit fixture boundary (#2401 crossover)
+
+Job160579784834 separately fails the existing #2226 final-live-member assertion;
+that assertion remains unchanged and already belongs to the repeated lane. Its
+later root-exit fixture spends749s before reporting both primary and cleanup
+errors. This does not establish W2. The root-exit finally previously waited for
+PIDs after a100ms stop but did not await managed finalization before reset/rm.
+
+Keep the root-kill, descendant-stop, finalizer and persisted stopped-owner
+assertions. Give this fixture's cleanup one original12s absolute deadline,
+forward it to each real process inspection, then await the managed finalizer
+under the same deadline before reset/removal. Preserve failed ownership/fixture
+when convergence fails. Emit closed primary and cleanup stage diagnostics before
+throwing the original/aggregate failure, so cleanup cannot hide the first boundary.
+No deadline increase, global cleanup, altered authority or Windows PASS claim.
+
+### Linux repeat counterexample and evidence retention
+
+The affected full Linux suite passes73/32 host skips, but the original root-exit
+body failed on focused iteration7 after six passes: managed_finalization returned
+FINALIZER_FAILED after2.8s, not a deadline. Evidence /tmp/sl-2458-root-exit-repeat.log.
+The repeat stopped at the first failure. This is unresolved evidence, not a pass
+or proof that the cleanup change introduced the original body failure.
+
+A consumed rejected finalizer can disappear from its registry while a managed
+record still remains. Cleanup must therefore also require no managed record,
+and preserve any primary-failure fixture with a private closed checkpoint rather
+than removing evidence. Retain primary and cleanup failures; investigate the
+actual causal branch before treating repeat acceptance as satisfied.
