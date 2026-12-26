@@ -2,6 +2,8 @@
 use crate::{Error, Result, Workspace, io, json};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+#[path = "broker_enrollment.rs"]
+pub(crate) mod enrollment;
 use sha2::{Digest, Sha256};
 use std::path::Path;
 
