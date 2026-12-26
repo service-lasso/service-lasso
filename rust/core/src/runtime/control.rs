@@ -137,7 +137,7 @@ pub fn admit_prior_after_stop(
 }
 
 impl Runtime {
-    /// Normal direct stdio owner cleanup only, under this Runtime's held lease.
+    /// Normal unwrapped owner cleanup only, under this Runtime's held lease.
     /// An uncertain/foreign checkpoint remains durable for explicit recovery.
     pub fn retire_stopped_instance(&self, expected: &NativeInstance) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
@@ -363,6 +363,51 @@ mod tests {
         );
         assert_eq!(before, rt.workspace.snapshot().unwrap());
         assert!(rt.retire_stopped_instance(&record).is_err());
+    }
+    #[test]
+    fn direct_owner_retirement_cannot_remove_successor_or_uncertain_stop() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = rt
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        rt.shutdown().unwrap();
+        let mut successor = record.clone();
+        successor.instance_id = format!("native-owner-{}", "e".repeat(32));
+        rt.workspace.publish_native_instance(&successor).unwrap();
+        assert!(rt.retire_stopped_instance(&record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(successor)
+        );
+        drop(rt);
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = rt
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        // Controlled stale-generation fault before shutdown can be confirmed.
+        rt.workspace
+            .commit(
+                rt.revision,
+                vec![lasso_state::Change::put(
+                    "controlled-shutdown-gap",
+                    serde_json::json!({}),
+                )],
+            )
+            .unwrap();
+        assert!(rt.shutdown().is_err());
+        assert!(rt.retire_stopped_instance(&record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(record)
+        );
     }
     #[test]
     fn prior_admission_removes_only_owned_transient_after_stopped_checkpoint() {

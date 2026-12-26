@@ -853,7 +853,7 @@ fn actor(
         }
         if stop.try_recv().is_ok() {
             rt.shutdown()?;
-            if stdio::enabled() {
+            if custody.is_none() {
                 rt.retire_stopped_instance(
                     session.native().context("native binding unavailable")?,
                 )?;
@@ -1161,7 +1161,7 @@ fn actor(
                     let _ = call.reply.send(reply);
                     if shutdown_requested {
                         rt.shutdown()?;
-                        if stdio::enabled() {
+                        if custody.is_none() {
                             rt.retire_stopped_instance(
                                 session.native().context("native binding unavailable")?,
                             )?;
