@@ -26,6 +26,7 @@ test('actual Windows managed startup keeps command-query probe separate from cus
     let failed=false;
     try{await startManagedProcess({service,executionPlan:createDirectExecutionPlan(service.manifest),workspaceRoot});}
     catch(error){failed=true;console.error(lifecycleFailureDiagnostic({error}));}
+    if(!failed){assert.notEqual(observations,null,'successful startup requires the actual native observation');assert.equal(observations.rows.filter(row=>row.subject==='root').length,1,'exactly one root observation is required');}
     console.log(JSON.stringify({kind:'windows-command-query-probe',iteration,qualificationOnly:true,observerBeforeInitialGuard:true,managedStartSucceeded:!failed,observation:observations}));
     // A separate native observation never grants admission or hides a real failure.
     assert.equal(failed,false,'actual managed startup refused; closed native observation retained');
