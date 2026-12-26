@@ -118,8 +118,11 @@ Verify actual older decoding plus legacy reader compatibility and explicit missi
 v2-field refusal. No state/journal migration or new rights are introduced.
 
 PTY capture and input/resize maintain monotonic activity. Enforce unchanged
-8h session and15min idle defaults, including pre-existing sessions, rather than
-starting authority at API attachment. Custom terminal declaration policies remain
+8h session maximum, including pre-existing sessions, rather than starting
+authority at API attachment. The actual operator-v2 reference expires authority
+only at the session maximum: its15min idle setting purges legacy output in
+readTerminalOutput and is not consulted by readOperatorTerminalSnapshot. Keep
+private idle age observational; do not invent an idle-based v2 expiry. Custom terminal declaration policies remain
 refused by the existing native boundary until separately qualified. Report actual
 geometry, never guesses after an unacknowledged resize. Only mechanical fields
 are added to owned test constructors; Windows EOF/stop remains with cli110.
