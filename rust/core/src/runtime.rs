@@ -2,7 +2,9 @@
 mod accounting;
 mod doctor;
 mod restart_doctor;
-pub use restart_doctor::{RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun};
+pub use restart_doctor::{
+    RestartDoctorClaim, RestartDoctorResult, RestartDoctorRun, inspect_settled_doctors,
+};
 mod managed_update;
 pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 pub use managed_update::ManagedUpdateOptions;

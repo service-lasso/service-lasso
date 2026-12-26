@@ -215,6 +215,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, true);
+            doctors(&root, false);
             println!(
                 "restart_offline_case={}",
                 json!({"completed":false,"previousControl":true,"minimumReaderFenced":true,"compatibleInspect":true,"custodyPreserved":true,"selectionAuthorized":false})
@@ -369,6 +370,8 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, true);
+            doctors(&root, true);
+            tamper_doctor(&root);
             println!(
                 "restart_offline_case={}",
                 json!({"completed":true,"previousControl":true,"minimumReaderFenced":true,"compatibleInspect":true,"custodyPreserved":true,"selectionAuthorized":false})
@@ -377,4 +380,87 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         }
     }
     rt.shutdown().unwrap();
+}
+
+fn doctors(root: &Path, allowed: bool) {
+    probe_doctors(
+        root,
+        allowed,
+        Path::new(env!("CARGO_BIN_EXE_lasso-gateway")),
+    );
+    if let Some(file) = std::env::var_os("LASSO_TEST_PACKAGED_DOCTOR_READER") {
+        let path = Path::new(&file);
+        let pin = std::env::var("LASSO_TEST_PACKAGED_DOCTOR_SHA256").unwrap();
+        let digest = || format!("{:x}", Sha256::digest(fs::read(path).unwrap()));
+        assert!(path.is_absolute() && !path.is_symlink());
+        assert_eq!(digest(), pin);
+        probe_doctors(root, allowed, path);
+        assert_eq!(digest(), pin);
+    }
+}
+fn probe_doctors(root: &Path, allowed: bool, binary: &Path) {
+    let before = tree(root);
+    let output = Command::new(binary)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-settled-doctors")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert_eq!(output.status.success(), allowed, "{output:?}");
+    if allowed {
+        let state: Value =
+            serde_json::from_slice(&before[&root.join(".service-lasso/native-state/state.json")])
+                .unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+            json!({"scope":"operator-workflow-command-doctor-v3","generation":state["generation"],
+              "minimumReaderVersion":2,"selectionAuthorized":false})
+        );
+        assert!(output.stderr.is_empty());
+    } else {
+        assert!(output.stdout.is_empty());
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("journal refused") && !err.contains(root.to_str().unwrap()));
+    }
+}
+
+fn tamper_doctor(root: &Path) {
+    let state = root.join(".service-lasso/native-state");
+    let files = [state.join("state.json"), state.join("accepted.json")];
+    let original = files.each_ref().map(|path| fs::read(path).unwrap());
+    for case in 0..7 {
+        let mut v: Value = serde_json::from_slice(&original[0]).unwrap();
+        let docs = &mut v["documents"];
+        match case {
+            0 => docs["doctor-runs-v1"] = json!({}),
+            1 => docs["restart-doctor-v1"] = json!({}),
+            2 => docs["lifecycle-v1"]["restart_doctor_epoch"] = json!(2),
+            3 => v["minimumReaderVersion"] = json!(1),
+            4 => v["generation"] = json!(1),
+            5 | 6 => {
+                let child = docs["doctor-runs-v1"]
+                    .as_object_mut()
+                    .unwrap()
+                    .values_mut()
+                    .next()
+                    .unwrap();
+                if case == 5 {
+                    child["scope"] = json!("a".repeat(64));
+                } else {
+                    child["status"] = json!("unknown_after_crash");
+                }
+            }
+            _ => unreachable!(),
+        }
+        for path in &files {
+            fs::write(path, serde_json::to_vec(&v).unwrap()).unwrap();
+        }
+        doctors(root, false);
+    }
+    for (path, bytes) in files.iter().zip(original) {
+        fs::write(path, bytes).unwrap();
+    }
+    doctors(root, true);
 }

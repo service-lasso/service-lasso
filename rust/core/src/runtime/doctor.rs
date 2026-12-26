@@ -3,7 +3,7 @@ use super::*;
 use lasso_process::task::{Completion, OwnedTask, TaskState};
 use sha2::{Digest, Sha256};
 use std::io::{Read, Seek};
-const KEY: &str = "doctor-runs-v1";
+pub(super) const KEY: &str = "doctor-runs-v1";
 const MAX_DIGEST_BYTES: u64 = 32 * 1024 * 1024;
 fn native_header(file: &mut fs::File) -> Result<()> {
     let mut header = [0u8; 4096];
@@ -108,7 +108,7 @@ pub struct DoctorResult {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     capacity: String,
 }
-type Ledger = BTreeMap<String, DoctorResult>;
+pub(super) type Ledger = BTreeMap<String, DoctorResult>;
 pub struct DoctorRun {
     key: String,
     prepared: Prepared,
@@ -130,7 +130,7 @@ fn stamp() -> String {
 fn hex(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
-fn unfinished(status: &str) -> bool {
+pub(super) fn unfinished(status: &str) -> bool {
     matches!(status, "prepared" | "running" | "unknown_after_crash")
 }
 fn reserved(ledger: &Ledger) -> Ledger {
@@ -152,8 +152,10 @@ fn reserved(ledger: &Ledger) -> Ledger {
 
 impl Runtime {
     fn doctor_ledger(&self) -> Result<Ledger> {
-        let ledger: Ledger =
-            serde_json::from_value(self.workspace.read(KEY)?.unwrap_or(json!({})))?;
+        Self::decode_doctors(self.workspace.read(KEY)?, self.revision)
+    }
+    pub(super) fn decode_doctors(value: Option<V>, revision: u64) -> Result<Ledger> {
+        let ledger: Ledger = serde_json::from_value(value.unwrap_or(json!({})))?;
         ensure!(ledger.len() <= 128, "doctor ledger limit");
         let mut operations = BTreeSet::new();
         ensure!(
@@ -223,7 +225,7 @@ impl Runtime {
             if let Some(claim) = &r.claim {
                 ensure!(
                     claim.valid()
-                        && claim.generation < self.revision
+                        && claim.generation < revision
                         && claim.expires_at >= r.at
                         && operations.insert(&claim.operation_id),
                     "invalid doctor operation claim"
