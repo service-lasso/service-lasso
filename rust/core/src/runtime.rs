@@ -16,6 +16,7 @@ pub mod inbox;
 mod inbox_review;
 pub mod metrics;
 mod orchestration;
+mod prepared_checkout;
 mod setup;
 pub use setup::SetupState;
 mod direct;
@@ -1109,7 +1110,7 @@ impl Runtime {
     }
     fn launch(&mut self, id: &str, restart: bool) -> Result<()> {
         self.broker_effect_allowed()?;
-        let outcome = self.try_launch(id, restart);
+        let outcome = self.try_launch(id, restart, false);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -1117,7 +1118,7 @@ impl Runtime {
         }
         outcome
     }
-    fn try_launch(&mut self, id: &str, restart: bool) -> Result<()> {
+    fn try_launch(&mut self, id: &str, restart: bool, prepared: bool) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
@@ -1150,7 +1151,12 @@ impl Runtime {
             cfg.args(&args)?
         };
         self.persist("allocation_reserved", Some(id))?;
-        let cwd = self.materialize(id, &cfg)?;
+        let cwd = if prepared {
+            self.verify_run(id, &cfg)?;
+            self.run_path(id)
+        } else {
+            self.materialize(id, &cfg)?
+        };
         let service = self.base.join("run").join(id);
         let spec = LaunchSpec {
             program,

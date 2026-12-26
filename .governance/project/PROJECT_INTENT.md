@@ -6,6 +6,10 @@ Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R
 
 Development #2513 under #2379 covers returning Core packages in SPEC-2513 L1-L2.
 
+Development #2517 under #2379 covers prepared checkout in SPEC-2517 P1-P3.
+
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
