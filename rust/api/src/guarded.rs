@@ -232,6 +232,7 @@ impl Operations {
         };
         if o.keys().any(|k| {
             !(step.is_some() && k == "stepId")
+                && !(action == "update_install" && k == "force")
                 && !(startup && k == "autostart")
                 && !matches!(
                     k.as_str(),
@@ -242,7 +243,8 @@ impl Operations {
                         | "idempotencyKey"
                         | "serviceId"
                 )
-        }) || o.get("execute").is_some_and(|v| !v.is_boolean())
+        }) || o.get("force").is_some_and(|v| !v.is_boolean())
+            || o.get("execute").is_some_and(|v| !v.is_boolean())
             || o.get("idempotencyKey")
                 .is_some_and(|v| !v.as_str().is_some_and(key_allowed))
         {
@@ -266,6 +268,10 @@ impl Operations {
         } else {
             "maintainer"
         };
+        let force = action == "update_install" && args["force"] == true;
+        if force {
+            data["summary"] = json!("Review and confirm policy override for the stopped service.");
+        }
         let plan_id;
         let targets;
         if args["execute"] != true {
@@ -273,6 +279,9 @@ impl Operations {
                 return Ok(reject_tool("invalid_request"));
             }
             local.body = json!({"actionId":action,"expectedRevision":q.digest,"definitionRevision":q.digest});
+            if action == "update_install" {
+                local.body["input"] = json!({"force":force});
+            }
             let (status, body) = self.handle(rt, &local, id, "preview")?;
             if status != 200 {
                 return Ok(reject_tool(
@@ -287,6 +296,10 @@ impl Operations {
             plan.deadline = Instant::now() + Duration::from_secs(ttl);
             plan.preview["expiresAt"] = json!(expires);
             plan.preview["confirmation"]["id"] = json!(confirmation);
+            if action == "update_install" {
+                plan.preview["confirmation"]["phraseKey"] =
+                    json!(digest(&json!([force, v["confirmation"]["phraseKey"]])));
+            }
             if let Some(name) = step {
                 let Ok(binding) = rt.setup_binding(id, name) else {
                     self.plans.remove(&plan_id);
@@ -361,6 +374,9 @@ impl Operations {
             }
             let replayed = replay.is_some();
             local.body = json!({"idempotencyKey":scoped,"confirmationId":confirmation,"confirmationResponse":phrase,"expectedRevision":q.digest,"planId":plan_id});
+            if action == "update_install" {
+                local.body["confirmationResponse"] = json!(digest(&json!([force, phrase])));
+            }
             if let Some(name) = step {
                 local.body["confirmationResponse"] = json!(digest(&json!([name, phrase])));
             }

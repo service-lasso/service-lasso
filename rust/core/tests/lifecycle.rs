@@ -1091,9 +1091,21 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
         tag: "v2".into(),
         sha256: digest(b"next"),
     };
-    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"notify","track":"v2","candidate":new}});
+    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"install","track":"v2","candidate":new}});
     m["updates"]["candidate"]["sha256"] = json!(new.sha256.to_ascii_uppercase());
     put(&stack.services, id, m.clone());
+    let mut workspace = lasso_state::Workspace::open(&stack.root).unwrap();
+    let source = lasso_native::runtime::inbox::fresh_inbox_document(&workspace).unwrap();
+    workspace
+        .commit(
+            0,
+            vec![lasso_state::Change::put(
+                lasso_native::runtime::inbox::KEY,
+                source,
+            )],
+        )
+        .unwrap();
+    drop(workspace);
     let mut rt = stack.open().unwrap();
     let base = resolve(&m, &Host::current()).unwrap();
     let cache = rt
