@@ -13,6 +13,18 @@ def observed():
  system={'Linux':'linux','Windows':'win32','Darwin':'darwin'}.get(platform.system())
  machine={'x86_64':'x64','AMD64':'x64','aarch64':'arm64','arm64':'arm64','ARM64':'arm64'}.get(platform.machine())
  return f'{system}-{machine}'
+def native(raw,target):
+ if len(raw)<64:raise ValueError('truncated_native_image')
+ arm=target.endswith('arm64')
+ if target.startswith('linux-'):
+  valid=raw[:6]==b'\x7fELF\x02\x01'and int.from_bytes(raw[16:18],'little')in[2,3]and int.from_bytes(raw[18:20],'little')==(183 if arm else 62)
+ elif target.startswith('darwin-'):
+  valid=raw[:4]==b'\xcf\xfa\xed\xfe'and int.from_bytes(raw[4:8],'little')==(0x100000c if arm else 0x1000007)and int.from_bytes(raw[12:16],'little')==2 and int.from_bytes(raw[16:20],'little')>0 and 0<int.from_bytes(raw[20:24],'little')<=len(raw)-32
+ else:
+  offset=int.from_bytes(raw[60:64],'little');valid=raw[:2]==b'MZ'and 64<=offset<=len(raw)-136
+  if valid:
+   flags=int.from_bytes(raw[offset+22:offset+24],'little');valid=raw[offset:offset+4]==b'PE\0\0'and int.from_bytes(raw[offset+4:offset+6],'little')==(0xaa64 if arm else 0x8664)and flags&2!=0 and flags&0x2000==0 and int.from_bytes(raw[offset+20:offset+22],'little')>=112 and raw[offset+24:offset+26]==b'\x0b\x02'
+ if not valid:raise ValueError('foreign_native_image')
 def clean(revision):
  if tool(['git','rev-parse','HEAD'])!=revision or tool(['git','status','--porcelain']):raise ValueError('clean_exact_source_required')
 def build(output,target_dir,expected_target,revision,version):
@@ -20,7 +32,7 @@ def build(output,target_dir,expected_target,revision,version):
  if not re.fullmatch('[0-9a-f]{40}',revision)or not re.fullmatch('[A-Za-z0-9][A-Za-z0-9.+-]{0,127}',version):raise ValueError('invalid_build_identity')
  clean(revision)
  output=output.absolute();target_dir=target_dir.absolute()
- if output.exists()or output.is_relative_to(ROOT)or target_dir.is_relative_to(ROOT):raise ValueError('external_fresh_output_required')
+ if output.exists()or '..'in output.parts or '..'in target_dir.parts or output.is_relative_to(ROOT)or target_dir.is_relative_to(ROOT):raise ValueError('external_fresh_output_required')
  for path in [output,target_dir]:
   for parent in [path,*path.parents]:
    if parent.is_symlink():raise ValueError('redirected_output')
@@ -34,12 +46,12 @@ def build(output,target_dir,expected_target,revision,version):
  names=['lasso-gateway','lasso-api','lasso-process-custodian'];components={}
  for name in names:
   raw=(target_dir/triple/'release'/(name+suffix)).read_bytes()
-  if len(raw)<64:raise ValueError('invalid_native_component')
+  native(raw,expected_target)
   components[name]=digest(raw);file=payload/(name+suffix);file.write_bytes(raw);file.chmod(0o755)
  manifest={'schemaVersion':1,'version':version,'sourceRevision':revision,'host':host,'components':components}
  raw=encoded(manifest);(payload/'core-components.json').write_bytes(raw)
  cargo('launcher',additional={'SERVICE_LASSO_CANDIDATE_VERSION':version,'SERVICE_LASSO_SOURCE_REVISION':revision,'SERVICE_LASSO_COMPONENT_MANIFEST_SHA256':digest(raw)})
- executable=payload/('service-lasso'+suffix);executable.write_bytes((target_dir/triple/'release'/executable.name).read_bytes());executable.chmod(0o755)
+ executable=payload/('service-lasso'+suffix);executable.write_bytes((target_dir/triple/'release'/executable.name).read_bytes());executable.chmod(0o755);native(executable.read_bytes(),expected_target)
  minimal={k:v for k,v in os.environ.items()if k in ['SystemRoot','SYSTEMROOT','TEMP','TMP']};minimal['PATH']=''
  actual=subprocess.check_output([str(executable),'--version'],env=minimal,text=True,timeout=10).strip()
  if actual!=version:raise ValueError('compiled_version_mismatch')
