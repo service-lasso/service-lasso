@@ -150,3 +150,17 @@ the26-case TypeScript and actual Go proofs above are separate retained runs.
 The UI result proves metadata consumption, not listeners, proxy health, the
 general resolver or lifecycle effects. Integrated transport and hosted CI remain
 pending; this checkpoint does not qualify an integrated release candidate.
+
+
+### N-RANGE: selected native allocation after #2507
+
+For explicit ranged network endpoints, the observed row must use the exact
+selected address retained by the same Runtime owner, in manifest network order.
+Validate each observation against its declared bind and fixed/ranged bounds; do
+not identify multiple endpoints by port alone or infer listening from allocation.
+The preferred default remains declaration intent when stopped. A held preferred
+port and a later preferred-now-free restart must prove actual selected Network
+port/allocation and unchanged source declarations. Fleet has no address field;
+do not invent an address or health claim in that projection. Preserve earlier
+fixed-port, source-denial, frozen-page and no-store proofs. This newly identified
+composition gap is open until the native ranged fixture passes.
