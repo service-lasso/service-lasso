@@ -118,3 +118,22 @@ validation before insertion. Initial new unit fixture lacked a manifest version;
 that fixture error is retained separately and was corrected before proof.
 Strict all-target Core Clippy passes; hosted execution remains pending.
 Generated verified cache fixtures are not released provider distribution proof.
+
+## G4-B: generated public HTTP and consuming CLI proof
+
+Add an acceptance-only initializer requiring a new absolute workspace beneath an
+explicit fixture marker. Seed only generated payload bytes from the compiled
+process fixture through the existing verified catalog receipt/cache path, and
+initialize a fresh Inbox. Create selected @node/@python/@java provider/consumer
+fixtures with unchanged checked-in alias declarations. Never adopt an existing
+workspace or unverified provider command.
+
+Drive actual guarded service preview/execute/read/replay through the gateway and
+source-built Rust CLI d0837fbeb16937f30cf5c91d7b7fbc34755a592a where supported.
+Require independent child ready observations, no provider daemon, source/actor
+denials, stop/reopen, and changed payload/receipt refusal without another child.
+Pin candidate and CLI bytes before and after the same invocation. Run children
+with empty PATH, retain failure roots and require confirmed owner shutdown before
+removal. Record current-develop HTTP behavior separately from later composed
+transport; generated payloads prove neither released runtime distribution nor
+general exports. No HTTP product wiring or new authority is implied.
