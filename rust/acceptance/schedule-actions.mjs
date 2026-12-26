@@ -13,7 +13,8 @@ export function actionProof(bin, prior, python) {
       encoding:"utf8", timeout:210000, maxBuffer:262144, killSignal:"SIGKILL"
     });
     assert.ifError(child.error);
-    assert.equal(child.status, 0, driver + " failed");
+    const line = [...child.stderr.matchAll(/File "[^"\n]*\.py", line ([0-9]+)/g)].at(-1)?.[1];
+    assert.equal(child.status, 0, driver + " failed at Python line " + (line ?? "unknown"));
     const row = JSON.parse(child.stdout);
     assert.equal(row.ok, true);
     return row;

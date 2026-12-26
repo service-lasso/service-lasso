@@ -139,10 +139,24 @@ try:
         assert ledger.read_bytes()==raw and effects()==old
         launch()
         assert request(route(name),"after-"+name,data,status=202)["runId"]==run
-        until(lambda:settled(name,old.count(name)+1))
+        until(lambda:settled(name,old.count(name)+3), timeout=20)
         request(prefix+run+"/cancel",data=body,status=202)
         assert all(r["status"] in ("succeeded","cancelled") for r in rows())
-        assert effects().count(name)==sum(r["action_id"]==name and r["status"]=="succeeded" for r in rows())
+        # The owner compacts successful successors. Verify contiguous UTC slots,
+        # the sealed boundary and the retained tail against actual child writes.
+        snapshot=json.loads(ledger.read_bytes())
+        family=[r for r in snapshot["runs"] if r["origin"]==run]
+        assert family[0]["id"]==run and family[0]["status"]=="succeeded"
+        assert family[0]["schedule"]=={"Cron":{"expression":fast["cron"],"timezone":"UTC"}}
+        floor=snapshot["retired"][run]
+        assert len(snapshot["commitments"][run])==64
+        retired,remainder=divmod(floor-family[0]["due_at_ms"],2000)
+        assert not remainder and retired>=1
+        assert family[-1]["status"]=="cancelled"
+        for index,row in enumerate(family[1:],1):
+            assert row["action_id"]==name and row["due_at_ms"]==floor+2000*index
+        assert all(r["status"]=="succeeded" for r in family[:-1])
+        assert effects().count(name)==retired+len(family)-1
     stop()
     final=effects()
     launch()
