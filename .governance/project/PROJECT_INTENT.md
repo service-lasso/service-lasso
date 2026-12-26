@@ -1,6 +1,5 @@
 # Project Intent
 
-Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
@@ -8,6 +7,8 @@ Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory sou
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+
+Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 

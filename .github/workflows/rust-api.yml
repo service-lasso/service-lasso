@@ -88,10 +88,10 @@ jobs:
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
-          node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
