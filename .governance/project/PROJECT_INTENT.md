@@ -1,6 +1,5 @@
 # Project Intent
 
-Development #2385 · SPEC-2385 UP1–UP5 proposes shared native update notifications, policy enforcement and verified prior-selection rollback; blueprint review precedes runtime changes.
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
@@ -15,6 +14,8 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
+
+Development #2385 · SPEC-2385 UP1–UP5 implements the approved shared native update notification, mode/window and verified prior-selection rollback boundary; managed lifecycle/hooks remain #2395.
 
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 

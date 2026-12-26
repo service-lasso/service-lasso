@@ -1,7 +1,7 @@
 # Native update policy, notifications and verified rollback (#2385)
 
 Active Development under #2271, #2260, #2379 and SPEC-2202 R5–R7.
-This spec is a proposed blueprint pending coordinator review before runtime work.
+The coordinator approved this separate bounded snapshot blueprint before runtime work.
 
 ## Existing contracts
 
@@ -49,11 +49,14 @@ The old owner can ignore the new document without losing original release fields
 A new native Inbox capacity preflight and two closed fact variants use the existing
 v1 item vocabulary, retaining schema/read compatibility.
 
-The coordinator must approve this persistence design before implementation.
+The snapshot document is bounded to 256 services. Current and previous endpoints
+include a baseline-selection discriminator so an originally unpinned manifest
+receipt can be verified at its actual immutable cache identity without fetching.
+Both current release selection and installed digest must match before restore.
 Managed stop/start of dependent services and arbitrary update hooks are separate
 orchestration boundaries: this proposal does not grant an Updates actor new
-lifecycle targets or command execution. A forced pointer switch while an existing
-process is live must be explicitly reviewed against the reference warning contract.
+lifecycle targets or command execution. Force is limited to authorized mode/window override. A live process, retry or
+active desired state remains a refusal; force never switches a live pointer.
 
 ## Proof
 
@@ -65,3 +68,5 @@ prior snapshot integrity, restore and restart. Differential policy checks use th
 actual reference behavior. Compose #2386 only in disposable proof work until it
 lands; repeat the integrated proof before closure. Record unsupported policy cases
 and keep full #2385 qualification open if any required contract remains unverified.
+
+Managed lifecycle/hook and live-force orchestration remains tracked in #2395.
