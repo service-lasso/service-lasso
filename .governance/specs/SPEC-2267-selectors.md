@@ -148,3 +148,21 @@ archived from d0837fbe and built in an isolated target. CI checks out that exact
 source for a Linux job; hosted and newer composed-transport outcomes remain open.
 The initializer refuses a missing marker, unsupported provider, dangling workspace
 symlink and existing initialized workspace before adoption.
+
+## G4-C: declared released providers, qualification only
+
+Independently rehearse the current checked-in selected provider declarations in
+a new marked private workspace. Acquire through the existing native Installer
+and receipt path, never fabricate or extend a host declaration. On Linux the
+current Python declaration has no Linux platform; require actual resolve refusal
+before creating workspace/services or performing acquisition. Node and Java
+may be acquired only at their declared repository/tag/asset. No publication or
+new persistence interface is introduced.
+
+Create small owned consumer sources solely to verify the acquired runtime's
+actual executable/root alias, explicit environment override, absent PATH, ready
+observation, guarded HTTP/CLI read/replay/reopen and owned stop. Bind declarations
+and candidate/CLI bytes; retain download/refusal failures. Distinguish source
+fixtures, declared-release acquisition and unsupported host outcomes. This proof
+grants no Windows/Darwin credit, generalized environment injection, release or
+live migration authority. Broader host publication remains an existing #2179 gap.
