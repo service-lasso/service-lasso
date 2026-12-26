@@ -430,6 +430,16 @@ impl Runtime {
             .context("managed result missing")
     }
     pub(super) fn recover_managed_updates(&mut self) {
+        // A normal StopAll may clear lifecycle suspension flags. The durable
+        // unknown operation remains an independent fence against fresh automatic
+        // startup; later explicit desired intent can still resume normally.
+        if self
+            .managed_updates
+            .values()
+            .any(|record| record.phase == Phase::Uncertain || !record.phase.terminal())
+        {
+            self.fresh_startup = false;
+        }
         // Reconcile existing custody first. Never resume an unclaimed effect
         // from a saved phase or relaunch an owner whose outcome is uncertain.
         for record in self

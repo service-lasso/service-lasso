@@ -138,3 +138,9 @@ the existing guarded MCP suite and actual prior-gateway update HTTP proof.
 The Admin preview explicitly lists conditional restoration of the verified prior
 selection and, when restart was requested, restarting that prior selection. The
 actual HTTP proof checks this complete possible-effect list before confirming.
+The durable uncertain-operation record independently fences fresh automatic
+startup on every open, even if ordinary lifecycle cleanup cleared suspension
+flags. Later explicitly established desired intent retains normal resumption.
+The final-write-failure proof now enables autostart on a generated declaration,
+clears lifecycle suspension through a controlled metadata edit, reopens and
+proves automatic startup still does not relaunch the unresolved update target.

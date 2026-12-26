@@ -1,5 +1,5 @@
 use lasso_catalog::{Candidate, Host, Receipt, resolve};
-use lasso_native::runtime::{ManagedUpdateOptions, ReleaseAction, Runtime, inbox};
+use lasso_native::runtime::{ManagedUpdateOptions, ReleaseAction, Runtime, RuntimeAction, inbox};
 use lasso_state::{Change, Workspace};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -669,7 +669,13 @@ fn fail_final_commit(phase: &str) {
 #[test]
 fn failed_final_persist_never_replays_uncommitted_success_in_the_same_owner() {
     let f = Fixture::new("install", true, false, false);
+    let file = f.catalog.join("fixture/service.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    manifest["autostart"] = json!(true);
+    fs::write(file, manifest.to_string()).unwrap();
     let mut rt = f.staged();
+    rt.apply_runtime(rt.revision(), RuntimeAction::SetAutostart(true), &[])
+        .unwrap();
     action(&mut rt, "start");
     let state = f.root.join(".service-lasso/native-state");
     FINAL_STATE.set(state.clone()).unwrap();
@@ -729,5 +735,19 @@ fn failed_final_persist_never_replays_uncommitted_success_in_the_same_owner() {
         rt.managed_request_result(&key, "fixture", &request)
             .is_err()
     );
+    assert_eq!(action(&mut rt, "status")["running"], false);
+    drop(rt);
+    let mut ws = Workspace::open(&f.root).unwrap();
+    let mut lifecycle = ws.read("lifecycle-v1").unwrap().unwrap();
+    lifecycle["phase"] = json!("stopped");
+    lifecycle["suspended"] = json!([]);
+    ws.commit(
+        ws.generation().unwrap(),
+        vec![Change::put("lifecycle-v1", lifecycle)],
+    )
+    .unwrap();
+    drop(ws);
+    let mut rt = f.open();
+    rt.apply_startup().unwrap();
     assert_eq!(action(&mut rt, "status")["running"], false);
 }
