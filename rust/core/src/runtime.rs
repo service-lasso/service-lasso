@@ -31,6 +31,7 @@ use std::{
 
 mod audit_history;
 mod editor;
+mod login;
 mod metadata;
 mod retention;
 pub use editor::prepare_catalog;
@@ -38,6 +39,8 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    login_audit: Option<login::Journal>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     retired_segments: Vec<String>,
@@ -191,6 +194,9 @@ impl Runtime {
                 ..Default::default()
             },
         };
+        if let Some(auth) = &saved.login_audit {
+            auth.validate()?;
+        }
         ensure!(
             saved.root == inventory.root,
             "workspace bound to different catalog"
