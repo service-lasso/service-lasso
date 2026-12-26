@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R3.
+
 Development #2513 under #2379 covers returning Core packages in SPEC-2513 L1-L2.
 
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.

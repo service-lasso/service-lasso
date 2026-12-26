@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R3.
+
 Development #2513 under #2379 covers returning Core packages in SPEC-2513 L1-L2.
 
 
