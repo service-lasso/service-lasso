@@ -58,3 +58,12 @@ roots are retained privately and their local path is printed for the owner.
 Never upload these private roots as CI artifacts. Hosted disposable roots are
 retired with their runner. Live cutover, host trust changes, release and publication
 remain unauthorized.
+
+The generated operator trial (#2490) copies only the selected non-Broker files
+into an independent private workspace. The previous HTTP owner refuses a
+relocated execute with an idempotency conflict. Its original receipt remains
+readable and the effect unchanged. A fresh confirmed append succeeds once and
+returns the same identity after another restart. The interrupted restart claim
+stays detached until the previous operation owner's injected clock reaches
+expiry. That owner records interruption without dispatch. This does not grant
+native adoption, promise indefinite retention or start a live Broker on a copy.

@@ -23,6 +23,7 @@ CHECKS = ['real protected runtime writer/reader',
  'native OS lease contention and reopen after abrupt owner death',
  'private snapshot restart, exact protected readback, revocation and ledger continuity',
  'actual reference cross-process ledger lock contention',
+ 'previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement',
  'changed, foreign-readable and redirected protected inputs refuse without adoption',
  'ordinary native gateway refuses unadmitted protected reference state',
  'all selected protected originals and once-only effect remain unchanged']

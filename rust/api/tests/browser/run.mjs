@@ -56,7 +56,7 @@ try {
   };
   const request = (path, method='GET', token=null) => page.evaluate(async ({path,method,token})=>{
     const r=await fetch(path,{method,headers:{'x-service-lasso-admin-token':token??window.sessionToken}});
-    return {status:r.status,body:await r.text()};
+    return {status:r.status,body:await r.text(),cacheControl:r.headers.get("cache-control")};
   },{path,method,token});
   assert.equal((await request('/api/services','GET','invalid')).status,401);
   assert.equal(await login(credential()),'401');
@@ -67,7 +67,11 @@ try {
   assert.equal(read.status,200);
   assert.ok(read.body.includes('demo'));
   assert.equal((await request('/api/services/demo/start','POST')).status,403);
-  assert.equal((await request('/api/runtime/auth/logout','POST')).status,200);
+  for (const expected of [200,401]) {
+    const logout = await request('/api/runtime/auth/logout','POST');
+    assert.equal(logout.status,expected);
+    assert.equal(logout.cacheControl,'no-store');
+  }
   assert.equal((await request('/api/services','GET',observerSession)).status,401);
   assert.equal(await login(admin),'200');
   assert.equal((await request('/api/services')).status,200);

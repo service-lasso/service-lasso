@@ -1,4 +1,5 @@
 // No source-workspace argument: generates every protected fixture itself.
+import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
@@ -83,6 +84,9 @@ try{
     await verifySnapshot({root,companion,native,generated,members,build,digest});
     report.checks.push("private snapshot restart, exact protected readback, revocation and ledger continuity");
   });report.checks.push('actual reference cross-process ledger lock contention');
+  await exerciseReturn({root,source:path.join(root,'return-protected'),members,digest,generated,build});
+  await withCrossProcessFileLock(lock,async()=>{native('verify-return');});
+  report.checks.push('previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   const credential=path.join(generated.workspace,'.service-lasso/secretsbroker/runtime-credentials.json');
   const original=await readFile(credential);
   try{

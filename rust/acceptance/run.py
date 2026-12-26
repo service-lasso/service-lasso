@@ -226,6 +226,7 @@ def main():
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
             check("protected-build", lambda: build("adoption/protected", "--bins"))
             check("protected-snapshot", lambda: protected_snapshot.execute(ROOT, BIN))
+            check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN))
         try:
             results["migration"] = migration_evidence.execute(BIN, ROOT)
         except (OSError, subprocess.SubprocessError) as exc:
