@@ -35,3 +35,29 @@ product defect is reviewed and explicitly added to scope.
 
 Isolated fix/2458-supervision-quiescence begins at develop5668cd22 in wt/core-2458.
 Other retained worktrees and shared build output are read-only to this slice.
+
+## First proof checkpoint
+
+Baseline build passed; 12 focused Linux backoff runs passed (no local failure
+reproduction). Source inspection confirms recordSupervisionDecision writes the
+scheduled state before awaiting recovery-history persistence and registering the
+timer. The existing backoff fixture now awaits finalization, then cancels the
+registered timer and asserts no claim/timer/active restart remains before reset
+and removal. All prior timing and behavior assertions stay unchanged.
+
+Thirty focused Linux runs and the affected two-file suite pass: 73 passed,
+32 existing host-specific skips, no failures. Logs /tmp/sl-2458-linux-baseline.log,
+/tmp/sl-2458-linux-fixed.log and /tmp/sl-2458-linux-full.log.
+
+Windows W1 baseline is cleanup stop500 with no closed stop diagnostic. The test
+HTTP helper now also records closed stop/restart failures without raw API text or
+a stale start trace on stop. W2 baseline is a real initial_tree_inspection30s
+deadline after53 attempts/52 retries, last descendant_command_partial_copy;
+native helper spawned/exited/closed but result not completed. These signatures
+remain independently unresolved; no source fix or Windows pass is claimed.
+Completed job logs are /tmp/sl-2458-windows-{containment,finalizer}-baseline.log.
+
+The existing full lifecycle host gate remains intact. An additional bounded
+Linux/Windows lane repeats the backoff, W1, W2 and related #2226 case three times,
+stopping at the first failure rather than retrying it away. Actual hosted proof,
+independent review and normal protected delivery remain pending.

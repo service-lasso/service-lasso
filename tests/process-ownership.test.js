@@ -134,11 +134,15 @@ async function postJson(url, body) {
   const result = { response, body: await response.json() };
   if (!response.ok) {
     try {
-      const startRoute = new URL(url).pathname.match(/^\/api\/services\/([^/]+)\/start$/u);
-      if (startRoute) {
+      const route = new URL(url).pathname.match(/^\/api\/services\/([^/]+)\/(start|restart|stop)$/u);
+      if (route) {
+        // Stop failures must not inherit a stale start/restart trace, and raw
+        // API error text may contain command material. Keep this projection closed.
         console.error(lifecycleFailureDiagnostic({
           httpStatus: response.status,
-          state: getLifecycleState(decodeURIComponent(startRoute[1])),
+          ...(route[2] === "stop" ? {} : {state: getLifecycleState(decodeURIComponent(route[1]))}),
+          apiErrorCode: result.body?.error,
+          action: route[2],
         }));
       }
     } catch {
