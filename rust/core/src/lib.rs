@@ -8,3 +8,4 @@ pub mod manifest;
 pub mod manifest_normalization;
 mod provider;
 pub mod runtime;
+pub mod template;

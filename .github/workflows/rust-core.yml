@@ -28,6 +28,12 @@ on:
       - rust/acceptance/health-normalization.mjs
       - rust/acceptance/manifest-input-refusals.mjs
       - src/runtime/discovery/**
+      - rust/acceptance/template-compatibility.mjs
+      - rust/acceptance/template-inventory.mjs
+      - src/cli.ts
+      - src/runtime/cli/template.ts
+      - src/runtime/template/**
+      - src/runtime/updates/check.ts
       - package-lock.json
       - tsconfig.json
       - rust/core/**
@@ -108,6 +114,8 @@ jobs:
           node rust/acceptance/isolation-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/health-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/manifest-input-refusals.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/template-compatibility.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/runtime/template/upgrade-compatibility.js"
+          node rust/acceptance/template-inventory.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
