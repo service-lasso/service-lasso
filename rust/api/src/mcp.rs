@@ -92,7 +92,7 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         for row in &q.services {
             degraded |= row["failedLaunch"].as_bool().ok_or("source_unavailable")?;
         }
-        result["runtime"] = json!({"version":env!("CARGO_PKG_VERSION"),"serviceCount":q.services.len(),"status":if degraded{"degraded"}else{"ready"}});
+        result["runtime"] = json!({"version":env!("SERVICE_LASSO_BUILD_VERSION"),"serviceCount":q.services.len(),"status":if degraded{"degraded"}else{"ready"}});
         result["capabilities"] = json!({"services":true,"health":true,"routes":true,"dependencies":true,"redactedLogs":true,"durableAudit":true,"updates":true,"configDrift":true,"recovery":true,"guardedActions":false,"durableOperations":true});
         result["safety"]["omittedSensitiveFields"] = json!([
             "runtime paths",

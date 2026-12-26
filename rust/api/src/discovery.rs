@@ -27,7 +27,7 @@ pub fn capabilities(services: &[V]) -> V {
     roles.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     let group = |id, label, methods: V, prefix, mutating| json!({"id":id,"label":label,"methods":methods,"pathPrefix":prefix,"mutating":mutating});
     json!({"capabilities":{
-        "runtime":{"version":env!("CARGO_PKG_VERSION")},
+        "runtime":{"version":env!("SERVICE_LASSO_BUILD_VERSION")},
         "api":{"contractVersion":"service-lasso.runtime-capabilities.v1","endpointGroups":[
             group("health","Health",json!(["GET"]),"/api/health",false),
             group("runtime","Runtime",json!(["GET","POST"]),"/api/runtime",true),

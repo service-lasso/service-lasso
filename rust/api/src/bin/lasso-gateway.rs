@@ -2,10 +2,14 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../gateway_startup.rs"]
+mod gateway_startup;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
 mod management;
+#[path = "../native_proof.rs"]
+mod native_proof;
 #[path = "../observability_source.rs"]
 mod observability_source;
 #[path = "../operations.rs"]
@@ -158,7 +162,8 @@ struct Call {
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
-struct OwnerIdentity {
+struct OwnerIdentity<'a> {
+    custody: Option<&'a lasso_state::CommandCustody>,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
@@ -166,6 +171,7 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    native: native_proof::Slot,
     ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
     sender: mpsc::SyncSender<Call>,
@@ -206,6 +212,24 @@ async fn handler(
     }
     if uri.to_string().len() > 4096 || bytes.len() > 65536 {
         return error(413, "request_limit");
+    }
+    if uri.path() == native_proof::PATH {
+        let current = app.native.lock().ok().and_then(|value| value.clone());
+        let (status, value) = native_proof::reply(
+            method.as_str(),
+            &uri.to_string(),
+            &bytes,
+            headers.contains_key("authorization")
+                || headers.contains_key("x-service-lasso-admin-token"),
+            current,
+            &app.admin,
+            &app.observer,
+        );
+        let mut response = (StatusCode::from_u16(status).unwrap(), Json(value)).into_response();
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
     }
     let mut tokens = headers.get_all("x-service-lasso-admin-token").iter();
     let mut bearer = headers.get_all("authorization").iter();
@@ -470,7 +494,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
+    if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
+        || lasso_api::runtime_control::route(&call.method, &call.target)
+    {
         // Health challenges depend only on the selected worker and generation.
     } else if call.role == Role::LogReader {
         let params = &call.body["params"];
@@ -782,11 +808,12 @@ fn actor(
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Call>,
     stop: mpsc::Receiver<()>,
-    identity: OwnerIdentity,
+    identity: OwnerIdentity<'_>,
 ) -> Result<()> {
     let OwnerIdentity {
         binding,
         session,
+        custody,
         mut operations,
         mut scheduled,
     } = identity;
@@ -799,6 +826,12 @@ fn actor(
     let mut epoch = engine.epoch;
     let mut retry_at = Instant::now();
     loop {
+        if let Some(custody) = &custody
+            && let Err(error) = custody.verify()
+        {
+            rt.shutdown()?;
+            return Err(error.into());
+        }
         if stop.try_recv().is_ok() {
             return rt.shutdown();
         }
@@ -904,6 +937,11 @@ fn actor(
                 V::Null
             };
         }
+        if lasso_api::runtime_control::route(&call.method, &call.target) {
+            q.body = lasso_api::runtime_control::project(call.role, &call.body, session.native());
+            q.services.clear();
+            q.audit.clear();
+        }
         if matches!(
             q.role,
             Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
@@ -932,7 +970,39 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
-                    let reply = if matches!(
+                    let mut shutdown_requested = false;
+                    let reply = if lasso_api::runtime_control::route(&q.method, &q.target) {
+                        let expected = lasso_api::runtime_control::authorize(&q);
+                        if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else if d.status != 200
+                            || d.effect.is_some()
+                            || d.result != expected.result
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else {
+                            let instance =
+                                session.native().context("native binding unavailable")?;
+                            if rt
+                                .confirm_shutdown(
+                                    q.revision,
+                                    instance,
+                                    &call
+                                        .actor
+                                        .iter()
+                                        .map(|b| format!("{b:02x}"))
+                                        .collect::<String>(),
+                                    &q.request_id,
+                                )
+                                .is_err()
+                            {
+                                (503, json!({"error":"shutdown_unavailable"}))
+                            } else {
+                                shutdown_requested = true;
+                                (202, json!({"ok":true,"action":"shutdown","accepted":true}))
+                            }
+                        }
+                    } else if matches!(
                         q.role,
                         Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
                     ) && call.body["method"] == "tools/call"
@@ -1043,6 +1113,9 @@ fn actor(
                         execute(&mut rt, d, call.key.as_deref())?
                     };
                     let _ = call.reply.send(reply);
+                    if shutdown_requested {
+                        return rt.shutdown();
+                    }
                 }
             }
             Err(err) => {
@@ -1075,10 +1148,12 @@ async fn main() -> Result<()> {
         println!("{}", json!({"prepared":true}));
         return Ok(());
     }
-    ensure!(
-        (4..=5).contains(&args.len()) && args.iter().all(|p| p.is_absolute()),
-        "expected absolute WORKSPACE SERVICES CUSTODIAN ENGINE [ENROLLMENT]"
-    );
+    let mut args = args;
+    let validate_only = args.last().is_some_and(|p| p == "--validate-launch");
+    if validate_only {
+        args.pop();
+    }
+    let (args, startup) = gateway_startup::Startup::parse(args)?;
     let admin = credential("SERVICE_LASSO_API_TOKEN")?;
     let observer = credential("LASSO_OBSERVER_TOKEN")?;
     let mcp = std::env::var_os("LASSO_MCP_READ_TOKEN")
@@ -1151,14 +1226,24 @@ async fn main() -> Result<()> {
     );
     let sessions =
         std::sync::Arc::new(browser::Sessions::new(Duration::from_secs(session_seconds)));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
+    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
+    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
+        Ok(v) if v == "1" => true,
+        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
+        Err(std::env::VarError::NotPresent) => false,
+        Err(e) => return Err(e.into()),
+    };
+    if validate_only {
+        return Ok(());
+    }
+    let listener = startup.bind().await?;
     let host = listener.local_addr()?.to_string();
     let (sender, rx) = mpsc::sync_channel(16);
     let (shutdown, stop) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = std::io::Read::read(&mut std::io::stdin(), &mut [0u8; 1]);
-        let _ = shutdown.send(());
-    });
+    gateway_startup::signals(shutdown.clone())?;
+    let stop_owner = shutdown.clone();
+    gateway_startup::stdin_eof(shutdown);
     let binding = format!(
         "{:x}",
         Sha256::digest(
@@ -1169,23 +1254,45 @@ async fn main() -> Result<()> {
             .concat()
         )
     );
-    let ingress = ingress::Viewer::configured()?.map(std::sync::Arc::new);
-    let challenge = ingress.as_ref().map(|v| v.challenge.clone());
-    let writable = match std::env::var("LASSO_WRITABLE_CATALOG") {
-        Ok(v) if v == "1" => true,
-        Ok(_) => anyhow::bail!("invalid writable catalog opt-in"),
-        Err(std::env::VarError::NotPresent) => false,
-        Err(e) => return Err(e.into()),
-    };
     let origin = host.clone();
-    let session = observability_source::Session::new(format!("http://{host}"))?;
+    let mut session = observability_source::Session::new(format!("http://{host}"))?;
+    let native: native_proof::Slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let native_owner = native.clone();
     let mut worker = tokio::task::spawn_blocking(move || {
-        let (mut rt, scheduled) =
-            Runtime::open_checked(&args[0], &args[1], &args[2], writable, |rt| {
-                operations::Operations::load(rt)?;
-                lasso_api::scheduled::Scheduled::open(rt)
-            })?;
+        let custody = match (
+            std::env::var("LASSO_NATIVE_COMMAND_NONCE"),
+            std::env::var("LASSO_NATIVE_COMMAND_PARENT"),
+        ) {
+            (Err(std::env::VarError::NotPresent), Err(std::env::VarError::NotPresent)) => None,
+            (Ok(nonce), Ok(parent)) => Some(lasso_state::CommandCustody::receive(
+                &args[0],
+                &nonce,
+                parent.parse()?,
+            )?),
+            _ => anyhow::bail!("incomplete native command custody"),
+        };
+        let admit = |rt: &Runtime| {
+            operations::Operations::load(rt)?;
+            lasso_api::scheduled::Scheduled::open(rt)
+        };
+        let (mut rt, scheduled) = if let Some(custody) = &custody {
+            Runtime::open_custody_checked(&args[0], &args[1], &args[2], writable, custody, admit)?
+        } else {
+            Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
+        };
         let operations = operations::Operations::open(&mut rt)?;
+        let instance = rt.publish_instance(session.id(), &format!("http://{origin}"))?;
+        session.bind(instance.clone())?;
+        if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
+            println!(
+                "{}",
+                json!({"event":"native-binding","pid":std::process::id(),"binding":instance})
+            );
+        }
+        *native_owner
+            .lock()
+            .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
+            Some(instance);
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3])?;
@@ -1193,7 +1300,9 @@ async fn main() -> Result<()> {
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        rt.apply_startup()?;
+        if startup.autostart {
+            rt.apply_startup()?;
+        }
         let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
         if let Some(value) = challenge {
             ready["viewerChallenge"] = json!(value);
@@ -1209,6 +1318,7 @@ async fn main() -> Result<()> {
             OwnerIdentity {
                 binding,
                 session,
+                custody: custody.as_ref(),
                 operations,
                 scheduled,
             },
@@ -1218,6 +1328,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            native,
             ingress,
             broker,
             sender,
@@ -1233,7 +1344,27 @@ async fn main() -> Result<()> {
             updates_token,
             host,
         });
-    tokio::select! {v=&mut worker=>v?, r=axum::serve(listener,app).into_future()=>{r?;worker.await?}}
+    let (drain, drained) = oneshot::channel();
+    let serving = axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = drained.await;
+        })
+        .into_future();
+    tokio::pin!(serving);
+    tokio::select! {
+        value=&mut worker => {
+            let result=value?;
+            let _=drain.send(());
+            tokio::time::timeout(Duration::from_secs(5),&mut serving).await??;
+            result
+        },
+        result=&mut serving => {
+            let _=stop_owner.send(());
+            let owner=worker.await?;
+            result?;
+            owner
+        }
+    }
 }
 
 #[cfg(test)]
