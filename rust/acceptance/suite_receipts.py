@@ -24,6 +24,7 @@ REQUIRED = {
         'real-operator-effect-replay',
         'policy-api-restart-preserves-service-identity',
         'real-quarter-hour-offset-calendar-slot',
+        'six-field-second-recurrence-and-restart',
         'declared-schedule-effect-deduplication',
         'gateway-restart-persists-family-and-occurrence',
         'real-iana-calendar-recurrence-after-restart',
