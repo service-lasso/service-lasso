@@ -3,6 +3,8 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/operations.mjs
+      - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
