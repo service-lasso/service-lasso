@@ -1,0 +1,72 @@
+# SPEC-2467 · Verified native Core bundle installation
+
+Active Development under #2467, #2383 and #2379. Generated qualification first;
+no publisher changes, production trust mutation, external default promotion or
+live user workspace transition. Native operation requires no Node or Go.
+
+## B1 · Distinct release identity under existing Core trust
+
+The existing `lasso_updater::Release` admits only `service-lasso-core-api` and a
+single `lasso-api-{host}` image. That signature can never authorize a bundle.
+Add a separate closed bundle release payload with an explicit schema/product
+identity, same Core repository/channel/key/revocation authority, sequence,
+issued/expiry policy, version, exact source revision, host/target/triple, canonical
+archive name/URL, byte size, SHA-256, component-manifest SHA-256 and complete
+extracted file inventory. Reject single-image envelopes, unknown/duplicate fields,
+wrong product/channel/host/source/inventory and invalid signature before creating
+or changing an installation. Existing API release parsing remains unchanged.
+Never add product keys, accept a runtime public-key override or reuse operator
+client catalog authority. Generated qualification may supply an ephemeral Trust
+to an explicitly named fixture verifier; it cannot grant production admission.
+
+## B2 · Private exact archive admission
+
+The current product archive has exactly launcher, gateway, API worker, process
+custodian, component manifest and provenance at fixed sibling names. Bind all
+six exact file digests through the signed bundle identity. Admit only the reviewed
+closed archive format, regular files, bounded sizes/count, expected native images
+and matching metadata. Reject traversal, aliases, hard/symbolic links, reparse
+ancestors, duplicates, extra entries, malformed/trailing archive data and target
+mismatch. Extraction is private; verify copied bytes and directory/name identity
+before any candidate execution. Held file/namespace checks preserve the existing
+launcher continuity model; document the same-UID trusted-writer limitation.
+
+## B3 · Installation custody and explicit selection
+
+Use a dedicated private installation root outside services/workspace authority,
+under existing Core release ownership and policy. Do not write user workspaces,
+package-manager paths or foreign command names. A versioned staged directory and
+closed journal record must bind the complete bundle, candidate/prior identities
+and transition state. Serialize installers with an actual retained installation
+lease. Atomically select only a completely verified admitted bundle. Interrupted
+or uncertain activation never implies readiness or permits a blind retry.
+Reopen validates journal and all selected/prior bytes before use. Preserve the
+verified prior selection on acquisition, validation, trial or activation failure.
+Read-only/offline selection rechecks the original signed evidence, archive and
+extracted payload. No PATH search, language-runtime fallback or catalog discovery.
+CLI/TUI remain on-demand catalog-only acquisitions, outside the Core bundle.
+
+## B4 · Command ownership and production boundary
+
+First implement and prove the bundle owner in generated isolated installation
+fixtures. Coordinate the canonical installer adapter and its pre-enrolled trust
+source with the coordinator before admitting product CLI flags. Explicit native
+selection must not overwrite/adopt a foreign launcher, infer migration consent,
+change publisher defaults or activate a production channel. Existing single-image
+updater and package-managed policy remain separate and intact. Any future external
+default promotion or live trust enrollment requires release-owner authorization.
+
+## B5 · Actual proof and delivery
+
+Use exact clean product archives, two versions and the actual installed native
+launcher/gateway/API/custodian with empty PATH. Cover cold, warm/offline, repeated
+selection, failed replacement and prior reuse; invalid signature/product/host,
+archive/payload substitution, unknown inventory, foreign/redirected destinations,
+concurrent installers and interruption at every durable transition. Verify normal,
+error and signal cleanup and fail closed when teardown is unconfirmed. Record
+source, signed release, archive, extracted identities, command selection and actual
+lifecycle effects distinctly. Keep historical/current reader compatibility honest;
+never imply an older API-only reader can consume the bundle journal. Require each
+supported host lane before claiming cross-platform installed qualification.
+Distinct exact-head review, signed immediate pushes, required checks, normal
+develop merge, actual postmerge proof and clean owned worktree disposition apply.

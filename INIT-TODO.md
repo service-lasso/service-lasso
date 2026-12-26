@@ -1438,3 +1438,5 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - Not fixed: #1974 (v2 availability still maps `insufficient_profile` to `dependency_blocked`; `src/server/operator-v2.ts` normalizes only `permission_denied`, `forbidden` and `insufficient_scope`).
 - #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
 - Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.
+
+- [ ] #2467 · SPEC-2467 B1–B5 · Qualify distinct trusted bundle installation and explicit selection; no production/default promotion. #2465/#2466 retain canonical command replacement gaps.

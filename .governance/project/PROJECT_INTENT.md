@@ -1921,3 +1921,5 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+#2467 · SPEC-2467 B1–B5 stages a distinct signed native Core bundle installer under existing Core release trust; generated qualification precedes any production/default admission.
