@@ -1,6 +1,7 @@
 // Actual generated Broker loss at managed durable boundaries; no production hook.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {tmpdir} from 'node:os';
 import {once} from 'node:events';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {join,isAbsolute,dirname} from 'node:path';
@@ -28,7 +29,7 @@ for(const phase of phases){
   },
   async onStopped(ctx){
    privateValues.push(ctx.brokerToken,ctx.brokerTarget);const control=join(dirname(root),'managed-control');await mkdir(control,{mode:0o700});
-   const driverEnv={PATH:'',MANAGED_TEST_ROOT:root,MANAGED_TEST_CATALOG:catalog,MANAGED_TEST_CUSTODIAN:join(bin,'lasso-process-custodian'),MANAGED_TEST_PHASE:phase,MANAGED_TEST_CONTROL:control,MANAGED_TEST_BROKER_TARGET:ctx.brokerTarget,MANAGED_TEST_BROKER_TOKEN:ctx.brokerToken};
+   const driverEnv={PATH:'',TMPDIR:tmpdir(),MANAGED_TEST_ROOT:root,MANAGED_TEST_CATALOG:catalog,MANAGED_TEST_CUSTODIAN:join(bin,'lasso-process-custodian'),MANAGED_TEST_PHASE:phase,MANAGED_TEST_CONTROL:control,MANAGED_TEST_BROKER_TARGET:ctx.brokerTarget,MANAGED_TEST_BROKER_TOKEN:ctx.brokerToken};
    const child=spawn(join(bin,'examples/managed-broker'),[],{env:driverEnv,stdio:['ignore','pipe','pipe']});
    let stdout='',stderr='',settled=false,offline=false;child.stdout.on('data',c=>{stdout+=c;assert.ok(stdout.length<=8192);});child.stderr.on('data',c=>{stderr+=c;assert.ok(stderr.length<=8192);});const done=once(child,'exit').then(v=>{settled=true;return v;});
    try{

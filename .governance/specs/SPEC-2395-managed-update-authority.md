@@ -215,3 +215,13 @@ The driver is staged under rust/api/tests/fixtures/managed_broker.rs until
 qualified shared wiring moves it into an API example. The focused setup-hook
 patch is retained with the fixture. Independent review, actual hosted backends
 and normal protected delivery remain outstanding.
+
+A long qualified TMPDIR exposed a fixture-only environment mismatch: the gateway
+and credential producer used that temp directory while the separate native
+driver omitted it. Native credential validation correctly selected a different
+expected socket name and refused state before effects. Preserve TMPDIR=tmpdir()
+in both driver and reopen environments, matching the source producer; no native
+validation or socket fallback changes. The counterexample is retained in
+/tmp/sl-2395-broker-long-red.log. Both exact corrected controller runs pass:
+/tmp/sl-2395-broker-long-final.log with the long verification temp prefix, and
+/tmp/sl-2395-broker-short-final.log with TMPDIR=/tmp.
