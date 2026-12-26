@@ -198,8 +198,10 @@ impl Source {
     // Merge the optional detail index only when every referenced row still
     // has the same immutable identity. Never infer time from the journal.
     pub(crate) fn open(workspace: &Workspace) -> Result<Self> {
-        let mut source = Self::load(workspace.read(KEY)?);
-        let details = workspace.read(DETAILS)?;
+        Self::from_documents(workspace.read(KEY)?, workspace.read(DETAILS)?)
+    }
+    pub(super) fn from_documents(counts: Option<Value>, details: Option<Value>) -> Result<Self> {
+        let mut source = Self::load(counts);
         let Some(ledger) = source.ledger.as_mut() else {
             return Ok(source);
         };

@@ -342,6 +342,49 @@ fn exercise(near_limit: bool) {
             .get(&key)
             .is_none()
     );
+    drop(lease);
+    let file = root
+        .join(".service-lasso/native-state")
+        .join(format!("receipts-{}.json", index[0].as_str().unwrap()));
+    let inspect = |pass: bool| {
+        let before = fs::read(&file).ok();
+        let output = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"))
+            .arg("--inspect-stopped-history")
+            .arg(&root)
+            .env("PATH", "")
+            .output()
+            .unwrap();
+        assert_eq!(before, fs::read(&file).ok());
+        assert_eq!(
+            output.status.success(),
+            pass,
+            "{:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        if pass {
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["selectionAuthorized"], false);
+            assert_eq!(
+                result["scope"],
+                "operator-workflow-command-doctor-update-accounting-history-v6"
+            );
+        } else {
+            assert!(output.stdout.is_empty());
+            assert_eq!(
+                String::from_utf8_lossy(&output.stderr).trim(),
+                "Error: history refused"
+            );
+        }
+    };
+    inspect(true);
+    fs::write(&file, b"{}").unwrap();
+    inspect(false);
+    fs::write(&file, &bytes).unwrap();
+    let held = file.with_extension("held");
+    fs::rename(&file, &held).unwrap();
+    inspect(false);
+    fs::rename(&held, &file).unwrap();
+    inspect(true);
 }
 
 fn launch(dir: tempfile::TempDir) -> (Owner, String) {

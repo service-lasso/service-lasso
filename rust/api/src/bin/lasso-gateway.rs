@@ -2255,9 +2255,13 @@ pub async fn serve(
         );
         return Ok(());
     }
-    let accounting = args
+    let history = args
         .first()
-        .is_some_and(|p| p == "--inspect-stopped-accounting");
+        .is_some_and(|p| p == "--inspect-stopped-history");
+    let accounting = history
+        || args
+            .first()
+            .is_some_and(|p| p == "--inspect-stopped-accounting");
     let updates = accounting
         || args
             .first()
@@ -2272,7 +2276,7 @@ pub async fn serve(
             "expected --inspect-journals ABSOLUTE_WORKSPACE"
         );
         let (generation, minimum, facts) =
-            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<_> {
+            lasso_state::Workspace::inspect_with_files(&args[1], |snapshot, files| -> Result<_> {
                 operations::Operations::inspect_settled(
                     snapshot.documents.get("operator-operations-v1").cloned(),
                 )?;
@@ -2293,6 +2297,10 @@ pub async fn serve(
                     .then(|| lasso_native::runtime::inspect_stopped_accounting(snapshot))
                     .transpose()
                     .map_err(|_| anyhow::anyhow!("accounting refused"))?;
+                if history {
+                    lasso_native::runtime::inspect_stopped_history(snapshot, files)
+                        .map_err(|_| anyhow::anyhow!("history refused"))?;
+                }
                 Ok((
                     snapshot.generation,
                     snapshot.minimum_reader_version(),
@@ -2303,7 +2311,7 @@ pub async fn serve(
         if let Some((metrics, queue)) = facts {
             println!(
                 "{}",
-                json!({"scope":"operator-workflow-command-doctor-update-accounting-v5",
+                json!({"scope":if history {"operator-workflow-command-doctor-update-accounting-history-v6"}else{"operator-workflow-command-doctor-update-accounting-v5"},
                 "generation":generation,"minimumReaderVersion":minimum,
                 "metricsPresent":metrics,"queuePresent":queue,"selectionAuthorized":false})
             );

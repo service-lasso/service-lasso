@@ -117,6 +117,9 @@ with tempfile.TemporaryDirectory(prefix="native-direct-") as directory:
         received(sizes)
         assert request(base + "stdin", data)["accepted"]
         received(sizes + ["53"])
+        for _ in range(33):
+            assert request(base + "stdin", dict(input="a"))["accepted"]
+        received(sizes + ["53"] + ["2"] * 33)
         request(base + "stop", confirm)
     finally:
         close()
@@ -125,6 +128,8 @@ with tempfile.TemporaryDirectory(prefix="native-direct-") as directory:
         assert not request(info)["stdin"]["available"]
     finally:
         close()
+    from offline_history import prove
+    prove(binary, root / "workspace")
     blobs = [p.read_bytes() for p in (root / "workspace").rglob("*") if p.is_file()]
     def receipts(value):
         if isinstance(value, dict):

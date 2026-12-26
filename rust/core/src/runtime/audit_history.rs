@@ -30,6 +30,12 @@ fn event(row: &V) -> V {
 }
 impl History {
     pub(super) fn verified(&self, w: &Workspace) -> Result<(String, Vec<V>)> {
+        self.read_verified(|id| w.read_audit(id))
+    }
+    fn read_verified(
+        &self,
+        read: impl Fn(&str) -> lasso_state::Result<Vec<u8>>,
+    ) -> Result<(String, Vec<V>)> {
         ensure!(
             self.count <= lasso_audit::MAX_EVENTS
                 && self.sealed.len() == self.count / SEGMENT
@@ -38,7 +44,7 @@ impl History {
         );
         let mut text = String::new();
         for digest in &self.sealed {
-            let part = String::from_utf8(w.read_audit(digest)?)?;
+            let part = String::from_utf8(read(digest)?)?;
             ensure!(
                 part.lines().count() == SEGMENT
                     && part.ends_with('\n')
@@ -129,4 +135,51 @@ impl Runtime {
         projected.reverse();
         Ok(projected)
     }
+}
+
+/// Verification of existing committed facts only. No runtime or recovery.
+pub fn inspect_stopped_history(
+    snapshot: &lasso_state::Snapshot,
+    files: lasso_state::CommittedFiles<'_>,
+) -> Result<()> {
+    let docs = &snapshot.documents;
+    let raw = docs.get(KEY).context("missing lifecycle")?;
+    let saved: Saved = serde_json::from_value(raw.clone())?;
+    let (_, rows) = saved.history.read_verified(|id| files.audit(id))?;
+    ensure!(
+        saved.audit.len() == rows.len().min(128),
+        "recent evidence missing"
+    );
+    for (row, mut verified) in saved.audit.iter().rev().zip(rows.into_iter().rev()) {
+        let map = verified.as_object_mut().context("event")?;
+        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+            map.remove(key);
+        }
+        ensure!(
+            row["ok"].is_boolean()
+                && row["revision"]
+                    .as_u64()
+                    .is_some_and(|rev| rev < snapshot.generation)
+                && event(row) == verified,
+            "recent event mismatch"
+        );
+    }
+    retention::Retention::from_segments(&saved.retired_segments, |id| files.receipts(id))?;
+    let counts = docs.get(inbox::KEY);
+    let details = docs.get(inbox::DETAILS);
+    match saved.inbox_epoch.as_deref() {
+        None => ensure!(
+            raw.get("inbox_epoch").is_none() && counts.is_none() && details.is_none(),
+            "orphan inbox"
+        ),
+        Some(inbox::EPOCH) => {
+            let source = inbox::Source::from_documents(counts.cloned(), details.cloned())?;
+            ensure!(
+                source.available() && source.records()? == (counts.cloned(), details.cloned()),
+                "unavailable inbox"
+            );
+        }
+        _ => anyhow::bail!("unknown inbox"),
+    }
+    Ok(())
 }

@@ -5,7 +5,7 @@ import {readFile,readdir,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 
-async function inventory(folder){
+export async function inventory(folder){
   const files=[];
   for(const entry of await readdir(folder,{withFileTypes:true})){
     const path=join(folder,entry.name);

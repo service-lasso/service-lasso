@@ -158,6 +158,17 @@ pub struct Workspace {
     _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
 
+/// A borrowed inspection capability. No write, recovery or workspace access.
+pub struct CommittedFiles<'a>(&'a Workspace);
+impl CommittedFiles<'_> {
+    pub fn audit(&self, digest: &str) -> Result<Vec<u8>> {
+        self.0.read_audit(digest)
+    }
+    pub fn receipts(&self, digest: &str) -> Result<Vec<u8>> {
+        self.0.read_receipts(digest)
+    }
+}
+
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_mode(path.as_ref(), true, None)
@@ -176,9 +187,19 @@ impl Workspace {
         path: impl AsRef<Path>,
         inspect: impl FnOnce(&Snapshot) -> T,
     ) -> Result<T> {
+        Self::inspect_with_files(path, |head, _| inspect(head))
+    }
+
+    pub fn inspect_with_files<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot, CommittedFiles<'_>) -> T,
+    ) -> Result<T> {
         let ws = Self::acquire(path.as_ref(), false, None)?;
         let head = ws.committed_snapshot()?;
-        let result = inspect(&head);
+        let result = inspect(&head, CommittedFiles(&ws));
+        if ws.committed_snapshot()? != head {
+            return Err(Error::Corrupt);
+        }
         ws.verify()?;
         Ok(result)
     }

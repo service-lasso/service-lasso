@@ -1,3 +1,4 @@
+import {checkHistory} from "./offline-history.mjs";
 import {accounting,refuseLive} from "./offline-accounting.mjs";
 // Real queue actions in a new native owner. No HTTP seed route.
 import assert from "node:assert/strict";
@@ -247,6 +248,7 @@ try {
   assert(await child.close());
   child = null;
   await accounting(bin,work,"queue",process.argv[3]);
+  await checkHistory(bin,work,false);
   const owner = spawn(
     join(bin, "lasso-gateway"),
     [

@@ -1,3 +1,4 @@
+import {checkHistory} from "./offline-history.mjs";
 // Real, failed service operations in a new native owner. No HTTP seed route.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -196,6 +197,7 @@ try {
   assert.equal((await call(counts)).inbox.counts.hidden, 0);
   await child.close();
   child = null;
+  await checkHistory(bin,work,true);
   done = true;
 } finally {
   if (child) await child.close();
