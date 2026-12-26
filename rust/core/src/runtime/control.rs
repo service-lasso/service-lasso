@@ -137,6 +137,23 @@ pub fn admit_prior_after_stop(
 }
 
 impl Runtime {
+    /// Normal direct stdio owner cleanup only, under this Runtime's held lease.
+    /// An uncertain/foreign checkpoint remains durable for explicit recovery.
+    pub fn retire_stopped_instance(&self, expected: &NativeInstance) -> Result<()> {
+        ensure!(!self.blocked, "reopen required");
+        ensure!(
+            lasso_state::read_native_instance(&self.workspace_root)?.as_ref() == Some(expected)
+                && bound_stopped_locked(
+                    &self.workspace,
+                    &self.workspace_root,
+                    &self.inventory.root,
+                    expected
+                )?,
+            "owned stopped instance required"
+        );
+        self.workspace.retire_native_instance(expected)?;
+        Ok(())
+    }
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {
@@ -313,6 +330,39 @@ mod tests {
         drop(owner);
         let mut previous = Runtime::open(&workspace, &services, &custodian).unwrap();
         previous.shutdown().unwrap();
+    }
+    #[test]
+    fn direct_owner_retirement_requires_exact_successful_stopped_checkpoint() {
+        let (_root, workspace, services, custodian) = fixture();
+        let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+        let record = rt
+            .publish_instance(
+                &format!("native-owner-{}", "d".repeat(32)),
+                "http://127.0.0.1:12345",
+            )
+            .unwrap();
+        assert!(rt.retire_stopped_instance(&record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(record.clone())
+        );
+        rt.shutdown().unwrap();
+        let before = rt.workspace.snapshot().unwrap();
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        assert!(rt.retire_stopped_instance(&foreign).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&workspace).unwrap(),
+            Some(record.clone())
+        );
+        rt.retire_stopped_instance(&record).unwrap();
+        assert!(
+            lasso_state::read_native_instance(&workspace)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(before, rt.workspace.snapshot().unwrap());
+        assert!(rt.retire_stopped_instance(&record).is_err());
     }
     #[test]
     fn prior_admission_removes_only_owned_transient_after_stopped_checkpoint() {

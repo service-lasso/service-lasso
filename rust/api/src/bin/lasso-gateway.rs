@@ -842,7 +842,13 @@ fn actor(
             return Err(error.into());
         }
         if stop.try_recv().is_ok() {
-            return rt.shutdown();
+            rt.shutdown()?;
+            if stdio::enabled() {
+                rt.retire_stopped_instance(
+                    session.native().context("native binding unavailable")?,
+                )?;
+            }
+            return Ok(());
         }
         if Instant::now() >= next {
             rt.tick()?;
@@ -1127,7 +1133,13 @@ fn actor(
                     };
                     let _ = call.reply.send(reply);
                     if shutdown_requested {
-                        return rt.shutdown();
+                        rt.shutdown()?;
+                        if stdio::enabled() {
+                            rt.retire_stopped_instance(
+                                session.native().context("native binding unavailable")?,
+                            )?;
+                        }
+                        return Ok(());
                     }
                 }
             }
