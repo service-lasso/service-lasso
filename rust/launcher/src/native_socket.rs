@@ -286,9 +286,10 @@ impl Verified {
                     lasso_state::native_catalog_id(&self.services)? == self.record.services_id,
                 )?;
                 require(lasso_state::native_lease_available(&self.workspace)?)?;
-                require(lasso_native::runtime::native_quiescent(
+                require(lasso_native::runtime::native_bound_stopped(
                     &self.workspace,
                     &self.services,
+                    &self.record,
                 )?)
             }
         }

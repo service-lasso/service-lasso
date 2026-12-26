@@ -50,6 +50,43 @@ pub fn native_quiescent(path: &Path, services: &Path) -> Result<bool> {
     let workspace = Workspace::open_existing(path)?;
     quiescent_locked(&workspace, path, services)
 }
+/// Require a real terminal lifecycle document on the captured physical lane.
+pub fn native_bound_stopped(
+    path: &Path,
+    services: &Path,
+    expected: &NativeInstance,
+) -> Result<bool> {
+    expected.validate()?;
+    ensure!(
+        lasso_state::native_catalog_id(services)? == expected.services_id,
+        "native catalog mismatch"
+    );
+    let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
+    bound_stopped_locked(&workspace, path, services, expected)
+}
+fn bound_stopped_locked(
+    workspace: &Workspace,
+    path: &Path,
+    services: &Path,
+    expected: &NativeInstance,
+) -> Result<bool> {
+    ensure!(
+        workspace.native_workspace_id()? == expected.workspace_id
+            && lasso_state::native_catalog_id(services)? == expected.services_id,
+        "native terminal binding mismatch"
+    );
+    ensure!(
+        workspace.read(super::KEY)?.is_some(),
+        "native lifecycle checkpoint required"
+    );
+    ensure!(
+        !lasso_state::read_native_instance(path)?
+            .as_ref()
+            .is_some_and(|record| record != expected),
+        "native terminal locator changed"
+    );
+    quiescent_locked(workspace, path, services)
+}
 fn quiescent_locked(workspace: &Workspace, path: &Path, services: &Path) -> Result<bool> {
     validate(workspace)?;
     lasso_state::read_native_instance(path)?;
@@ -87,7 +124,7 @@ pub fn admit_prior_after_stop(
     );
     let workspace = Workspace::open_bound(path, &expected.workspace_id)?;
     ensure!(
-        quiescent_locked(&workspace, path, services)?,
+        bound_stopped_locked(&workspace, path, services, expected)?,
         "native stopped checkpoint required"
     );
     ensure!(
@@ -275,6 +312,19 @@ mod tests {
         assert!(!bare.join(".service-lasso").exists());
         assert!(Workspace::open_existing(&bare).is_err());
         assert!(!bare.join(".service-lasso").exists());
+        let bare = workspace.with_file_name("replacement-empty");
+        let empty = lasso_state::create_private_workspace(&bare).unwrap();
+        let mut empty_record = record.clone();
+        empty_record.workspace_id = empty.native_workspace_id().unwrap();
+        empty.publish_native_instance(&empty_record).unwrap();
+        drop(empty);
+        assert!(native_bound_stopped(&bare, &services, &record).is_err());
+        assert!(native_bound_stopped(&bare, &services, &empty_record).is_err());
+        assert!(admit_prior_after_stop(&bare, &services, &empty_record).is_err());
+        assert_eq!(
+            lasso_state::read_native_instance(&bare).unwrap(),
+            Some(empty_record)
+        );
         let state = Workspace::open(&workspace).unwrap();
         let mut foreign = record.clone();
         foreign.instance_id = format!("native-owner-{}", "f".repeat(32));

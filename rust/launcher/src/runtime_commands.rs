@@ -94,7 +94,14 @@ fn probe(options: &Options, admin: bool) -> Result<Selection> {
         return Err("native catalog lane mismatch".into());
     }
     if lasso_state::native_lease_available(&options.workspace)? {
-        if lasso_native::runtime::native_quiescent(&options.workspace, &options.services)? {
+        if match &record {
+            Some(record) => lasso_native::runtime::native_bound_stopped(
+                &options.workspace,
+                &options.services,
+                record,
+            )?,
+            None => lasso_native::runtime::native_quiescent(&options.workspace, &options.services)?,
+        } {
             return Ok(Selection::Stopped(record));
         }
         return Err("native terminal checkpoint unconfirmed".into());
@@ -226,9 +233,10 @@ fn stop(options: &Options) -> Result<Value> {
                     return Err("native instance changed during shutdown".into());
                 }
                 if lasso_state::native_lease_available(&options.workspace)?
-                    && lasso_native::runtime::native_quiescent(
+                    && lasso_native::runtime::native_bound_stopped(
                         &options.workspace,
                         &options.services,
+                        &record,
                     )?
                 {
                     let address = record.api.strip_prefix("http://").unwrap().parse().unwrap();
