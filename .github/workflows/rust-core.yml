@@ -30,6 +30,7 @@ on:
       - src/runtime/discovery/**
       - rust/acceptance/template-compatibility.mjs
       - rust/acceptance/template-inventory.mjs
+      - rust/acceptance/template-command.mjs
       - src/cli.ts
       - src/runtime/cli/template.ts
       - src/runtime/template/**
@@ -102,6 +103,7 @@ jobs:
           node rust/acceptance/composed-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           if [ "$RUNNER_OS" = Linux ]; then
             node rust/acceptance/discovery-normalization.mjs "rust/core/target/debug/examples/manifest_discovery" "$GITHUB_WORKSPACE/dist/runtime/discovery/discoverServices.js"
+            node rust/acceptance/template-command.mjs "rust/core/target/debug/examples/template_command" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           fi
           node rust/acceptance/capture-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/action-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"

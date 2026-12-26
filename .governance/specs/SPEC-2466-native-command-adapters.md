@@ -119,3 +119,17 @@ Bind source, compiled CLI/native identities and all input files; require unchang
 file bytes/metadata and no workspace/config creation. Preserve explicit finite
 native safety differences. Cross-host filesystem and actual installed routing
 remain separate requirements before eventual production wiring.
+
+T2's dormant parser retains option-looking values, duplicate last-wins core roots
+and the template-only default independently of runtime roots. Its generated
+Linux executable reuses N3-D's held reader and qualification marker; the refactor
+retains the same reader bounds and revalidation. Pure text rendering explicitly
+refuses control/bidi display text rather than reflecting it. This is a native
+safety divergence, not a claim of complete canonical text admission.
+
+The paired command proof covers 29 actual previous/native invocations, including
+13 exact rendered outputs (two blocked reports with exit 1) and 16 parse/read
+refusals. It binds canonical source/compiled/native hashes, Node version and the
+clean exact native source revision; all generated input metadata and bytes are
+unchanged. Linux CI consumes this path after the existing complete discovery
+comparison. Other host execution and installed/main/help wiring remain open.
