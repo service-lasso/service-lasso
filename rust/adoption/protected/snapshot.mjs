@@ -7,6 +7,8 @@ import {
   chmod,
   link,
   readFile,
+  readdir,
+  lstat,
   rename,
   symlink,
   unlink,
@@ -33,24 +35,75 @@ export async function verifySnapshot({
       adoption: false,
     });
   native("resume-snapshot", 1);
-  const child = spawn(companion, [root, "pause-snapshot"], {
-    env: { PATH: "" },
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const exit = once(child, "exit");
-  const lines = createInterface({ input: child.stdout });
-  try {
-    const [message] = await once(lines, "line", {
-      signal: AbortSignal.timeout(10000),
+  async function interrupt(mode, expected) {
+    const child = spawn(companion, [root, mode], {
+      env: { PATH: "" },
+      stdio: ["ignore", "pipe", "ignore"],
     });
-    assert.equal(message, "STAGED");
-    assert.match(native("resume-snapshot", 1).stderr, /native lease held/);
-  } finally {
-    if (child.exitCode === null && child.signalCode === null)
-      child.kill("SIGKILL");
-    const [, signal] = await exit;
-    lines.close();
-    assert.equal(signal, "SIGKILL");
+    const exit = once(child, "exit");
+    const lines = createInterface({ input: child.stdout });
+    try {
+      const [message] = await once(lines, "line", {
+        signal: AbortSignal.timeout(10000),
+      });
+      assert.equal(message, expected);
+      assert.match(native("resume-snapshot", 1).stderr, /native lease held/);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null)
+        child.kill("SIGKILL");
+      const [, signal] = await exit;
+      lines.close();
+      assert.equal(signal, "SIGKILL");
+    }
+  }
+  const contents = async () => (await readdir(stage, {recursive:true})).sort();
+  await interrupt("pause-prefix", "PREFIX");
+  const before = await contents();
+  const files = before.filter(name => Object.hasOwn(members, name));
+  assert.deepEqual(files, Object.keys(members).sort().slice(0, 2));
+  const preserved = await Promise.all(files.map(name => lstat(join(stage,name))));
+  const member = join(stage,files[0]);
+  const bytes = await readFile(member);
+  assert.ok(bytes.length);
+  const reject = async () => {
+    native("resume-prefix", 1);
+    await assert.rejects(lstat(copy), {code:"ENOENT"});
+  };
+  native("resume-snapshot", 1);
+  await writeFile(member,bytes.subarray(0,bytes.length-1));
+  await reject();
+  assert.equal((await lstat(member)).size,bytes.length-1);
+  await writeFile(member,bytes);
+  await chmod(member,0o644);
+  await reject();
+  await chmod(member,0o600);
+  const held = join(root,"held-prefix");
+  await rename(member,held);
+  await reject();
+  await symlink(held,member);
+  await reject();
+  await unlink(member);
+  await rename(held,member);
+  await link(member,held);
+  await reject();
+  await unlink(held);
+  const inventory = join(stage,"INVENTORY.json");
+  const exact = await readFile(inventory);
+  await writeFile(inventory,"{}");
+  await reject();
+  assert.equal(await readFile(inventory,"utf8"),"{}");
+  await writeFile(inventory,exact);
+  const extra = join(stage,"unknown");
+  await writeFile(extra,"foreign",{flag:"wx",mode:0o600});
+  await reject();
+  assert.equal(await readFile(extra,"utf8"),"foreign");
+  await unlink(extra);
+  assert.deepEqual(await contents(),before);
+  await interrupt("pause-resumed","STAGED");
+  native("resume-prefix",1);
+  for(const [i,name] of files.entries()){
+    assert.equal((await lstat(join(stage,name))).ino,preserved[i].ino);
+    assert.equal(digest(await readFile(join(stage,name))),members[name]);
   }
   native("verify-return", 1);
   native("snapshot", 1);

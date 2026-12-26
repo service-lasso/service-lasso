@@ -187,7 +187,14 @@ fn run() -> Result<()> {
     ensure!(
         matches!(
             args[2].as_str(),
-            "preflight" | "snapshot" | "resume-snapshot" | "pause-snapshot" | "verify-return"
+            "preflight"
+                | "snapshot"
+                | "resume-snapshot"
+                | "pause-snapshot"
+                | "verify-return"
+                | "pause-prefix"
+                | "resume-prefix"
+                | "pause-resumed"
         ),
         "unknown protected operation"
     );
