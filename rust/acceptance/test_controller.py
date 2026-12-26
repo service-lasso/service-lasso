@@ -51,11 +51,11 @@ class Receipts(unittest.TestCase):
         row = dict(suite=self.suite, ok=True, qualified=False,
                    passed=sorted(run.suite_receipts.REQUIRED[self.suite]),
                    unsupported=["command", "handler", "payloadRef", "dagu",
-                                "seconds-year-macro-cron", "unknown-permissions"])
+                                "unknown-permissions"])
         report = self.check(row)
         self.assertFalse(report["ok"])
-        self.assertEqual(report["passedCases"], 13)
-        self.assertEqual(report["blockers"], {"unsupported": 6, "unqualified": True})
+        self.assertEqual(report["passedCases"], 14)
+        self.assertEqual(report["blockers"], {"unsupported": 5, "unqualified": True})
         self.assertNotIn("error", report)
         for case in row["passed"]:
             missing = dict(row, passed=[name for name in row["passed"] if name != case])

@@ -60,7 +60,7 @@ retention/migration rather than silently deleting idempotency history.
 - `submit(key, service, action_id, parameters, due_at_ms, Schedule)` binds the
   complete request to an idempotency key. Changed requests conflict. Due time and
   interval use caller-supplied UTC milliseconds; no wall clock or sleeping thread.
-- `Schedule::Once`, positive millisecond `Interval`, and five-field calendar
+- `Schedule::Once`, positive millisecond `Interval`, and five- or six-field calendar
   `Cron` with an explicit embedded IANA timezone are supported. Cron registration
   requires an actual first due occurrence. CAL-1 in SPEC-2279 supersedes the
   original uniform UTC subset; see calendar and explicit policy semantics below.
@@ -103,9 +103,9 @@ proof, not gateway/client parity or live workspace acceptance.
 ## Calendar and explicit native policies (#2279)
 
 `calendar::next` and `calendar::matches` use reviewed `croner` parsing and
-embedded `chrono-tz` IANA data, never host local time. Five fields support ranges,
+embedded `chrono-tz` IANA data, never host local time. Five fields or six with leading seconds support ranges,
 lists, steps, names and parser calendar extensions, with Vixie day-of-month/week
-OR behavior. Seconds/year fields, macros and unknown zones fail visibly. A next
+OR behavior. Year fields, macros and unknown zones fail visibly. A next
 search is bounded to eight calendar years and 2,881 wall candidates; expressions
 are at most 128 bytes and parser year limits apply. Gaps are skipped. Repeated
 local wall times use the earlier UTC instant once, including after reopen.
@@ -145,3 +145,10 @@ process death with PATH empty. `tests/calendar.rs` provides direct calendar
 expectations; `tests/policies.rs` verifies effects and durable state. Gateway
 integration is sequenced after #2251 and remains required for complete #2279
 closure. Dagu execution and broader service-action/client parity are not implied.
+
+Six-field schedules use a leading seconds field and start at the current
+second or the next matching slot. They do not inherit minute catch-up.
+The previous five-field reader cannot resume these journals. Preserve the
+original before enabling a new recurrence. The current 1,024-run or 16 MiB
+ledger cap applies to all families. High-frequency sustained use remains
+unqualified under #2422.
