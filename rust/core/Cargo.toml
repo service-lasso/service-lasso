@@ -7,8 +7,9 @@ publish = false
 [dependencies]
 lasso-engine-prototype = {path="../engine"}
 serde = {version="1",features=["derive"]}
-serde_json = {version="1",features=["preserve_order"]}
+serde_json = {version="1",features=["preserve_order","raw_value"]}
 anyhow = "1"
+ryu-js = "1"
 sha2 = "0.10"
 tempfile = "3"
 regex = "1"
