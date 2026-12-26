@@ -15,6 +15,7 @@ pub mod doctor;
 pub mod fleet;
 mod history;
 pub mod inbox_http;
+pub mod managed_update_http;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
@@ -222,6 +223,9 @@ impl Query {
         }
         if self.method == "PATCH" && path.ends_with("/meta") {
             return Ok(self.reject(403, "permission_denied"));
+        }
+        if let Some(response) = managed_update_http::authorize(self) {
+            return Ok(response);
         }
         if let Some(response) = update_http::authorize(self) {
             return Ok(response);

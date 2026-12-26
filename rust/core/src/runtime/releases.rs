@@ -82,6 +82,48 @@ pub(super) fn load_snapshots(ws: &Workspace) -> Result<BTreeMap<String, Snapshot
     Ok(rows)
 }
 impl Runtime {
+    pub(super) fn managed_current_identity(&self, id: &str) -> Result<String> {
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&self.verified_current(id)?)?)
+        ))
+    }
+    pub(super) fn managed_release_content(
+        &self,
+        id: &str,
+        force: bool,
+    ) -> Result<(String, String)> {
+        self.validate_current()?;
+        let manifest = self.inventory.services.get(id).context("unknown service")?;
+        update_policy::install_allowed(manifest, force, Utc::now())?;
+        let row = self.releases.get(id).context("staged release required")?;
+        ensure!(
+            row.staged && row.manifest == identity(manifest),
+            "staged release required"
+        );
+        let candidate = row.pending.as_ref().context("candidate required")?;
+        let selection =
+            catalog(candidate.selection(&catalog(resolve(manifest, &Host::current()))?))?;
+        let receipt = catalog(Installer::verify_cached(
+            &self.base.join("artifacts"),
+            &selection,
+        ))?;
+        if self.release_snapshots.contains_key(id) {
+            self.verified_snapshot(id)?;
+        } else {
+            ensure!(self.release_snapshots.len() < 256, "snapshot capacity");
+        }
+        Ok((
+            self.managed_current_identity(id)?,
+            format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&(
+                    candidate,
+                    receipt_commitment(&receipt)?
+                ))?)
+            ),
+        ))
+    }
     pub(super) fn reconcile_releases(&mut self) -> Result<()> {
         let mut releases: BTreeMap<String, Release> = self
             .workspace

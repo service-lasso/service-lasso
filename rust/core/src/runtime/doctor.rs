@@ -232,6 +232,12 @@ impl Runtime {
         }
         Ok(ledger)
     }
+    pub(super) fn doctor_custody_occupied(&self) -> Result<bool> {
+        Ok(self
+            .doctor_ledger()?
+            .values()
+            .any(|r| unfinished(&r.status)))
+    }
     fn commit_doctor(&mut self, ledger: &Ledger, phase: &str) -> Result<()> {
         ensure!(!self.blocked, "workspace recovery required");
         let value = serde_json::to_value(reserved(ledger))?;

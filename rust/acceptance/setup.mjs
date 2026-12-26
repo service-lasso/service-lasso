@@ -21,7 +21,7 @@ import { fixture } from "./http-fixtures.mjs";
 export async function runSetupAcceptance(
   bin,
   {
-    onCatalog, onInitialized,
+    onCatalog, onInitialized, onStopped,
     onRestart,
     metricsTrial = false,
     actionTrial = false,
@@ -33,6 +33,7 @@ export async function runSetupAcceptance(
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
   assert.ok(onInitialized === undefined || typeof onInitialized === "function");
   assert.ok(onRestart === undefined || typeof onRestart === "function");
+  assert.ok(onStopped === undefined || typeof onStopped === "function");
   const { writePrivateJson } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
@@ -640,6 +641,14 @@ export async function runSetupAcceptance(
     }
     assert.equal(await native.close(), true);
     native = null;
+    if (onStopped) {
+      stage = "stopped-trusted-hook";
+      await onStopped({root,catalog:join(parent,"catalog"),brokerTarget:enrollment.LASSO_BROKER_STATUS_TARGET,brokerToken:enrollment.LASSO_BROKER_STATUS_TOKEN,
+        async stopBroker(){assert.ok(child);child.kill("SIGTERM");await bounded(done,3000);child=null;},
+        async startBroker(){assert.equal(child,null);await startBroker();}
+      });
+      assert.ok(child);
+    }
     if (rollbackTrial) {
       stage = "previous-metrics-reader";
       await rollbackTrial.exercise({

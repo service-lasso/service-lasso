@@ -1190,6 +1190,7 @@ fn actor(
     } = identity;
     let mut next = Instant::now();
     let mut doctors = doctor_operations::Doctors::default();
+    let mut managed_updates = lasso_api::managed_update_http::Managed::default();
     let mut fleet_pages = lasso_api::fleet::Pages::default();
     let mut inbox_pages = inbox_pages::Pages::new()?;
     let mut history = history_reads::Pages::default();
@@ -1592,6 +1593,22 @@ fn actor(
                                 200,
                                 json!({"jsonrpc":"2.0","id":call.body["id"],"error":{"code":-32602,"message":"Operation denied"}}),
                             )
+                        }
+                    } else if lasso_api::managed_update_http::route(&q).is_some() {
+                        let expected = lasso_api::managed_update_http::authorize(&q)
+                            .expect("classified managed update");
+                        if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else if d.status != 200
+                            || d.effect.is_some()
+                            || d.result != expected.result
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else {
+                            managed_updates.handle_checked(&mut rt, &q, &call.actor, &|| {
+                                !call.browser
+                                    || public.sessions.role(&call.actor) == Some(Role::Admin)
+                            })?
                         }
                     } else if let Some((action, id)) = lasso_api::update_http::mutation(&q) {
                         let expected =

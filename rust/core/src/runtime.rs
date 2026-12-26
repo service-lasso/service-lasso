@@ -1,7 +1,9 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod accounting;
 mod doctor;
+mod managed_update;
 pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
+pub use managed_update::ManagedUpdateOptions;
 mod actions;
 pub mod commands;
 mod service_reload;
@@ -134,6 +136,7 @@ pub struct Runtime {
     workspace: Workspace,
     releases: BTreeMap<String, releases::Release>,
     release_snapshots: BTreeMap<String, releases::Snapshot>,
+    managed_updates: BTreeMap<String, managed_update::Record>,
     saved: Saved,
     history: History,
     revision: u64,
@@ -400,6 +403,7 @@ impl Runtime {
             retention,
             releases: BTreeMap::new(),
             release_snapshots: releases::load_snapshots(&workspace)?,
+            managed_updates: managed_update::load(&workspace)?,
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
@@ -437,6 +441,7 @@ impl Runtime {
         runtime.verify_coverage(&coverage)?;
         let unresolved_doctor = runtime.recover_doctors()?;
         runtime.recover_commands()?;
+        runtime.recover_managed_updates();
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
@@ -613,6 +618,12 @@ impl Runtime {
             ));
         }
         let observer = self.observer;
+        if !self.managed_updates.is_empty() || self.workspace.read(managed_update::KEY)?.is_some() {
+            changes.push(Change::put(
+                managed_update::KEY,
+                serde_json::to_value(&self.managed_updates)?,
+            ));
+        }
         let next = self
             .workspace
             .commit_observed(self.revision, changes, |phase| {
@@ -1336,6 +1347,9 @@ impl Runtime {
     }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
         self.broker_effect_allowed()?;
+        self.record_effect_state(id, action, key, ok)
+    }
+    fn record_effect_state(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
         ensure!(
             self.inventory.services.contains_key(id)
                 && matches!(
