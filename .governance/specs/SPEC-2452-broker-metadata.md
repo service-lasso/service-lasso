@@ -9,3 +9,7 @@ Project the existing operator v2 Broker rows only from enrolled native Broker au
 ## P2 · Boundaries
 
 No live customer workspace, mutation of existing releases, promotion, or GA declaration. Preserve previous readers and record exact candidate identity, host, source and unresolved prerequisites.
+
+## P3 · Released producer compatibility
+
+Apply SPEC-2459 P1–P2 for the literal generated-create source ID. Require a populated genuine Broker in addition to the isolated management transport and unchanged malformed-neighbor denials.
