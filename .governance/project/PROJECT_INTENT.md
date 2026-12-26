@@ -1990,3 +1990,5 @@ Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H
 #2512 SPEC-2512 P1-P2 covers ordered process checks and provider readiness.
 
 Development #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Explicit single-target restart Doctor, monotonic reader admission and retained source/owner custody; #2515 generated reconciliation remains separate.
+
+#2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
