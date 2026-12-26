@@ -1,9 +1,11 @@
 //! Canonical metadata primitives only. Results never validate a whole manifest
 //! or grant filesystem, discovery, execution, catalog or writer authority.
 mod artifact;
+mod declarations;
 mod execution;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
+pub use declarations::{DeclarationMetadata, declarations};
 pub use execution::{ExecutionMetadata, execution};
 use serde::Serialize;
 use serde_json::Value;
