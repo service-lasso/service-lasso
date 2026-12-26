@@ -132,17 +132,20 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, false)
+        Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_profile(root, services, custodian, true)
+        Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    fn open_profile(
+    /// Acquire and validate linked journal readers under the native lease
+    /// before any desired service is recovered. The caller keeps their leases.
+    pub fn open_checked<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
         writable: bool,
-    ) -> Result<Self> {
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -254,6 +257,7 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        let readers = admit(&runtime)?;
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
@@ -270,7 +274,7 @@ impl Runtime {
             }
         }
         runtime.persist("generation_committed", None)?;
-        Ok(runtime)
+        Ok((runtime, readers))
     }
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {
