@@ -28,3 +28,18 @@ service to test actor separation, stale input, file drift, cancellation, exact
 replay after restart, and committed tag readback. Separate SDK and legacy
 reference suites cover force and the original wire contract. This fixture
 does not qualify live provider acquisition, managed restarts or a GA host matrix.
+
+### Peer sessions and client consumption
+
+Bind public operator routes separately for every live browser session, retaining
+the established direct-token namespace. Recheck session membership after the
+policy response and again at deferred dispatch. A revoked reservation must settle
+without a release check. Two concurrent administrator logins exercise attempts
+to cross-confirm, read, cancel, traverse and replay. Observer grants fail with
+permission denial. The operator wire phase is preflight during queued status.
+The internal ledger and MCP representation remain unchanged.
+
+Pinned TUI source 62969fc4273e673e529c30068d403098f15fa4c3 consumes the real
+HTTP grants with an empty PATH, follows three original receipts and checks the
+committed tag. A separate restart confirms the installation. No independent
+download artifact verification by the client is inferred.

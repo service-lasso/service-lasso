@@ -39,6 +39,16 @@ impl Sessions {
         entries.retain(|_, (_, until)| *until > Instant::now());
         entries.get(digest).map(|(role, _)| *role)
     }
+    /// Resolve a supervisor-only binding without exposing session digests to the worker.
+    pub fn any_active(&self, role: Role, matches: impl Fn(&[u8; 32]) -> bool) -> bool {
+        let Ok(mut entries) = self.entries.lock() else {
+            return false;
+        };
+        entries.retain(|_, (_, until)| *until > Instant::now());
+        entries
+            .iter()
+            .any(|(actor, (r, _))| *r == role && matches(actor))
+    }
     pub fn revoke(&self, digest: &[u8; 32]) {
         if let Ok(mut entries) = self.entries.lock() {
             entries.remove(digest);

@@ -158,7 +158,45 @@ struct Call {
     actor: [u8; 32],
     reply: oneshot::Sender<(u16, V)>,
 }
+struct PublicActors {
+    sessions: std::sync::Arc<browser::Sessions>,
+    admin: [u8; 32],
+    observer: [u8; 32],
+}
+impl PublicActors {
+    fn binding(&self, workspace: &str, role: Role, actor: &[u8; 32]) -> String {
+        let direct = if role == Role::Admin {
+            &self.admin
+        } else {
+            &self.observer
+        };
+        // Preserve existing direct-token receipts. Browser sessions get a separate namespace.
+        if bool::from(direct.ct_eq(actor)) {
+            format!("slrc_{:x}", Sha256::digest(format!("{workspace}:{role:?}")))
+        } else {
+            format!(
+                "slrc_{:x}",
+                Sha256::digest(
+                    [format!("{workspace}:{role:?}:browser:").as_bytes(), actor].concat()
+                )
+            )
+        }
+    }
+    fn current(&self, workspace: &str, q: &Query) -> bool {
+        let direct = if q.role == Role::Admin {
+            &self.admin
+        } else {
+            &self.observer
+        };
+        matches!(q.role, Role::Admin | Role::Observer)
+            && (q.binding == self.binding(workspace, q.role, direct)
+                || self.sessions.any_active(q.role, |actor| {
+                    q.binding == self.binding(workspace, q.role, actor)
+                }))
+    }
+}
 struct OwnerIdentity {
+    public: PublicActors,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
@@ -785,6 +823,7 @@ fn actor(
     identity: OwnerIdentity,
 ) -> Result<()> {
     let OwnerIdentity {
+        public,
         binding,
         session,
         mut operations,
@@ -815,7 +854,8 @@ fn actor(
                                 d.status == 200
                                     && d.effect.is_none()
                                     && d.result == json!({"operatorRoute":"execute","id":id})
-                            });
+                            })
+                            && public.current(&binding, q);
                     }
                     let name = &q.body["params"]["name"];
                     engine.extended
@@ -902,6 +942,9 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if lasso_api::operator::route(&q).is_some() {
+            q.binding = public.binding(&binding, q.role, &call.actor);
+        }
         if call.method == "GET"
             && let Some(kind) =
                 lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
@@ -1045,6 +1088,7 @@ fn actor(
                         if d.status == 200
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
+                            && public.current(&binding, &q)
                         {
                             operations.handle(&mut rt, &q, &id, action)?
                         } else {
@@ -1190,6 +1234,11 @@ async fn main() -> Result<()> {
     };
     let origin = host.clone();
     let session = observability_source::Session::new(format!("http://{host}"))?;
+    let public = PublicActors {
+        sessions: sessions.clone(),
+        admin,
+        observer,
+    };
     let mut worker = tokio::task::spawn_blocking(move || {
         let (mut rt, scheduled) =
             Runtime::open_checked(&args[0], &args[1], &args[2], writable, |rt| {
@@ -1218,6 +1267,7 @@ async fn main() -> Result<()> {
             rx,
             stop,
             OwnerIdentity {
+                public,
                 binding,
                 session,
                 operations,

@@ -60,7 +60,15 @@ fn stamp(seconds: i64) -> String {
 fn reject(code: u16, name: &str) -> Reply {
     (code, json!({"error":name,"code":name}))
 }
-fn envelope(q: &Query, data: V) -> Reply {
+fn envelope(q: &Query, mut data: V) -> Reply {
+    // Operator v2 represents the cancellable queue as a preflight phase.
+    // Keep the existing MCP and persisted journal grammar unchanged.
+    if q.role == lasso_api::Role::Admin
+        && data["operation"]["status"] == "queued"
+        && data["operation"]["phase"] == "queued"
+    {
+        data["operation"]["phase"] = json!("preflight");
+    }
     (
         200,
         json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),
