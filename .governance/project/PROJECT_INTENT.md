@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2544 under #2268 covers native isolation policy in SPEC-2544 I1-I2.
+
 Development #2542 under #2384 covers installed TUI recovery in SPEC-2542 C1-C2.
 
 Development #2540 under #2272 covers supervised diagnostics bundles in SPEC-2540 C1-C2.
