@@ -108,3 +108,13 @@ negative tests. No new receipt persistence, general registry injection, Runtime
 or Config authority, install effect, endpoint source or generated-file rewrite.
 General exports and remaining server/provider adoption remain tracked G4/G5 gaps.
 Land G3 PR2532 first; keep subsequent binding delivery independently reviewed.
+
+G4-A local checkpoint: the unchanged custody-backed cache fixture passes all three
+selected runtimes across start/stop/reopen and payload-tamper refusal, including
+consumer environment override, absolute alias identity and absent child PATH.
+Four provider unit tests pass. The new collision case fails against the prior
+implementation by observing partial insertion, then passes with complete
+validation before insertion. Initial new unit fixture lacked a manifest version;
+that fixture error is retained separately and was corrected before proof.
+Strict all-target Core Clippy passes; hosted execution remains pending.
+Generated verified cache fixtures are not released provider distribution proof.

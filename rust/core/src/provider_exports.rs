@@ -7,7 +7,7 @@ const MAX_ENTRIES: usize = 256;
 const MAX_VALUE: usize = 32768;
 const MAX_BYTES: usize = 256 * 1024;
 
-/// Intentionally neither Debug nor Serialize. The eventual owner must validate
+/// Intentionally neither Debug nor Serialize. The calling owner must validate
 /// receipt, selector provenance and consumer scope before using these values.
 pub(crate) struct Exports(BTreeMap<String, String>);
 impl Exports {

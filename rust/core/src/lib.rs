@@ -6,4 +6,5 @@ pub mod endpoints;
 mod history;
 pub mod manifest;
 mod provider;
+mod provider_exports;
 pub mod runtime;
