@@ -103,6 +103,12 @@ def mcp():
     return evidence
 
 
+def broker_telemetry():
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("private Broker telemetry peer unqualified on this host")
+    command("node", "rust/api/tests/telemetry.mjs", BIN)
+
+
 def missing(reference, results):
     # Only successful SDK journeys qualify. Never infer a call from discovery.
     receipt = results.get("mcp", {})
@@ -140,6 +146,8 @@ def main():
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+        if args.scope == "all" or sys.platform.startswith("linux"):
+            check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         results["packed-embedding"] = embedding_evidence.execute(ROOT, BIN, "packed-embedding")
