@@ -200,3 +200,8 @@ Native workflow checks must place every Cargo build/test/Clippy target outside
 the exact source checkout before packaging clean-source preflight. Set the check
 step target under runner.temp for Linux and Git Bash Windows; preserve explicit
 external startup/product targets and strict clean-source refusal.
+
+Windows native EOF failures must retain fatal teardown/EOF requirements. Report
+only closed static failure phases for tree teardown, marker cleanup and captured
+pipe EOF; never expose service output, paths or arbitrary remote error text.
+Phase diagnostics are not a successful native qualification or an EOF repair.

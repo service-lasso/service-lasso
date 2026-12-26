@@ -67,6 +67,24 @@ fn capture(
     });
     (ring, completed)
 }
+fn capture_failure_phase(
+    stream: Stream,
+    result: Result<bool, mpsc::RecvTimeoutError>,
+) -> Option<&'static str> {
+    Some(match (stream, result) {
+        (_, Ok(true)) => return None,
+        (Stream::Stdout, Ok(false)) => "stdout EOF unconfirmed",
+        (Stream::Stderr, Ok(false)) => "stderr EOF unconfirmed",
+        (Stream::Stdout, Err(mpsc::RecvTimeoutError::Timeout)) => "stdout EOF deadline",
+        (Stream::Stderr, Err(mpsc::RecvTimeoutError::Timeout)) => "stderr EOF deadline",
+        (Stream::Stdout, Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            "stdout EOF acknowledgment missing"
+        }
+        (Stream::Stderr, Err(mpsc::RecvTimeoutError::Disconnected)) => {
+            "stderr EOF acknowledgment missing"
+        }
+    })
+}
 fn snapshot(
     tree: &mut Tree,
     out: &Arc<Mutex<Ring>>,
@@ -294,13 +312,13 @@ fn run() -> io::Result<()> {
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
                 let deadline = Instant::now() + Duration::from_secs(2);
-                for completion in [&out_done, &err_done] {
-                    if completion
-                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                        .ok()
-                        != Some(true)
-                    {
-                        return Err(io::Error::other("capture closure unconfirmed"));
+                for (completion, stream) in
+                    [(&out_done, Stream::Stdout), (&err_done, Stream::Stderr)]
+                {
+                    let result =
+                        completion.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+                    if let Some(phase) = capture_failure_phase(stream, result) {
+                        return Err(io::Error::other(phase));
                     }
                 }
                 let mut status = snapshot_stopped(&mut active.tree, &out, &err);
@@ -404,10 +422,16 @@ struct ActiveCustody {
 }
 impl ActiveCustody {
     fn shutdown(&mut self) -> io::Result<()> {
-        self.tree.stop()?;
+        self.tree
+            .stop()
+            .map_err(|_| io::Error::other("process tree teardown unconfirmed"))?;
         if let Some(lease) = &self.lease {
-            lease.set_len(0)?;
-            lease.sync_all()?;
+            lease
+                .set_len(0)
+                .map_err(|_| io::Error::other("custody marker truncation unconfirmed"))?;
+            lease
+                .sync_all()
+                .map_err(|_| io::Error::other("custody marker sync unconfirmed"))?;
         }
         Ok(())
     }
@@ -415,5 +439,21 @@ impl ActiveCustody {
 impl Drop for ActiveCustody {
     fn drop(&mut self) {
         let _ = self.shutdown();
+    }
+}
+
+#[cfg(test)]
+mod teardown_diagnostic_tests {
+    use super::*;
+    #[test]
+    fn eof_is_success_only_with_positive_acknowledgment() {
+        for stream in [Stream::Stdout, Stream::Stderr] {
+            assert!(capture_failure_phase(stream, Ok(true)).is_none());
+            assert!(capture_failure_phase(stream, Ok(false)).is_some());
+            assert!(capture_failure_phase(stream, Err(mpsc::RecvTimeoutError::Timeout)).is_some());
+            assert!(
+                capture_failure_phase(stream, Err(mpsc::RecvTimeoutError::Disconnected)).is_some()
+            );
+        }
     }
 }
