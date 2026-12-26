@@ -35,6 +35,8 @@ pub struct TcpHealth {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<DirectStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<output::Window>,
     pub pid: u32,
     pub running: bool,
@@ -44,8 +46,24 @@ pub struct Snapshot {
     pub stdout_dropped: u64,
     pub stderr_dropped: u64,
 }
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DirectStatus {
+    Available,
+    Unavailable,
+    Busy,
+    Accepted { bytes: usize, appended: bool },
+}
+
+pub fn valid_direct_input(input: &str) -> bool {
+    !input.trim().is_empty() && !input.contains('\0') && input.encode_utf16().count() <= 2048
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    LaunchDirect(Box<LaunchSpec>),
+    #[cfg(target_os = "linux")]
+    Direct(Option<String>),
     Launch(Box<LaunchSpec>),
     #[cfg(target_os = "linux")]
     LaunchTerminal(Box<LaunchSpec>, u16, u16),
@@ -297,9 +315,30 @@ impl OwnedService {
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::Launch(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_direct(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::LaunchDirect(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn direct(&mut self, input: Option<&str>) -> io::Result<DirectStatus> {
+        if input.is_some_and(|s| !valid_direct_input(s)) {
+            return Err(failure("invalid service input"));
+        }
+        self.request(Request::Direct(input.map(String::from)))?
+            .direct
+            .ok_or_else(|| failure("missing stdin result"))
+    }
+
+    fn start_request(custodian: &Path, spec: LaunchSpec, request: Request) -> io::Result<Self> {
         spec.validate()?;
         let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
-        let mut owner = Self::launch(custodian, &spec, deadline)?;
+        let mut owner = Self::launch_request(custodian, &spec, deadline, request)?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
