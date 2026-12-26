@@ -2190,3 +2190,4 @@ Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 - #2467 · SPEC-2467 B1–B5 · Implement closed bundle release identity, private installation custody, verified selection/rollback and actual installed native proofs; preserve API-only trust and production defaults.
 - #2465 / #2466 · #2383 remaining canonical install and command adapter coverage, sequenced after native owner prerequisites; no backend implementation duplication.
 - #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.
+#2425 J2a · Offline operator and workflow reader qualification before rollback selection, SPEC-2425 §J2a.
