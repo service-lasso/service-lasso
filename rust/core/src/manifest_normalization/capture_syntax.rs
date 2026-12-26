@@ -105,3 +105,65 @@ pub fn compatible(pattern: &str) -> bool {
     }
     true
 }
+
+// IdentifierName is Unicode even without the regex u flag. Pattern bodies and
+// character classes retain UCS-2 syntax. No source text or matching is changed.
+pub fn parser_units(pattern: &str) -> Option<Vec<u32>> {
+    let units = pattern.encode_utf16().collect::<Vec<_>>();
+    let mut groups = Vec::new();
+    let mut references = Vec::new();
+    let mut class = false;
+    let mut i = 0;
+    while i < units.len() {
+        let capture = !class
+            && units[i] == 40
+            && units.get(i + 1) == Some(&63)
+            && units.get(i + 2) == Some(&60)
+            && !matches!(units.get(i + 3), Some(61 | 33));
+        let reference = !class
+            && units[i] == 92
+            && units.get(i + 1) == Some(&107)
+            && units.get(i + 2) == Some(&60);
+        if capture || reference {
+            let start = i + 3;
+            let mut end = start;
+            while end < units.len() && units[end] != 62 {
+                end += 1;
+            }
+            if end < units.len() {
+                if capture {
+                    groups.push((start, end));
+                } else {
+                    references.push((start, end));
+                }
+                i = end + 1;
+                continue;
+            }
+        }
+        if units[i] == 92 {
+            i += 2;
+            continue;
+        }
+        if units[i] == 91 && !class {
+            class = true;
+        } else if units[i] == 93 && class {
+            class = false;
+        }
+        i += 1;
+    }
+    if !groups.is_empty() {
+        groups.extend(references);
+    }
+    groups.sort_unstable_by_key(|r| r.0);
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (start, end) in groups {
+        out.extend(units[at..start].iter().map(|u| u32::from(*u)));
+        for c in char::decode_utf16(units[start..end].iter().copied()) {
+            out.push(u32::from(c.ok()?));
+        }
+        at = end;
+    }
+    out.extend(units[at..].iter().map(|u| u32::from(*u)));
+    Some(out)
+}
