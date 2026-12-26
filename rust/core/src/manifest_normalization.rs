@@ -14,6 +14,7 @@ mod isolation;
 mod logs;
 mod network;
 mod policies;
+mod setup;
 mod updates;
 use anyhow::{Context, Result, ensure};
 pub use artifact::{ArtifactMetadata, artifact};
@@ -32,6 +33,7 @@ pub use network::{NetworkMetadata, network};
 pub use policies::{PolicyMetadata, policies};
 use serde::Serialize;
 use serde_json::Value;
+pub use setup::{SetupMetadata, setup};
 pub use updates::{UpdateMetadata, updates};
 
 const LIMIT: usize = 4 * 1024 * 1024;
