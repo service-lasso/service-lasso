@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { stagingBoundaryFailure, stagingStage } from "./staging-diagnostics.mjs";
 
 /**
  * Pinned release of the pseudo-terminal host bundled into Core artifacts.
@@ -58,27 +59,27 @@ export async function stagePtyHelpers({ artifactRoot, token = process.env.SERVIC
   const root = path.join(artifactRoot, "native", "pty");
   const checksums = {};
   for (const asset of PTY_HELPER_RELEASE.assets) {
-    const response = await fetch(assetUrl(asset.name), {
+    const response = await stagingStage("pty_fetch", () => fetch(assetUrl(asset.name), {
       headers: {
         accept: "application/octet-stream",
         ...(token ? { authorization: `Bearer ${String(token).trim()}` } : {}),
       },
       redirect: "follow",
       signal: AbortSignal.timeout(60000),
-    });
+    }));
     if (!response.ok) {
-      throw new Error(`PTY helper asset ${asset.name} download failed with HTTP ${response.status}`);
+      throw stagingBoundaryFailure("pty_fetch", new Error(`PTY helper asset ${asset.name} download failed with HTTP ${response.status}`));
     }
-    const bytes = Buffer.from(await response.arrayBuffer());
+    const bytes = Buffer.from(await stagingStage("pty_body", () => response.arrayBuffer()));
     const digest = createHash("sha256").update(bytes).digest("hex");
     if (digest !== asset.sha256) {
-      throw new Error(`PTY helper asset ${asset.name} checksum mismatch`);
+      throw stagingBoundaryFailure("pty_digest", new Error(`PTY helper asset ${asset.name} checksum mismatch`));
     }
     const directory = path.join(root, asset.platform);
-    await mkdir(directory, { recursive: true, mode: 0o700 });
-    await writeFile(path.join(directory, asset.executable), bytes, { mode: 0o755 });
+    await stagingStage("pty_write", () => mkdir(directory, { recursive: true, mode: 0o700 }));
+    await stagingStage("pty_write", () => writeFile(path.join(directory, asset.executable), bytes, { mode: 0o755 }));
     checksums[`${asset.platform}/${asset.executable}`] = digest;
   }
-  await writeFile(path.join(root, "checksums.json"), `${JSON.stringify(checksums, null, 2)}\n`, { mode: 0o600 });
+  await stagingStage("pty_manifest", () => writeFile(path.join(root, "checksums.json"), `${JSON.stringify(checksums, null, 2)}\n`, { mode: 0o600 }));
   return checksums;
 }

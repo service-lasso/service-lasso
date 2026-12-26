@@ -2,7 +2,7 @@
   "name": "http-cache-semantics",
   "license": "BSD-2-Clause",
   "main": "index.js",
-  "version": "4.2.1",
+  "version": "4.3.0+service-lasso.1",
   "private": true,
   "type": "commonjs",
   "description": "Local security-patched tooling copy; not an upstream release.",
