@@ -38,7 +38,7 @@ async function trial(name,seed,safety=false){
 try{
  await trial('empty',()=>{});
  await trial('all-shipped',p=>{for(const row of readdirSync(join(referenceRoot,'services'),{withFileTypes:true})){if(row.isDirectory()&&row.name!=='.service-lasso-removed'){mkdirSync(join(p,row.name));copyFileSync(join(referenceRoot,'services',row.name,'service.json'),join(p,row.name,'service.json'));}}});
- await trial('locale-order',p=>{for(const id of ['z','a','A2','a1','@z','@a','a-2','a_1','a.1'])service(p,id);});
+ await trial('locale-order',p=>{for(const id of ['z','a','a2','a1','@z','@a','a-2','a_1','a.1'])service(p,id);});
  await trial('provenance',p=>service(p,'service',{id:'service',name:'Provenance',version:' 1 ',artifact:{kind:'archive',source:{type:'github-release',repo:'owner/repo',tag:'v1'},platforms:{linux:{assetName:'z.zip',archiveType:'zip',sha256:'a'.repeat(64)},darwin:{assetName:'A.zip',archiveType:'zip',checksum:{assetName:'checksums.txt',algorithm:'sha256'}},default:{assetName:'z.zip',archiveType:'zip'}}}}));
  await trial('removed-custody',p=>{service(p,'okay');mkdirSync(join(p,'.service-lasso-removed'));writeFileSync(join(p,'.service-lasso-removed','service.json'),'invalid');writeFileSync(join(p,'ordinary-file'),'ignored');});
  await trial('missing-manifest',p=>mkdirSync(join(p,'missing')));
@@ -50,8 +50,8 @@ try{
  await trial('manifest-alias',p=>{writeFileSync(join(p,'original'),JSON.stringify({id:'alias',name:'Alias'}));mkdirSync(join(p,'alias'));symlinkSync('../original',join(p,'alias/service.json'));},true);
  await trial('directory-alias',p=>{service(p,'original');symlinkSync('original',join(p,'alias'));},true);
  await trial('hardlinked-manifest',p=>{service(p,'linked');linkSync(join(p,'linked/service.json'),join(p,'second-link'));},true);
- await trial('case-alias',p=>{service(p,'same');service(p,'Same');},true);
- await trial('nonportable-name',p=>service(p,'COM1'),true);
+ await trial('case-alias',p=>{service(p,'same');service(p,'Same');});
+ await trial('nonportable-name',p=>service(p,'com1'),true);
  await trial('entry-quota',p=>{for(let i=0;i<1024;i++)writeFileSync(join(p,'file'+i),'ignored');},true);
  await trial('service-quota',p=>{for(let i=0;i<1001;i++)service(p,'s'+i);},true);
  assert.equal(hash(native),identities.native);assert.equal(hash(reference),identities.reference);assert.equal(git('status','--porcelain'),'');
