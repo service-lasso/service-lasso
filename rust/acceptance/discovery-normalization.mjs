@@ -54,7 +54,7 @@ try{
  await trial('case-alias',p=>{service(p,'same');service(p,'Same');},true);
  await trial('nonportable-name',p=>service(p,'com0'),true);
  await trial('input-quota',p=>{for(let i=0;i<7;i++)service(p,'s'+i,{id:'s'+i,name:'Quota',description:'x'.repeat(700000)});},true);
- await trial('output-quota',p=>{for(let i=0;i<1000;i++)service(p,'s'+i,{id:'s'+i,name:'Quota',description:'x'.repeat(3900)});},true);
+ await trial('output-quota',p=>{for(let i=0;i<1000;i++)service(p,'s'+i,{id:'s'+i,name:'Quota',description:'x'.repeat(3920)});},true);
  await trial('entry-quota',p=>{for(let i=0;i<1024;i++)writeFileSync(join(p,'file'+i),'ignored');},true);
  await trial('service-quota',p=>{for(let i=0;i<1001;i++)service(p,'s'+i);},true);
  assert.equal(hash(native),identities.native);assert.equal(hash(reference),identities.reference);assert.equal(git('status','--porcelain'),'');
