@@ -76,6 +76,49 @@ impl Materialization {
     }
 }
 impl Store {
+    pub(super) fn check_prepared_profile(
+        &self,
+        envelope: &Envelope,
+        profile: &ArtifactProfile,
+    ) -> Result<()> {
+        let records: BTreeMap<String, Record> = self
+            .document(KEY)?
+            .map(serde_json::from_value)
+            .transpose()?
+            .ok_or_else(|| anyhow::anyhow!("prepared custody missing"))?;
+        ensure!(records.len() <= 8, "prepared custody capacity");
+        let encoded = profile.encoded()?;
+        let (nonce, record) = records
+            .iter()
+            .find(|(_, record)| {
+                record
+                    .profile
+                    .as_ref()
+                    .is_some_and(|p| p.encoded().is_ok_and(|value| value == encoded))
+            })
+            .ok_or_else(|| anyhow::anyhow!("prepared custody unknown"))?;
+        let release = verify(&self.trust, envelope, false)?;
+        ensure!(
+            record.complete
+                && record.envelope.payload == envelope.payload
+                && crate::hex(nonce, 64)
+                && profile.directory() == self.lease.files.runtime_path(nonce)
+                && profile.release_fingerprint() == crate::digest(envelope.payload.as_bytes())
+                && record.files.keys().eq(release.release().files.keys()),
+            "prepared custody changed"
+        );
+        let mut guard = ArtifactGuard::acquire(profile.clone())?;
+        let files = Files::open(profile.directory())?;
+        let mut expected = release.release().files.keys().cloned().collect::<Vec<_>>();
+        expected.push(".bundle-lifetime.json".into());
+        expected.sort();
+        ensure!(files.inventory()? == expected, "prepared inventory changed");
+        for (name, id) in &record.files {
+            files.read_runtime(name, id, &release.release().files[name])?;
+        }
+        guard.check()?;
+        Ok(())
+    }
     /// Prepare a fresh private copy from current enrolled-key retained bytes.
     /// Existing incomplete preparations are preserved and never replayed/deleted.
     pub fn materialize_retained(&mut self, sha: &str) -> Result<Materialization> {

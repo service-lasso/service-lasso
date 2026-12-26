@@ -12,6 +12,9 @@ pub(super) struct Lease {
     pub files: super::files::Files,
 }
 const KEY: &str = "core-bundle-install-v1";
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 const ENROLLED: &str = "core-bundle-enrollment-v1";
 fn fresh_root(workspace: &Workspace, root: &Path) -> Result<()> {
     ensure!(
@@ -51,6 +54,8 @@ struct Journal {
     authority: String,
     highest: u64,
     observed: Option<Envelope>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    selection_observed: bool,
 }
 /// A caller must provide the existing trusted installation root and explicit
 /// owner-enrolled bundle policy. This library does not discover/enroll trust.
@@ -103,6 +108,7 @@ impl Store {
                     authority: authority.clone(),
                     highest: 0,
                     observed: None,
+                    selection_observed: false,
                 }
             }
         };
@@ -128,6 +134,10 @@ impl Store {
             }
             None => ensure!(journal.highest == 0, "missing bundle sequence evidence"),
         }
+        ensure!(
+            journal.selection_observed == workspace.read(super::selection::KEY)?.is_some(),
+            "bundle selection evidence missing or foreign"
+        );
         let files = super::files::Files::open(root)?;
         workspace.generation()?;
         Ok(Self {
@@ -163,7 +173,38 @@ impl Store {
             );
             fresh_root(&workspace, &self.root)?;
         }
+        ensure!(
+            self.journal.selection_observed == workspace.read(super::selection::KEY)?.is_some(),
+            "bundle selection evidence missing or foreign"
+        );
         Ok(())
+    }
+    pub(super) fn selection_write(&mut self, value: serde_json::Value) -> Result<()> {
+        self.current()?;
+        self.journal.selection_observed = true;
+        self.blocked = true;
+        self.revision = self.lease.workspace.borrow_mut().commit(
+            self.revision,
+            vec![
+                Change::put(KEY, serde_json::to_value(&self.journal)?),
+                Change::put(super::selection::KEY, value),
+            ],
+        )?;
+        self.blocked = false;
+        Ok(())
+    }
+    pub(super) fn rollback_policy(&self, release: &Verified, manual: bool) -> Result<bool> {
+        self.current()?;
+        let verified = verify(&self.trust, release.envelope(), false)?;
+        ensure!(
+            verified.release() == release.release()
+                && verified.release().sequence <= self.journal.highest,
+            "prior identity changed"
+        );
+        Ok(self
+            .enrollment
+            .policy
+            .permits(&verified.release().version, crate::now()?, manual))
     }
     pub(super) fn document(&self, key: &str) -> Result<Option<serde_json::Value>> {
         self.current()?;

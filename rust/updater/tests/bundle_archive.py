@@ -52,7 +52,9 @@ def checksum(raw, position=0):
     return raw
 
 try:
-    trial(archive, accepted=True)
+    with tarfile.open(fileobj=io.BytesIO(archive),mode='r:gz') as original_tar:
+        provenance=json.loads(original_tar.extractfile('core-provenance.json').read())
+    trial(archive, accepted=True,runtime_qualified=provenance.get('artifactCustody')==dict(protocol=1,required=True))
     trial(archive+b'foreign')
     trial(archive+archive)
     trial(archive[:-1])

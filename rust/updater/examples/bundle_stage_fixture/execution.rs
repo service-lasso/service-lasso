@@ -36,17 +36,29 @@ fn readiness(mut reader: impl BufRead) -> Result<serde_json::Value> {
 pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
     let workspace = root.join("generated-runtime-workspace");
     let catalog = root.join("generated-runtime-catalog");
-    ensure!(
-        !workspace.try_exists()? && !catalog.try_exists()?,
-        "fresh controlled runtime required"
-    );
-    let mut directories = std::fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        directories.mode(0o700);
+    let previous = root.join("generated-runtime-last-binding.json");
+    if workspace.try_exists()? {
+        let bytes = std::fs::read(&previous)?;
+        ensure!(bytes.len() <= 8192, "bounded captured binding required");
+        let expected: lasso_state::NativeInstance =
+            serde_json::from_value(lasso_state::decode_bounded_json(&bytes)?)?;
+        ensure!(
+            lasso_native::runtime::native_bound_stopped(&workspace, &catalog, &expected)?,
+            "previous controlled runtime is not bound stopped"
+        );
+    } else {
+        ensure!(
+            !catalog.try_exists()? && !previous.try_exists()?,
+            "fresh controlled runtime required"
+        );
+        let mut directories = std::fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            directories.mode(0o700);
+        }
+        directories.create(&catalog)?;
     }
-    directories.create(&catalog)?;
     let executable = prepared
         .directory()
         .join(format!("service-lasso{}", std::env::consts::EXE_SUFFIX));
@@ -127,6 +139,17 @@ pub fn run(prepared: &mut Materialization, root: &Path) -> Result<()> {
         "controlled runtime stop unconfirmed"
     );
     prepared.check()?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    use std::io::Write;
+    let mut output = options.open(previous)?;
+    output.write_all(&serde_json::to_vec(&record)?)?;
+    output.sync_all()?;
     Ok(())
 }
 

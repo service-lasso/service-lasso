@@ -74,6 +74,35 @@ fn main() -> Result<()> {
         policy: lasso_updater::Policy::default(),
     };
     let mut store = bundle::Store::open_pre_enrolled(root, trust, enrollment)?;
+    if matches!(
+        args[5].as_str(),
+        "status" | "rollback" | "execute-selected" | "remove-selection"
+    ) {
+        if args[5] == "remove-selection" {
+            drop(store);
+            let mut state = lasso_state::Workspace::open(root)?;
+            let revision = state.generation()?;
+            state.commit(
+                revision,
+                vec![lasso_state::Change::delete("core-bundle-selection-v1")],
+            )?;
+            return Ok(());
+        }
+        let selected = if args[5] == "rollback" {
+            store.rollback(true)?
+        } else {
+            store.selected()?
+        };
+        if args[5] == "execute-selected" {
+            let mut prepared = store.materialize_selected()?;
+            execution::run(&mut prepared, root)?;
+        }
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-selection-metadata-only","selected":selected,"highestSequence":store.highest_sequence()?,"productionAdmission":false,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     if matches!(args[5].as_str(), "corrupt-owned" | "conflict-owned") {
         drop(store);
         let mut state = lasso_state::Workspace::open(root)?;
@@ -111,7 +140,8 @@ fn main() -> Result<()> {
         ensure!(
             args[5] == "stage"
                 || args[5].starts_with("checkpoint:")
-                || args[5].starts_with("prepare"),
+                || args[5].starts_with("prepare")
+                || args[5].starts_with("select"),
             "invalid fixture mode"
         );
         store.stage_archive_observed(&envelope, fs::File::open(&args[1])?, |phase| {
@@ -131,6 +161,26 @@ fn main() -> Result<()> {
             && contents.files().len() == 6,
         "retained fixture identity changed"
     );
+    if args[5].starts_with("select") {
+        let selected = store.select_observed(&release.sha256, true, |phase| {
+            if args[5] == format!("select:{phase:?}")
+                || args[5] == "select-expire" && phase == bundle::SelectionPhase::TrialFinished
+            {
+                println!("{}", serde_json::json!({"phase":format!("{phase:?}")}));
+                std::io::stdout().flush().unwrap();
+                let mut line = String::new();
+                let _ = std::io::stdin().read_line(&mut line);
+                if args[5] != "select-expire" {
+                    std::process::exit(91);
+                }
+            }
+        })?;
+        println!(
+            "{}",
+            serde_json::json!({"classification":"generated-selection-metadata-only","selected":selected,"highestSequence":store.highest_sequence()?,"productionAdmission":false,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     if args[5].starts_with("prepare") {
         let mut prepared = store.materialize_retained_observed(&release.sha256, |phase| {
             if args[5] == format!("prepare:{phase:?}") {
