@@ -8,6 +8,8 @@ on:
       - rust/state/**
       - rust/acceptance/provider-exports.mjs
       - rust/acceptance/selected-provider-http.mjs
+      - rust/acceptance/released-provider-http.mjs
+      - rust/acceptance/released-provider-selection.py
       - rust/acceptance/http-fixtures.mjs
       - rust/api/**
       - src/runtime/**
@@ -24,6 +26,8 @@ on:
       - rust/state/**
       - rust/acceptance/provider-exports.mjs
       - rust/acceptance/selected-provider-http.mjs
+      - rust/acceptance/released-provider-http.mjs
+      - rust/acceptance/released-provider-selection.py
       - rust/acceptance/http-fixtures.mjs
       - rust/api/**
       - src/runtime/**
@@ -97,13 +101,14 @@ jobs:
         run: |
           cargo build --locked --manifest-path rust/process/Cargo.toml --bins
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins
-          cargo build --locked --manifest-path rust/core/Cargo.toml --example selected-provider-http
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example selected-provider-http --example released-provider-http
           cargo build --locked --manifest-path qualification-cli/rust/Cargo.toml --bin service-lassoctl --target-dir "$CLI_TARGET"
       - name: Prove guarded selected-provider HTTP and actual consuming CLI
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/sl-provider-http-target
           CLI_TARGET: ${{ runner.temp }}/sl-provider-http-cli-target
         run: |
+          python3 -B rust/acceptance/released-provider-selection.py "$CARGO_TARGET_DIR/debug/examples/released-provider-http"
           source=$(git -C qualification-cli rev-parse HEAD)
           cli="$CLI_TARGET/debug/service-lassoctl"
           pin=$(sha256sum "$cli" | cut -d ' ' -f1)

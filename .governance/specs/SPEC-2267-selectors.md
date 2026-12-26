@@ -178,3 +178,10 @@ refusal precedes workspace/services writes. Released Node/Java HTTP execution
 remains unqualified. The independently built Rust CLI runs but cannot bypass
 provider acquisition. Upstream link-free packaging is separately authorized;
 current pins, default packages and Catalog tar trust remain unchanged.
+
+Raw-header correction: the published Node archive also contains ten GNU type-L
+long-name metadata records hidden by a logical tar iterator. The unchanged
+Catalog raw parser refuses all 13 unsupported headers (ten L plus three links).
+Upstream lasso-node #15 owns a distinct USTAR link-free candidate without changing
+Catalog trust or current pins. Native selection-only CI now proves current Java
+and Node Linux selections and Python's explicit host refusal without acquisition.
