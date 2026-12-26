@@ -3,7 +3,7 @@ use super::LIMIT;
 use anyhow::{Context, Result, ensure};
 use serde::{
     Deserialize, Deserializer,
-    de::{self, MapAccess, Visitor},
+    de::{self, MapAccess, SeqAccess, Visitor},
 };
 use serde_json::{Map, Number, Value, value::RawValue};
 use std::fmt;
@@ -34,6 +34,32 @@ impl<'de> Deserialize<'de> for Object {
         d.deserialize_map(V)
     }
 }
+struct Array(Vec<Box<RawValue>>);
+impl<'de> Deserialize<'de> for Array {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = Array;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("bounded manifest array")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> std::result::Result<Array, A::Error> {
+                let mut out = Vec::new();
+                while let Some(value) = seq.next_element::<Box<RawValue>>()? {
+                    if out.len() >= 4096 {
+                        return Err(de::Error::custom("manifest array quota"));
+                    }
+                    out.push(value);
+                }
+                Ok(Array(out))
+            }
+        }
+        d.deserialize_seq(V)
+    }
+}
 fn convert(raw: &RawValue, depth: usize) -> Result<Value> {
     ensure!(depth <= 32, "manifest depth quota");
     let text = raw.get();
@@ -52,8 +78,7 @@ fn convert(raw: &RawValue, depth: usize) -> Result<Value> {
             Ok(Value::Object(out))
         }
         b'[' => {
-            let entries: Vec<Box<RawValue>> = serde_json::from_str(text)?;
-            ensure!(entries.len() <= 4096, "manifest array quota");
+            let Array(entries) = serde_json::from_str(text)?;
             Ok(Value::Array(
                 entries
                     .iter()
