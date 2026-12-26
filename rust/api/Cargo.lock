@@ -892,10 +892,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "chrono",
  "form_urlencoded",
  "getrandom 0.4.4",
  "lasso-broker",
+ "lasso-catalog",
  "lasso-engine-prototype",
  "lasso-native",
  "lasso-operator-logs",

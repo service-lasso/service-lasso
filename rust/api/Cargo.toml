@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+base64 = "0.22"
+lasso-catalog = { path = "../catalog" }
 lasso-broker = {path="../broker"}
 lasso-workflows = {path="../workflows"}
 lasso-operator-logs = {path="../operator-logs"}

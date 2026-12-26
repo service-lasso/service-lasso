@@ -40,7 +40,10 @@ impl Workspace {
         if socket.as_os_str().as_encoded_bytes().len() > 100 {
             socket = format!("/tmp/service-lasso-sb-{id}.sock").into();
         }
-        if !socket.is_absolute() || socket.to_str().is_none() || socket.try_exists()? {
+        if !socket.is_absolute()
+            || socket.to_str().is_none()
+            || !matches!(socket.symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+        {
             return Err(Error::UnsafePath);
         }
         let payload = json!({"version":1,"workspaceId":id,"createdAt":created,
