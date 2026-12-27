@@ -6,5 +6,6 @@ pub mod endpoints;
 mod history;
 pub mod manifest;
 mod provider;
+pub mod release_assets;
 pub mod release_projection;
 pub mod runtime;
