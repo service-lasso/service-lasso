@@ -73,7 +73,12 @@ pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<R
         .as_bool()
         .ok_or_else(|| anyhow::anyhow!("report outcome required"))?;
     let stdout = if json {
-        format!("{}\n", serde_json::to_string_pretty(&report)?)
+        {
+            let mut command = serde_json::Map::new();
+            command.insert("action".into(), Value::String("verify-manifest".into()));
+            command.extend(report.as_object().unwrap().clone());
+            format!("{}\n", serde_json::to_string_pretty(&command)?)
+        }
     } else {
         text(&report)?
     };
