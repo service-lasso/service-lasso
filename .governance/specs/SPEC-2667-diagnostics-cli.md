@@ -1,0 +1,62 @@
+# #2667 · Canonical diagnostics preview invocation and rendering
+
+Development; owner cli110. Parent #2466; dependencies #2616 and canonical routing
+#2656. No new Runtime, filesystem source, writer/output, release or default authority.
+
+## D1 · Bounded canonical invocation
+
+Prepare a dormant adapter for `diagnostics bundle [serviceId|baseline] --preview`
+and the existing `--dry-run` alias. Match actual public Node CLI scope selection,
+separate option values, repeated last-value roots, JSON selection and malformed
+invocation behavior. Bound argv count, individual bytes and aggregate bytes before
+projection; reject raw invalid UTF-8 without panic or echo. Full global help,
+version and unrelated flags remain outside this bounded adapter. Canonical parse
+and missing-preview failures return 1; unavailable observations, quotas and output
+delivery failure return 2. Do not execute a shell, command, export or archive writer.
+
+## D2 · Bind facts to invocation
+
+Reuse the exact reviewed #2616 pure `diagnostics_preview` projection rather than
+reconstructing it. Bind selected scope and resolved services/workspace roots to
+the supplied bounded observations before rendering. Root resolution is lexical
+metadata only: explicit options, then explicitly observed environment, then
+explicit packaged defaults, with JavaScript trim/blank behavior and POSIX resolve
+on the generated Linux proof. An unknown environment/default is unavailable when
+needed, never silently replaced by this process's ambient state. Parent traversal
+collapse in this pure binding grants no filesystem admission. No filesystem,
+process, environment, clock or network capture is introduced by the adapter.
+
+Require complete typed metadata; a null/missing source cannot imply empty services,
+absent logs, zero history or readiness. Preserve all #2616 service/key/path/count,
+privacy and JSON bounds. Serialize the actual requested JSON or text response
+completely, check the whole emitted response limit, then write and flush. No
+partial success on prior parse, binding, source or quota refusal.
+
+## D3 · Existing API admissibility remains explicit
+
+The trusted same-workspace diagnostics API currently advertises `native-current`
+and unavailable legacy paths/archived logs. It omits the canonical preview's full
+runtime roots/version and complete service/stdout/stderr history totals. It also
+records an existing DiagnosticsCompleted Inbox fact. Do not infer those fields,
+promote current-stream excerpts to archived history, or call the route as a pure
+source probe. Reuse observations only when the existing owner supplies the complete
+required facts under its established authority; missing capabilities keep live
+canonical output unavailable. No new endpoint, registry, path, environment override,
+source constructor or implicit acknowledgement is selected by this work.
+
+## D4 · Actual public comparisons and normal delivery
+
+Use a generated-only example with closed bounded stdin observations and actual
+argv. Build the unchanged public reference separately; compare real CLI JSON,
+text and process exit across scopes, preview/dry-run, root precedence, whitespace,
+option-looking values and malformed invocations. Keep generatedAt an explicitly
+captured reference observation, not a native live-clock claim. Exercise wrong
+scope/root bindings, unknown observation/default/environment, secret-bearing extra
+fields, input/output/argv quotas, invalid UTF-8 and broken output. Retain failed
+roots and exact source/binary/reference pins; distinguish generated metadata proof
+from live observation or installed routing. Keep all other queued heads stable.
+
+Sign and immediately push changes, obtain distinct exact-head review, run required
+checks and normal dependency-aware develop integration, then verify postmerge and
+close the issue/worktree with retained evidence disposition. Parent #2466 remains
+open for source, full CLI, installed/default and host acceptance not covered here.

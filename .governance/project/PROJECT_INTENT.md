@@ -1952,3 +1952,7 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2616 under #2379 covers local diagnostics preview and formatting under SPEC-2616 P1–P2.
+
+Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.

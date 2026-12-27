@@ -2217,3 +2217,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2616 · SPEC-2616 P1–P2 · Local Rust diagnostics preview projection and paired CLI checks.
+
+Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.
