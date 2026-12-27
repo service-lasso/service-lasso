@@ -88,6 +88,27 @@ jobs:
           node rust/acceptance/release-process.mjs "$examples/release_cli_qualification" "$reference" "$cli" "$catalog" > "$RECEIPTS/process.json"
           node rust/acceptance/release-command.mjs "$examples/release_command" "$reference" "$cli" "$catalog" > "$RECEIPTS/command.json"
           node rust/acceptance/composed-normalization.mjs "$examples/manifest_normalization" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js" > "$RECEIPTS/normalization.json"
+      - name: Verify complete source-bound host receipt inventory
+        shell: bash
+        run: |
+          node --input-type=module - "$RECEIPTS" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,lstatSync} from 'node:fs';
+          import {join} from 'node:path';
+          const root=process.argv[2],names=['host','observations','raw-reader','process','command','normalization'],data={};
+          for(const name of names){
+            const path=join(root,name+'.json'),m=lstatSync(path);
+            assert(m.isFile()&&!m.isSymbolicLink()&&m.size>0&&m.size<=4*1024*1024);
+            data[name]=JSON.parse(readFileSync(path,'utf8'));
+          }
+          const host=data.host;
+          assert.equal(host.target,process.env.EXPECTED_TARGET);assert.equal(host.triple,process.env.EXPECTED_TRIPLE);
+          assert.equal(host.rustHost,host.triple);assert.equal(host.hostMatched,true);assert.equal(host.qualified,false);
+          assert.equal(host.nodePlatform,host.target.split('-')[0]);assert.equal(host.nodeArch,host.target.split('-')[1]);
+          for(const name of names.slice(1))assert.equal(data[name].sourceRevision,process.env.GITHUB_SHA);
+          for(const name of ['observations','raw-reader','process'])assert.deepEqual(data[name].host,{platform:host.nodePlatform,arch:host.nodeArch});
+          console.log('Verified six source-bound host receipts');
+          JS
       - name: Preserve only owned generated fixtures on proof failure
         if: failure() && steps.proof.outcome == 'failure'
         shell: bash
@@ -117,5 +138,5 @@ jobs:
         with:
           name: generated-release-${{ matrix.target }}-${{ github.sha }}
           path: ${{ env.RECEIPTS }}
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 14
