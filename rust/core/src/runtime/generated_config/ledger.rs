@@ -276,6 +276,28 @@ impl Record {
     }
 }
 
+pub(super) fn committed_owner(
+    workspace: &Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+) -> Result<()> {
+    ensure!(
+        record.version == 3
+            && record.phase == Phase::Committed
+            && stage.accepted_as(&record.target)
+            && workspace.read(DOCUMENT)? == Some(serde_json::to_value(record)?),
+        "confirmed committed writer required"
+    );
+    record.same_stage(stage, parent)?;
+    let mut inspection = Inspection::open(workspace, parent)?;
+    ensure!(
+        inspection.outcome() == "committed",
+        "committed writer outcome changed"
+    );
+    inspection.verify()
+}
+
 pub(super) struct Inspection<'a> {
     workspace: &'a Workspace,
     snapshot: lasso_state::Snapshot,

@@ -20,6 +20,26 @@ pub(super) struct Writer {
     record: ledger::Record,
     parent: PathBuf,
 }
+pub(super) struct Committed {
+    runtime: Runtime,
+    stage: stage::Stage,
+    record: ledger::Record,
+    parent: PathBuf,
+}
+impl Committed {
+    pub(super) fn verify(&mut self) -> Result<()> {
+        ensure!(
+            self.runtime.blocked,
+            "ordinary Runtime cannot own generated selection"
+        );
+        ledger::committed_owner(
+            &self.runtime.workspace,
+            &self.record,
+            &mut self.stage,
+            &self.parent,
+        )
+    }
+}
 impl Writer {
     pub(super) fn prepare(
         mut runtime: Runtime,
@@ -117,6 +137,34 @@ impl Writer {
             record,
             parent,
         })
+    }
+    pub(super) fn into_committed(mut self) -> Result<Committed> {
+        ensure!(
+            self.runtime.blocked,
+            "ordinary Runtime cannot own generated selection"
+        );
+        ledger::committed_owner(
+            &self.runtime.workspace,
+            &self.record,
+            &mut self.stage,
+            &self.parent,
+        )?;
+        let Self {
+            runtime,
+            stage,
+            selected,
+            record,
+            parent,
+        } = self;
+        drop(selected);
+        let mut committed = Committed {
+            runtime,
+            stage,
+            record,
+            parent,
+        };
+        committed.verify()?;
+        Ok(committed)
     }
     pub(super) fn publish(&mut self, authorize: impl FnOnce() -> Result<()>) -> Result<()> {
         ledger::publish_selected(
@@ -440,6 +488,52 @@ mod tests {
             );
             assert!(image(root.path()) == before, "{case}");
             drop(socket);
+        }
+    }
+    #[test]
+    fn committed_conversion_releases_only_original_ports_and_keeps_native_custody() {
+        let root = Root::new();
+        let (runtime, claim, work, _preferred) = fixture(root.path());
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        writer.publish(|| Ok(())).unwrap();
+        writer.complete(|| Ok(())).unwrap();
+        let address = writer.selected.addresses()[0];
+        assert!(TcpListener::bind(address).is_err());
+        let before = writer.runtime.workspace.snapshot().unwrap();
+        let mut committed = writer.into_committed().unwrap();
+        let listener = TcpListener::bind(address).expect("completed reservation was retained");
+        assert!(matches!(
+            Workspace::open_existing_development_reconciliation(&work),
+            Err(lasso_state::Error::Busy)
+        ));
+        committed.verify().unwrap();
+        assert!(committed.runtime.workspace.snapshot().unwrap() == before);
+        drop(committed);
+        let reopened = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        assert!(reopened.snapshot().unwrap() == before);
+        drop(listener);
+    }
+    #[test]
+    fn prepared_or_changed_writer_never_converts_into_committed_custody() {
+        for changed in [false, true] {
+            let root = Root::new();
+            let (runtime, claim, work, _preferred) = fixture(root.path());
+            let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+            if changed {
+                writer.publish(|| Ok(())).unwrap();
+                writer.complete(|| Ok(())).unwrap();
+                let target =
+                    writer.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+                        .as_str()
+                        .unwrap()
+                        .to_owned();
+                let file = writer.parent.join(target).join("settings/port");
+                fs::write(&file, fs::read(&file).unwrap()).unwrap();
+            }
+            let before = image(&work);
+            assert!(writer.into_committed().is_err());
+            assert!(image(&work) == before);
+            assert!(Workspace::open_existing_development_reconciliation(&work).is_ok());
         }
     }
     fn marked_child_root(fresh: bool) -> PathBuf {
