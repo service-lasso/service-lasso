@@ -1948,3 +1948,27 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2466 next read-only command preparation follows `SPEC-2466-release-projection.md`: canonical release-verification report parity over explicit generated observations, independent of release authority and without production routing or filesystem admission.
+
+#2466 R1-B extends dormant release report fragments over explicit supplied asset observations; no asset file reader, URL naming, complete verified report, release authority or installed command route.
+
+#2466 R1-C prepares canonical asset-name selection from supplied metadata only. Existing URL parsing is not transport, artifact acquisition or release authority; native filesystem and manifest-reader admission remain separate.
+
+#2466 R1-D composes dormant release report metadata/observation projections only, keeping native readers, invalid-manifest decisions, CLI routing and release authority separate.
+
+#2466 R1-E independently qualifies bounded held Linux asset observations in generated private roots; manifest validation, production release trust, archive execution and installed command admission remain separate.
+
+#2466 R1-F prepares a dormant bounded release-verifier argv/render projection over reviewed supplied facts; no installed dispatch, manifest reader or release authority.
+#2466 · SPEC-2466 manifest normalization N1–N3 stages canonical metadata and strict validation primitives, with Runtime/discovery integration held until complete differential proof and existing native alias safeguards retained.
+
+#2466 N2-M advances bounded port/URL/order metadata differential proof independently of held install persistence and whole-manifest admission.
+
+- #2466 N3-D stages generated read-only discovery/provenance comparison; preserve closed production admission and explicit native safety refusals.
+#2466 · SPEC-2466 C1–C3 maps canonical native command adapters to exact existing owners; T1 begins a pure template upgrade projection with no launcher flag or runtime adoption admission.
+
+- #2466 T2 stages a dormant canonical template command contract and generated CLI comparison; live/installed command admission remains closed.
+
+#2466 R1-G combines reviewed raw declaration normalization and held generated file observations for finite release-command qualification; retain reduced limits and all writer/output/adoption boundaries.
+
+#2466 R1-H qualifies actual generated Linux process argv/stdout/exit through the same retained raw reader; installed routing, release authority and held writer/output decisions remain separate.
