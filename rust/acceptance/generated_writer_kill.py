@@ -6,6 +6,7 @@ from pathlib import Path
 import selectors
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,15 @@ def ready(child):
                 if line == b'SL2515-WRITER-READY':
                     return
     raise ValueError('generated child did not acknowledge exact writer seam')
+
+
+def no_contact(listener):
+    try:
+        connection, _ = listener.accept()
+    except BlockingIOError:
+        return
+    connection.close()
+    raise ValueError('read-only inspection contacted the selected port')
 
 
 def execute(core, core_sha, old, old_sha, current, current_sha):
@@ -131,20 +141,47 @@ def execute(core, core_sha, old, old_sha, current, current_sha):
                     if result.returncode == 0 or b'unsupported' not in result.stderr.lower() or image(root) != before:
                         raise ValueError('ordinary reader did not refuse before writes/readiness')
                     refused += 1
-            before = image(root)
-            result = subprocess.run(command(core, 'inspect_child'), env=env,
-                capture_output=True, timeout=10)
-            expected = ('SL2515-WRITER-INSPECTED:' + expected_phase).encode()
-            if result.returncode != 0 or expected not in result.stdout.splitlines() or image(root) != before:
-                raise ValueError('explicit development inspection changed writer outcome')
+            selected = int(record['selection'][0].rsplit(':', 1)[1])
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as foreign_listener:
+                foreign_listener.bind(('127.0.0.1', selected))
+                foreign_listener.listen()
+                foreign_listener.setblocking(False)
+                before = image(root)
+                result = subprocess.run(command(core, 'inspect_child'), env=env,
+                    capture_output=True, timeout=10)
+                expected = ('SL2515-WRITER-INSPECTED:' + expected_phase).encode()
+                if result.returncode != 0 or expected not in result.stdout.splitlines() or image(root) != before:
+                    raise ValueError('explicit development inspection changed writer outcome')
+                no_contact(foreign_listener)
+                generation = base / (record['stage'] if phase == 'prepared' else record['target'])
+                if phase == 'prepared':
+                    path = generation / 'settings/port'
+                    path.write_bytes(path.read_bytes())
+                elif phase == 'published':
+                    retained = work / 'retained-settings'
+                    (generation / 'settings').rename(retained)
+                    (generation / 'settings').mkdir(mode=0o700)
+                    for leaf in ['port', 'root']:
+                        shutil.copyfile(retained / leaf, generation / 'settings' / leaf)
+                        os.chmod(generation / 'settings' / leaf, 0o600)
+                else:
+                    (generation / 'foreign').write_bytes(b'preserve')
+                before = image(root)
+                result = subprocess.run(command(core, 'inspect_child'), env=env,
+                    capture_output=True, timeout=10)
+                if result.returncode == 0 or expected in result.stdout.splitlines() or image(root) != before:
+                    raise ValueError('recorded physical drift did not refuse read-only inspection')
+                no_contact(foreign_listener)
             identities()
             rows.append({'seam': phase, 'originalChildKilledAndWaited': True,
                 'durablePhase': expected_phase, 'ordinaryReaderRefusals': refused,
-                'explicitInspectionOnly': True, 'metadataAndBytesUnchanged': True})
+                'explicitInspectionOnly': True, 'metadataAndBytesUnchanged': True,
+                'inspectionWithForeignListener': True, 'physicalDriftInspectionRefused': True,
+                'imageChecksScope': 'each reader/inspection call excludes the explicit controlled fixture mutation'})
         identities()
         result = {'coreTestSha256': core_sha, 'previousStateSha256': old_sha,
             'currentStateSha256': current_sha, 'phases': rows, 'ordinaryReaderRefusals': 18,
-            'admissionRefusals': admission_refusals, 'freshWriterOnly': True, 'runtimeActivation': False, 'recovery': False,
+            'inspectionDriftRefusals': 3, 'admissionRefusals': admission_refusals, 'freshWriterOnly': True, 'runtimeActivation': False, 'recovery': False,
             'launch': False, 'priorGenerationReconciliation': False, 'qualified': False}
     except BaseException:
         print(f'retained failed generated writer fixture: {tmp}', file=sys.stderr)

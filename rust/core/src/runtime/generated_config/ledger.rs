@@ -59,6 +59,8 @@ pub(super) struct Record {
     version: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selection: Option<Vec<std::net::SocketAddr>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    directories: Option<Vec<stage::DirectoryFact>>,
     claim: Claim,
     phase: Phase,
     stage: String,
@@ -90,13 +92,20 @@ impl Record {
             &self.root,
             &self.files,
         ))?;
-        match &self.selection {
-            None => Ok(original),
+        let selected = match &self.selection {
+            None => original,
             Some(addresses) => {
-                digest(&("generated-config-selected-writer-v2", original, addresses))
+                digest(&("generated-config-selected-writer-v2", original, addresses))?
+            }
+        };
+        match &self.directories {
+            None => Ok(selected),
+            Some(directories) => {
+                digest(&("generated-config-recorded-writer-v3", selected, directories))
             }
         }
     }
+
     fn reserve(&mut self) -> Result<()> {
         self.capacity.clear();
         let mut future = self.clone();
@@ -121,8 +130,12 @@ impl Record {
     fn valid(&self) -> Result<()> {
         ensure!(
             matches!(
-                (self.version, self.selection.is_some()),
-                (1, false) | (2, true)
+                (
+                    self.version,
+                    self.selection.is_some(),
+                    self.directories.is_some()
+                ),
+                (1, false, false) | (2, true, false) | (3, true, true)
             ) && self.claim.valid()
                 && self.parent.valid()
                 && self.root.valid(),
@@ -159,6 +172,29 @@ impl Record {
                     .all(|pair| pair[0].path < pair[1].path),
             "invalid writer facts"
         );
+        if let Some(directories) = &self.directories {
+            let mut expected = BTreeSet::from([String::new(), "data".into(), ".state".into()]);
+            for file in &self.files {
+                let pieces = file.path.split('/').collect::<Vec<_>>();
+                for end in 1..pieces.len() {
+                    expected.insert(pieces[..end].join("/"));
+                }
+            }
+            ensure!(
+                directories.len() <= 259
+                    && directories.iter().all(stage::DirectoryFact::valid)
+                    && directories.windows(2).all(|p| p[0].path < p[1].path)
+                    && directories
+                        .iter()
+                        .map(|d| d.path.clone())
+                        .collect::<BTreeSet<_>>()
+                        == expected
+                    && directories
+                        .first()
+                        .is_some_and(|d| d.path.is_empty() && d.identity == self.root),
+                "invalid recorded directory facts"
+            );
+        }
         let total = self
             .files
             .iter()
@@ -230,7 +266,148 @@ impl Record {
         let mut files = stage.facts();
         files.sort_by(|a, b| a.path.cmp(&b.path));
         ensure!(files == self.files, "writer facts changed");
+        if let Some(directories) = &self.directories {
+            ensure!(
+                *directories == stage.directory_facts()?,
+                "recorded directories changed"
+            );
+        }
         Ok(())
+    }
+}
+
+pub(super) struct Inspection<'a> {
+    workspace: &'a Workspace,
+    snapshot: lasso_state::Snapshot,
+    parent: PathBuf,
+    record: Record,
+    view: stage::ReadOnly,
+    outcome: &'static str,
+}
+impl<'a> Inspection<'a> {
+    pub(super) fn open(workspace: &'a Workspace, parent: &Path) -> Result<Self> {
+        use std::os::fd::AsRawFd;
+        let snapshot = workspace.snapshot()?;
+        let record = load(workspace)?.context("recorded writer missing")?;
+        ensure!(
+            record.version == 3,
+            "recorded directory inspection unavailable"
+        );
+        let held = stage::absolute(parent)?;
+        ensure!(
+            stage::Identity::held(&held)? == record.parent,
+            "recorded parent replaced"
+        );
+        let mut entries = BTreeSet::new();
+        for entry in fs::read_dir(format!("/proc/self/fd/{}", held.as_raw_fd()))? {
+            ensure!(entries.is_empty(), "ambiguous recorded generation names");
+            entries.insert(
+                entry?
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| anyhow::anyhow!("invalid recorded name"))?,
+            );
+        }
+        let name = entries
+            .iter()
+            .next()
+            .context("recorded generation missing")?;
+        let outcome = match (&record.phase, name.as_str()) {
+            (Phase::Prepared, n) if n == record.stage => "prepared-stage",
+            (Phase::Prepared, n) if n == record.target => "published-prepared",
+            (Phase::Committed, n) if n == record.target => "committed",
+            _ => bail!("recorded generation outcome uncertain"),
+        };
+        let view = stage::ReadOnly::open(
+            held,
+            name,
+            &record.parent,
+            record
+                .directories
+                .as_ref()
+                .context("missing recorded directories")?,
+            &record.files,
+        )?;
+        let mut inspection = Self {
+            workspace,
+            snapshot,
+            parent: parent.into(),
+            record,
+            view,
+            outcome,
+        };
+        inspection.verify()?;
+        Ok(inspection)
+    }
+    fn parent_current(&self) -> Result<()> {
+        use std::os::fd::AsRawFd;
+        let held = stage::absolute(&self.parent)?;
+        ensure!(
+            stage::Identity::held(&held)? == self.record.parent,
+            "recorded parent replaced"
+        );
+        let expected = if self.outcome == "prepared-stage" {
+            &self.record.stage
+        } else {
+            &self.record.target
+        };
+        let mut count = 0;
+        for entry in fs::read_dir(format!("/proc/self/fd/{}", held.as_raw_fd()))? {
+            ensure!(
+                count == 0 && entry?.file_name() == std::ffi::OsStr::new(expected),
+                "recorded generation names changed"
+            );
+            count += 1;
+        }
+        ensure!(count == 1, "recorded generation missing");
+        Ok(())
+    }
+    pub(super) fn verify(&mut self) -> Result<()> {
+        self.parent_current()?;
+        ensure!(
+            self.workspace.snapshot()? == self.snapshot,
+            "recorded native state changed"
+        );
+        let mut manifest = source_current(self.workspace, &self.record.claim)?;
+        let addresses = self
+            .record
+            .selection
+            .as_ref()
+            .context("recorded selection missing")?;
+        crate::endpoints::project(&mut manifest, addresses)?;
+        let config = Config::with_root(&manifest, Some(&self.parent.join(&self.record.target)))?;
+        ensure!(config.ports == *addresses, "recorded selection changed");
+        let mut expected = config
+            .generated_files()
+            .map(|(p, b)| {
+                (
+                    p.to_str().map(str::to_owned),
+                    b.len() as u64,
+                    hash(b.as_bytes()),
+                )
+            })
+            .collect::<Vec<_>>();
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        ensure!(
+            expected
+                == self
+                    .record
+                    .files
+                    .iter()
+                    .map(|f| (Some(f.path.clone()), f.size, f.sha256.clone()))
+                    .collect::<Vec<_>>(),
+            "recorded rendering changed"
+        );
+        self.view.verify()?;
+        self.parent_current()?;
+        ensure!(
+            self.workspace.snapshot()? == self.snapshot,
+            "recorded native state changed"
+        );
+        Ok(())
+    }
+    pub(super) fn outcome(&self) -> &str {
+        self.outcome
     }
 }
 
@@ -411,8 +588,9 @@ fn prepare_inner(
     files.sort_by(|a, b| a.path.cmp(&b.path));
     let target = target(&claim)?;
     let mut record = Record {
-        version: if selected.is_some() { 2 } else { 1 },
+        version: if selected.is_some() { 3 } else { 1 },
         selection: selected.map(|s| s.addresses().to_vec()),
+        directories: selected.map(|_| stage.directory_facts()).transpose()?,
         claim,
         phase: Phase::Prepared,
         stage: stage.name.clone(),
@@ -803,7 +981,7 @@ mod tests {
             || Ok(()),
         )
         .unwrap();
-        assert_eq!(record.version, 2);
+        assert_eq!(record.version, 3);
         assert_eq!(record.selection.as_deref(), Some(selected.addresses()));
         let before = image(&f.work);
         assert!(publish(&f.workspace, &record, &mut f.stage, &f.base, || Ok(())).is_err());
@@ -864,6 +1042,26 @@ mod tests {
         let mut altered = record.clone();
         altered.selection.as_mut().unwrap()[0].set_port(port);
         assert!(altered.valid().is_err());
+        let mut previous = receipt.clone();
+        previous.version = 2;
+        previous.directories = None;
+        previous.binding = previous.commitment().unwrap();
+        previous.reserve().unwrap();
+        previous.valid().unwrap();
+        let old_bytes = serde_json::to_value(&previous).unwrap();
+        assert!(old_bytes.get("directories").is_none());
+        let decoded: Record = serde_json::from_value(old_bytes.clone()).unwrap();
+        decoded.valid().unwrap();
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(DOCUMENT, old_bytes)],
+            )
+            .unwrap();
+        let error = Inspection::open(&f.workspace, &f.base)
+            .err()
+            .expect("v2 gained recorded-directory authority");
+        assert!(format!("{error:#}").contains("recorded directory inspection unavailable"));
         drop(selected);
         drop(preferred);
     }

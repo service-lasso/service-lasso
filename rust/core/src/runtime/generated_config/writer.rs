@@ -172,7 +172,6 @@ mod tests {
     fn image(root: &Path) -> BTreeMap<PathBuf, V> {
         fn walk(root: &Path, path: &Path, rows: &mut BTreeMap<PathBuf, V>) {
             let m = fs::symlink_metadata(path).unwrap();
-            assert!(!m.is_symlink());
             rows.insert(
                 path.strip_prefix(root).unwrap().into(),
                 json!([
@@ -350,6 +349,99 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn recorded_inspection_never_admits_rewrites_replacements_links_or_special_files() {
+        use std::os::unix::{fs::symlink, net::UnixListener};
+        for case in [
+            "same-bytes",
+            "directory",
+            "parent",
+            "extra",
+            "redirect",
+            "hardlink",
+            "fifo",
+            "socket",
+        ] {
+            let root = Root::new();
+            let (runtime, claim, work, _preferred) = fixture(root.path());
+            let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+            writer.publish(|| Ok(())).unwrap();
+            writer.complete(|| Ok(())).unwrap();
+            let parent = writer.parent.clone();
+            let target = writer.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            drop(writer);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            let before = image(root.path());
+            let mut inspection = ledger::Inspection::open(&workspace, &parent).unwrap();
+            assert_eq!(inspection.outcome(), "committed");
+            inspection.verify().unwrap();
+            assert!(image(root.path()) == before);
+            let accepted = parent.join(target);
+            let file = accepted.join("settings/port");
+            let mut socket = None;
+            match case {
+                "same-bytes" => fs::write(&file, fs::read(&file).unwrap()).unwrap(),
+                "directory" => {
+                    let prior = root.path().join("retained-settings");
+                    fs::rename(accepted.join("settings"), &prior).unwrap();
+                    fs::create_dir(accepted.join("settings")).unwrap();
+                    fs::set_permissions(
+                        accepted.join("settings"),
+                        fs::Permissions::from_mode(0o700),
+                    )
+                    .unwrap();
+                    for leaf in ["port", "root"] {
+                        fs::copy(prior.join(leaf), accepted.join("settings").join(leaf)).unwrap();
+                    }
+                }
+                "parent" => {
+                    fs::rename(&parent, work.join("retained-parent")).unwrap();
+                    fs::create_dir(&parent).unwrap();
+                    fs::set_permissions(&parent, fs::Permissions::from_mode(0o700)).unwrap();
+                }
+                "extra" => fs::write(accepted.join("foreign"), b"preserve").unwrap(),
+                "hardlink" => fs::hard_link(&file, root.path().join("retained-alias")).unwrap(),
+                _ => {
+                    let prior = root.path().join("retained-file");
+                    fs::rename(&file, &prior).unwrap();
+                    match case {
+                        "redirect" => symlink(&prior, &file).unwrap(),
+                        "socket" => {
+                            use std::os::fd::AsRawFd;
+                            let parent = fs::File::open(file.parent().unwrap()).unwrap();
+                            socket = Some(
+                                UnixListener::bind(format!(
+                                    "/proc/self/fd/{}/port",
+                                    parent.as_raw_fd()
+                                ))
+                                .unwrap(),
+                            );
+                        }
+                        "fifo" => {
+                            use std::os::unix::ffi::OsStrExt;
+                            unsafe extern "C" {
+                                fn mkfifo(path: *const std::ffi::c_char, mode: u32) -> i32;
+                            }
+                            let path = std::ffi::CString::new(file.as_os_str().as_bytes()).unwrap();
+                            assert_eq!(unsafe { mkfifo(path.as_ptr(), 0o600) }, 0);
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            let before = image(root.path());
+            assert!(inspection.verify().is_err(), "late {case}");
+            assert!(
+                ledger::Inspection::open(&workspace, &parent).is_err(),
+                "{case}"
+            );
+            assert!(image(root.path()) == before, "{case}");
+            drop(socket);
+        }
+    }
     fn marked_child_root(fresh: bool) -> PathBuf {
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
@@ -425,9 +517,16 @@ mod tests {
             .unwrap()
             .expect("fresh writer record");
         let value = serde_json::to_value(record).unwrap();
-        assert_eq!(value["version"], 2);
+        assert_eq!(value["version"], 3);
         assert_eq!(value["selection"].as_array().unwrap().len(), 1);
         assert_eq!(workspace.snapshot().unwrap().minimum_reader_version(), 3);
+        let parent = root.join("work/.service-lasso/native-state/services/run/demo");
+        let mut inspection = ledger::Inspection::open(&workspace, &parent).unwrap();
+        inspection.verify().unwrap();
+        assert!(matches!(
+            inspection.outcome(),
+            "prepared-stage" | "published-prepared" | "committed"
+        ));
         let phase = value["phase"].as_str().unwrap();
         assert!(matches!(phase, "prepared" | "committed"));
         println!("SL2515-WRITER-INSPECTED:{phase}");

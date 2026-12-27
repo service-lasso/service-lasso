@@ -277,82 +277,26 @@ impl Stage {
         self.files.iter().map(|(fact, _)| fact.clone()).collect()
     }
     pub(super) fn verify(&mut self) -> Result<()> {
-        let directories = std::iter::once(&self.root)
-            .chain(self.directories.values())
-            .chain(std::iter::once(&self.parent))
-            .collect::<Vec<_>>();
-        let before = directories
-            .iter()
-            .map(|file| directory_stamp(file))
-            .collect::<Result<Vec<_>>>()?;
-        owned_parent(&self.parent)?;
-        private_directory(&self.root)?;
-        for directory in self.directories.values() {
-            private_directory(directory)?;
-        }
-        let mut expected: BTreeMap<String, BTreeSet<std::ffi::OsString>> = BTreeMap::new();
-        expected.insert(String::new(), BTreeSet::new());
-        for path in self
-            .directories
-            .keys()
-            .chain(self.files.iter().map(|(fact, _)| &fact.path))
-        {
-            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
-            expected
-                .entry(parent.into())
-                .or_default()
-                .insert(name.into());
-        }
-        for (name, directory) in std::iter::once(("", &self.root)).chain(
-            self.directories
-                .iter()
-                .map(|(name, file)| (name.as_str(), file)),
-        ) {
-            let desired = expected.get(name).cloned().unwrap_or_default();
-            let mut seen = BTreeSet::new();
-            for entry in fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))? {
-                let name = entry?.file_name();
-                ensure!(
-                    seen.len() < desired.len() && desired.contains(&name) && seen.insert(name),
-                    "unexpected generated entry"
-                );
-            }
-            ensure!(seen == desired, "generated entry missing");
-        }
-        ensure!(
-            Identity::held(&directory_at(&self.parent, &self.name)?)? == self.identity,
-            "generated stage replaced"
-        );
-        for (path, held) in &self.directories {
-            let mut named = self.root.try_clone()?;
-            for piece in path.split('/') {
-                named = directory_at(&named, piece)?;
-            }
-            ensure!(
-                Identity::held(&named)? == Identity::held(held)?,
-                "generated directory replaced"
-            );
-        }
-        for (fact, file) in &mut self.files {
-            fact.verify(file)?;
-            let mut dir = self.root.try_clone()?;
-            let pieces = fact.path.split('/').collect::<Vec<_>>();
-            for piece in &pieces[..pieces.len() - 1] {
-                dir = directory_at(&dir, piece)?;
-            }
-            let named = opened(&dir, pieces[pieces.len() - 1], 0, 0)?;
-            ensure!(
-                Identity::held(&named)? == fact.identity,
-                "generated name replaced"
-            );
-        }
-        for (file, stamp) in directories.iter().zip(before) {
-            ensure!(
-                directory_stamp(file)? == stamp,
-                "generated directory changed during verification"
-            );
-        }
-        Ok(())
+        verify_tree(
+            &self.parent,
+            &self.root,
+            &self.name,
+            &self.identity,
+            &self.directories,
+            &mut self.files,
+        )
+    }
+    pub(super) fn directory_facts(&mut self) -> Result<Vec<DirectoryFact>> {
+        self.verify()?;
+        std::iter::once(("", &self.root))
+            .chain(self.directories.iter().map(|(p, f)| (p.as_str(), f)))
+            .map(|(path, file)| {
+                Ok(DirectoryFact {
+                    path: path.into(),
+                    identity: Identity::held(file)?,
+                })
+            })
+            .collect()
     }
     pub(super) fn parent_identity(&self) -> Result<Identity> {
         Identity::held(&self.parent)
@@ -404,5 +348,195 @@ impl Stage {
         self.verify()?;
         self.accepted = true;
         Ok(())
+    }
+}
+
+fn verify_tree(
+    parent: &fs::File,
+    root: &fs::File,
+    name: &str,
+    identity: &Identity,
+    directories: &BTreeMap<String, fs::File>,
+    files: &mut [(FileFact, fs::File)],
+) -> Result<()> {
+    let held_directories = std::iter::once(root)
+        .chain(directories.values())
+        .chain(std::iter::once(parent))
+        .collect::<Vec<_>>();
+    let before = held_directories
+        .iter()
+        .map(|file| directory_stamp(file))
+        .collect::<Result<Vec<_>>>()?;
+    owned_parent(parent)?;
+    private_directory(root)?;
+    for directory in directories.values() {
+        private_directory(directory)?;
+    }
+    let mut expected: BTreeMap<String, BTreeSet<std::ffi::OsString>> = BTreeMap::new();
+    expected.insert(String::new(), BTreeSet::new());
+    for path in directories
+        .keys()
+        .chain(files.iter().map(|(fact, _)| &fact.path))
+    {
+        let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+        expected
+            .entry(parent.into())
+            .or_default()
+            .insert(name.into());
+    }
+    for (name, directory) in std::iter::once(("", root))
+        .chain(directories.iter().map(|(name, file)| (name.as_str(), file)))
+    {
+        let desired = expected.get(name).cloned().unwrap_or_default();
+        let mut seen = BTreeSet::new();
+        for entry in fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))? {
+            let name = entry?.file_name();
+            ensure!(
+                seen.len() < desired.len() && desired.contains(&name) && seen.insert(name),
+                "unexpected generated entry"
+            );
+        }
+        ensure!(seen == desired, "generated entry missing");
+    }
+    ensure!(
+        Identity::held(&directory_at(parent, name)?)? == *identity,
+        "generated stage replaced"
+    );
+    for (path, held) in directories {
+        let mut named = root.try_clone()?;
+        for piece in path.split('/') {
+            named = directory_at(&named, piece)?;
+        }
+        ensure!(
+            Identity::held(&named)? == Identity::held(held)?,
+            "generated directory replaced"
+        );
+    }
+    for (fact, file) in files {
+        fact.verify(file)?;
+        let mut dir = root.try_clone()?;
+        let pieces = fact.path.split('/').collect::<Vec<_>>();
+        for piece in &pieces[..pieces.len() - 1] {
+            dir = directory_at(&dir, piece)?;
+        }
+        let named = opened(&dir, pieces[pieces.len() - 1], 0, 0)?;
+        ensure!(
+            Identity::held(&named)? == fact.identity,
+            "generated name replaced"
+        );
+    }
+    for (file, stamp) in held_directories.iter().zip(before) {
+        ensure!(
+            directory_stamp(file)? == stamp,
+            "generated directory changed during verification"
+        );
+    }
+    Ok(())
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DirectoryFact {
+    pub(super) path: String,
+    pub(super) identity: Identity,
+}
+impl DirectoryFact {
+    pub(super) fn valid(&self) -> bool {
+        self.path.len() <= 512
+            && (self.path.is_empty()
+                || self.path == ".state"
+                || self.path.split('/').all(|p| super::part(p).is_ok()))
+            && self.identity.valid()
+    }
+}
+/// Held read-only descriptors are deliberately a distinct type with no publication methods.
+pub(super) struct ReadOnly {
+    parent: fs::File,
+    root: fs::File,
+    name: String,
+    identity: Identity,
+    directories: BTreeMap<String, fs::File>,
+    files: Vec<(FileFact, fs::File)>,
+}
+impl ReadOnly {
+    pub(super) fn open(
+        parent: fs::File,
+        name: &str,
+        expected_parent: &Identity,
+        directories: &[DirectoryFact],
+        files: &[FileFact],
+    ) -> Result<Self> {
+        super::part(name)?;
+        ensure!(
+            Identity::held(&parent)? == *expected_parent,
+            "recorded parent changed"
+        );
+        let first = directories.first().context("recorded root missing")?;
+        ensure!(
+            first.path.is_empty()
+                && directories.len() <= 259
+                && directories.iter().all(DirectoryFact::valid)
+                && directories.windows(2).all(|p| p[0].path < p[1].path),
+            "invalid recorded directories"
+        );
+        let total = files
+            .iter()
+            .try_fold(0_u64, |sum, file| sum.checked_add(file.size))
+            .context("recorded size overflow")?;
+        ensure!(
+            files.len() <= 256
+                && files.iter().all(FileFact::valid)
+                && files.windows(2).all(|p| p[0].path < p[1].path)
+                && total <= 4 * 1024 * 1024,
+            "invalid recorded files"
+        );
+        let root = directory_at(&parent, name)?;
+        ensure!(
+            Identity::held(&root)? == first.identity,
+            "recorded root replaced"
+        );
+        let mut held = BTreeMap::new();
+        for fact in &directories[1..] {
+            let mut file = root.try_clone()?;
+            for piece in fact.path.split('/') {
+                file = directory_at(&file, piece)?;
+            }
+            ensure!(
+                Identity::held(&file)? == fact.identity,
+                "recorded directory replaced"
+            );
+            held.insert(fact.path.clone(), file);
+        }
+        let mut opened_files = Vec::new();
+        for fact in files {
+            let (parent_path, leaf) = fact.path.rsplit_once('/').unwrap_or(("", &fact.path));
+            let directory = if parent_path.is_empty() {
+                &root
+            } else {
+                held.get(parent_path)
+                    .context("recorded file parent missing")?
+            };
+            opened_files.push((fact.clone(), opened(directory, leaf, 0, 0)?));
+        }
+        let mut view = Self {
+            parent,
+            root,
+            name: name.into(),
+            identity: first.identity.clone(),
+            directories: held,
+            files: opened_files,
+        };
+        view.verify()?;
+        Ok(view)
+    }
+    pub(super) fn verify(&mut self) -> Result<()> {
+        verify_tree(
+            &self.parent,
+            &self.root,
+            &self.name,
+            &self.identity,
+            &self.directories,
+            &mut self.files,
+        )
     }
 }
