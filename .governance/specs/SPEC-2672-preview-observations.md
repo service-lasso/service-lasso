@@ -19,8 +19,10 @@ Broker presence/known absence comes from complete held manifest bytes matching
 the owner's expected declaration. This is different from a missing API field;
 it is not broker-policy validation or a credential/grant. The only command source
 is the existing canonical `.state/runtime.json` v1 document. Require its exact
-schema and explicit nullable/string `command` member: null or empty string is
-unredacted, nonempty string is redacted. Missing document/member, unsupported
+schema, explicit `running:false`, recognized lifecycle `lastAction`, and explicit
+nullable/string `command` member: null or empty string is
+unredacted, nonempty string is redacted. Command-only records may be discarded by canonical rehydration; they cannot
+independently prove stopped lifecycle eligibility. Missing document/member, unsupported
 schema, malformed JSON or unsettled runtime siblings are unavailable. Never copy
 the command, environment value or other raw document content into public output.
 
@@ -70,3 +72,36 @@ log changes and chmod-only drift. State library tests and strict all-target
 Clippy pass locally. Generated public-reference differential proof, broader
 negative controls and host qualification remain outstanding; no production
 constructor, API, launcher or command routing is enabled by this checkpoint.
+
+## O4 resumed generated verification
+
+The external fixture entry is invoked only by `rust/acceptance/preview-observations.mjs`
+against the Linux State test executable. Four generated unchanged public Node
+reference comparisons pass for null/empty/blank/private commands and alternating
+broker presence, using original three current files with CRLF/BOM/NEL lines.
+Seventeen refusal controls pass: missing runtime/member, malformed/unsupported
+runtime state, command-only/running/unsupported-action records, pending sibling,
+missing/permissive/hardlinked/symlink/FIFO log, oversized runtime and mismatched
+manifest. Each observation/refusal preserves the fixture's original bytes and
+metadata; raw command content is absent from output. Late runtime and manifest
+changes after log verification are refused by the State test.
+
+Resumed local proof: State suite 11 unit + 11 integration + one compile-fail doc
+passed; one explicitly generated-fixture entry is intentionally excluded from
+ordinary test invocation and exercised by the external harness. All-target strict
+Clippy, formatting, Node syntax and diff checks pass. The unchanged retained Core
+Node reference is `core2466/reference-ee34693d/dist/cli.js`, SHA-256
+`9962e99a0dd0976e49a59978179515aadf5c7ddc751195e926ec9608809c4bda`;
+State test executable SHA-256
+`acdf4b41f85597beae322c40c63690014fd13e9866767317145edadb251bf0e0`.
+These are generated Linux source comparisons, not installed routing, cross-host,
+previous-reader qualification or production activation. A wrong owner CLI module
+returned no JSON in a preliminary run; its failed generated fixture is retained.
+The first resumed State run also retained its umask-dependent fixture; explicit
+0600 permission on recreated runtime fixtures fixes that proof setup defect.
+
+Distinct review strengthened negative evidence: refusals require one closed reason
+matching the expected error class and normal successful test completion. A panic,
+signal, unrelated IO error or arbitrary nonzero exit cannot satisfy refusal.
+Positive and negative native output both check stdout and stderr for raw sentinel
+leakage. The strengthened four comparisons and 17 refusals pass again.

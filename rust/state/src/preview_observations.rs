@@ -169,6 +169,17 @@ impl Captured {
         if value["schemaVersion"] != "service-lasso.runtime-state.v1" {
             return Err(Error::Corrupt);
         }
+        // A command-only record can be discarded by canonical rehydration.
+        // Admit only independently sufficient stopped lifecycle evidence here;
+        // other install/config/setup-based eligibility remains unavailable.
+        if value.get("running") != Some(&Value::Bool(false))
+            || !matches!(
+                value.get("lastAction").and_then(Value::as_str),
+                Some("install" | "config" | "setup" | "start" | "stop" | "restart")
+            )
+        {
+            return Err(Error::Corrupt);
+        }
         let command_redacted = match value.get("command") {
             Some(Value::Null) => false,
             Some(Value::String(command)) => !command.is_empty(),
@@ -201,6 +212,10 @@ impl Captured {
     }
 
     fn fields(&self) -> Result<Fields> {
+        self.fields_checked(|| {})
+    }
+
+    fn fields_checked(&self, after_logs: impl FnOnce()) -> Result<Fields> {
         let current = io::root(&self.path)?;
         if dir_stamp(&current)? != self.stamps[0] {
             return Err(Error::Corrupt);
@@ -231,15 +246,49 @@ impl Captured {
         // Charge that complete upper bound before invoking it, too.
         let _remaining = budget.checked_sub(self.log_bytes).ok_or(Error::Oversized)?;
         let observed = self.logs.verified()?;
+        after_logs();
         let mut totals = [0; 3];
         for (slot, text) in totals.iter_mut().zip(observed) {
             *slot = nonblank(text.ok_or(Error::Corrupt)?);
         }
+        self.final_stamps()?;
         Ok(Fields {
             broker_present: self.broker_present,
             command_redacted: self.command_redacted,
             totals,
         })
+    }
+    fn final_stamps(&self) -> Result<()> {
+        let root = io::root(&self.path)?;
+        let service = io::child(&root, &self.id, false)?;
+        let state = io::child(&service, ".state", false)?;
+        let logs = io::child(&service, "logs", false)?;
+        let runtime = io::child(&logs, "runtime", false)?;
+        let dirs = [root, service, state, logs, runtime];
+        for (i, dir) in dirs.iter().enumerate() {
+            if dir_stamp(dir)? != self.stamps[i] || dir_stamp(&self.dirs[i])? != self.stamps[i] {
+                return Err(Error::Corrupt);
+            }
+        }
+        settled(&dirs[2])?;
+        for (parent, name, held) in [
+            (1, "service.json", &self.manifest),
+            (2, "runtime.json", &self.runtime),
+        ] {
+            if file_stamp(&held.file)? != held.stamp
+                || file_stamp(&io::open(&dirs[parent], name, false)?)? != held.stamp
+            {
+                return Err(Error::Corrupt);
+            }
+        }
+        for (name, (held, stamp)) in STREAMS.into_iter().zip(&self.streams) {
+            if file_stamp(held)? != *stamp
+                || file_stamp(&io::open(&dirs[4], name, false)?)? != *stamp
+            {
+                return Err(Error::Corrupt);
+            }
+        }
+        Ok(())
     }
 }
 
@@ -267,7 +316,7 @@ fn generated_source_requires_explicit_runtime_and_complete_files() -> Result<()>
     )?;
     fs::write(
         service.join(".state/runtime.json"),
-        br#"{"schemaVersion":"service-lasso.runtime-state.v1","command":null}"#,
+        br#"{"schemaVersion":"service-lasso.runtime-state.v1","running":false,"lastAction":"stop","command":null}"#,
     )?;
     for name in STREAMS {
         fs::write(
@@ -331,15 +380,90 @@ fn generated_source_requires_explicit_runtime_and_complete_files() -> Result<()>
         br#"{"schemaVersion":"service-lasso.runtime-state.v1"}"#,
     )?;
     assert!(Captured::capture(&catalog, "demo", &expected).is_err());
+    fs::set_permissions(
+        service.join(".state/runtime.json"),
+        fs::Permissions::from_mode(0o600),
+    )?;
     fs::write(
         service.join(".state/runtime.json"),
-        br#"{"schemaVersion":"service-lasso.runtime-state.v1","command":" "}"#,
+        br#"{"schemaVersion":"service-lasso.runtime-state.v1","running":false,"lastAction":"stop","command":" "}"#,
     )?;
     let source = Captured::capture(&catalog, "demo", &expected)?;
     assert!(source.fields()?.command_redacted);
     drop(source);
+    let source = Captured::capture(&catalog, "demo", &expected)?;
+    assert!(
+        source
+            .fields_checked(|| {
+                fs::write(
+                    service.join(".state/runtime.json"),
+                    br#"{"schemaVersion":"service-lasso.runtime-state.v1","running":false,"lastAction":"stop","command":null}"#,
+                )
+                .unwrap();
+            })
+            .is_err()
+    );
+    drop(source);
+    let source = Captured::capture(&catalog, "demo", &expected)?;
+    assert!(
+        source
+            .fields_checked(|| {
+                fs::write(service.join("service.json"), b"{}").unwrap();
+            })
+            .is_err()
+    );
+    drop(source);
+    fs::write(
+        service.join("service.json"),
+        serde_json::to_vec(&expected).map_err(|_| Error::Corrupt)?,
+    )?;
     fs::remove_file(service.join("logs/runtime/stderr.log"))?;
     assert!(Captured::capture(&catalog, "demo", &expected).is_err());
     fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+/// Explicit test-binary entry only. The caller owns a marked disposable cwd;
+/// there is no production environment selector or public source constructor.
+#[test]
+#[ignore = "requires an explicit generated reference fixture cwd"]
+fn generated_source_for_external_reference() -> Result<()> {
+    let root = std::env::current_dir()?;
+    let dir = io::root(&root)?;
+    let mut budget = PASS_BUDGET;
+    let (_marker, bytes) = Held::capture(&dir, "generated-preview.fixture", 64, &mut budget)?;
+    if bytes != b"generated-preview-observations-v1\n" {
+        return Err(Error::Corrupt);
+    }
+    let (_expected, bytes) = Held::capture(&dir, "expected.json", MANIFEST_LIMIT, &mut budget)?;
+    let expected = decode_bounded_json(&bytes)?;
+    let fields = match Captured::capture(&root.join("catalog"), "demo", &expected)
+        .and_then(|captured| captured.fields())
+    {
+        Ok(fields) => fields,
+        Err(error) => {
+            let reason = match error {
+                Error::Corrupt => "corrupt",
+                Error::UnsafePath => "unsafe-path",
+                Error::Owner => "owner",
+                Error::Oversized => "oversized",
+                Error::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound => "missing",
+                other => return Err(other),
+            };
+            println!("GENERATED_PREVIEW_REFUSAL={reason}");
+            return Ok(());
+        }
+    };
+    println!(
+        "GENERATED_PREVIEW_OBSERVATION={}",
+        serde_json::json!({
+            "brokerPresent": fields.broker_present,
+            "commandRedacted": fields.command_redacted,
+            "totals": fields.totals,
+            "generatedOnly": true,
+            "productionSourceActivated": false,
+            "qualified": false
+        })
+    );
     Ok(())
 }
