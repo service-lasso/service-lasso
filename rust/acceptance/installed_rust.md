@@ -135,3 +135,18 @@ kernel machine directly and binds every archive, fixture, catalog platform
 and receipt to that host. Provide the same pin schema on both hosts, with
 independently verified builds for each. Header tests exercise selection and
 refusal only. An x64 run gives no ARM64 execution evidence.
+
+The installed controller also uses rustc to compile the two-process
+cancellation fixture from the pinned TUI test sources. The installed Rust
+launcher, gateway, API and terminal run with an empty PATH. Both command
+and setup trials use private workspaces at 80×24 and 120×36, with a normal
+response and a dropped cancellation response. The receipt requires eight
+distinct trials, including one execute, one cancel and two observed exits
+per trial. To isolate that journey, run the following command.
+
+    python3 -B rust/acceptance/installed_cancellation.py "$PINS" "$TUI_REPOSITORY"
+
+Before those eight trials the controller interrupts the keyboard driver
+while the workload is live. Independent Linux process handles must confirm
+exit of the launcher, gateway, API worker, terminal, custodian, command and
+leaf after shutdown. A driver error alone cannot satisfy this control.

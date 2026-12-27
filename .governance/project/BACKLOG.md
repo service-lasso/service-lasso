@@ -2339,4 +2339,6 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 
 - [ ] #2551 — native terminal operator HTTP; SPEC-2551 T1–T14; dependency a39e181a, actual PTY/reference/client proof and protected delivery required.
 
+#2602 · SPEC-2602 C1–C2 · Prove installed command and setup cancellation under #2469.
+
 #2603 · SPEC-2603 H1–H2 · Recheck sources of stopped lifecycle exports under #2287.

@@ -2074,4 +2074,6 @@ Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A exi
 
 Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound terminal viewer/controller HTTP, private transient frames and v2-only bounded input; no implicit launch or live adoption.
 
+#2602 requires real keyboard cancellation and lost-reply recovery from installed Rust archives under SPEC-2602 C1–C2.
+
 #2603 binds generated lifecycle return to the catalog and audit history through publication under SPEC-2603 H1–H2.

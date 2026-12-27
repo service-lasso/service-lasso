@@ -43,7 +43,7 @@ def request(port, admin, path, body=None):
         client.close()
 
 
-def keyboard(args, home, env, custody, image):
+def keyboard(args, home, env, custody, image, observe=None):
     # A new session bounds cleanup to this disposable test and its terminal.
     proc = subprocess.Popen(args, cwd=home, env=env, start_new_session=True,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -59,6 +59,8 @@ def keyboard(args, home, env, custody, image):
             time.sleep(.01)
         else:
             raise ValueError("unobserved terminal")
+        if observe is not None:
+            observe()
         stdout, stderr = proc.communicate(timeout=45)
         # A clean driver must have already reaped its own terminal.
         require(select.select([custody.handles["terminal"]], [], [], 1)[0],
