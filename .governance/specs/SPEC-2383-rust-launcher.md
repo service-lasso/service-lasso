@@ -262,3 +262,7 @@ owner for restart, never an already-running success. Reject it before reading it
 service inventory; ordinary start remains idempotent. Bound retirement additionally
 requires both fixed native locator and pending-publication names absent under the
 same State lease. A valid pending record is not completed retirement.
+
+### Generated macOS fixture path identity
+
+Launcher control tests create their owned temporary root beneath the existing physical temporary directory on macOS. The host temporary-directory alias is resolved before generating any workspace; strict production caller-path validation remains unchanged. Native macOS execution is still required, and Linux tests do not count as macOS qualification.

@@ -102,14 +102,37 @@ fn manifest(services: &Path, id: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn run() -> Result<ExitCode> {
-    let args = env::args_os()
-        .skip(1)
+    let mut remaining = env::args_os().skip(1);
+    let first = remaining.next();
+    let native_command = first
+        .as_ref()
+        .and_then(|s| s.to_str())
+        .is_some_and(lasso_native::qualified_commands::recognizes);
+    let raw = first
+        .into_iter()
+        .chain(remaining.take(if native_command { 64 } else { usize::MAX }))
+        .collect::<Vec<_>>();
+    if native_command
+        && (raw.len() > 64
+            || raw
+                .iter()
+                .any(|s| s.to_str().is_none_or(|s| s.len() > 4096)))
+    {
+        return Ok(ExitCode::from(
+            lasso_native::qualified_commands::unavailable(),
+        ));
+    }
+    let args = raw
+        .into_iter()
         .map(|s| s.into_string().map_err(|_| "invalid argument"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
     if let Some(result) = information::run(&args) {
         return Ok(result);
     }
     let _artifact = lasso_state::ArtifactGuard::from_env()?;
+    if native_command {
+        return Ok(ExitCode::from(lasso_native::qualified_commands::run(&args)));
+    }
     if args.is_empty() {
         return runtime_launch::run(&[]);
     }
@@ -223,4 +246,16 @@ fn run() -> Result<ExitCode> {
 }
 fn main() -> ExitCode {
     run().unwrap_or_else(|_|{eprintln!("Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release.");ExitCode::FAILURE})
+}
+
+// Generated test paths must begin beneath the physical host temporary directory.
+// This never canonicalizes or admits a production caller's supplied workspace.
+#[cfg(test)]
+fn owned_test_root() -> tempfile::TempDir {
+    let parent = std::env::temp_dir();
+    #[cfg(target_os = "macos")]
+    let parent = parent
+        .canonicalize()
+        .expect("existing physical temporary parent");
+    tempfile::tempdir_in(parent).expect("owned test temporary root")
 }

@@ -429,6 +429,14 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn fixture_workspace(dir: &tempfile::TempDir) -> std::path::PathBuf {
+        let parent = dir.path();
+        // macOS tempfile paths can use /var's alias. Resolve only the existing
+        // generated parent, before creating the strictly checked workspace.
+        #[cfg(target_os = "macos")]
+        let parent = parent.canonicalize().unwrap();
+        parent.join("workspace")
+    }
     fn source() -> Source {
         Source::load(Some(serde_json::to_value(Ledger::fresh()).unwrap()))
     }
@@ -479,8 +487,7 @@ mod tests {
     #[test]
     fn explicit_fresh_factory_and_invalid_sources() {
         let dir = tempfile::tempdir().unwrap();
-        let mut workspace =
-            lasso_state::create_private_workspace(dir.path().join("workspace")).unwrap();
+        let mut workspace = lasso_state::create_private_workspace(fixture_workspace(&dir)).unwrap();
         let doc = fresh_inbox_document(&workspace).unwrap();
         assert_eq!(workspace.generation().unwrap(), 0);
         assert_eq!(
@@ -553,7 +560,7 @@ mod tests {
         }
         assert_eq!(s.counts().unwrap()["inbox"]["counts"]["total"], 1000);
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().join("workspace");
+        let root = fixture_workspace(&dir);
         let mut workspace = lasso_state::create_private_workspace(&root).unwrap();
         workspace
             .commit(

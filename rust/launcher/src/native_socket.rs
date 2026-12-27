@@ -378,7 +378,7 @@ mod tests {
         NativeInstance,
         TcpListener,
     ) {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::owned_test_root();
         let workspace = root.path().join("workspace");
         let state = lasso_state::create_private_workspace(&workspace).unwrap();
         let services = root.path().join("services");
@@ -442,7 +442,7 @@ mod tests {
     }
     #[test]
     fn bound_stop_waits_for_real_lease_and_rejects_foreign_or_empty_state() {
-        let root = tempfile::tempdir().unwrap();
+        let root = crate::owned_test_root();
         let workspace = root.path().join("workspace");
         drop(lasso_state::create_private_workspace(&workspace).unwrap());
         let services = root.path().join("services");
