@@ -165,3 +165,5 @@ read that could block. Explicitly retain native safety differences. Linux host
 proof is required; Windows/macOS asset reading and actual installed routing remain
 open. A target-scoped Linux dev dependency supplies existing libc descriptor
 flags only; no product file reader or production trust policy is added.
+
+R1-E actual generated evidence compares twenty-six held-file reports with both the unchanged verifier and actual canonical JSON CLI. Four qualification prerequisites, eight deliberate native filesystem/text/quota safety differences, three native-only FIFO/directory/sparse-limit controls, and a closed caller-observation refusal produce no output and preserve bytes/metadata. Do not call the canonical selected-FIFO reader. Existing two held-drift tests cover file bytes/mode/name, root replacement and absence; private test parents retain old objects until fixture teardown. Receipts bind clean source, request frames and exact native/reference pins.
