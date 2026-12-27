@@ -1472,3 +1472,58 @@ fn explicit_release_retires_only_obsolete_suspension() {
         rt.shutdown().unwrap();
     }
 }
+
+#[test]
+fn ranged_endpoint_wraps_and_releases_partial_reservations() {
+    let s = Stack::new();
+    let (preferred, alternate) = (0..100)
+        .find_map(|_| {
+            let held = listener();
+            let n = held.local_addr().unwrap().port();
+            if n < 1025 {
+                return None;
+            }
+            TcpListener::bind(("127.0.0.1", n - 1))
+                .ok()
+                .map(|other| (held, other))
+        })
+        .expect("neighboring loopback pair");
+    let port = preferred.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port,
+      "range":{"start":port-1,"end":port}}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "ranged", manifest.clone());
+    let mut files = manifest;
+    files["config"] = json!({"files":[{"path":"runtime/assigned","content":"${LISTEN}"}]});
+    put(&s.services, "rendered", files);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "ranged").is_err());
+    drop(alternate);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port - 1)).is_err());
+    assert_eq!(rt.config_drift("ranged").unwrap()["summary"]["drifted"], 0);
+    call(&mut rt, "stop", "ranged").unwrap();
+    assert_eq!(call(&mut rt, "start", "rendered").unwrap()["healthy"], true);
+    let path = s
+        .root
+        .join(".service-lasso/native-state/services/run/rendered")
+        .join(&rt.inventory.digest)
+        .join("runtime/assigned");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("127.0.0.1:{}", port - 1)
+    );
+    assert_eq!(
+        rt.config_drift("rendered").unwrap()["summary"]["unchanged"],
+        1
+    );
+    call(&mut rt, "stop", "rendered").unwrap();
+    drop(preferred);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
+    call(&mut rt, "stop", "ranged").unwrap();
+}
