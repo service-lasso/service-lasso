@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2593 under #2268 covers enrolled startup health in SPEC-2593 B1-B2.
+
 Development #2591 under #2587 covers health during interactive readiness in SPEC-2591 H1-H2.
 
 Development #2590 under #2587 covers actor shutdown during readiness in SPEC-2590 S1-S2.
