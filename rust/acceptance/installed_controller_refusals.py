@@ -21,6 +21,16 @@ def controls(pin_file, receipt_file):
     validate(pins, hashes, original)
     foreign = "linux-arm64" if native().arch == "x64" else "linux-x64"
     mutations = [
+        lambda r: r.pop("cancellation"),
+        lambda r: r["cancellation"].update(qualified=True),
+        lambda r: r["cancellation"].update(cliArchive="wrong"),
+        lambda r: r["cancellation"]["runs"].pop(),
+        lambda r: r["cancellation"]["runs"].__setitem__(7, r["cancellation"]["runs"][6]),
+        lambda r: r["cancellation"]["runs"][0].update(cancelPosts=True),
+        lambda r: r["cancellation"]["runs"][1].update(executePosts=2),
+        lambda r: r["cancellation"]["runs"][2].update(liveProcessHandlesDrained=1),
+        lambda r: r["cancellation"]["runs"][3].update(sameRootRead=False),
+        lambda r: r["cancellation"]["runs"][4].update(terminalRestored=False),
         lambda r: r["catalog"].update(target=foreign),
         lambda r: r["direct"]["returning"].update(target=foreign),
         lambda r: r["routes"].update(scope=foreign + "-local-archive-routing"),
