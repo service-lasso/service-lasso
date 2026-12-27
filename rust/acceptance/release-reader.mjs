@@ -111,6 +111,32 @@ try{
   const actual=run(f.request);assert.notEqual(actual.status,0,label);assert.equal(actual.stdout,'',label);
   assert.deepEqual(await snapshot(f.directory),before,label);counts[kind]++;
  }
+ let nested=0;for(let i=0;i<33;i++)nested=[nested];
+ const minimal={id:'svc',name:'Service',description:'Bounded native refusal'};
+ const rawLimits=[
+  ['duplicate keys','{"id":"svc","name":"Service","description":"Bounded","version":"first","version":"last"}'],
+  ['unpaired surrogate',String.raw`{"id":"svc","name":"\ud800","description":"Bounded"}`],
+  ['overflowing ignored number','{"id":"svc","name":"Service","description":"Bounded","ignored":1e999}'],
+  ['object quota',JSON.stringify({...minimal,...Object.fromEntries(Array.from({length:257},(_,i)=>['extra'+i,i]))})],
+  ['array quota',JSON.stringify({...minimal,ignored:Array(4097).fill(0)})],
+  ['depth quota',JSON.stringify({...minimal,ignored:nested})],
+  ['string quota',JSON.stringify({...minimal,ignored:'x'.repeat(1024*1024+1)})],
+  ['byte quota',JSON.stringify({...minimal,ignored:'x'.repeat(4*1024*1024)})],
+  ...[
+   ['pattern byte quota',{VALUE:'a'.repeat(4097)}],['group quota',{VALUE:'(a)'.repeat(129)}],
+   ['nesting quota',{VALUE:'('.repeat(65)+'a'+')'.repeat(65)}],
+   ['alternative quota',{VALUE:Array(130).fill('a').join('|')}],
+   ['declaration quota',Object.fromEntries(Array.from({length:33},(_,i)=>['V'+i,'a']))],
+   ['total pattern quota',Object.fromEntries(Array.from({length:32},(_,i)=>['V'+i,'a'.repeat(1025)]))],
+  ].map(([name,outputvarregex])=>[name,JSON.stringify({...minimal,outputvarregex})]),
+ ];
+ for(const [label,raw]of rawLimits){
+  const f=await prepare({artifact:false});await file(f.manifestPath,raw);const before=await snapshot(f.directory);
+  const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});
+  assert(!previous.findings.some(row=>row.code==='invalid-service-manifest'),label);
+  const actual=run(f.request);assert.notEqual(actual.status,0,label);assert.equal(actual.stdout,'',label);
+  assert.deepEqual(await snapshot(f.directory),before,label);
+ }
  const f=await prepare({}),before=await snapshot(f.directory);
  for(const request of [{...f.request,manifest:{}},{...f.request,observations:[]},{...f.request,valid:true}]){
   const actual=run(request);assert.notEqual(actual.status,0);assert.equal(actual.stdout,'');
@@ -119,5 +145,5 @@ try{
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'generated-linux-raw-manifest-release-command',sourceRevision,compared,cliComparisons,refusals:counts,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
+ passed=true;console.log(JSON.stringify({classification:'generated-linux-raw-manifest-release-command',sourceRevision,compared,cliComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled raw release reader fixture',root);}

@@ -249,3 +249,10 @@ and original held metadata through output. Record exact combined source, binary,
 reference pins and Linux host; preserve failed roots. No installed route, live
 catalog, release trust, writer/output-boundary change or full manifest admission
 is granted. Other hosts and comprehensive unsupported domains remain open.
+
+R1-G retains all fourteen existing input/regexp envelope differences against
+real canonical file verification: duplicate keys, unpaired surrogate, ignored
+overflowing number, object/array/depth/string/byte quotas and six regexp
+resource quotas. No matching occurs. The first finite raw-file run produced
+twenty-six cases / fifty-two exact text/JSON/exit comparisons; these are
+generated Linux results, not complete declaration or installed admission.
