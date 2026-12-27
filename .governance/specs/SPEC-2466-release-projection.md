@@ -55,3 +55,20 @@ recorded; each canonical call preserves generated file bytes and metadata. Both
 Linux and Windows jobs are required before claiming host qualification.
 
 Reference source and lock text pins normalize checkout CRLF to LF. Native and compiled JavaScript pins bind exact host bytes; normalized text identity never implies cross-host binary identity. The receipt states the normalization explicitly.
+
+## R1-B · Supplied asset-observation fragments
+
+Extend only the dormant pure projection with named/default checksum-file fallback
+selection and the per-platform asset/finding fragment. Inputs are explicit
+bounded strings, existence booleans and SHA-256 observations, not paths to open.
+Require a nonempty explicit asset name in this packet; URL-derived asset-name
+selection remains unimplemented and is refused explicitly. Do not add a complete
+verified report or convert supplied metadata into release trust or execution
+permission. Existing R1-A observations/limits remain intact.
+
+Prove exact fragments against the unchanged verifier reading generated files:
+explicit checksum asset present/missing/entry-missing, default names and ordering,
+direct checksum priority, absent payload, observed-byte mismatch, no checksum,
+multiple platform shapes and finding order. Preserve bytes/metadata before and
+after each actual call. No filesystem acquisition, authority, signature, archive
+inspection, installed route, publication or persisted schema is introduced.

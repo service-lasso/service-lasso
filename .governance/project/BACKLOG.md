@@ -2203,3 +2203,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
 - #2466 R1–R3: dormant release verify-manifest report preparation over generated supplied observations; no release trust, live reader, publication or installed command admission. See `SPEC-2466-release-projection.md`.
+
+- #2466 R1-B: supplied asset-observation/checksum fallback fragments only; depends on R1-A, with URL naming/native reader/full report and trust admission still open.
