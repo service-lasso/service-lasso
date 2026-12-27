@@ -23,7 +23,7 @@ jobs:
           - {os: windows-11-arm, target: win32-arm64}
           - {os: windows-latest, target: win32-x64}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso
-          ref: 637b68a8920767b0ec02bcdcd682e95478dafe8e
+          ref: e9f40e92961fe0c9d6de6ef9aa27769da7745491
           path: sources/core
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
@@ -51,15 +51,40 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso-tui
-          ref: 1aa5bfdccd323f2003c516c9af933967848e2430
+          ref: 2371b31bb989bb1b3e4e025c4ebd84c95bb87429
           path: sources/tui
           persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        if: runner.os == 'Linux'
+        with:
+          repository: service-lasso/service-lasso
+          ref: 01ad5702ecf96273758e5d79845d91741dcd6eed
+          path: sources/before-core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        if: runner.os == 'Linux'
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: a09e09fc1e06e44b528bc35132bfd5883b48e07c
+          path: sources/before-cli
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: runner.os == 'Linux'
+        with:
+          node-version: 22
+      - name: Install Linux test prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux python3-cryptography
       - name: Build and exercise native catalog commands
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/catalog-target
         shell: bash
         run: |
-          python -B recipe/scripts/installed-hosts.py sources "$RUNNER_TEMP/operators" "${{ matrix.target }}" > "$RUNNER_TEMP/operators.json"
+          interpreter=python
+          if [[ "$RUNNER_OS" == Linux ]]; then interpreter=/usr/bin/python3; fi
+          "$interpreter" -B recipe/scripts/installed-hosts.py sources "$RUNNER_TEMP/operators" "${{ matrix.target }}" > "$RUNNER_TEMP/operators.json"
       - name: Retain development evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
