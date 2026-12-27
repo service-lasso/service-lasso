@@ -45,6 +45,8 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 #2476 · SPEC-2476 D1–D2 · Direct stdin custody and authenticated HTTP under #2268.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
+
+#2443 · SPEC-2443 P1–P2 · Bind confirmations to public operator action identities.
 #2337 · SPEC-2337 · Linux terminal admission, launch-bound attachment and real Echo TUI lifecycle evidence under #2268.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 
