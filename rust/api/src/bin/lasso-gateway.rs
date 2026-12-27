@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../http_history.rs"]
+mod http_history;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -489,8 +491,13 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if call.method == "GET" && call.target.split('?').next() == Some("/api/health") {
-        // Health challenges depend only on the selected worker and generation.
+    if call.method == "GET"
+        && matches!(
+            call.target.split('?').next(),
+            Some("/api/health" | "/api/operator/v2/health-check-samples")
+        )
+    {
+        // Neither worker liveness nor history reads may trigger fresh service checks.
     } else if call.role == Role::LogReader {
         let params = &call.body["params"];
         if call.target == "/api/mcp"
@@ -1066,6 +1073,10 @@ fn actor(
                         == Some("/api/operator/v2/resource-samples")
                     {
                         resource_samples::read(&mut rt, &q, &d)
+                    } else if q.target.split('?').next()
+                        == Some("/api/operator/v2/health-check-samples")
+                    {
+                        http_history::read(&rt, &q, &d)
                     } else if let Some(read) = lasso_api::management_read(&q.target) {
                         if !lasso_api::management_allowed(q.role, read)
                             || q.method != "GET"

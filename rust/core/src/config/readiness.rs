@@ -61,10 +61,23 @@ impl Check {
     }
 }
 impl Config {
-    pub(crate) fn healthy(&self) -> bool {
-        self.checks
-            .iter()
-            .all(|c| !c.required || c.probe(Instant::now() + c.timeout))
+    pub(crate) fn record_health(
+        &self,
+        history: &mut crate::runtime::http_history::History,
+    ) -> bool {
+        let mut first = true;
+        self.checks.iter().all(|c| {
+            let primary = matches!(c.probe, Some(Health::Http(..))) && std::mem::take(&mut first);
+            if !c.required {
+                return true;
+            }
+            let start = Instant::now();
+            let passed = c.probe(start + c.timeout);
+            if primary {
+                history.record(chrono::Utc::now(), passed, start.elapsed());
+            }
+            passed
+        })
     }
     pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {
         let end = Instant::now() + Duration::from_secs(6);
