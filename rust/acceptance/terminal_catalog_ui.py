@@ -1,10 +1,14 @@
 """Optional pinned Linux catalog keyboard child; original controller owns lifecycle."""
 import argparse
+import ctypes
 import hashlib
 import json
 import os
 from pathlib import Path
 import select
+import signal
+import time
+import terminal_ui_custody
 import subprocess
 
 SOURCE = "ca4e58ba50fc448d81941c22ea3746a8b9366848"
@@ -33,9 +37,127 @@ def pins(bundle, binary):
     require(digest(binary) == TUI_SHA)
 
 
+class OwnedChildFailure(RuntimeError):
+    def __init__(self, reason, captured, drained):
+        super().__init__("owned catalog child failed")
+        self.reason, self.captured, self.drained = reason, captured, drained
+
+
+def owned_child(command, env, binary, *, timeout=180, on_capture=None):
+    # Only this qualification process becomes a subreaper. No product setting changes.
+    library = ctypes.CDLL(None, use_errno=True)
+    require(library.prctl(36, 1, 0, 0, 0) == 0)  # PR_SET_CHILD_SUBREAPER
+    custody = terminal_ui_custody.Custody({"python": Path("/usr/bin/python3"), "tui": binary})
+    own = custody.root(os.getpid())
+    def capture():
+        for _ in range(32):
+            try:
+                terminal_ui_custody.Custody.capture(custody)
+                return
+            except (terminal_ui_custody.OwnedExited, ProcessLookupError):
+                continue
+        raise ValueError("owned child roster unavailable")
+    child = None
+    failure = None
+    captured = 0
+    handlers = {kind: signal.getsignal(kind) for kind in (signal.SIGTERM, signal.SIGINT)}
+    def interrupt(_kind, _frame):
+        raise InterruptedError("catalog child interrupted")
+    for kind in handlers:
+        signal.signal(kind, interrupt)
+    try:
+        startup_mask = signal.pthread_sigmask(signal.SIG_BLOCK, set(handlers))
+        try:
+            child = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_SETMASK, startup_mask))
+            custody.held[child.pid] = terminal_ui_custody.Held(child.pid, custody.images, own.pid)
+        finally:
+            signal.pthread_sigmask(signal.SIG_SETMASK, startup_mask)
+        until = time.monotonic() + timeout
+        while child.poll() is None:
+            try:
+                capture()
+            except (terminal_ui_custody.OwnedExited, ProcessLookupError):
+                pass  # A short --version child may already have exited; never signal by number.
+            captured = max(captured, sum(pid not in (own.pid, child.pid) for pid in custody.held))
+            if on_capture is not None:
+                on_capture(captured)
+            if time.monotonic() >= until:
+                raise subprocess.TimeoutExpired(command, timeout)
+            time.sleep(.01)
+        capture()
+        require(all(pid == own.pid or held.exited() for pid, held in custody.held.items()))
+        stdout, stderr = child.communicate(timeout=2)
+        require(len(stdout) <= 32768 and len(stderr) <= 32768)
+        if child.returncode:
+            raise subprocess.CalledProcessError(child.returncode, command)
+        return stdout
+    except BaseException as error:
+        failure = error
+        raise
+    finally:
+        # An outer TERM/INT cannot cut across the bounded cleanup interval.
+        mask = signal.pthread_sigmask(signal.SIG_BLOCK, set(handlers))
+        drained = False
+        try:
+            if child is not None and failure is not None:
+                root = custody.held.get(child.pid)
+                if root is not None and not root.exited():
+                    frozen = False
+                    try:
+                        signal.pidfd_send_signal(root.fd, signal.SIGSTOP)
+                        end = time.monotonic() + 1
+                        while time.monotonic() < end and not root.exited():
+                            root.valid()
+                            if (root.directory / "stat").read_text().rsplit(")", 1)[1].split()[0] in ("T", "t"):
+                                frozen = True
+                                break
+                            time.sleep(.005)
+                    except (terminal_ui_custody.OwnedExited, ProcessLookupError, FileNotFoundError):
+                        require(root.exited(100))
+                    if not frozen and not root.exited():
+                        root.kill()  # Pending SIGKILL prevents a return to child-spawning user code.
+                # Frozen driver cannot spawn; the subreaper still owns children if it already exited.
+                try:
+                    capture()
+                except (terminal_ui_custody.OwnedExited, ProcessLookupError):
+                    capture()
+                for pid, held in reversed(list(custody.held.items())):
+                    if pid != own.pid:
+                        held.kill()
+                child.wait(timeout=5)
+                end = time.monotonic() + 5
+                while time.monotonic() < end:
+                    capture()
+                    active = [held for pid, held in custody.held.items() if pid != own.pid and not held.exited()]
+                    for held in active:
+                        held.kill()
+                    if not active:
+                        drained = True
+                        break
+                    time.sleep(.01)
+                require(drained)
+                for pid, held in custody.held.items():
+                    if pid != own.pid:
+                        try:
+                            os.waitid(os.P_PIDFD, held.fd, os.WEXITED | os.WNOHANG)
+                        except ChildProcessError:
+                            pass
+                raise OwnedChildFailure(type(failure).__name__, max(captured, sum(pid not in (own.pid, child.pid) for pid in custody.held)), drained) from None
+        finally:
+            if child is not None:
+                for stream in (child.stdout, child.stderr):
+                    stream.close()
+            custody.close()
+            for kind, handler in handlers.items():
+                signal.signal(kind, handler)
+            signal.pthread_sigmask(signal.SIG_SETMASK, mask)
+
+
 def run(args):
     bundle, binary, scratch = Path(args.bundle), Path(args.binary), Path(args.scratch)
     pins(bundle, binary)
+    require(digest(Path(__file__).with_name("terminal_ui_custody.py")) == FILES["native_terminal_custody.py"])
     require(not scratch.exists() and args.pid > 1)
     scratch.mkdir(mode=0o700)
     (scratch / "generated-catalog-ui").write_bytes(b"generated-catalog-ui-v1\n")
@@ -49,9 +171,9 @@ def run(args):
             env = dict(PATH="", TERMINAL_UI_TEST_ORIGIN=os.environ["TERMINAL_UI_TEST_ORIGIN"],
                        TERMINAL_UI_TEST_ADMIN_TOKEN=os.environ["TERMINAL_UI_TEST_ADMIN_TOKEN"],
                        TERMINAL_UI_TEST_SERVICE="echo-tui", TERMINAL_UI_TEST_SCRATCH=str(scratch))
-            subprocess.run(["/usr/bin/python3", "-B", bundle / "catalog_terminal.py", "--binary", binary,
+            owned_child(["/usr/bin/python3", "-B", bundle / "catalog_terminal.py", "--binary", binary,
                             "--sha256", TUI_SHA, "--revision", TUI_SOURCE, "--result", result],
-                           env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=180, check=True)
+                           env, binary)
             require(not select.select([pidfd], [], [], 0)[0])
             current = os.stat(f"/proc/{args.pid}/exe")
             require((initial.st_dev, initial.st_ino) == (current.st_dev, current.st_ino))

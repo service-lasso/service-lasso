@@ -227,7 +227,7 @@ try{
       assert.ok(Number.isSafeInteger(started.state.pid)&&started.state.pid>1);
       const run=spawnSync('/usr/bin/python3',['-B',fileURLToPath(new URL('./terminal_catalog_ui.py',import.meta.url)),
         '--bundle',uiBundle,'--binary',uiBinary,'--scratch',join(root,'catalog-ui'),'--pid',String(started.state.pid)],
-        {env:{PATH:'',TERMINAL_UI_TEST_ORIGIN:origin,TERMINAL_UI_TEST_ADMIN_TOKEN:admin},timeout:190000,maxBuffer:32768});
+        {env:{PATH:'',TERMINAL_UI_TEST_ORIGIN:origin,TERMINAL_UI_TEST_ADMIN_TOKEN:admin},timeout:240000,maxBuffer:32768});
       assert.equal(run.status,0,'pinned catalog keyboard child refused');keyboard=JSON.parse(String(run.stdout));
       assert.equal(keyboard.qualified,false);assert.equal(keyboard.sameNativePidfdStayedLive,true);
       const after=await request(endpoint('echo-tui'));assert.equal(after.sessionId,meta.sessionId);assert.equal(after.availability.available,true);

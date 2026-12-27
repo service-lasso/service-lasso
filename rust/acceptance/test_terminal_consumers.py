@@ -3,6 +3,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tarfile
@@ -67,6 +69,44 @@ class ConsumerCustody(unittest.TestCase):
                     catalog_ui.run(args)
                 process_access.assert_not_called()
             self.assertFalse(scratch.exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux pidfd custody")
+    def test_actual_detached_descendant_drains_on_timeout_signal_and_driver_exit(self):
+        root = Path(tempfile.mkdtemp(prefix="terminal-owned-descendant-"))
+        try:
+            driver = root / "driver.py"
+            driver.write_text("import os,subprocess,sys,time\nsubprocess.Popen([sys.executable,'-c','import time;time.sleep(60)'],start_new_session=True)\nif sys.argv[1]=='hard-exit':os._exit(23)\ntime.sleep(60)\n")
+            code = r"""
+import json,signal,sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import terminal_catalog_ui as subject
+mode=sys.argv[3]
+def interrupt(captured):
+    if mode=='interrupt' and captured>=1:
+        signal.raise_signal(signal.SIGTERM)
+try:
+    subject.owned_child(['/usr/bin/python3','-B',sys.argv[2],mode],{'PATH':''},Path('/usr/bin/python3'),timeout=.8,on_capture=interrupt)
+except subject.OwnedChildFailure as error:
+    assert error.drained and error.captured>=1
+    expected={'timeout':'TimeoutExpired','interrupt':'InterruptedError','hard-exit':'ValueError'}[mode]
+    assert error.reason==expected,(mode,error.reason)
+    print(json.dumps({'case':mode,'originalHandlesExited':True,'capturedDescendants':error.captured}))
+else:
+    raise AssertionError('failed driver unexpectedly succeeded')
+"""
+            for mode in ["timeout", "interrupt", "hard-exit"]:
+                run = subprocess.run(["/usr/bin/python3", "-B", "-c", code, str(Path(__file__).parent.resolve()), str(driver), mode],
+                                     capture_output=True, text=True, timeout=20)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                receipt = json.loads(run.stdout)
+                self.assertTrue(receipt["originalHandlesExited"])
+                self.assertGreaterEqual(receipt["capturedDescendants"], 1)
+        except BaseException:
+            print("Retained failed owned descendant fixture", root, file=sys.stderr)
+            raise
+        else:
+            shutil.rmtree(root)
 
     def test_build_failure_and_interruption_retain_private_fixture(self):
         for error in [ValueError("closed fixture failure"), KeyboardInterrupt()]:

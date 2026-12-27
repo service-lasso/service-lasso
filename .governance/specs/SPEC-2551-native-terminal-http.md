@@ -300,3 +300,16 @@ Stack; preserve failed root and capture. The reviewed three-assertion correction
 selects the exact echo-tui row before requiring its inspector and terminal heading.
 This optional local immutable-product hook is not an automatic hosted UI claim;
 the existing CI lane continues actual rebuilt SDK/catalog/expiry qualification.
+
+The optional UI wrapper now retains original driver/descendant pidfds through
+its deadline. Only that standalone Linux qualification process is a subreaper,
+so a hard-exited driver cannot hide a newly detached child. Observe validated
+ancestry/image/birth through the unchanged reviewed custody helper. On failure,
+freeze the original driver before a final capture and signal only held pidfds;
+require exit before closing handles. TERM/INT unwind through bounded cleanup,
+and startup signal masking closes the interval before original driver capture
+without changing the child's inherited signal mask. The outer Node240-second
+budget exceeds the180-second driver deadline plus explicit1/5/5-second cleanup
+budgets. Actual independent-session descendant trials cover deadline, SIGTERM
+unwind and hard driver exit; failed fixtures are retained. No product process,
+permission, host qualification or ordinary shutdown contract changes.
