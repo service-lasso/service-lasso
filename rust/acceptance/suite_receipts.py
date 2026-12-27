@@ -1,5 +1,6 @@
 """Validate process-local suite results without publishing raw subprocess data."""
 import hashlib
+import provider_setup
 import json
 import re
 import subprocess
@@ -100,9 +101,14 @@ def assess(name, raw, code, reference):
         if name == "http":
             require(value["referenceDigest"] == hashlib.sha256(reference).hexdigest())
             require(isinstance(value["failures"], list) and isinstance(value["qualified"], bool))
+        if (name == "operations" and "setup-status-replay" in cases and len(cases) == 9
+                and value.get("focused") is False and not blocked and code == 0 and value["ok"]):
+            result["setupReplayVerified"] = True
         if name == "providers":
             require(isinstance(value["runtimes"], list))
             require(sorted(value["runtimes"]) == ["@java", "@node", "@python"])
+            if provider_setup.baseline(value, code, REQUIRED[name]):
+                result["inventoryVerified"] = True
         if value.get("focused", False) is not False:
             blocked["focused"] = True
         if value.get("qualified", True) is not True:
