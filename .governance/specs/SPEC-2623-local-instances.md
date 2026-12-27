@@ -86,3 +86,31 @@ using a private explicit generated reference file; the reference-only existing
 path override is not a native runtime input. Keep readerAuthority=false and all
 production/global-reader/HTTP/selection claims false. Missing or unsupported
 formats and finite limits remain explicit. This is not live host source capture.
+
+### P2-B - Generated-only held source fixture
+
+Do not capture OS account home or live workspace/process/host authority. An
+explicit Linux qualification example accepts only --generated-fixture followed
+by an absolute existing canonical directory. Require current-UID-owned 0700
+root and .service-lasso directories, exact 0600 single-link marker
+.generated-instance-registry containing service-lasso-instance-registry-fixture.v1
+plus newline, and exact 0600 single-link regular .service-lasso/instances.json.
+Only the fixed inventory is admitted; missing source, backup-only source, unknown
+member, symlink, special file, alias, mode/owner drift and unknown arguments
+refuse without stdout or mutation. Open members relative to retained directory
+handles with no-follow/nonblocking flags. Bound source to 4 MiB before parsing,
+retain bounded exact bytes and metadata identity, and recheck held plus named
+directories/members/inventory after reading and immediately before output. Feed
+only the existing terminal normalizer and public projector; nonterminal state
+remains unavailable, no record path is opened. Serialize the full bounded wrapper
+before any output and never echo input/errors/paths.
+
+Prove positive empty/terminal metadata against the unchanged reference and
+negative missing marker/source, malformed/oversized JSON, nonterminal state,
+alias/special file/hardlink, modes and substitution under an explicit controlled
+observation seam. Preserve all failed fixture roots and source/binary identities.
+No production export, runtime override, reader selection, other-OS or installed
+qualification. Held descriptors and repeated identity checks protect this private
+generated source under cooperative ownership; they do not establish exclusion
+against an adversarial same-UID process. Keep the entire live host-reader scope
+held pending the architect decision.
