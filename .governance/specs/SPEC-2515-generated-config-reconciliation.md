@@ -232,3 +232,29 @@ image unchanged. Explicit development inspection may verify the native record
 and phase but never resumes publication or launches. Preserve every failed root
 and keep committed/prepared outcome distinctions. This does not qualify prior
 generation reconciliation, automatic recovery or normal Runtime activation.
+
+G24. Before exchange implementation, add separate read-only recorded-generation
+inspection. A new private test-record version binds ordered physical identities
+for the generation root, every generated parent directory, data and .state, in
+addition to the selected addresses and actual file stamps/hashes. Preserve
+version1/2 commitment decoding but refuse their use as directory-custody proof.
+Open held nofollow read-only descriptors under the existing explicit development
+lease, check exact entry sets, original directory/file identities, privacy,
+bounded bytes and before/after stamps. Reconstruct the recorded Config projection
+without binding ports or contacting services. Inspection distinguishes prepared
+stage, published-but-prepared and committed state, never creates a writable
+Stage, grants publication, infers rollback or changes native state. Prove actual
+killed-owner inspection plus same-byte rewrite, directory replacement, extra
+entry and redirection refusal; retain all ambiguous evidence.
+
+G25. Coordinator approves the later bounded Linux test-only exchange mechanism:
+only an unchanged generated path set and stopped direct target, same accepted
+cwd/data/.state, original held directory/file identities, immutable prior receipt
+and durable prior/candidate/rollback commitments before any exchange. Use
+renameat2 EXCHANGE on the verified original relative names. Kill immediately on
+both sides of each exchange. A missing durable post-exchange witness is uncertain
+and refused, with no inferred rollback or replay. Rollback requires exact recorded
+post-exchange witnesses and retained original inodes. Prove exchange-unsupported
+refusal before prior bytes move. Keep provider/Broker, normal readers, production
+schema admission, recovery and launch authority unchanged. Stage G24 inspection
+separately; implement exchange only after its distinct review.
