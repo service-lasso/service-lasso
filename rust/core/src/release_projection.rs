@@ -36,6 +36,7 @@ pub fn checksum_entry(content: &str, asset: &str) -> Result<Option<String>> {
         let name = rest
             .trim_start_matches(whitespace)
             .strip_prefix('*')
+            .filter(|name| !name.is_empty())
             .unwrap_or_else(|| rest.trim_start_matches(whitespace));
         if name.is_empty()
             || name
@@ -156,6 +157,10 @@ mod tests {
         assert_eq!(
             checksum_entry(&format!("{b}\u{85}payload"), "payload").unwrap(),
             None
+        );
+        assert_eq!(
+            checksum_entry(&format!("{b} *"), "*").unwrap(),
+            Some(b.to_ascii_lowercase())
         );
         assert_eq!(
             direct_checksum(Some("bad"), Some(&b)).unwrap(),
