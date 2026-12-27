@@ -82,3 +82,11 @@ source, host, participant/request/source digests, counts and false authority fla
 The next proof adds an actual reference-valid response that exceeds the native
 whole-response cap; this refusal is deliberate and is not full-range parity.
 No HTTP call, live capture, installed routing or new source authority is enabled.
+
+The final actual run at `9b16808d12e7500811f16482392a2bc0ef90fae6` also
+confirms one complete public reference preview that exceeds the native selected
+response cap. Native refusal is exit 2 with empty stdout and unchanged generated
+state. `evidence/2667/diagnostics-cli.json` records exact source, participant,
+request and reference pins and all deliberate scope limits. The original binary
+and process receipts are retained privately. Larger reference output, complete
+live metadata, installed routing and other hosts remain unqualified.
