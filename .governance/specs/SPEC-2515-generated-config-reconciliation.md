@@ -182,3 +182,14 @@ the explicit development admission. Prove exact interrupted-journal byte identit
 on ordinary refusal, including missing linked markers, all publication phases,
 normal v2 recovery, retained lease contention and subsequent unrelated commits.
 Default committed inspection and settled-Doctor callers remain closed to3.
+
+G20. Add a test-only selected-endpoint writer foundation using the existing
+allocator and Config renderer. Hold original TcpListener reservations throughout
+rendering and staging; retain declaration order and exact selected addresses.
+Bind rendering to the eventual accepted path before writing, not the temporary
+stage name. Recheck the unchanged declaration, held local addresses and rendered
+projection before later ledger integration. Refuse changed sources or targets.
+Prove actual preferred-held fallback, reservation exclusion, endpoint-dependent
+rendered bytes and SERVICE_CWD, then preferred-now-free selection after release.
+This preparation neither commits a selected-address receipt nor enables Runtime,
+recovery, launch or prior-generation reconciliation; G13–G15 remain open.
