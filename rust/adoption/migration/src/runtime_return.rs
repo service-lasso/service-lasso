@@ -74,9 +74,21 @@ pub(super) fn export(
         }
     };
     let admitted_lock = lock_bytes()?;
-    let verify_sources = || -> Result<()> {
+    let verify_sources = || -> Result<Value> {
         ensure!(target.snapshot()? == snapshot, "history changed");
-        lasso_native::runtime::verify_complete_history(target, &snapshot)?;
+        let history = lasso_native::runtime::verified_stopped_actions(target, &snapshot, ID)?;
+        let result = if history.len() <= 128 {
+            lasso_native::runtime::verify_complete_history(target, &snapshot)?;
+            let original = actions(life, expected)?;
+            ensure!(
+                original["actionHistory"] == json!(history),
+                "action sequence mismatch"
+            );
+            original
+        } else {
+            json!({"schemaVersion":"service-lasso.runtime-state.v1","running":false,
+                "pid":null,"generationId":null,"lastAction":"stop","actionHistory":history})
+        };
         let catalog = Inventory::load(&root.join("catalog"))?;
         ensure!(
             catalog.services.len() == 1
@@ -86,10 +98,11 @@ pub(super) fn export(
                 && lock_bytes()? == admitted_lock,
             "foreign catalog"
         );
-        catalog.verify_lock()
+        catalog.verify_lock()?;
+        Ok(result)
     };
-    verify_sources()?;
-    let bytes = serde_json::to_vec(&actions(life, expected)?)?;
+    let projection = verify_sources()?;
+    let bytes = serde_json::to_vec(&projection)?;
     let previous = root.join("previous-reader");
     safe(&previous, true)?;
     let state = previous.join(".state");
@@ -137,7 +150,10 @@ pub(super) fn export(
         std::io::stdin().read_exact(&mut resume)?;
         ensure!(resume == [1], "invalid rehearsal signal");
     }
-    verify_sources()?;
+    ensure!(
+        verify_sources()? == projection,
+        "history projection changed"
+    );
     safe(&previous, true)?;
     safe(&state, true)?;
     verify_member(&stage, &mut held, &bytes)?;
@@ -155,7 +171,10 @@ pub(super) fn export(
     }
     #[cfg(not(target_os = "linux"))]
     publish_history(&stage, &output)?;
-    verify_sources()?;
+    ensure!(
+        verify_sources()? == projection,
+        "history projection changed"
+    );
     verify_member(&output, &mut held, &bytes)?;
     Ok(())
 }

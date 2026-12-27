@@ -384,6 +384,8 @@ def main():
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         if sys.platform.startswith("linux"):
+            check("sealed-history-return", lambda: command(
+                "node", ROOT / "rust/adoption/migration/run.mjs", BIN, "refusal-only", "--sealed"))
             check("openobserve-integrity", lambda: exact_case(
                 "adoption/migration", "observe_integrity", "damaged_sqlite_never_publishes_a_destination"))
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))

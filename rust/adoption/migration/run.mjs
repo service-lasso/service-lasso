@@ -16,6 +16,11 @@ assert.ok(process.argv[2] && isAbsolute(process.argv[2]),'absolute trusted binar
 const bin=resolve(process.argv[2]);
 const exe=name=>join(bin,name+(windows?'.exe':''));
 const baseEnv=windows?{PATH:'',SystemRoot:process.env.SystemRoot}:{PATH:''};
+const sealed=process.argv[4]==='--sealed';
+const firstCycle=['start','stop'];
+const afterReopen=['start','restart','stop'];
+if(sealed)for(let cycle=0;cycle<63;cycle++)afterReopen.push('start','stop');
+const expectedActions=[...firstCycle,...afterReopen];
 const scenario=process.argv[3]??'supported';
 assert.ok(['supported','refusal-only'].includes(scenario),'unknown rehearsal scenario');
 for(const key of Object.keys(process.env)){
@@ -155,7 +160,7 @@ async function gateway(reopened=false){
     await metaCall('PATCH',admin,409,{favorite:true},'metadata-replay');
     assert.deepEqual(await metaCall('GET',observer,200),{services:[{id,...after}]});
     // Exercise a second complete cycle after the native owner reopens.
-    for(const verb of (reopened?['start','restart','stop']:['start','stop'])){
+    for(const verb of (reopened?afterReopen:firstCycle)){
       const response=await fetch(api+'/api/services/migration-demo/'+verb,{method:'POST',headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN,'content-type':'application/json'},body:'{"confirm":true}',signal:AbortSignal.timeout(10000)});
       assert.equal(response.status,200,await response.text());
       if(verb==='start')assert.match(run('export-runtime',1,['0']),/workspace lease is already held/);
@@ -258,6 +263,14 @@ try{
     await gateway();
     await gateway(true);
     const accepted=run('inspect');
+    if(sealed){
+      assert.equal(expectedActions.length,131);
+      const state=accepted.documents['lifecycle-v1'];
+      assert.equal(state.audit.length,128);
+      assert.equal(state.history.count,131);
+      assert.equal(state.history.sealed.length,4);
+      report.sealedHistory={actions:131,retained:128,segments:4};
+    }
     const records=accepted.documents['service-metadata-v1'];
     assert.equal(records.changes.length,1);
     assert.equal(records.changes[0].actor,'native-owner');
@@ -325,10 +338,10 @@ try{
     const bytes=await readFile(output);
     const stored=await readStoredState(previous);
     assert.deepEqual(stored.runtime,{schemaVersion:'service-lasso.runtime-state.v1',running:false,
-      pid:null,generationId:null,lastAction:'stop',actionHistory:['start','stop','start','restart','stop']});
+      pid:null,generationId:null,lastAction:'stop',actionHistory:expectedActions});
     const old=parseLifecycleState({serviceRoot:previous,manifest:{id:'migration-demo'}},stored);
     assert.equal(old.running,false);assert.equal(old.runtime.pid,null);
-    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,['start','stop','start','restart','stop']);
+    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,expectedActions);
     run('export-runtime',1,[revision]);
     assert.deepEqual(await readFile(output),bytes);
     assert.deepEqual(await readers(),before);
