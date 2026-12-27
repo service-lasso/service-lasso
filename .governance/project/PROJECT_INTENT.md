@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2618 under #2285 adds stopped OpenObserve SQLite integrity verification under SPEC-2618 D1–D2.
