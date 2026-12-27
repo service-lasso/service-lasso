@@ -1,6 +1,7 @@
 //! One-file generated exchange and explicit retained-owner inverse. No Runtime adapter.
 use super::*;
 use std::{net::SocketAddr, os::fd::AsRawFd};
+pub(in crate::runtime::generated_config) mod trial;
 const DOCUMENT: &str = "generated-config-exchange-v1";
 const MARKER: &str = "generated_config_exchange_epoch";
 

@@ -21,6 +21,7 @@ pub(super) struct Writer {
     parent: PathBuf,
 }
 pub(super) struct Committed {
+    pub(super) trial_used: bool,
     pub(super) runtime: Runtime,
     pub(super) stage: stage::Stage,
     pub(super) record: ledger::Record,
@@ -158,6 +159,7 @@ impl Writer {
         } = self;
         drop(selected);
         let mut committed = Committed {
+            trial_used: false,
             runtime,
             stage,
             record,
@@ -252,6 +254,27 @@ mod tests {
         rows
     }
     fn fixture(root: &Path) -> (Runtime, ledger::Claim, PathBuf, TcpListener) {
+        fixture_with_health(root, false)
+    }
+    fn fixture_with_health(
+        root: &Path,
+        health: bool,
+    ) -> (Runtime, ledger::Claim, PathBuf, TcpListener) {
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+        if health {
+            let mut marker = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(root.join("generated-health-fixture"))
+                .unwrap();
+            std::io::Write::write_all(&mut marker, b"generated-health-fixture-v1\n").unwrap();
+            marker.sync_all().unwrap();
+            fs::DirBuilder::new()
+                .mode(0o700)
+                .create(root.join("fixed-health-events"))
+                .unwrap();
+        }
         let work = root.join("work");
         fs::create_dir(&work).unwrap();
         fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
@@ -267,25 +290,29 @@ mod tests {
             })
             .expect("private adjacent writer ports");
         let port = preferred.local_addr().unwrap().port();
-        let manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/root","content":"${SERVICE_ROOT}"},{"path":"settings/port","content":"${endpoint.web.port}"}]}});
+        let mut manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/root","content":"${SERVICE_ROOT}"},{"path":"settings/port","content":"${endpoint.web.port}"}]}});
+        if health {
+            manifest["healthchecks"] = json!([{"type":"http","url":"http://127.0.0.1:${endpoint.web.port}/health","timeout":400,"interval":20,"retries":5}]);
+        }
         fs::write(
             catalog.join("demo/service.json"),
             serde_json::to_vec(&manifest).unwrap(),
         )
         .unwrap();
         let admitted = std::cell::Cell::new(false);
-        let (runtime, ()) = Runtime::open_checked(
-            &work,
-            &catalog,
-            &std::env::current_exe().unwrap(),
-            false,
-            |rt: &Runtime| {
+        let exe = std::env::current_exe().unwrap();
+        let custodian = if health {
+            ledger::exchange::trial::companion(&exe).unwrap()
+        } else {
+            exe
+        };
+        let (runtime, ()) =
+            Runtime::open_checked(&work, &catalog, &custodian, false, |rt: &Runtime| {
                 assert!(rt.live.is_empty());
                 admitted.set(true);
                 Ok(((), commands::Coverage::default()))
-            },
-        )
-        .unwrap();
+            })
+            .unwrap();
         assert!(admitted.get());
         let claim = ledger::Claim {
             operation: format!("generated-config-operation-{}", "a".repeat(32)),
@@ -306,6 +333,247 @@ mod tests {
         };
         drop(next);
         (runtime, claim, work, preferred)
+    }
+    #[test]
+    fn generated_fallback_and_reconciled_preferred_have_actual_fixed_health_without_runtime_admission()
+     {
+        use ledger::exchange::trial::Trial;
+        let root = Root::new();
+        let (runtime, claim, work, preferred) = fixture_with_health(root.path(), true);
+        let expected = preferred.local_addr().unwrap();
+        let source = fs::read(root.path().join("catalog/demo/service.json")).unwrap();
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        writer.publish(|| Ok(())).unwrap();
+        writer.complete(|| Ok(())).unwrap();
+        let committed = writer.into_committed().unwrap();
+        let parent = committed.parent.clone();
+        let target = committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let prior = committed
+            .runtime
+            .workspace
+            .read("generated-config-v1")
+            .unwrap()
+            .unwrap();
+        let physical = image(&parent.join(&target));
+        let native = image(&work);
+        let trial = Trial::fresh(committed)
+            .unwrap()
+            .run(|| {
+                assert!(TcpListener::bind(("127.0.0.1", expected.port() + 1)).is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert!(image(&work) == native && image(&parent.join(&target)) == physical);
+        assert!(
+            TcpListener::bind(expected).is_err(),
+            "trial must not disturb original preferred listener"
+        );
+        let mut committed = trial.fresh_owner().unwrap();
+        assert!(committed.trial_used && committed.runtime.blocked);
+        drop(preferred);
+        let claim = exchange_claim(&mut committed, expected);
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared.exchange(|| Ok(()), |_| {}).unwrap();
+        prepared.commit(|| Ok(())).unwrap();
+        let native = image(&work);
+        let physical = image(&parent.join(&target));
+        let trial = Trial::reconciled(prepared)
+            .unwrap()
+            .run(|| {
+                assert!(TcpListener::bind(expected).is_err());
+                Ok(())
+            })
+            .unwrap();
+        assert!(image(&work) == native && image(&parent.join(&target)) == physical);
+        assert_eq!(
+            fs::read(root.path().join("catalog/demo/service.json")).unwrap(),
+            source
+        );
+        let mut ports = fs::read_dir(root.path().join("fixed-health-events"))
+            .unwrap()
+            .map(|entry| {
+                fs::read_to_string(entry.unwrap().path())
+                    .unwrap()
+                    .trim()
+                    .parse::<u16>()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        ports.sort_unstable();
+        assert_eq!(ports, [expected.port(), expected.port() + 1]);
+        drop(trial);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        assert_eq!(
+            workspace.read("generated-config-v1").unwrap().unwrap(),
+            prior
+        );
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+        assert!(Workspace::open_existing(&work).is_err());
+    }
+    #[test]
+    fn fixed_health_trial_refuses_final_authority_source_identity_and_selection_drift_before_child()
+    {
+        use ledger::exchange::trial::Trial;
+        for fault in ["denied", "file", "source", "events", "selection", "stale"] {
+            let root = Root::new();
+            let (runtime, claim, work, preferred) = fixture_with_health(root.path(), true);
+            let port = preferred.local_addr().unwrap().port();
+            let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+            writer.publish(|| Ok(())).unwrap();
+            writer.complete(|| Ok(())).unwrap();
+            let mut committed = writer.into_committed().unwrap();
+            let target =
+                committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+            let file = committed.parent.join(target).join("settings/port");
+            let foreign = if fault == "selection" {
+                Some(TcpListener::bind(("127.0.0.1", port + 1)).unwrap())
+            } else {
+                None
+            };
+            if fault == "stale" {
+                let generation = committed.runtime.workspace.generation().unwrap();
+                committed
+                    .runtime
+                    .workspace
+                    .commit(
+                        generation,
+                        vec![Change::put("foreign-test-fault", json!(true))],
+                    )
+                    .unwrap();
+            }
+            let before = image(&work);
+            if matches!(fault, "selection" | "stale") {
+                assert!(Trial::fresh(committed).is_err());
+            } else {
+                let trial = Trial::fresh(committed).unwrap();
+                assert!(
+                    trial
+                        .run(|| {
+                            match fault {
+                                "denied" => anyhow::bail!("fixed actor denied"),
+                                "file" => {
+                                    fs::write(&file, b"deliberately changed").unwrap();
+                                }
+                                "source" => {
+                                    let path = root.path().join("catalog/demo/service.json");
+                                    let mut source: V =
+                                        serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                                    source["name"] = json!("changed source");
+                                    fs::write(path, serde_json::to_vec(&source).unwrap()).unwrap();
+                                }
+                                "events" => {
+                                    let events = root.path().join("fixed-health-events");
+                                    fs::rename(&events, root.path().join("original-health-events"))
+                                        .unwrap();
+                                    fs::DirBuilder::new().mode(0o700).create(events).unwrap();
+                                }
+                                _ => unreachable!(),
+                            }
+                            Ok(())
+                        })
+                        .is_err()
+                );
+            }
+            // The explicit fault is outside native state, except the already
+            // snapshotted stale-generation control; no trial may write it again.
+            if fault != "file" {
+                assert!(image(&work) == before);
+            } else {
+                assert_eq!(fs::read(&file).unwrap(), b"deliberately changed");
+            }
+            assert_eq!(
+                fs::read_dir(root.path().join("fixed-health-events"))
+                    .unwrap()
+                    .count(),
+                0
+            );
+            if fault == "events" {
+                assert_eq!(
+                    fs::read_dir(root.path().join("original-health-events"))
+                        .unwrap()
+                        .count(),
+                    0
+                );
+            }
+            drop(foreign);
+        }
+    }
+    #[test]
+    fn fixed_health_trial_expiry_and_once_only_entry_preserve_normal_guard() {
+        use ledger::exchange::trial::Trial;
+        for expire in [false, true] {
+            let root = Root::new();
+            let (runtime, mut claim, work, _preferred) = fixture_with_health(root.path(), true);
+            let expiry = chrono::Utc::now() + chrono::Duration::seconds(5);
+            if expire {
+                claim.expires_at = expiry.to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            }
+            let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+            writer.publish(|| Ok(())).unwrap();
+            writer.complete(|| Ok(())).unwrap();
+            let trial = Trial::fresh(writer.into_committed().unwrap()).unwrap();
+            let before = image(&work);
+            if expire {
+                assert!(
+                    trial
+                        .run(|| {
+                            while chrono::Utc::now() <= expiry {
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                            Ok(())
+                        })
+                        .is_err()
+                );
+                assert_eq!(
+                    fs::read_dir(root.path().join("fixed-health-events"))
+                        .unwrap()
+                        .count(),
+                    0
+                );
+            } else {
+                let trial = trial.run(|| Ok(())).unwrap();
+                let committed = trial.fresh_owner().unwrap();
+                assert!(committed.runtime.blocked && committed.trial_used);
+                assert!(Trial::fresh(committed).is_err());
+                assert_eq!(
+                    fs::read_dir(root.path().join("fixed-health-events"))
+                        .unwrap()
+                        .count(),
+                    1
+                );
+            }
+            assert!(image(&work) == before);
+        }
+    }
+    #[test]
+    fn fixed_health_trial_never_admits_only_prepared_reconciliation() {
+        use ledger::exchange::trial::Trial;
+        let root = Root::new();
+        let (runtime, claim, work, preferred) = fixture_with_health(root.path(), true);
+        let expected = preferred.local_addr().unwrap();
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        writer.publish(|| Ok(())).unwrap();
+        writer.complete(|| Ok(())).unwrap();
+        let mut committed = writer.into_committed().unwrap();
+        drop(preferred);
+        let claim = exchange_claim(&mut committed, expected);
+        let prepared = ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        let before = image(&work);
+        assert!(Trial::reconciled(prepared).is_err());
+        assert!(image(&work) == before);
+        assert_eq!(
+            fs::read_dir(root.path().join("fixed-health-events"))
+                .unwrap()
+                .count(),
+            0
+        );
     }
     #[test]
     fn consumed_runtime_keeps_lease_and_blocks_ordinary_recovery_after_completed_writer() {

@@ -57,6 +57,13 @@ impl Selected {
         );
         Ok(())
     }
+    pub(super) fn into_config(self) -> Config {
+        let Self {
+            config, listeners, ..
+        } = self;
+        drop(listeners);
+        config
+    }
     pub(super) fn addresses(&self) -> &[SocketAddr] {
         &self.addresses
     }
