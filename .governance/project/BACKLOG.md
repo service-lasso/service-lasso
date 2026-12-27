@@ -37,6 +37,7 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
+- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
 
@@ -45,6 +46,8 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 #2476 · SPEC-2476 D1–D2 · Direct stdin custody and authenticated HTTP under #2268.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
+
+#2443 · SPEC-2443 P1–P2 · Bind confirmations to public operator action identities.
 #2337 · SPEC-2337 · Linux terminal admission, launch-bound attachment and real Echo TUI lifecycle evidence under #2268.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 
@@ -2209,6 +2212,7 @@ Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and au
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
+#2411 / SPEC-2411 F1-F3 / #2270. Native scalar configuration forms, guarded patches, restart replay and client evidence.
 
 Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
@@ -2234,5 +2238,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
-
-- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
+- #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.

@@ -45,6 +45,7 @@ Development #2304 verifies the installed native embedding entry under SPEC-2304 
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
+- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
@@ -57,6 +58,9 @@ Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes a
 Bound current-run log search to verified process capture and authenticated disclosure (#2480).
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
+
+- **#2443 · Operator confirmation**
+Match public preview phrases and effect descriptions to the admitted action under SPEC-2443 P1–P2.
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
@@ -1894,6 +1898,8 @@ Development #2038 limits the native first-custody and hard-crash qualification s
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
 
+Development #2411 / SPEC-2411 F1-F3 binds scalar configuration previews to the private writable editor, exact actor, catalog revision and verified publication.
+
 Development #2070 / AC-7G.2070 requires explicit confirmation for v1 install,
 config and start, preserving canonical Admin and v2 guarded operation contracts.
 
@@ -1972,5 +1978,4 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
-
-- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
+- #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
