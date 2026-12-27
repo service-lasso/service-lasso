@@ -51,6 +51,8 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
 
+Development #2610 under #2608 covers held Windows terminal declarations in SPEC-2610 W1-W2.
+
 - #2194 · SPEC-2194 R0/R4 · Supervised recovery contracts and combined acceptance.
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
