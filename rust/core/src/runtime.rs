@@ -1155,7 +1155,13 @@ impl Runtime {
         let cwd = self.run_path(id);
         match fs::symlink_metadata(&cwd) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let stage = tempfile::tempdir_in(&service)?;
+                let mut builder = tempfile::Builder::new();
+                #[cfg(unix)]
+                if id == "@localcert" {
+                    use std::os::unix::fs::PermissionsExt;
+                    builder.permissions(fs::Permissions::from_mode(0o700));
+                }
+                let stage = builder.tempdir_in(&service)?;
                 cfg.materialize(stage.path())?;
                 for name in ["data", ".state"] {
                     let path = stage.path().join(name);
