@@ -2,6 +2,8 @@ use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use lasso_api::operator::{availability, available};
 use lasso_native::runtime::RuntimeAction;
+#[path = "fleet_operations.rs"]
+mod fleet_operations;
 fn runtime_action(action: &str, id: &str) -> Option<RuntimeAction> {
     match (action, id) {
         ("runtime_start_all", "runtime") => Some(RuntimeAction::StartAll),
