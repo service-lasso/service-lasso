@@ -258,3 +258,21 @@ post-exchange witnesses and retained original inodes. Prove exchange-unsupported
 refusal before prior bytes move. Keep provider/Broker, normal readers, production
 schema admission, recovery and launch authority unchanged. Stage G24 inspection
 separately; implement exchange only after its distinct review.
+
+G26. Prepare G25 in bounded increments. First provide a consumed committed
+fresh-writer owner that retains the same native Runtime lease, original stage
+handles and immutable version3 receipt while releasing only its own completed
+port reservations. Require exact committed durable receipt, current source and
+held original generation facts before conversion. Prepared, changed or
+unconfirmed completion cannot become a committed owner. This grants no launch,
+old-port restoration or filesystem effect; a later explicitly authorized
+reconciliation must reserve and bind its own candidate endpoints. Prove original
+reservation release and independent rebind while the native lease remains held,
+plus prepared and changed-file refusal without receipt mutation.
+
+The first exchange increment will permit exactly one changed generated file
+within an otherwise identical path set; preserve every unchanged original inode
+and all cwd/data/.state paths. Multi-file exchange remains explicitly open.
+Implement its durable intent/capacity and read-only state checks before enabling
+the single relative EXCHANGE and guarded inverse rollback. Preserve G25 kill
+seams and unsupported-syscall refusal obligations for that actual operation.
