@@ -19,7 +19,7 @@ pub(super) struct Claim {
     pub(super) expires_at: String,
 }
 impl Claim {
-    fn valid(&self) -> bool {
+    pub(super) fn valid(&self) -> bool {
         self.operation
             .strip_prefix("generated-config-operation-")
             .is_some_and(|id| {
@@ -41,7 +41,7 @@ impl Claim {
             && self.expires_at.len() == 24
             && chrono::DateTime::parse_from_rfc3339(&self.expires_at).is_ok()
     }
-    fn current(&self) -> bool {
+    pub(super) fn current(&self) -> bool {
         chrono::DateTime::parse_from_rfc3339(&self.expires_at)
             .is_ok_and(|expiry| expiry.with_timezone(&Utc) > Utc::now())
     }
@@ -72,6 +72,12 @@ pub(super) struct Record {
 }
 fn digest(value: &impl Serialize) -> Result<String> {
     Ok(hash(&serde_json::to_vec(value)?))
+}
+pub(super) fn target(claim: &Claim) -> Result<String> {
+    Ok(format!(
+        "generated-config-{}",
+        &digest(&("generated-config-target-v1", claim))?[..32]
+    ))
 }
 impl Record {
     fn commitment(&self) -> Result<String> {
@@ -143,14 +149,7 @@ impl Record {
                 }),
             "invalid writer stage"
         );
-        ensure!(
-            self.target
-                == format!(
-                    "generated-config-{}",
-                    &digest(&("generated-config-target-v1", &self.claim))?[..32]
-                ),
-            "invalid writer target"
-        );
+        ensure!(self.target == target(&self.claim)?, "invalid writer target");
         ensure!(
             self.files.len() <= 256
                 && self.files.iter().all(stage::FileFact::valid)
@@ -409,10 +408,7 @@ fn prepare_inner(
     stage.verify()?;
     let mut files = stage.facts();
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    let target = format!(
-        "generated-config-{}",
-        &digest(&("generated-config-target-v1", &claim))?[..32]
-    );
+    let target = target(&claim)?;
     let mut record = Record {
         version: if selected.is_some() { 2 } else { 1 },
         selection: selected.map(|s| s.addresses().to_vec()),

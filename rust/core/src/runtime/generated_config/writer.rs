@@ -1,0 +1,353 @@
+//! Consumed direct Runtime owner; development tests only, never an API adapter.
+use super::*;
+use std::os::unix::fs::DirBuilderExt;
+
+fn fresh_directory(parent: &Path, name: &str) -> Result<PathBuf> {
+    part(name)?;
+    let path = parent.join(name);
+    match fs::DirBuilder::new().mode(0o700).create(&path) {
+        Ok(()) => (),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e.into()),
+    }
+    plain(&path, true)?;
+    Ok(path)
+}
+pub(super) struct Writer {
+    runtime: Runtime,
+    selected: selected::Selected,
+    stage: stage::Stage,
+    record: ledger::Record,
+    parent: PathBuf,
+}
+impl Writer {
+    pub(super) fn prepare(
+        mut runtime: Runtime,
+        claim: ledger::Claim,
+        mut authorize: impl FnMut() -> Result<()>,
+    ) -> Result<Self> {
+        ensure!(
+            !runtime.blocked
+                && !runtime.broker_profile
+                && runtime.broker.is_none()
+                && runtime.live.is_empty()
+                && runtime.retry.is_empty()
+                && runtime.failed_launches.is_empty()
+                && runtime.setup_task.is_none()
+                && runtime.saved.desired.is_empty()
+                && runtime.saved.suspended.is_empty()
+                && runtime.saved.owners.is_empty()
+                && runtime.saved.pending.is_none()
+                && runtime.saved.installed.is_empty()
+                && runtime.saved.data_paths.is_empty()
+                && runtime.saved.launches.is_empty()
+                && runtime.saved.receipts.is_empty()
+                && runtime.saved.audit.is_empty()
+                && runtime.saved.attempts.is_empty()
+                && runtime.saved.selections.is_empty()
+                && runtime.saved.retired_segments.is_empty()
+                && runtime.saved.restart_doctor_epoch.is_none()
+                && runtime.saved.metrics_epoch.is_none()
+                && runtime.saved.actions_epoch.is_none()
+                && runtime.saved.inbox_epoch.is_none()
+                && runtime.saved.queue.is_none()
+                && runtime.saved.login_audit.is_none(),
+            "fresh direct writer owner required"
+        );
+        let snapshot = runtime.workspace.snapshot()?;
+        ensure!(
+            snapshot.documents.len() == 1
+                && snapshot.documents.contains_key(KEY)
+                && snapshot.minimum_reader_version() <= 2,
+            "fresh writer readers required"
+        );
+        let manifest = runtime
+            .inventory
+            .services
+            .get(&claim.service)
+            .context("writer service missing")?;
+        ensure!(
+            crate::provider::selected(manifest, &runtime.inventory.services)?.is_none(),
+            "provider writer unsupported"
+        );
+        ensure!(
+            claim.valid()
+                && claim.current()
+                && claim.workspace == runtime.workspace.native_workspace_id()?
+                && claim.generation == runtime.revision
+                && claim.generation == snapshot.generation
+                && claim.catalog == runtime.inventory.digest
+                && claim.definition
+                    == hash(&serde_json::to_vec(&(
+                        "generated-config-definition-v1",
+                        manifest
+                    ))?),
+            "writer claim changed"
+        );
+        runtime.inventory.verify_lock()?;
+        authorize()?;
+        ensure!(claim.current(), "writer claim expired");
+        let run = fresh_directory(&runtime.base, "run")?;
+        let parent = fresh_directory(&run, &claim.service)?;
+        ensure!(
+            fs::read_dir(&parent)?.next().is_none(),
+            "fresh generated parent required"
+        );
+        let target = ledger::target(&claim)?;
+        let selected = selected::Selected::reserve(manifest, &parent.join(&target))?;
+        selected.verify(manifest, &parent.join(&target))?;
+        authorize()?;
+        ensure!(claim.current(), "writer claim expired");
+        let mut stage = stage::Stage::write(stage::absolute(&parent)?, selected.config())?;
+        // No ordinary Runtime method may persist the stale pre-marker Saved after this point.
+        runtime.blocked = true;
+        runtime.workspace.enter_development_reconciliation()?;
+        let record = ledger::prepare_selected(
+            &mut runtime.workspace,
+            claim,
+            &mut stage,
+            &parent,
+            &selected,
+            authorize,
+        )?;
+        Ok(Self {
+            runtime,
+            selected,
+            stage,
+            record,
+            parent,
+        })
+    }
+    pub(super) fn publish(&mut self, authorize: impl FnOnce() -> Result<()>) -> Result<()> {
+        ledger::publish_selected(
+            &self.runtime.workspace,
+            &self.record,
+            &mut self.stage,
+            &self.parent,
+            &self.selected,
+            authorize,
+        )
+    }
+    pub(super) fn complete(&mut self, authorize: impl FnOnce() -> Result<()>) -> Result<()> {
+        self.record = ledger::complete_selected(
+            &mut self.runtime.workspace,
+            &self.record,
+            &mut self.stage,
+            &self.parent,
+            &self.selected,
+            authorize,
+        )?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::net::TcpListener;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    struct Root(Option<tempfile::TempDir>);
+    impl Root {
+        fn new() -> Self {
+            let r = tempfile::tempdir().unwrap();
+            fs::set_permissions(r.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            Self(Some(r))
+        }
+        fn path(&self) -> &Path {
+            self.0.as_ref().unwrap().path()
+        }
+    }
+    impl Drop for Root {
+        fn drop(&mut self) {
+            if std::thread::panicking()
+                && let Some(r) = self.0.take()
+            {
+                eprintln!(
+                    "Retained failed consumed Runtime writer {}",
+                    r.keep().display()
+                );
+            }
+        }
+    }
+    fn image(root: &Path) -> BTreeMap<PathBuf, V> {
+        fn walk(root: &Path, path: &Path, rows: &mut BTreeMap<PathBuf, V>) {
+            let m = fs::symlink_metadata(path).unwrap();
+            assert!(!m.is_symlink());
+            rows.insert(
+                path.strip_prefix(root).unwrap().into(),
+                json!([
+                    m.dev(),
+                    m.ino(),
+                    m.mode(),
+                    m.nlink(),
+                    m.uid(),
+                    m.gid(),
+                    m.len(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec(),
+                    if m.is_file() {
+                        hash(&fs::read(path).unwrap())
+                    } else {
+                        String::new()
+                    }
+                ]),
+            );
+            if m.is_dir() {
+                for entry in fs::read_dir(path).unwrap() {
+                    walk(root, &entry.unwrap().path(), rows);
+                }
+            }
+        }
+        let mut rows = BTreeMap::new();
+        walk(root, root, &mut rows);
+        rows
+    }
+    fn fixture(root: &Path) -> (Runtime, ledger::Claim, PathBuf, TcpListener) {
+        let work = root.join("work");
+        fs::create_dir(&work).unwrap();
+        fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
+        let catalog = root.join("catalog");
+        fs::create_dir(&catalog).unwrap();
+        fs::create_dir(catalog.join("demo")).unwrap();
+        let (preferred, next) = (0..128)
+            .find_map(|_| {
+                let preferred = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+                let port = preferred.local_addr().ok()?.port();
+                let next = TcpListener::bind(("127.0.0.1", port.checked_add(1)?)).ok()?;
+                Some((preferred, next))
+            })
+            .expect("private adjacent writer ports");
+        let port = preferred.local_addr().unwrap().port();
+        let manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/root","content":"${SERVICE_ROOT}"},{"path":"settings/port","content":"${endpoint.web.port}"}]}});
+        fs::write(
+            catalog.join("demo/service.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let admitted = std::cell::Cell::new(false);
+        let (runtime, ()) = Runtime::open_checked(
+            &work,
+            &catalog,
+            &std::env::current_exe().unwrap(),
+            false,
+            |rt: &Runtime| {
+                assert!(rt.live.is_empty());
+                admitted.set(true);
+                Ok(((), commands::Coverage::default()))
+            },
+        )
+        .unwrap();
+        assert!(admitted.get());
+        let claim = ledger::Claim {
+            operation: format!("generated-config-operation-{}", "a".repeat(32)),
+            actor: "b".repeat(64),
+            workspace: runtime.workspace.native_workspace_id().unwrap(),
+            generation: runtime.revision,
+            service: "demo".into(),
+            catalog: runtime.inventory.digest.clone(),
+            definition: hash(
+                &serde_json::to_vec(&(
+                    "generated-config-definition-v1",
+                    &runtime.inventory.services["demo"],
+                ))
+                .unwrap(),
+            ),
+            expires_at: (chrono::Utc::now() + chrono::Duration::minutes(1))
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        };
+        drop(next);
+        (runtime, claim, work, preferred)
+    }
+    #[test]
+    fn consumed_runtime_keeps_lease_and_blocks_ordinary_recovery_after_completed_writer() {
+        let root = Root::new();
+        let (runtime, claim, work, preferred) = fixture(root.path());
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        assert!(writer.runtime.blocked);
+        let selected_address = writer.selected.addresses()[0];
+        assert_eq!(
+            selected_address.port(),
+            preferred.local_addr().unwrap().port() + 1
+        );
+        assert!(TcpListener::bind(selected_address).is_err());
+        assert!(lasso_state::Workspace::open_existing(&work).is_err());
+        assert!(writer.runtime.persist("ordinary", None).is_err());
+        writer.publish(|| Ok(())).unwrap();
+        writer.complete(|| Ok(())).unwrap();
+        let target = writer.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert_eq!(
+            fs::read_to_string(writer.parent.join(&target).join("settings/root")).unwrap(),
+            writer.parent.join(&target).to_str().unwrap()
+        );
+        assert!(ledger::load(&writer.runtime.workspace).unwrap().is_some());
+        assert_eq!(
+            fs::read_to_string(writer.parent.join(&target).join("settings/port")).unwrap(),
+            selected_address.port().to_string()
+        );
+        drop(writer);
+        let before = image(&work);
+        assert!(
+            Runtime::open(
+                &work,
+                &root.path().join("catalog"),
+                &std::env::current_exe().unwrap()
+            )
+            .is_err()
+        );
+        assert!(image(&work) == before);
+        assert!(TcpListener::bind(selected_address).is_ok());
+        assert!(lasso_state::Workspace::open_existing_development_reconciliation(&work).is_ok());
+    }
+    #[test]
+    fn an_existing_configured_selection_is_never_adopted_or_rewritten() {
+        let root = Root::new();
+        let (mut runtime, mut claim, work, _preferred) = fixture(root.path());
+        runtime
+            .saved
+            .data_paths
+            .insert("demo".into(), "prior-generation".into());
+        runtime.persist("configured", None).unwrap();
+        claim.generation = runtime.revision;
+        let before = image(&work);
+        assert!(Writer::prepare(runtime, claim, || Ok(())).is_err());
+        assert!(image(&work) == before);
+        let workspace = Workspace::open_existing(&work).unwrap();
+        assert_eq!(
+            workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"],
+            "prior-generation"
+        );
+        assert!(workspace.read("generated-config-v1").unwrap().is_none());
+    }
+    #[test]
+    fn denied_or_foreign_parent_never_prepares_native_intent() {
+        for foreign in [false, true] {
+            let root = Root::new();
+            let (runtime, claim, work, _preferred) = fixture(root.path());
+            let before = runtime.workspace.snapshot().unwrap();
+            let parent = runtime.base.join("run/demo");
+            if foreign {
+                fs::create_dir_all(&parent).unwrap();
+                fs::write(parent.join("foreign"), b"preserve").unwrap();
+            }
+            assert!(
+                Writer::prepare(runtime, claim, || {
+                    ensure!(foreign, "denied");
+                    Ok(())
+                })
+                .is_err()
+            );
+            let workspace = Workspace::open_existing(&work).unwrap();
+            assert!(workspace.snapshot().unwrap() == before);
+            if foreign {
+                assert_eq!(fs::read(parent.join("foreign")).unwrap(), b"preserve");
+            } else {
+                assert!(!parent.exists());
+            }
+        }
+    }
+}
