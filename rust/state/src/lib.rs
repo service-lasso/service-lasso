@@ -4,6 +4,7 @@
 //! and reconciled by the migration owner before native mutation is admitted.
 mod broker;
 mod io;
+pub use io::service_file_present;
 mod json;
 mod legacy;
 pub use broker::BrokerRuntimePresence;

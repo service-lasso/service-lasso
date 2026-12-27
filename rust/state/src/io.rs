@@ -44,6 +44,27 @@ fn traverse(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
+/// Metadata-only readiness. Never follow redirected parents or leaves.
+pub fn service_file_present(root: &Path, relative: &str) -> bool {
+    let mut parts = relative.split('/').rev();
+    let Some(name) = parts.next().filter(|s| safe_name(s)) else {
+        return false;
+    };
+    let Ok(mut dir) = traverse(root) else {
+        return false;
+    };
+    for part in parts.rev() {
+        if !safe_name(part) {
+            return false;
+        }
+        let Ok(child) = dir.open_dir_nofollow(part) else {
+            return false;
+        };
+        dir = child;
+    }
+    dir.symlink_metadata(name).is_ok_and(|meta| regular(&meta))
+}
+
 pub(crate) fn create_private(path: &Path) -> Result<()> {
     let parent = traverse(path.parent().ok_or(Error::UnsafePath)?)?;
     let name = path.file_name().ok_or(Error::UnsafePath)?;
