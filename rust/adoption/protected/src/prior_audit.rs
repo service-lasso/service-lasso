@@ -1,5 +1,6 @@
 //! Dated prior-writer files are ordered independently for each audit chain.
 use anyhow::{Context, Result, ensure};
+use serde_json::Value;
 use std::collections::BTreeMap;
 const RUNTIME: &str = "workspace/.service-lasso/audit/runtime/";
 const SERVICE: &str = "services/protected-demo/.state/audit/";
@@ -38,13 +39,15 @@ impl Sources {
         }
         Ok(false)
     }
-    pub(super) fn verify(self) -> Result<()> {
-        self.runtime.verify("runtime")?;
-        self.service.verify("service:protected-demo")
+    pub(super) fn verify(self) -> Result<(Vec<Value>, Vec<Value>)> {
+        Ok((
+            self.runtime.verify("runtime")?,
+            self.service.verify("service:protected-demo")?,
+        ))
     }
 }
 impl Chain {
-    fn verify(self, id: &str) -> Result<()> {
+    fn verify(self, id: &str) -> Result<Vec<Value>> {
         ensure!(!self.files.is_empty(), "missing audit source");
         let mut all = Vec::with_capacity(self.size);
         let mut buckets = Vec::new();
@@ -80,7 +83,7 @@ impl Chain {
             );
             last = date;
         }
-        Ok(())
+        Ok(rows)
     }
 }
 #[cfg(test)]
