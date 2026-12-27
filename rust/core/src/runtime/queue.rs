@@ -349,7 +349,7 @@ impl Runtime {
         queue.updated_at = time;
         self.save_queue(
             queue,
-            "operator.action.record",
+            review_audit::RECORD,
             service.as_deref().unwrap_or("@runtime"),
         )?;
         Ok((200, json!({"queue":self.saved.queue})))
@@ -378,7 +378,7 @@ impl Runtime {
             item.status = "deferred".into();
             item.deferred_until = Some(until.into());
             item.acknowledged_at = None;
-            "operator.action.defer"
+            review_audit::DEFER
         } else {
             queue.acknowledgement_history.push(Ack {
                 item_id: id.to_owned(),
@@ -391,7 +391,7 @@ impl Runtime {
             item.status = "acknowledged".into();
             item.acknowledged_at = Some(time.clone());
             item.deferred_until = None;
-            "operator.action.acknowledge"
+            review_audit::ACKNOWLEDGE
         };
         item.updated_at = time.clone();
         queue.updated_at = time;
