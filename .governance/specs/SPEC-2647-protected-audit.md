@@ -16,3 +16,10 @@ duplicate rows. Exercise the actual prior writer and reader and ensure
 that a failed check cannot create an operator return. Preserve the original
 generated files and full protected adoption gaps. Never claim existence
 of a deleted tail without a separate trusted checkpoint.
+
+## C3 · Previous metadata
+The prior writer emitted four mixed-case metadata shapes. Admit only those
+exact key sets with scalar values or a flat target ID list during protected
+verification. Their ASCII and reference sort orders coincide. Keep native
+append and general verification unchanged. Exercise both real source chains,
+unknown keys and a digest-consistent altered row.
