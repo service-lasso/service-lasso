@@ -4,10 +4,14 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/api/src/operator_instances.rs
+      - rust/api/src/instance_registry_metadata.rs
       - rust/api/examples/instances_projection.rs
+      - rust/api/examples/instances_terminal_registry.rs
       - rust/api/tests/instances-projection.mjs
+      - rust/api/tests/instances-terminal-registry.mjs
       - rust/api/Cargo.*
       - src/server/operator-v2-instances.ts
+      - src/runtime/instance/registry.ts
       - package.json
       - package-lock.json
       - tsconfig.json
@@ -34,9 +38,9 @@ jobs:
         shell: bash
         run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/instances-target" >> "$GITHUB_ENV"
       - run: cargo fmt --manifest-path rust/api/Cargo.toml --check
-      - run: cargo test --locked --manifest-path rust/api/Cargo.toml --example instances_projection
-      - run: cargo clippy --locked --manifest-path rust/api/Cargo.toml --example instances_projection -- -D warnings
-      - run: cargo build --locked --manifest-path rust/api/Cargo.toml --example instances_projection
+      - run: cargo test --locked --manifest-path rust/api/Cargo.toml --example instances_projection --example instances_terminal_registry
+      - run: cargo clippy --locked --manifest-path rust/api/Cargo.toml --example instances_projection --example instances_terminal_registry -- -D warnings
+      - run: cargo build --locked --manifest-path rust/api/Cargo.toml --example instances_projection --example instances_terminal_registry
       - name: Build unchanged canonical reference externally
         shell: bash
         run: |
@@ -59,9 +63,15 @@ jobs:
             "$INSTANCE_REFERENCE/dist/server/operator-v2-instances.js" \
             > "$RUNNER_TEMP/instances-projection.json"
           test -s "$RUNNER_TEMP/instances-projection.json"
+          node rust/api/tests/instances-terminal-registry.mjs \
+            "$CARGO_TARGET_DIR/debug/examples/instances_terminal_registry" \
+            "$INSTANCE_REFERENCE" > "$RUNNER_TEMP/instances-terminal-registry.json"
+          test -s "$RUNNER_TEMP/instances-terminal-registry.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: generated-instances-projection
-          path: ${{ runner.temp }}/instances-projection.json
+          path: |
+            ${{ runner.temp }}/instances-projection.json
+            ${{ runner.temp }}/instances-terminal-registry.json
           if-no-files-found: error
           retention-days: 14
