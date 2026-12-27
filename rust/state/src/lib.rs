@@ -26,6 +26,8 @@ pub use io::service_file_present;
 mod json;
 mod legacy;
 mod native_instance;
+mod runtime_logs;
+pub use runtime_logs::RuntimeLogs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
