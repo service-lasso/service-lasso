@@ -20,9 +20,12 @@ pub struct Tree {
 #[cfg(unix)]
 impl Tree {
     pub fn spawn(spec: &LaunchSpec) -> io::Result<Self> {
+        Self::spawn_with_input(spec, Stdio::null())
+    }
+    pub fn spawn_with_input(spec: &LaunchSpec, input: Stdio) -> io::Result<Self> {
         use std::os::unix::process::CommandExt;
         let mut command = command(spec);
-        command.process_group(0);
+        command.stdin(input).process_group(0);
         let child = command.spawn()?;
         #[cfg(target_os = "macos")]
         let darwin_original = darwin_ordinary::Identity::after_new_group(&child);
