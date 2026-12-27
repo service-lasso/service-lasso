@@ -1,6 +1,9 @@
 //! Dormant ConPTY API boundary. Process creation and Job authority stay separate.
 #![cfg(windows)]
 
+#[path = "pty_windows/session.rs"]
+mod session;
+
 use std::{
     ffi::c_void,
     fs::File,
@@ -12,7 +15,7 @@ type Handle = *mut c_void;
 type Console = isize;
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Coord {
     x: i16,
     y: i16,
@@ -582,6 +585,9 @@ impl Drop for Attributes {
     }
 }
 
+#[cfg(test)]
+static FIXTURE_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 static NATIVE_SLOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static QUARANTINE: std::sync::Mutex<Vec<ProcessState>> = std::sync::Mutex::new(Vec::new());
 
@@ -737,6 +743,20 @@ impl NativeProcess {
         Ok(child)
     }
 
+    pub(crate) fn running(&self) -> io::Result<bool> {
+        let state = self.state.as_ref().unwrap();
+        match unsafe {
+            windows_sys::Win32::System::Threading::WaitForSingleObject(
+                state.process.as_raw_handle(),
+                0,
+            )
+        } {
+            0 => Ok(false),
+            258 => Ok(true),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
     pub(crate) fn stop(&mut self) -> io::Result<()> {
         self.state.as_mut().unwrap().stop()
     }
@@ -879,6 +899,9 @@ mod cleanup_tests {
     #[test]
     fn refused_assignment_retains_unknown_cleanup_and_accepts_only_positive_original_exit(
     ) -> io::Result<()> {
+        let _fixture = FIXTURE_TESTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _cleanup = Cleanup;
         // Ordinary refusal cleanup proves original exit, with no quarantine.
         let child = suspended_original(false)?;
