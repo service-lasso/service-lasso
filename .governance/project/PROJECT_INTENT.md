@@ -1956,3 +1956,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+- #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
