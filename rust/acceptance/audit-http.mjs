@@ -17,7 +17,16 @@ const admin = token(),
 const catalog = join(root, "catalog"),
   workspaceRoot = join(root, "reference"),
   work = join(root, "native");
-const env = { PATH: "", HOME: root };
+const env = {
+  ...Object.fromEntries(
+    ["SystemRoot", "WINDIR"]
+      .filter((k) => process.env[k])
+      .map((k) => [k, process.env[k]]),
+  ),
+  PATH: "",
+  HOME: root,
+  USERPROFILE: root,
+};
 let current, previous;
 async function start() {
   current = fixture(
@@ -155,6 +164,11 @@ try {
     "since=" + encodeURIComponent(full.events[1].timestamp),
     "until=" + encodeURIComponent(full.events[1].timestamp),
     "since=z&until=a",
+    "action=%C2%85start%C2%85",
+    "query=%C2%85start%C2%85",
+    "limit=%C2%852%C2%85",
+    "action=%EF%BB%BFstart%EF%BB%BF",
+    "limit=%EF%BB%BF2%EF%BB%BF",
   ];
   function comparePage({ events, ...page }) {
     return {

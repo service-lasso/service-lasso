@@ -28,7 +28,9 @@ pub fn page(mut events: Vec<V>, target: &str) -> V {
     let get = |key: &str| {
         fields
             .get(key)
-            .map(|s| s.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}'))
+            .map(|s| {
+                s.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
+            })
             .filter(|s| !s.is_empty())
     };
     let limit = get("limit")
