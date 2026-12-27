@@ -71,3 +71,9 @@ certificates after authorized setup and again across a gateway restart.
 Require exact algorithm, remaining days and status, unchanged provider
 files, and a strict positive controller receipt. This is read-only proof
 under the existing generated local store test, with no host trust change.
+
+## I7 · Installed transports
+For #2660 combine #2657 and #2658 with the #2564 native host verifier.
+Derive each SDK receipt scope and helper architecture from the same
+Linux kernel profile as the installed pair. Preserve all exact inventory,
+denial, viewer, REST and component checks. Exercise on each actual host.

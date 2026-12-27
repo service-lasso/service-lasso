@@ -2104,3 +2104,5 @@ For #2646 verify full stopped lifecycle sequences spanning sealed events and the
 For #2647 verify both prior audit chains as part of generated protected handover.
 - #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
 - #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
+
+- #2379 · SPEC-2379 I7 · Integrate Linux host identities with #2660 installed transport checks.
