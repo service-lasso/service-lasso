@@ -4,9 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/**
-      - services/@cli/service.json
-      - services/@tui/service.json
-      - services/echo-service/service.json
+      - services/**
       - src/**
       - packages/core/**
       - scripts/publish-package-lib.mjs
@@ -51,8 +49,8 @@ jobs:
           echo "FLEET_RUST_CLIENT_SHA256=$(sha256sum "$fleet_client_target/debug/examples/contract_probe" | cut -d ' ' -f1)" >> "$GITHUB_ENV"
       - if: runner.os == 'Linux'
         run: |
-          python3 rust/acceptance/test_controller.py
-          python3 rust/acceptance/test_migration_evidence.py
+          test -s rust/acceptance/test_browser_evidence.py
+          python3 -B -m unittest discover -s rust/acceptance -p 'test_*.py'
           python3 rust/acceptance/run.py --scope contracts
           node rust/acceptance/packed-embedding.mjs "$GITHUB_WORKSPACE/rust/api/target/debug"
       - if: runner.os == 'Windows'

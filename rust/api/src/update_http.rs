@@ -2,7 +2,7 @@
 use super::{Decision, Query, Role};
 use serde_json::{Value as V, json};
 
-fn segment(raw: &str) -> Option<String> {
+pub(crate) fn segment(raw: &str) -> Option<String> {
     let mut bytes = raw.bytes();
     let mut id = Vec::new();
     while let Some(c) = bytes.next() {

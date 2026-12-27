@@ -77,6 +77,73 @@ fn handle_is_bound_to_one_launch() -> anyhow::Result<()> {
     Ok(())
 }
 #[test]
+fn v2_closed_tail_is_private_and_cannot_control_or_follow_a_new_launch() -> anyhow::Result<()> {
+    for natural in [false, true] {
+        let dir = tempfile::tempdir()?;
+        let ready = dir.path().join("tail-ready");
+        let mut declaration = fixture();
+        declaration["env"] = json!({"PTY_TAIL_READY":ready});
+        let mut rt = open(dir.path(), &declaration)?;
+        request(&mut rt, "start")?;
+        let handle = rt.attach_terminal("echo-tui")?;
+        rt.read_terminal_v2(&handle)?;
+        rt.input_terminal_v2(&handle, if natural { b"finish\n" } else { b"tail\n" })?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        while !ready.exists() || (natural && request(&mut rt, "status")?["running"] == true) {
+            anyhow::ensure!(Instant::now() < deadline, "child tail deadline");
+            thread::sleep(Duration::from_millis(5));
+        }
+        if natural {
+            rt.tick()?;
+        } else {
+            request(&mut rt, "stop")?;
+        }
+        let tail = rt.read_terminal_v2(&handle)?;
+        assert!(!tail.running && tail.dropped == 0);
+        assert!(String::from_utf8_lossy(&tail.bytes).contains("private-final-tail-witness"));
+        assert!(rt.read_terminal_v2(&handle)?.bytes.is_empty());
+        assert!(rt.read_terminal(&handle).is_err());
+        assert!(rt.input_terminal_v2(&handle, b"refused\n").is_err());
+        assert!(rt.resize_terminal_v2(&handle, 20, 20).is_err());
+        assert!(!serde_json::to_string(rt.audit())?.contains("private-final-tail-witness"));
+        request(&mut rt, "start")?;
+        assert!(rt.read_terminal_v2(&handle).is_err());
+        rt.shutdown()?;
+        assert!(
+            !fs::read_to_string(
+                dir.path()
+                    .join("workspace/.service-lasso/native-state/state.json")
+            )?
+            .contains("private-final-tail-witness")
+        );
+    }
+    Ok(())
+}
+#[test]
+fn v2_closed_capture_is_destroyed_on_source_drift_and_shutdown() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    rt.read_terminal_v2(&handle)?;
+    request(&mut rt, "stop")?;
+    let source = dir.path().join("services/echo-tui");
+    let retained = dir.path().join("original-source");
+    fs::rename(&source, &retained)?;
+    fs::create_dir(&source)?;
+    fs::copy(retained.join("service.json"), source.join("service.json"))?;
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    fs::remove_dir_all(&source)?;
+    fs::rename(&retained, &source)?;
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    request(&mut rt, "start")?;
+    let fresh = rt.attach_terminal("echo-tui")?;
+    rt.read_terminal_v2(&fresh)?;
+    rt.shutdown()?;
+    assert!(rt.read_terminal_v2(&fresh).is_err());
+    Ok(())
+}
+#[test]
 fn rejects_incompatible_terminal_before_launch() -> anyhow::Result<()> {
     for patch in [
         json!({"terminal":null}),
@@ -172,4 +239,147 @@ fn supervisor_loss_reacquires_pty_without_adopting_pid() -> anyhow::Result<()> {
     let h = rt.attach_terminal("echo-tui")?;
     screen(&mut rt, &h, "size=30x100")?;
     rt.shutdown()
+}
+
+#[test]
+fn v2_terminal_cannot_inherit_same_bytes_replaced_service_root() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let value = fixture();
+    let mut rt = open(dir.path(), &value)?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    rt.verify_terminal_source(&handle)?;
+    let root = dir.path().join("services/echo-tui");
+    fs::rename(&root, root.with_file_name("retired"))?;
+    fs::create_dir(&root)?;
+    fs::write(root.join("service.json"), serde_json::to_vec(&value)?)?;
+    assert!(rt.verify_terminal_source(&handle).is_err());
+    assert!(rt.read_terminal_v2(&handle).is_err());
+    assert!(rt.input_terminal_v2(&handle, b"must-not-arrive\n").is_err());
+    assert!(rt.resize_terminal_v2(&handle, 40, 120).is_err());
+    let private = rt.read_terminal(&handle)?;
+    assert!(
+        private.running && !String::from_utf8_lossy(&private.bytes).contains("must-not-arrive")
+    );
+    rt.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn terminal_request_audit_contains_counts_and_no_input_or_command_receipt() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::TerminalAuditRequest;
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let payload = b"private-v2-audit-canary\n";
+    rt.record_terminal_request(
+        &handle,
+        &"a".repeat(32),
+        TerminalAuditRequest::Input(payload.len()),
+    )?;
+    assert_eq!(
+        rt.audit().back().unwrap()["metadata"],
+        json!({"byteLength":payload.len()})
+    );
+    rt.input_terminal_v2(&handle, payload)?;
+    screen(&mut rt, &handle, "private-v2-audit-canary")?;
+    let revision = rt.revision();
+    assert!(
+        rt.record_terminal_request(&handle, "not-a-request-id", TerminalAuditRequest::Attach)
+            .is_err()
+    );
+    assert_eq!(rt.revision(), revision);
+    let state = fs::read_to_string(
+        dir.path()
+            .join("workspace/.service-lasso/native-state/state.json"),
+    )?;
+    assert!(
+        !state.contains("private-v2-audit-canary")
+            && !state.contains("dataBase64")
+            && !state.contains("controllerToken")
+    );
+    let data: Value = serde_json::from_str(&state)?;
+    assert!(
+        data["documents"]["lifecycle-v1"]["receipts"]
+            .as_object()
+            .unwrap()
+            .is_empty()
+    );
+    rt.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn v2_incomplete_input_is_typed_uncertain_but_preflight_denial_is_not() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::TerminalInputAttempted;
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let invalid = rt.input_terminal_v2(&handle, &[0; 48_001]).unwrap_err();
+    assert!(!invalid.is::<TerminalInputAttempted>());
+    rt.input_terminal(&handle, b"pause\n")?;
+    screen(&mut rt, &handle, "paused")?;
+    let failed = rt
+        .input_terminal_v2(&handle, &vec![b'x'; 48_000])
+        .unwrap_err();
+    assert!(failed.is::<TerminalInputAttempted>());
+    rt.verify_terminal_source(&handle)?;
+    assert!(rt.read_terminal(&handle)?.running);
+    rt.shutdown()?;
+    Ok(())
+}
+
+#[test]
+fn terminal_late_authority_refusal_precedes_audit_input_and_resize() -> anyhow::Result<()> {
+    use lasso_native::runtime::terminal::{TerminalAuditRequest, TerminalInputAttempted};
+    let dir = tempfile::tempdir()?;
+    let mut rt = open(dir.path(), &fixture())?;
+    request(&mut rt, "start")?;
+    let handle = rt.attach_terminal("echo-tui")?;
+    screen(&mut rt, &handle, "size=30x100")?;
+    let revision = rt.revision();
+    assert!(
+        rt.record_terminal_request_checked(
+            &handle,
+            &"b".repeat(32),
+            TerminalAuditRequest::Attach,
+            &|| false
+        )
+        .is_err()
+    );
+    assert_eq!(rt.revision(), revision);
+    let denied = rt
+        .input_terminal_v2_checked(&handle, b"never-forward-this\n", &|| false)
+        .unwrap_err();
+    assert!(!denied.is::<TerminalInputAttempted>());
+    assert!(
+        rt.resize_terminal_v2_checked(&handle, 44, 120, &|| false)
+            .is_err()
+    );
+    let captured = rt.read_terminal(&handle)?;
+    assert!(!String::from_utf8_lossy(&captured.bytes).contains("never-forward-this"));
+    rt.input_terminal(&handle, b"size\n")?;
+    let end = Instant::now() + Duration::from_secs(4);
+    let mut observed = Vec::new();
+    loop {
+        let next = rt.read_terminal(&handle)?;
+        observed.extend(next.bytes);
+        if String::from_utf8_lossy(&observed).contains("accepted=size") {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "positive input acknowledgement missing"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!String::from_utf8_lossy(&observed).contains("never-forward-this"));
+    assert!(String::from_utf8_lossy(&observed).contains("size=30x100"));
+    rt.shutdown()?;
+    Ok(())
 }

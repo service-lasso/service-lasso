@@ -1,9 +1,12 @@
 //! Closed native Inbox metadata. No body/action/credential/path is accepted.
+#[path = "inbox/review.rs"]
+mod review;
 use anyhow::{Result, ensure};
 use lasso_state::Workspace;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+pub(crate) const DETAILS: &str = "operator-inbox-details-v1";
 pub const KEY: &str = "operator-inbox-v1";
 const SCHEMA: &str = "service-lasso.native-inbox.v1";
 pub(crate) const EPOCH: &str = "service-lasso.native-inbox.lifecycle.v1";
@@ -42,6 +45,10 @@ enum Origin {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Item {
+    #[serde(rename = "t", default, skip_serializing_if = "Option::is_none")]
+    created: Option<i64>,
+    #[serde(rename = "s", default, skip_serializing_if = "Option::is_none")]
+    service: Option<String>,
     #[serde(rename = "type")]
     kind: Kind,
     severity: Severity,
@@ -88,6 +95,10 @@ impl Ledger {
             && self.revision <= 9_007_199_254_740_991
             && self.initialized
             && self.items.len() == 4
+            && self.items.iter().flat_map(|b| b.values()).all(|i| {
+                i.service.as_deref().is_none_or(review::service_id)
+                    && i.created.is_none_or(|n| (0..=253402300799999).contains(&n))
+            })
             && self.items.iter().all(|bucket| bucket.len() <= 250)
             && self
                 .items
@@ -122,6 +133,7 @@ pub fn fresh_inbox_document(workspace: &Workspace) -> Result<Value> {
 /// A trusted native producer reports only a verified fact, never arbitrary content.
 #[derive(Clone, Copy)]
 pub enum Fact {
+    DiagnosticsCompleted,
     LifecycleFailed,
     HealthUnhealthy,
     HealthRecovered,
@@ -138,6 +150,7 @@ pub enum Fact {
 impl Fact {
     fn item(self) -> Item {
         let (kind, severity, source) = match self {
+            Self::DiagnosticsCompleted => (Kind::System, Severity::Success, Origin::Runtime),
             Self::LifecycleFailed | Self::HealthUnhealthy => {
                 (Kind::Service, Severity::Error, Origin::Service)
             }
@@ -154,6 +167,8 @@ impl Fact {
             }
         };
         Item {
+            created: Some(chrono::Utc::now().timestamp_millis()),
+            service: None,
             kind,
             severity,
             source,
@@ -181,6 +196,77 @@ impl Source {
                 .filter(Ledger::valid),
         }
     }
+    // Older gateways strictly deny unknown fields on each observation.
+    // Merge the optional detail index only when every referenced row still
+    // has the same immutable identity. Never infer time from the journal.
+    pub(crate) fn open(workspace: &Workspace) -> Result<Self> {
+        Self::from_documents(workspace.read(KEY)?, workspace.read(DETAILS)?)
+    }
+    pub(super) fn from_documents(counts: Option<Value>, details: Option<Value>) -> Result<Self> {
+        let mut source = Self::load(counts);
+        let Some(ledger) = source.ledger.as_mut() else {
+            return Ok(source);
+        };
+        if ledger
+            .items
+            .iter()
+            .flat_map(|bucket| bucket.values())
+            .any(|i| i.created.is_some() || i.service.is_some())
+        {
+            return Ok(Self::load(None));
+        }
+        if let Some(raw) = details {
+            let Ok(mut data) = serde_json::from_value::<
+                BTreeMap<String, (i64, Option<String>, Kind, Severity, Origin)>,
+            >(raw) else {
+                return Ok(Self::load(None));
+            };
+            if data.is_empty() {
+                return Ok(Self::load(None));
+            }
+            for (id, item) in ledger.items.iter_mut().flatten() {
+                if let Some((stamp, service, kind, severity, origin)) = data.remove(id) {
+                    if (kind, severity, origin) != (item.kind, item.severity, item.source) {
+                        return Ok(Self::load(None));
+                    }
+                    item.created = Some(stamp);
+                    item.service = service;
+                }
+            }
+            if !data.is_empty() || !ledger.valid() {
+                return Ok(Self::load(None));
+            }
+        }
+        Ok(source)
+    }
+    pub(crate) fn records(&self) -> Result<(Option<Value>, Option<Value>)> {
+        let Some(mut ledger) = self.ledger.clone() else {
+            return Ok((None, None));
+        };
+        let mut data = BTreeMap::new();
+        for (id, item) in ledger.items.iter_mut().flatten() {
+            if let Some(stamp) = item.created.take() {
+                data.insert(
+                    id.clone(),
+                    (
+                        stamp,
+                        item.service.take(),
+                        item.kind,
+                        item.severity,
+                        item.source,
+                    ),
+                );
+            }
+        }
+        Ok((
+            Some(serde_json::to_value(ledger)?),
+            if data.is_empty() {
+                None
+            } else {
+                Some(serde_json::to_value(data)?)
+            },
+        ))
+    }
     pub(crate) fn pristine(&self) -> bool {
         self.ledger
             .as_ref()
@@ -206,14 +292,28 @@ impl Source {
         })
     }
     pub(crate) fn record(&mut self, id: &str, fact: Fact) -> Result<bool> {
+        self.record_for(id, fact, None)
+    }
+    pub(crate) fn record_for(
+        &mut self,
+        id: &str,
+        fact: Fact,
+        service: Option<&str>,
+    ) -> Result<bool> {
         ensure!(digest(id), "invalid Inbox observation identity");
         let Some(ledger) = &mut self.ledger else {
             return Ok(false);
         };
-        let item = fact.item();
+        let mut item = fact.item();
+        item.service = service
+            .filter(|id| review::service_id(id))
+            .map(String::from);
         if let Some(old) = ledger.items.iter().find_map(|bucket| bucket.get(id)) {
             ensure!(
-                old.kind == item.kind && old.severity == item.severity && old.source == item.source,
+                old.kind == item.kind
+                    && old.severity == item.severity
+                    && old.source == item.source
+                    && (old.created.is_none() || old.service == item.service),
                 "Inbox observation identity conflict"
             );
             return Ok(false);
@@ -331,6 +431,50 @@ mod tests {
     use super::*;
     fn source() -> Source {
         Source::load(Some(serde_json::to_value(Ledger::fresh()).unwrap()))
+    }
+    #[test]
+    fn rollback_keeps_count_shape_and_rejects_orphaned_details() {
+        use lasso_state::Change;
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = lasso_state::create_private_workspace(dir.path().join("workspace")).unwrap();
+        let mut current = source();
+        let id = "b".repeat(64);
+        current.record(&id, Fact::LifecycleFailed).unwrap();
+        let (counts, details) = current.records().unwrap();
+        let counts = counts.unwrap();
+        let row = counts["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find_map(|bucket| bucket.get(&id))
+            .unwrap();
+        assert_eq!(row.as_object().unwrap().len(), 5);
+        assert!(row.get("s").is_none() && row.get("t").is_none());
+        w.commit(
+            0,
+            vec![
+                Change::put(KEY, counts.clone()),
+                Change::put(DETAILS, details.unwrap()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            Source::open(&w).unwrap().rows().unwrap(),
+            current.rows().unwrap()
+        );
+        let mut old = Source::load(Some(counts));
+        old.record(&"c".repeat(64), Fact::UpdateInstalled).unwrap();
+        w.commit(1, vec![Change::put(KEY, old.records().unwrap().0.unwrap())])
+            .unwrap();
+        let reopened = Source::open(&w).unwrap();
+        assert!(reopened.counts().is_ok());
+        assert!(reopened.rows().is_err());
+        w.commit(
+            2,
+            vec![Change::put(KEY, source().document().unwrap().unwrap())],
+        )
+        .unwrap();
+        assert!(Source::open(&w).unwrap().counts().is_err());
     }
     #[test]
     fn explicit_fresh_factory_and_invalid_sources() {

@@ -1,5 +1,10 @@
 //! A setup request chooses a manifest step, never a program or environment.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod localcert;
+mod selected;
 use super::*;
+pub(super) use selected::SelectedSetup;
+pub use selected::SetupState;
 use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -234,6 +239,13 @@ impl Runtime {
         }
         Ok((tasks, format!("{:x}", hash.finalize())))
     }
+    pub fn mcp_setup_binding(&self, id: &str, name: &str) -> Result<String> {
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if id == "@localcert" {
+            return self.certificate_binding(name);
+        }
+        self.setup_binding(id, name)
+    }
     pub fn setup_binding(&self, id: &str, name: &str) -> Result<String> {
         Ok(self.prepare_setup(id, name)?.1)
     }
@@ -244,7 +256,15 @@ impl Runtime {
         name: &str,
         binding: &str,
     ) -> Result<()> {
-        ensure!(revision == self.revision, "stale setup request");
+        self.broker_effect_allowed()?;
+        ensure!(
+            self.setup_task.is_none() && revision == self.revision,
+            "busy or stale setup request"
+        );
+        #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        if id == "@localcert" {
+            return self.apply_certificate(name, binding);
+        }
         let (tasks, actual) = self.prepare_setup(id, name)?;
         ensure!(binding == actual, "setup definition changed");
         let cfg = self.config_for_run(id)?;
@@ -265,6 +285,7 @@ impl Runtime {
                 self.setup_binding(id, name)? == binding,
                 "changed setup inputs"
             );
+            self.broker_effect_allowed()?;
             OwnedService::run_task(&self.custodian, task.spec, task.timeout)?;
             self.verify_run(id, &cfg)?;
             ensure!(

@@ -41,7 +41,7 @@ at capacity until archival is implemented. The separate recent audit view is
 bounded. This remains an opt-in development path under SPEC-2202.
 
 Launch preflight rejects unsupported policy declarations across the plan,
-including Broker materialization, custom isolation,
+including Broker materialization, required isolation protections,
 setup, hooks, interactive input and legacy health checks. Such services can
 still be inventoried. Direct execution requires an explicitly supported
 manifest. Explicit @node/@python/@java execservice consumers require a configured
