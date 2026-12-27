@@ -21,6 +21,9 @@ Development #2429 / SPEC-2429 M1-M3 adds shared durable operator Graph preferenc
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
 
 
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
+
+
 Require unattended cross-feature client checks with pinned source and distinct installed evidence (#2477).
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
