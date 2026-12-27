@@ -31,6 +31,7 @@ use std::{
 };
 
 mod audit_history;
+pub use audit_history::verified_stopped_actions;
 mod editor;
 mod metadata;
 mod queue;
