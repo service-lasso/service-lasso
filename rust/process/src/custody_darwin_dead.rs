@@ -19,7 +19,8 @@ fn info(pid: u32) -> Option<libc::proc_bsdinfo> {
         libc::proc_pidinfo(
             pid,
             libc::PROC_PIDTBSDINFO,
-            0,
+            // XNU only searches the unreaped zombie list when arg is nonzero.
+            1,
             (&mut value as *mut libc::proc_bsdinfo).cast(),
             size,
         )

@@ -302,6 +302,12 @@ fn child_leaf() {
     if std::env::var("D2609_ROLE").as_deref() != Ok("leaf") {
         return;
     }
+    // Session-leader exit otherwise sends SIGHUP to this foreground group.
+    // This generated negative control must remain alive for Tree's SIGKILL.
+    assert_ne!(
+        unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) },
+        libc::SIG_ERR
+    );
     println!("darwin-leaf-running={}", std::process::id());
     std::io::stdout().flush().unwrap();
     loop {
@@ -357,6 +363,7 @@ fn exited_leader_does_not_release_live_group_or_claim_eof() {
     pty.input(b"finish\n").unwrap();
     wait_text(&pty, &mut bytes, b"darwin-final-tail");
     leader.exited();
+    descendant.alive();
     assert!(!dead_original_alone_for_qualification(&tree));
     assert!(pty.finish_capture(Duration::from_millis(100)).is_err());
     tree.stop().unwrap();

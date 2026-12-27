@@ -1,0 +1,18 @@
+{
+  "scope": "dormant Darwin dead-original query and generated live-leaf control correction",
+  "actualPriorHost": {
+    "job": 160938880838,
+    "source": "f3fad67a2940926e2bf4991b7967313824f422a6",
+    "testsPassed": 12,
+    "testsFailed": 4,
+    "log": "_verification/core2609-f3-intel.log"
+  },
+  "primarySource": "https://github.com/apple-oss-distributions/xnu/blob/xnu-11215.81.4/bsd/kern/proc_info.c",
+  "cause": "PROC_PIDTBSDINFO arg0 excludes the zombie list; original identity checks could not observe intended SZOMB state",
+  "correction": "request zombie lookup with arg1; all original UID/birth/parent/group/two-list membership checks remain required",
+  "generatedLeaf": "ignore session-leader SIGHUP before readiness, require retained original leaf still alive after leader exit, then retain original group-kill/drain assertions",
+  "crossAllTargetClippy": "aarch64-apple-darwin passed",
+  "fmt": "passed",
+  "nativeCorrectedExecution": "pending",
+  "productionActivation": false
+}
