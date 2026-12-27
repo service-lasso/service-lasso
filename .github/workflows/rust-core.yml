@@ -13,6 +13,11 @@ on:
       - rust/engine/**
       - services/**/service.json
       - src/runtime/lockfile/**
+      - src/runtime/release/manifest-verification.ts
+      - src/runtime/discovery/loadManifest.ts
+      - src/runtime/discovery/validateManifest.ts
+      - rust/acceptance/release-fragments.mjs
+      - rust/acceptance/release-assets.mjs
       - .github/workflows/rust-core.yml
   push:
     branches: [develop]
@@ -49,6 +54,7 @@ jobs:
       - name: Compare native lock generation with TypeScript
         shell: bash
         run: |
+          umask 022
           npm ci
           npm run build
           binary=rust/core/target/debug/lasso-native
@@ -58,6 +64,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
+          node rust/acceptance/release-fragments.mjs "rust/core/target/debug/examples/release_fragments$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-assets.mjs "rust/core/target/debug/examples/release_assets$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
