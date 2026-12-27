@@ -380,3 +380,37 @@ receipts/logs and preserve generated failed/uncertain roots as private developme
 evidence under the existing host's retention policy. Success remains scoped
 Linux test-only evidence with qualified=false and no activation/adoption; no
 public release, general migration, new reader ceiling or launcher authority.
+
+G31. Coordinator-approved G5 acceptance remains cfg(test), Linux x64 and an
+explicit disposable test-owned fixed fixture. Consume the retained fresh or
+reconciled owner into a private single-use trial entry only after a durable
+committed receipt and exact current physical/source/selection verification. The
+entry may launch only this library's fixed ignored health-fixture child through
+the existing owned custodian; no manifest-selected program, arbitrary arguments,
+HTTP/MCP route or user workspace is admitted. Bind the known trial root, source
+and participant images, immutable receipt, cwd and generated-file selection.
+Keep Runtime.blocked true and prove ordinary mutation/persistence refusal before
+and after. No Saved/schema/reader/adoption changes are allowed.
+
+Hold current endpoint reservations until the last verified authorization and
+expiry fence. Hand only the exact selected addresses to the existing process
+helper; collision refuses without reselection. The fixed child reads the actual
+held-generated port file in the unchanged cwd and returns a per-invocation
+bounded identity witness plus HTTP health. Use existing owned status, probe and
+configuration readiness helpers; independently re-read rendered bytes/selection
+and unchanged declarations. Stop through the original custodian and require
+positive same-launch nonrunning final status plus successful custodian drain
+before another transition. The original native workspace lease and immutable
+receipt stay held throughout, with no lifecycle mutation or blocked-state clear.
+
+Prove preferred held -> fallback health -> positively stopped -> original held
+preferred released -> explicit reconciliation -> preferred health -> positively
+stopped, with cwd/data/.state and original receipt preserved. A fresh entry is
+single-use; only the stopped original owner can proceed to reconciliation, and
+the later durable receipt grants its own single invocation. Prelaunch stale
+receipt/source, physical drift, wrong selection, expired/denied authority and
+ordinary-runtime attempts refuse without child effects. An uncertain process
+constructor/stop result never yields success, repeated trial or inferred drain;
+retain generated evidence and quarantine the original native lease/available
+process owner. This is acceptance of the fixed test fixture, not normal runtime
+admission, process recovery, production child cleanup or live activation.
