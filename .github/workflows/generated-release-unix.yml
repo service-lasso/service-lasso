@@ -39,11 +39,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/generated-release-cargo
       EXPECTED_TARGET: ${{ matrix.target }}
       EXPECTED_TRIPLE: ${{ matrix.triple }}
-      RECEIPTS: ${{ runner.temp }}/generated-release-${{ matrix.target }}-receipts
-      FIXTURES: ${{ runner.temp }}/generated-release-${{ matrix.target }}-fixtures
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -52,16 +49,20 @@ jobs:
         with:
           node-version: 22
       - name: Verify actual host before build and qualification directories
+        id: host
         shell: bash
         run: |
           host_receipt=$(node rust/acceptance/release-host.mjs "$EXPECTED_TARGET" "$EXPECTED_TRIPLE")
           node --test rust/acceptance/release-host.test.mjs
+          RECEIPTS="$RUNNER_TEMP/generated-release-$EXPECTED_TARGET-receipts"
+          FIXTURES="$RUNNER_TEMP/generated-release-$EXPECTED_TARGET-fixtures"
           (
             umask 077
             mkdir "$RECEIPTS" "$FIXTURES"
             printf '%s\n' "$host_receipt" > "$RECEIPTS/host.json"
             printf 'generated-unix-release-ci-v1\n' > "$FIXTURES/CI-FIXTURE-ROOT"
           )
+          printf 'CARGO_TARGET_DIR=%s\nRECEIPTS=%s\nFIXTURES=%s\n' "$RUNNER_TEMP/generated-release-cargo" "$RECEIPTS" "$FIXTURES" >> "$GITHUB_ENV"
       - name: Build and test exact native host examples
         shell: bash
         run: |
@@ -76,9 +77,8 @@ jobs:
       - name: Compare actual generated readers and process
         id: proof
         shell: bash
-        env:
-          TMPDIR: ${{ runner.temp }}/generated-release-${{ matrix.target }}-fixtures
         run: |
+          export TMPDIR="$FIXTURES"
           examples="$CARGO_TARGET_DIR/$EXPECTED_TRIPLE/debug/examples"
           reference="$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js"
           cli="$GITHUB_WORKSPACE/dist/cli.js"
@@ -112,7 +112,7 @@ jobs:
           PY
           tar -czf "$RECEIPTS/failed-generated-fixtures.tar.gz" -C "$FIXTURES" .
       - name: Retain host-bound qualification evidence
-        if: always()
+        if: always() && steps.host.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: generated-release-${{ matrix.target }}-${{ github.sha }}
