@@ -2154,3 +2154,5 @@ Development #2667 under #2466 covers canonical diagnostics preview invocation/re
 
 - #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G30; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
 - #2675 · SPEC-2675 H1–H2 · Exercise installed discovery, configuration, diagnostics and HTTP continuity against one verified extraction.
+
+- #2685 / SPEC-2685 S1-S2. Rehearse bounded complete task observations in the #2675 installed HTTP composition.
