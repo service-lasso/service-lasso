@@ -36,6 +36,10 @@ Require a private verified protected rollback copy before any return decision un
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
+
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
+
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
