@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+- #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
