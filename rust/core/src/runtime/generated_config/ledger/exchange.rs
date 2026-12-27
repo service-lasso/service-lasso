@@ -1,4 +1,4 @@
-//! One-file generated exchange. No rollback or normal Runtime adapter yet.
+//! One-file generated exchange and explicit retained-owner inverse. No Runtime adapter.
 use super::*;
 use std::{net::SocketAddr, os::fd::AsRawFd};
 const DOCUMENT: &str = "generated-config-exchange-v1";
@@ -312,8 +312,20 @@ impl Intent {
                         && self.current_binding.as_ref()
                             == Some(&self.current_receipt(prior)?.commitment()?)
                         && self.accepted_generation == Some(generation),
-                "rolled_back" =>
+                "rollback_prepared" =>
                     matches!(self.recorded_generation, Some(g) if g == base + 3 || g == base + 4)
+                        && self.witness.is_some()
+                        && self.current_binding.as_ref()
+                            == Some(&self.current_receipt(prior)?.commitment()?)
+                        && self.accepted_generation.is_none(),
+                "rollback_refused" =>
+                    matches!(self.recorded_generation, Some(g) if g == base + 4 || g == base + 5)
+                        && self.witness.is_some()
+                        && self.current_binding.as_ref()
+                            == Some(&self.current_receipt(prior)?.commitment()?)
+                        && self.accepted_generation.is_none(),
+                "rolled_back" =>
+                    matches!(self.recorded_generation, Some(g) if g == base + 4 || g == base + 5)
                         && self.witness.is_some()
                         && self.current_binding.as_ref()
                             == Some(&self.current_receipt(prior)?.commitment()?)
@@ -505,7 +517,8 @@ impl Permit<'_> {
         candidate: &mut stage::Stage,
     ) -> Result<()> {
         ensure!(
-            self.intent.phase == "prepared" && self.intent.recorded_generation.is_some(),
+            matches!(self.intent.phase.as_str(), "prepared" | "rollback_prepared")
+                && self.intent.recorded_generation.is_some(),
             "exchange permit unavailable"
         );
         linked(self.workspace, &self.prior, &self.intent)?;
@@ -539,6 +552,7 @@ pub(in crate::runtime::generated_config) struct Prepared {
     stage: stage::Stage,
     intent: Intent,
     attempted: bool,
+    rollback_attempted: bool,
     poisoned: bool,
 }
 impl Prepared {
@@ -644,6 +658,7 @@ impl Prepared {
             stage,
             intent,
             attempted: false,
+            rollback_attempted: false,
             poisoned: false,
         };
         prepared.verify()?;
@@ -772,6 +787,114 @@ impl Prepared {
                 if let Err(record) = recorded {
                     return Err(record.context("exchange outcome could not be recorded"));
                 }
+                Err(error.cause)
+            }
+        }
+    }
+    pub(in crate::runtime::generated_config) fn prepare_rollback(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        ensure!(
+            !self.poisoned
+                && !self.rollback_attempted
+                && matches!(self.intent.phase.as_str(), "exchanged" | "committed"),
+            "confirmed forward witness required"
+        );
+        self.verify()?;
+        let mut next = self.intent.clone();
+        next.phase = "rollback_prepared".into();
+        next.accepted_generation = None;
+        self.record_effect_observed(next, |_| {}, Some(&mut authorize))?;
+        self.verify()
+    }
+    pub(in crate::runtime::generated_config) fn rollback(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+        mut observe: impl FnMut(&str),
+    ) -> Result<()> {
+        self.rollback_inner(&mut authorize, &mut observe, false, &mut |_| {})
+    }
+    pub(in crate::runtime::generated_config) fn rollback_observed(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+        mut persist: impl FnMut(lasso_state::CommitPhase),
+    ) -> Result<()> {
+        self.rollback_inner(&mut authorize, &mut |_| {}, false, &mut persist)
+    }
+    pub(in crate::runtime::generated_config) fn rollback_unsupported(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.rollback_inner(&mut authorize, &mut |_| {}, true, &mut |_| {})
+    }
+    fn rollback_inner(
+        &mut self,
+        authorize: &mut dyn FnMut() -> Result<()>,
+        observe: &mut dyn FnMut(&str),
+        unsupported: bool,
+        persist: &mut dyn FnMut(lasso_state::CommitPhase),
+    ) -> Result<()> {
+        ensure!(
+            !self.poisoned && !self.rollback_attempted && self.intent.phase == "rollback_prepared",
+            "inverse attempt unavailable"
+        );
+        self.verify()?;
+        self.rollback_attempted = true;
+        self.poisoned = true;
+        let outcome = {
+            let mut permit = Permit {
+                workspace: &self.owner.runtime.workspace,
+                prior: self.owner.record.clone(),
+                intent: self.intent.clone(),
+                parent: self.owner.parent.clone(),
+                authorize,
+                used: false,
+            };
+            stage::swap_file(
+                &mut self.owner.stage,
+                &mut self.stage,
+                &mut permit,
+                observe,
+                unsupported,
+            )
+        };
+        match outcome {
+            Ok(witness) => {
+                let mut next = self.intent.clone();
+                next.phase = "rolled_back".into();
+                next.witness = Some(witness);
+                next.current_binding =
+                    Some(next.current_receipt(&self.owner.record)?.commitment()?);
+                next.accepted_generation = Some(
+                    self.owner
+                        .runtime
+                        .workspace
+                        .generation()?
+                        .checked_add(1)
+                        .context("inverse generation overflow")?,
+                );
+                self.record_effect_observed(next, persist, None)?;
+                observe("rollback-committed");
+                self.verify()
+            }
+            Err(error) => {
+                let mut next = self.intent.clone();
+                next.phase = if error.uncertain {
+                    "unknown_after_crash"
+                } else {
+                    "rollback_refused"
+                }
+                .into();
+                if error.uncertain {
+                    next.current_binding = None;
+                }
+                next.accepted_generation = None;
+                let recorded = self.record_effect(next);
+                if error.uncertain {
+                    self.poisoned = true;
+                }
+                recorded.context("inverse outcome could not be recorded")?;
                 Err(error.cause)
             }
         }

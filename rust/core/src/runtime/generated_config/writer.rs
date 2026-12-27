@@ -750,6 +750,241 @@ mod tests {
         assert!(image(&work) == before);
     }
     #[test]
+    fn explicit_inverse_restores_original_inodes_without_prior_receipt_rewrite() {
+        for committed_first in [false, true] {
+            let root = Root::new();
+            let (mut committed, work, parent, expected) = committed_trial(root.path());
+            let claim = exchange_claim(&mut committed, expected);
+            let mut prepared =
+                ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+            let original = prepared.snapshot().unwrap();
+            let target = original.documents[KEY]["data_paths"]["demo"]
+                .as_str()
+                .unwrap();
+            let candidate = original.documents["generated-config-exchange-v1"]["candidate"]["name"]
+                .as_str()
+                .unwrap();
+            let old_path = parent.join(target).join("settings/port");
+            let new_path = parent.join(candidate).join("settings/port");
+            let old_id = fs::metadata(&old_path).unwrap().ino();
+            let new_id = fs::metadata(&new_path).unwrap().ino();
+            let old_bytes = fs::read(&old_path).unwrap();
+            let untouched = image(&parent.join(target).join("settings/root"));
+            prepared.exchange(|| Ok(()), |_| {}).unwrap();
+            if committed_first {
+                prepared.commit(|| Ok(())).unwrap();
+            }
+            assert!(prepared.rollback(|| Ok(()), |_| {}).is_err());
+            let before = prepared.snapshot().unwrap();
+            assert!(
+                prepared
+                    .prepare_rollback(|| anyhow::bail!("inverse authority denied"))
+                    .is_err()
+            );
+            assert!(prepared.snapshot().unwrap() == before);
+            prepared.prepare_rollback(|| Ok(())).unwrap();
+            let mut seams = Vec::new();
+            prepared
+                .rollback(|| Ok(()), |s| seams.push(s.to_owned()))
+                .unwrap();
+            assert_eq!(
+                seams,
+                ["before-exchange", "after-exchange", "rollback-committed"]
+            );
+            assert_eq!(fs::metadata(&old_path).unwrap().ino(), old_id);
+            assert_eq!(fs::metadata(&new_path).unwrap().ino(), new_id);
+            assert_eq!(fs::read(&old_path).unwrap(), old_bytes);
+            assert!(image(&parent.join(target).join("settings/root")) == untouched);
+            let snapshot = prepared.snapshot().unwrap();
+            assert_eq!(
+                snapshot.documents["generated-config-v1"],
+                original.documents["generated-config-v1"]
+            );
+            assert_eq!(
+                snapshot.documents["generated-config-exchange-v1"]["phase"],
+                "rolled_back"
+            );
+            assert_eq!(
+                snapshot.documents["generated-config-exchange-v1"]["accepted_generation"],
+                snapshot.generation
+            );
+            let before = image(&work);
+            assert!(prepared.prepare_rollback(|| Ok(())).is_err());
+            assert!(prepared.rollback(|| Ok(()), |_| {}).is_err());
+            assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+            assert!(image(&work) == before);
+            drop(prepared);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            ledger::exchange::inspect(&workspace, &parent).unwrap();
+            assert!(image(&work) == before);
+        }
+    }
+    #[test]
+    fn inverse_unsupported_and_late_denial_preserve_forward_inodes_and_once_only_attempt() {
+        for unsupported in [false, true] {
+            let root = Root::new();
+            let (mut committed, work, parent, expected) = committed_trial(root.path());
+            let claim = exchange_claim(&mut committed, expected);
+            let mut prepared =
+                ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+            prepared.exchange(|| Ok(()), |_| {}).unwrap();
+            prepared.prepare_rollback(|| Ok(())).unwrap();
+            let physical = image(&parent);
+            let error = if unsupported {
+                prepared.rollback_unsupported(|| Ok(()))
+            } else {
+                prepared.rollback(|| anyhow::bail!("late inverse denied"), |_| {})
+            };
+            assert!(error.is_err());
+            assert!(image(&parent) == physical);
+            assert_eq!(
+                prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+                "rollback_refused"
+            );
+            assert!(prepared.rollback(|| Ok(()), |_| {}).is_err());
+            drop(prepared);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            ledger::exchange::inspect(&workspace, &parent).unwrap();
+        }
+    }
+    #[test]
+    fn inverse_final_callback_drift_and_persistence_loss_never_admit_retry() {
+        for published_loss in [false, true] {
+            let root = Root::new();
+            let (mut committed, work, parent, expected) = committed_trial(root.path());
+            let claim = exchange_claim(&mut committed, expected);
+            let mut prepared =
+                ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+            prepared.exchange(|| Ok(()), |_| {}).unwrap();
+            prepared.commit(|| Ok(())).unwrap();
+            prepared.prepare_rollback(|| Ok(())).unwrap();
+            let snap = prepared.snapshot().unwrap();
+            let target = snap.documents[KEY]["data_paths"]["demo"].as_str().unwrap();
+            let candidate = snap.documents["generated-config-exchange-v1"]["candidate"]["name"]
+                .as_str()
+                .unwrap();
+            let path = parent.join(target).join("settings/port");
+            let backup = image(&parent.join(candidate).join("settings/port"));
+            if published_loss {
+                assert!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        prepared.rollback_observed(
+                            || Ok(()),
+                            |p| {
+                                if p == lasso_state::CommitPhase::Published {
+                                    panic!("controlled inverse native acknowledgement loss");
+                                }
+                            },
+                        )
+                    }))
+                    .is_err()
+                );
+            } else {
+                let mut calls = 0;
+                assert!(
+                    prepared
+                        .rollback(
+                            || {
+                                calls += 1;
+                                if calls == 2 {
+                                    fs::write(&path, b"final inverse callback drift").unwrap();
+                                }
+                                Ok(())
+                            },
+                            |_| {}
+                        )
+                        .is_err()
+                );
+                assert_eq!(calls, 2);
+                assert!(image(&parent.join(candidate).join("settings/port")) == backup);
+            }
+            let before = image(&work);
+            assert!(prepared.rollback(|| Ok(()), |_| {}).is_err());
+            assert!(prepared.prepare_rollback(|| Ok(())).is_err());
+            assert!(image(&work) == before);
+            drop(prepared);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            let before = image(&work);
+            assert_eq!(
+                ledger::exchange::inspect(&workspace, &parent).is_ok(),
+                published_loss
+            );
+            assert!(image(&work) == before);
+        }
+    }
+    #[test]
+    fn inverse_final_callback_cannot_extend_original_authority_expiry() {
+        let root = Root::new();
+        let (mut committed, _work, parent, expected) = committed_trial(root.path());
+        let expiry = chrono::Utc::now() + chrono::Duration::seconds(2);
+        let claim = ledger::exchange::Claim::issue(
+            &mut committed,
+            format!("generated-config-exchange-operation-{}", "e".repeat(32)),
+            "b".repeat(64),
+            vec![expected],
+            expiry.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        )
+        .unwrap();
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared.exchange(|| Ok(()), |_| {}).unwrap();
+        prepared.prepare_rollback(|| Ok(())).unwrap();
+        let physical = image(&parent);
+        let mut calls = 0;
+        let error = prepared
+            .rollback(
+                || {
+                    calls += 1;
+                    if calls == 2 {
+                        while chrono::Utc::now() <= expiry {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                    }
+                    Ok(())
+                },
+                |_| {},
+            )
+            .expect_err("expired inverse succeeded");
+        assert!(format!("{error:#}").contains("expired"));
+        assert_eq!(calls, 2);
+        assert!(image(&parent) == physical);
+        assert_eq!(
+            prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+            "rollback_refused"
+        );
+    }
+    #[test]
+    fn inverse_unwind_after_kernel_keeps_originals_but_never_infers_a_receipt() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let claim = exchange_claim(&mut committed, expected);
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared.exchange(|| Ok(()), |_| {}).unwrap();
+        prepared.prepare_rollback(|| Ok(())).unwrap();
+        let before = prepared.snapshot().unwrap();
+        let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prepared.rollback(
+                || Ok(()),
+                |p| {
+                    if p == "after-exchange" {
+                        panic!("controlled inverse acknowledgement loss");
+                    }
+                },
+            )
+        }));
+        assert!(stopped.is_err());
+        assert!(prepared.snapshot().unwrap() == before);
+        assert!(prepared.verify().is_err());
+        assert!(prepared.rollback(|| Ok(()), |_| {}).is_err());
+        assert!(prepared.commit(|| Ok(())).is_err());
+        drop(prepared);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        let before = image(&work);
+        assert!(ledger::exchange::inspect(&workspace, &parent).is_err());
+        assert!(image(&work) == before);
+    }
+    #[test]
     fn final_successful_callback_mutation_cannot_exchange_or_commit() {
         // Mutate at the final callback itself, after all earlier physical checks.
         for receipt in [false, true] {
@@ -1086,7 +1321,13 @@ mod tests {
         let phase = std::env::var("SL2515_GENERATED_CHILD_PHASE").unwrap();
         assert!(matches!(
             phase.as_str(),
-            "before-exchange" | "after-exchange" | "witness-committed" | "receipt-committed"
+            "before-exchange"
+                | "after-exchange"
+                | "witness-committed"
+                | "receipt-committed"
+                | "inverse-before"
+                | "inverse-after"
+                | "inverse-receipt"
         ));
         let (mut committed, _work, _parent, expected) = committed_trial(&root);
         let claim = exchange_claim(&mut committed, expected);
@@ -1102,9 +1343,25 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(phase, "receipt-committed");
         prepared.commit(|| Ok(())).unwrap();
-        ready();
+        if phase == "receipt-committed" {
+            ready();
+        }
+        prepared.prepare_rollback(|| Ok(())).unwrap();
+        prepared
+            .rollback(
+                || Ok(()),
+                |point| {
+                    if (phase == "inverse-before" && point == "before-exchange")
+                        || (phase == "inverse-after" && point == "after-exchange")
+                        || (phase == "inverse-receipt" && point == "rollback-committed")
+                    {
+                        ready();
+                    }
+                },
+            )
+            .unwrap();
+        panic!("unreached inverse seam");
     }
     #[test]
     #[ignore = "explicit generated exchange read-only controller only"]
@@ -1121,7 +1378,13 @@ mod tests {
         let phase = value["phase"].as_str().unwrap();
         assert!(matches!(
             phase,
-            "prepared" | "refused" | "exchanged" | "committed"
+            "prepared"
+                | "refused"
+                | "exchanged"
+                | "committed"
+                | "rollback_prepared"
+                | "rollback_refused"
+                | "rolled_back"
         ));
         println!("SL2515-EXCHANGE-INSPECTED:{phase}");
     }
