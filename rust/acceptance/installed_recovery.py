@@ -15,8 +15,26 @@ def require(condition, label):
 
 
 def children(pid):
-    return {int(item) for file in Path(f"/proc/{pid}/task").glob("*/children")
-            for item in file.read_text().split()}
+    tasks = Path(f"/proc/{pid}/task")
+    for attempt in range(5):
+        if attempt:
+            time.sleep(.002)
+        before = sorted(tasks.iterdir())
+        require(tasks / str(pid) in before, "missing task leader")
+        observed = set()
+        try:
+            for task in before:
+                for item in (task / "children").read_text().split():
+                    require(item.isascii() and item.isdecimal() and int(item) > 0,
+                            "invalid child pid")
+                    observed.add(int(item))
+        except FileNotFoundError:
+            # A short-lived thread can exit between enumeration and open.
+            # Never merge a partial result with a later sample.
+            continue
+        if before == sorted(tasks.iterdir()):
+            return observed
+    raise ValueError("unstable task membership")
 
 
 class Custody:
