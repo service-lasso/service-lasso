@@ -155,6 +155,27 @@ impl Witness {
         );
         Self { queue, pid }
     }
+    fn alive(&self) {
+        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+        let timeout = libc::timespec {
+            tv_sec: 0,
+            tv_nsec: 0,
+        };
+        assert_eq!(
+            unsafe {
+                libc::kevent(
+                    self.queue.as_raw_fd(),
+                    std::ptr::null(),
+                    0,
+                    &mut event,
+                    1,
+                    &timeout,
+                )
+            },
+            0,
+            "original process exited before control boundary"
+        );
+    }
     fn exited(self) {
         let mut event: libc::kevent = unsafe { std::mem::zeroed() };
         let timeout = libc::timespec {
@@ -254,6 +275,8 @@ fn child_leaf() {
     if std::env::var("D2609_ROLE").as_deref() != Ok("leaf") {
         return;
     }
+    println!("darwin-leaf-running={}", std::process::id());
+    std::io::stdout().flush().unwrap();
     loop {
         std::thread::sleep(Duration::from_secs(1));
     }
@@ -299,6 +322,11 @@ fn exited_leader_does_not_release_live_group_or_claim_eof() {
         .unwrap()
         .parse()
         .unwrap();
+    wait_text(
+        &pty,
+        &mut bytes,
+        format!("darwin-leaf-running={leaf}").as_bytes(),
+    );
     let descendant = Witness::hold(leaf, pid, pid);
     pty.input(b"finish\n").unwrap();
     wait_text(&pty, &mut bytes, b"darwin-final-tail");
@@ -508,6 +536,11 @@ fn child_host() {
         .unwrap()
         .parse()
         .unwrap();
+    wait_text(
+        &pty,
+        &mut bytes,
+        format!("darwin-leaf-running={leaf}").as_bytes(),
+    );
     println!("owner-ready={},{}", tree.child().id(), leaf);
     std::io::stdout().flush().unwrap();
     let mut signal = [0];
@@ -611,6 +644,9 @@ fn original_owner_pipe_eof_and_unwind_drain_observed_session_and_leaf() {
         };
         let leader = Witness::hold(ids.0, pid, ids.0);
         let leaf = Witness::hold(ids.1, ids.0, ids.0);
+        host.alive();
+        leader.alive();
+        leaf.alive();
         if case != "eof" {
             owner
                 .0
@@ -669,6 +705,17 @@ fn child_failed_spawn() {
             "failed spawn leaked original PTY descriptors"
         );
     }
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut completion = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(root.join("failed-exec-complete"))
+        .unwrap();
+    completion
+        .write_all(b"darwin2609-failed-exec-32\n")
+        .unwrap();
+    completion.sync_all().unwrap();
 }
 #[test]
 fn actual_failed_exec_releases_all_original_pty_descriptors() {
@@ -692,5 +739,32 @@ fn actual_failed_exec_releases_all_original_pty_descriptors() {
         output.status.success(),
         "owned failed-spawn descriptor control failed"
     );
+    assert_eq!(
+        std::fs::read(root.join("failed-exec-complete")).unwrap(),
+        b"darwin2609-failed-exec-32\n"
+    );
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn empty_child_selection_or_unadmitted_role_cannot_publish_failed_exec_completion() {
+    for (selection, role) in [
+        ("does_not_exist2609", "failed-spawn"),
+        ("child_failed_spawn", "not-admitted"),
+    ] {
+        let root = generated();
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", selection, "--nocapture", "--test-threads=1"])
+            .env_clear()
+            .env("PATH", "")
+            .env("HOME", &root)
+            .env("D2609_ROOT", &root)
+            .env("D2609_ROLE", role)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(!root.join("failed-exec-complete").exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

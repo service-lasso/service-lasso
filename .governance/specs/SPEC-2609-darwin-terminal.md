@@ -64,3 +64,10 @@ D3 review correction: a failed stdin read is never EOF. The controlled unwind
 requires its exact control byte and a fixed generated marker written by an
 unwinding guard after Tree cleanup; unrelated nonzero exits cannot satisfy it.
 Original helper/session/leaf kernel exit checks remain mandatory independently.
+D3 completion correction: successful test-child exit alone is insufficient.
+Failed-exec qualification requires an exclusive fixed completion marker written
+only after all32 observed refusals and descriptor assertions. Leaf readiness is
+published by the actual leaf function and awaited before loss/EOF controls, so
+an empty --exact selection or skipped role cannot masquerade as a live leaf.
+Clock children already require an actual observed SIGSTOP; other children require
+their native output/owner-ready/witness behavior, independently of exit status.

@@ -1,0 +1,30 @@
+{
+  "scope": "Darwin test-child completion and live leaf qualification correction",
+  "sourceParent": "afc806206deb4240dcce88bcbf15610965dd60b7",
+  "finding": "successful child test exit alone can mean zero selected tests or unadmitted role",
+  "testSha256": "79541fa6eb758b4d428625a30cbe2ce61669dfcfa5fdc2fe860f52d89e49369e",
+  "correction": [
+    "Exclusive fixed completion marker only after all32 failed-exec and descriptor checks; parent requires exact marker",
+    "Real zero-test selection and wrong-role children exit0 but must have no completion marker",
+    "Actual leaf publishes its own PID-bound running witness awaited before holding/retiring tree",
+    "Kernel witnesses must still be live immediately before owner EOF/unwind control"
+  ],
+  "similarChildrenReview": [
+    "PTY children require actual expected geometry/input/tail output",
+    "Owner helper requires actual owner-ready plus expected-unwind marker and all original exits",
+    "Clock child requires actual parent-observed SIGSTOP before resume, so empty selection cannot pass"
+  ],
+  "localProof": [
+    "Apple ARM strict all-target Clippy",
+    "format/diff checks"
+  ],
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-completion-clippy.log",
+      "sha256": "48dbdcca44fc3632f684c08ea1669388b4ca744a01887d270c280dca5b1c59fd"
+    }
+  ],
+  "nativeMacExecution": false,
+  "productionAdmission": false,
+  "qualified": false
+}
