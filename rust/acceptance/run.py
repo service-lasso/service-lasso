@@ -338,6 +338,8 @@ def main():
         if sys.platform == "linux":
             for suite in ("doctor-broker", "broker-effects", "readiness-enrolled", "diagnostics-reference"):
                 check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
+            check("readiness-enrollment-withdrawal", lambda: command(
+                "node", HERE / "readiness-enrolled.mjs", BIN, "--held-worker"))
             for case in ("direct_stdin", "session_fleet"):
                 check(case, lambda name=case: command(
                     sys.executable, "-B", ROOT / "rust/api/tests" / (name + ".py"), BIN))

@@ -2598,7 +2598,16 @@ fn actor(
                                 Duration::from_millis(200),
                             ) {
                                 Ok(reply) => {
-                                    let _ = health.reply.send((reply.status, reply.result));
+                                    // Enrollment can change while policy is answering.
+                                    if let Some(owner) = &custody {
+                                        owner.verify()?;
+                                    }
+                                    let response = if view.health_admitted() {
+                                        (reply.status, reply.result)
+                                    } else {
+                                        (403, json!({"error":"setup_required"}))
+                                    };
+                                    let _ = health.reply.send(response);
                                     Ok(())
                                 }
                                 Err(err) => {

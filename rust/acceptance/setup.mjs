@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 import {
+  copyFile,
   mkdtemp,
   mkdir,
   writeFile,
@@ -23,6 +24,7 @@ export async function runSetupAcceptance(
   {
     onCatalog, onInitialized, onStopped,
     onRestart,
+    heldHealthWorker = false,
     metricsTrial = false,
     actionTrial = false,
     inboxTrial = null,
@@ -55,14 +57,14 @@ export async function runSetupAcceptance(
     config = randomBytes(32).toString("hex"),
     admin = randomBytes(32).toString("hex"),
     observer = randomBytes(32).toString("hex");
-  const launch = async () => {
+  const launch = async (worker = join(bin, "lasso-api")) => {
     native = fixture(
       gateway,
       [
         root,
         join(parent, "catalog"),
         join(bin, "lasso-process-custodian"),
-        join(bin, "lasso-api"),
+        worker,
       ],
       {
         PATH: "",
@@ -484,7 +486,11 @@ export async function runSetupAcceptance(
       assert.match(epoch, /^[0-9a-f]{64}$/);
       inboxTrial(epoch);
     }
-    api = await launch();
+    // The held peer is confined to one initialized listener. Normal
+    // startup, restart and MCP controls still use the real API executable.
+    const heldPeer = join(parent, "held-health-worker");
+    if (heldHealthWorker) await copyFile(join(bin, "examples/faults"), heldPeer);
+    api = await launch(heldHealthWorker ? heldPeer : undefined);
     const initialized = await read(api, "/api/setup/status");
     assert.equal(initialized.body.setup.vault.ready, true);
     await security(api, true);

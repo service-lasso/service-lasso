@@ -1,18 +1,20 @@
 // Disposable credentials, catalog Broker, service, gateway and worker only.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { unlink, mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { runSetupAcceptance } from "./setup.mjs";
 
+const held = process.argv[3] === "--held-worker";
 const bin = process.argv[2];
 let marker,
   healthMs,
   restarted = false,
   phase = "catalog";
 const result = await runSetupAcceptance(bin, {
+  heldHealthWorker: held,
   async onCatalog({ catalog, root }) {
     marker = join(root, "..", "probe-received");
     const listener = createServer();
@@ -88,8 +90,30 @@ const result = await runSetupAcceptance(bin, {
       "runtime-credentials.json",
     );
     const retained = join(root, "held-enrollment");
+    let crossing;
+    if (held) {
+      phase = "worker waiting";
+      await writeFile(join(root, "..", "health.armed"), "", { flag: "wx" });
+      crossing = fetch(api + "/api/health", {
+        signal: AbortSignal.timeout(1500),
+      }).catch(() => null);
+      const deadline = performance.now() + 1000;
+      while (
+        !(await readFile(join(root, "..", "health.waiting")).catch(() => null))
+      ) {
+        assert.ok(performance.now() < deadline);
+        await pause(2);
+      }
+    }
     await rename(credentials, retained);
     try {
+      if (held) {
+        phase = "withdrawn during exchange";
+        await unlink(join(root, "..", "health.armed"));
+        const answer = await crossing;
+        assert.equal(answer?.status, 403);
+        assert.deepEqual(await answer.json(), { error: "setup_required" });
+      }
       const denied = await fetch(api + "/api/health", {
         signal: AbortSignal.timeout(1000),
       });
@@ -133,6 +157,7 @@ console.log(
   JSON.stringify({
     ok: true,
     healthMs,
+    held,
     revalidated: true,
     restarted,
     qualified: false,
