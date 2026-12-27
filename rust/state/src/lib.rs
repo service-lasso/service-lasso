@@ -6,15 +6,15 @@ mod broker;
 mod io;
 mod json;
 mod legacy;
-mod runtime_logs;
-pub use runtime_logs::RuntimeLogs;
 #[cfg(all(test, target_os = "linux"))]
 mod preview_observations;
+mod runtime_logs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
     create_broker_workspace_with, open_generated_broker_workspace,
 };
+pub use runtime_logs::RuntimeLogs;
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
