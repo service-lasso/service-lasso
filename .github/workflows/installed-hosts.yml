@@ -52,7 +52,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso-tui
-          ref: 64e82d6949e6534c84f9fec46eda116af71c89bd
+          ref: 089ac0d404996d6eaed11bb9e2ef6a5a9b661e72
           path: sources/tui
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8

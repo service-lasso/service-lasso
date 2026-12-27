@@ -17,7 +17,7 @@ PREVIOUS = {
 REVISIONS = {
     "core": "c734281d0d65b667428314a85e2346e41c7a5bf5",
     "cli": "d0837fbeb16937f30cf5c91d7b7fbc34755a592a",
-    "tui": "64e82d6949e6534c84f9fec46eda116af71c89bd",
+    "tui": "089ac0d404996d6eaed11bb9e2ef6a5a9b661e72",
 }
 
 
