@@ -5,11 +5,12 @@ pub use control::{
 };
 mod actions;
 mod control;
-pub use actions::{CommandInput, CommandOrigin};
+pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub mod terminal;
 
 mod releases;
 mod update_policy;
@@ -86,7 +87,7 @@ struct Receipt {
 }
 struct Running {
     since: Instant,
-    process: OwnedService,
+    process: terminal::Process,
     config: Config,
     failures: u64,
     probe_at: Instant,
@@ -834,7 +835,8 @@ impl Runtime {
         };
         self.persist("configuration_materialized", Some(id))?;
         drop(held);
-        let mut process = OwnedService::start(&self.custodian, spec)?;
+        let mut process =
+            terminal::Process::start(&self.custodian, spec, &self.inventory.services[id])?;
         self.persist("process_spawned", Some(id))?;
         self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
@@ -1319,6 +1321,7 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    terminal::validate(v)?;
     crate::provider::aliases(v)?;
     for field in [
         "broker",
@@ -1330,7 +1333,6 @@ fn validate_policy(v: &V) -> Result<()> {
         "doctor",
         "setup",
         "outputvarregex",
-        "terminal",
         "stdin",
         "healthcheck",
     ] {

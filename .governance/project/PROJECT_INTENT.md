@@ -25,6 +25,8 @@ Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive 
 
 Development #2304 verifies the installed native embedding entry under SPEC-2304 with no bundled operator binaries.
 
+
+- #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
@@ -37,9 +39,14 @@ Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command re
 
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
 
+
+- **#2441 · Action permissions**
+Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
+
+Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
 
 Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an isolated supervisor and prove bounded recovery, same-client reconnection and local rollback with disposable services.
 
@@ -1935,6 +1942,9 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
+
+#2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
+recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
