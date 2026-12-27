@@ -49,8 +49,14 @@ pub fn parse(argv: &[String]) -> Result<Args> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Frame {
     cwd: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     default_services_root: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    services_root_environment: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     default_workspace_root: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    workspace_root_environment: Option<String>,
     generated_at: String,
     discovery: Discovery,
     git: Git,
@@ -122,10 +128,15 @@ struct Service {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Git {
     Observed {
+        #[serde(deserialize_with = "Option::deserialize")]
         root: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         branch: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         upstream: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         head: Option<String>,
+        #[serde(deserialize_with = "Option::deserialize")]
         status: Option<String>,
     },
     Unavailable,
@@ -164,9 +175,15 @@ fn path(value: &str, cwd: &str) -> Result<String> {
         .ok_or_else(|| anyhow::anyhow!("path text"))?
         .to_owned())
 }
-fn root(option: &Option<String>, default: &Option<String>, cwd: &str) -> Result<String> {
+fn root(
+    option: &Option<String>,
+    environment: &Option<String>,
+    default: &Option<String>,
+    cwd: &str,
+) -> Result<String> {
     let value = option
         .as_deref()
+        .or(environment.as_deref())
         .map(trim)
         .filter(|s| !s.is_empty())
         .or_else(|| default.as_deref().map(trim).filter(|s| !s.is_empty()))
@@ -179,7 +196,7 @@ fn id(value: &str) -> bool {
         stem.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
             && stem
                 .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
     }
 }
 fn sorted(values: impl Iterator<Item = String>) -> Vec<String> {
@@ -263,12 +280,27 @@ fn blocker(gate: &str, id: &str, message: String, next: &str, service: Option<&s
     value
 }
 pub fn project(args: &Args, frame: Frame) -> Result<Value> {
-    let services_root = root(&args.services, &frame.default_services_root, &frame.cwd)?;
-    let workspace_root = root(&args.workspace, &frame.default_workspace_root, &frame.cwd)?;
+    let services_root = root(
+        &args.services,
+        &frame.services_root_environment,
+        &frame.default_services_root,
+        &frame.cwd,
+    )?;
+    let workspace_root = root(
+        &args.workspace,
+        &frame.workspace_root_environment,
+        &frame.default_workspace_root,
+        &frame.cwd,
+    )?;
+    let clock = chrono::DateTime::parse_from_rfc3339(&frame.generated_at)?;
     ensure!(
         frame.generated_at.len() == 24
-            && frame.generated_at.ends_with('Z')
-            && chrono::DateTime::parse_from_rfc3339(&frame.generated_at).is_ok(),
+            && clock.timestamp_subsec_nanos() < 1_000_000_000
+            && clock
+                .with_timezone(&chrono::Utc)
+                .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+                .to_string()
+                == frame.generated_at,
         "clock observation"
     );
     let git = git(frame.git)?;
@@ -422,4 +454,148 @@ pub fn render(value: &Value, json_output: bool) -> Result<Vec<u8>> {
     output.push('\n');
     ensure!(output.len() <= 1024 * 1024, "readiness output bound");
     Ok(output.into_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn args(words: &[&str]) -> Args {
+        parse(&words.iter().map(|s| (*s).into()).collect::<Vec<_>>()).unwrap()
+    }
+    fn frame(services: Value) -> Value {
+        json!({"cwd":"/generated/cwd","defaultServicesRoot":"/packaged/services","defaultWorkspaceRoot":"/packaged/workspace",
+            "servicesRootEnvironment":"/observed/catalog","workspaceRootEnvironment":"/observed/work",
+            "generatedAt":"2026-12-27T00:00:00.000Z","discovery":{"kind":"present","services":services},
+            "git":{"kind":"observed","root":null,"branch":null,"upstream":null,"head":null,"status":null}})
+    }
+    fn service(id: &str, enabled: bool, provider: bool, deps: &[&str]) -> Value {
+        json!({"id":id,"enabled":enabled,"provider":provider,"dependencies":deps})
+    }
+    fn report(value: Value) -> Result<Value> {
+        project(
+            &args(&["readiness", "gate"]),
+            serde_json::from_value(value)?,
+        )
+    }
+    #[test]
+    fn providers_include_disabled_manifests_but_only_enabled_services_require_them() {
+        let value = report(frame(json!([
+            service("app", true, false, &["@java", "@node"]),
+            service("@java", true, true, &[]),
+            service("@node", false, true, &["absent"])
+        ])))
+        .unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["status"], "partial");
+        assert_eq!(value["baseline"]["status"], "partial");
+        assert_eq!(value["providers"]["required"], json!(["@java", "@node"]));
+        assert_eq!(value["providers"]["present"], json!(["@java", "@node"]));
+        assert_eq!(value["providers"]["missing"], json!([]));
+        assert_eq!(value["warnings"][0]["id"], "disabled_services_present");
+    }
+    #[test]
+    fn blockers_keep_provider_order_and_precede_git_warning_next_action() {
+        let mut input = frame(json!([service(
+            "app",
+            true,
+            false,
+            &["a-a", "a_a", "@java"]
+        )]));
+        input["git"] = json!({"kind":"observed","root":"/generated/git","branch":"topic","upstream":null,"head":"abcdef0","status":"?? file\n"});
+        let value = report(input).unwrap();
+        assert_eq!(value["ok"], false);
+        assert_eq!(
+            value["providers"]["missing"],
+            json!(["@java", "a_a", "a-a"])
+        );
+        assert_eq!(value["blockers"][0]["serviceId"], "@java");
+        assert_eq!(value["warnings"][0]["id"], "git_dirty");
+        assert_eq!(
+            value["nextAction"],
+            "Restore or import the missing provider manifest before baseline start."
+        );
+    }
+    #[test]
+    fn missing_sources_never_become_ready_and_unknown_observations_refuse() {
+        let empty = report(frame(json!([]))).unwrap();
+        assert_eq!(empty["blockers"][0]["id"], "no_enabled_services");
+        let mut missing = frame(json!([]));
+        missing["discovery"] = json!({"kind":"missing"});
+        let value = report(missing).unwrap();
+        assert_eq!(value["blockers"].as_array().unwrap().len(), 1);
+        assert_eq!(value["blockers"][0]["id"], "services_root_missing");
+        for key in ["discovery", "git"] {
+            let mut absent = frame(json!([]));
+            absent[key] = json!({"kind":"unavailable"});
+            assert!(report(absent).is_err());
+        }
+        let mut absent = frame(json!([]));
+        absent
+            .as_object_mut()
+            .unwrap()
+            .remove("servicesRootEnvironment");
+        assert!(report(absent).is_err());
+    }
+    #[test]
+    fn explicit_paths_override_environment_but_blank_options_use_packaged_fallback() {
+        let frame: Frame =
+            serde_json::from_value(frame(json!([service("app", true, false, &[])]))).unwrap();
+        let value = project(
+            &args(&[
+                "readiness",
+                "gate",
+                "--services-root",
+                "first",
+                "--services-root",
+                "--json",
+                "--workspace-root",
+                "\u{feff} ",
+                "--json",
+            ]),
+            frame,
+        )
+        .unwrap();
+        assert_eq!(value["servicesRoot"], "/generated/cwd/--json");
+        assert_eq!(value["workspaceRoot"], "/packaged/workspace");
+        let value = report(super::tests::frame(json!([service(
+            "app",
+            true,
+            false,
+            &[]
+        )])))
+        .unwrap();
+        assert_eq!(value["servicesRoot"], "/observed/catalog");
+        for words in [
+            vec![],
+            vec!["readiness"],
+            vec!["readiness", "gate", "--"],
+            vec!["readiness", "gate", "--json=true"],
+            vec!["readiness", "gate", "--services-root"],
+            vec!["readiness", "gate", "extra"],
+        ] {
+            assert!(parse(&words.into_iter().map(String::from).collect::<Vec<_>>()).is_err());
+        }
+    }
+    #[test]
+    fn arrays_clocks_and_duplicate_identities_are_bounded_before_projection() {
+        let mut input = frame(json!([
+            service("app", true, false, &[]),
+            service("app", true, false, &[])
+        ]));
+        assert!(report(input.clone()).is_err());
+        input["discovery"]["services"] = json!(vec![service("app", true, false, &[]); 4097]);
+        assert!(serde_json::from_value::<Frame>(input).is_err());
+        let mut input = frame(json!([service("app", true, false, &[])]));
+        input["discovery"]["services"][0]["dependencies"] = json!(vec!["app"; 257]);
+        assert!(serde_json::from_value::<Frame>(input).is_err());
+        for clock in [
+            "2016-12-31T23:59:60.000Z",
+            "2026-12-27t00:00:00.000Z",
+            "not-a-date",
+        ] {
+            let mut input = frame(json!([]));
+            input["generatedAt"] = json!(clock);
+            assert!(report(input).is_err());
+        }
+    }
 }
