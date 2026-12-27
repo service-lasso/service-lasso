@@ -169,17 +169,18 @@ impl Request {
         Ok(result)
     }
     pub fn dependencies(&self, key: &str) -> Result<Vec<String>> {
+        self.resolved_dependencies(key).map(|(ids, _)| ids)
+    }
+    /// Both projections come from one provider selection, including explicit pins.
+    pub fn resolved_dependencies(&self, key: &str) -> Result<(Vec<String>, Vec<V>)> {
         let s = self.get(key)?;
         let mut ids = strings(&s["depend_on"]);
-        ids.extend(
-            self.providers(key)?
-                .iter()
-                .map(|p| string(&p["serviceId"]).to_owned()),
-        );
+        let providers = self.providers(key)?;
+        ids.extend(providers.iter().map(|p| string(&p["serviceId"]).to_owned()));
         self.sort(&mut ids);
         let mut seen = HashSet::new();
         ids.retain(|id| seen.insert(id.clone()));
-        Ok(ids)
+        Ok((ids, providers))
     }
     pub fn edges(&self) -> Result<Vec<V>> {
         let mut out = Vec::new();

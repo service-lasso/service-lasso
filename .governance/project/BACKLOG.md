@@ -35,6 +35,8 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 
+Development #2605 under #2249 maps resolved MCP provider reads to SPEC-2605 M1-M2.
+
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
