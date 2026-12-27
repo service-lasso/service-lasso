@@ -12,6 +12,17 @@ fn main() -> anyhow::Result<()> {
     while let Ok(frame) = read_frame(&mut input) {
         let q: Query = serde_json::from_slice(&frame)?;
         let mut answer = q.decide()?;
+        if q.target == "/api/operator/v2/runtime/execute" {
+            let exe = std::env::current_exe()?;
+            if exe.file_name() == Some(std::ffi::OsStr::new("held-fleet-worker")) {
+                std::fs::File::create_new(exe.with_file_name("fleet.waiting"))?;
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                while !exe.with_file_name("fleet.release").try_exists()? {
+                    anyhow::ensure!(std::time::Instant::now() < until, "fixture deadline");
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+            }
+        }
         match q.target.as_str() {
             "/api/health?fault=disconnect" if epoch == 1 => std::process::exit(9),
             "/api/services/demo/restart" if epoch == 2 => std::process::exit(9),

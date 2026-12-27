@@ -1143,6 +1143,8 @@ fn actor(
                             || d.effect.is_some()
                         {
                             (503, json!({"error":"fleet_policy_unavailable"}))
+                        } else if expected.status == 200 && !public.current(&binding, &q) {
+                            (403, json!({"error":"permission_denied"}))
                         } else if expected.status == 200
                             && matches!(
                                 lasso_api::fleet::route(&q),
