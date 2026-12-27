@@ -123,3 +123,5 @@ variants. All bytes/metadata remain unchanged; pin source/reference/native input
 Require native Linux/Windows execution separately and retain prior finite limits.
 Native invalid-manifest reading, live filesystem admission, argv/text/exit mapping,
 main/installed routing and release authority remain open under #2466.
+
+R1-D requires each observation to name the exact metadata-selected asset (or explicit absence for missing-name branches); mismatched/swapped observations and duplicate/missing platforms refuse before output. An artifact must contain a nonempty bounded platform list. These are consistency checks on supplied facts, not physical custody or source-validation authority.
