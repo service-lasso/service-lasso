@@ -2363,3 +2363,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2630 · SPEC-2630 Q1–Q2 · Require pinned real Dashboard history and certificate client journeys.
 - #2632 · SPEC-2632 I1–I3 · Restore operator and Admin Inbox read aliases from committed facts.
 - #2634 · SPEC-2634 A1–A3 · Match the operator Audit page on verified lifecycle events.
+- #2637 · SPEC-2637 R1–R2 · Keep reviewed workspaces readable by both authenticated Audit routes.

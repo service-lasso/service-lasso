@@ -68,6 +68,7 @@ mod metadata;
 mod queue;
 mod removal;
 mod retention;
+pub mod review_audit;
 pub use editor::{RegistrationClaim, prepare_catalog};
 pub use lasso_catalog::registration;
 pub type RegistrationResult = lasso_catalog::Result<Vec<u8>>;
