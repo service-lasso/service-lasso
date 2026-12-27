@@ -333,3 +333,25 @@ Prove native forward exchange, original inode retention, once-only attempt,
 unsupported controlled fault and late denials. Actual kill immediately before
 and after the syscall remains mandatory; rollback stays a separate next increment.
 No normal reader, API, process launch or live-root authority is added.
+
+G29. Add explicit one-file inverse only on the same retained owner after a durable
+forward witness (exchanged or committed). Revalidate the exact immutable prior,
+current and backup original inodes, native generation, source and held directories.
+Fresh callback authority and unexpired original scoped claim are required before
+persisting a distinct rollback_prepared phase and again immediately before the
+inverse relative EXCHANGE. No read-only inspector can reconstruct this permit.
+Keep the new selected reservations held; inverse grants neither prior-port
+restoration nor process launch. Reserve both rollback intent and terminal witness
+within the original pre-effect document/workspace capacity.
+
+The inverse is once-only. Capture and sync both original inodes in restored roles
+before persisting rolled_back with its own observed native generation and current
+binding. Keep the original fresh receipt byte-identical; post-rename ctime belongs
+to the new inverse witness. Unsupported or pre-syscall denial leaves the forward
+physical state unchanged and records rollback_refused. Any unconfirmed
+post-syscall result or persistence acknowledgement loss quarantines the owner;
+never retry, infer rollback or relaunch. Explicit read-only inspection may verify
+only a durable exact phase and corresponding physical witnesses. Kill original
+children immediately on both sides of inverse EXCHANGE and after its receipt;
+prove unknown inverse state refuses without writes. Multi-file replacement,
+normal readers/runtime activation, recovery and adoption remain open.
