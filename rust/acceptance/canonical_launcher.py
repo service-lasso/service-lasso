@@ -52,7 +52,7 @@ def execute(args):
             "template": ["template-command.mjs", launcher, args.reference / "cli.js", ROOT / "services"],
         }
         for name, command in commands.items():
-            result = subprocess.run([args.node, ROOT / "rust/acceptance" / command[0], *command[1:]], cwd=ROOT, env=env, capture_output=True, timeout=180)
+            result = subprocess.run([args.node, ROOT / "rust/acceptance" / command[0], *command[1:]], cwd=ROOT, env={**env, "PATH": os.defpath}, capture_output=True, timeout=180)
             (root / (name + ".stdout")).write_bytes(result.stdout)
             (root / (name + ".stderr")).write_bytes(result.stderr)
             require(result.returncode == 0 and len(result.stdout) <= 65536, "canonical comparison failed")
