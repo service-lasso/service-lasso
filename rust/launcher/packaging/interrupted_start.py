@@ -1,6 +1,7 @@
 """Linux x64 installed Rust startup interruption. No live services or stored tokens."""
 import argparse
 import contextlib
+import ctypes
 import hashlib
 import http.client
 import json
@@ -10,6 +11,7 @@ import queue
 import secrets
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -56,21 +58,70 @@ def enable(call):
             "autostart not confirmed")
 
 
+def empty():
+    """Reap exited children. ECHILD is the only proof that the tree is gone."""
+    while True:
+        try:
+            if os.waitpid(-1, os.WNOHANG)[0] == 0:
+                return False
+        except ChildProcessError:
+            return True
+
+
+def drain():
+    # This dedicated subreaper launches only one foreground owner at a time.
+    # After waiting for it, every remaining direct child belongs to that trial.
+    deadline = time.monotonic() + 8
+    forced = False
+    while not empty():
+        require(time.monotonic() < deadline, "unconfirmed descendant cleanup")
+        for file in Path("/proc/self/task").glob("*/children"):
+            try:
+                children = file.read_text().split()
+            except FileNotFoundError:
+                continue
+            for pid in map(int, children):
+                try:
+                    fd = os.pidfd_open(pid)
+                    try:
+                        stat = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+                        require(int(stat[1]) == os.getpid(), "unexpected child parent")
+                        if stat[0] != "Z":
+                            signal.pidfd_send_signal(fd, signal.SIGKILL)
+                            forced = True
+                    finally:
+                        os.close(fd)
+                except (FileNotFoundError, ProcessLookupError):
+                    continue
+        time.sleep(.01)
+    return forced
+
+
+class CleanupTimeout(Exception):
+    pass
+
+
 @contextlib.contextmanager
-def owner(argv, home, env):
+def owner(argv, home, env, timeout=18):
+    require(empty(), "dedicated proof process required")
     with subprocess.Popen(argv, cwd=home, env=env, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
         try:
             yield child
         finally:
+            timed_out = False
             if child.poll() is None:
                 child.stdin.close()
                 try:
-                    child.wait(timeout=18)
+                    child.wait(timeout=timeout)
                 except subprocess.TimeoutExpired:
+                    timed_out = True
                     child.kill()
                     child.wait()
-                    raise
+            forced = drain()
+            if timed_out and forced:
+                raise CleanupTimeout("launcher and descendants required forced cleanup")
+            require(not timed_out and not forced, "unexpected forced cleanup")
 
 
 def observe(child, env, initial):
@@ -136,7 +187,7 @@ def gateway(launcher, expected):
         require(hashlib.sha256((proc / "exe").read_bytes()).digest() == expected
                 and int((proc / "stat").read_text().split()[3]) == launcher and not poll.poll(0),
                 "live installed gateway required")
-        yield
+        yield fd
         require(any(flags & select.POLLIN for _, flags in poll.poll(0)), "gateway survived launcher")
     finally:
         os.close(fd)
@@ -149,6 +200,20 @@ def verify_stop(code, output, elapsed):
             and value["apiReachable"] is False and value["schema"] == "service-lasso.workspace-lifecycle.v1"
             and value["blockers"] == ["runtime:launch_unconfirmed"] and value["apiUrl"] is None
             and value["ownerPid"] is None and value["instanceId"] is None, "unexpected startup result")
+
+def wait_probe(child, marker):
+    deadline = time.monotonic() + 15
+    while not marker.is_file() or not marker.stat().st_size:
+        require(child.poll() is None and time.monotonic() < deadline, "probe not observed")
+        time.sleep(.01)
+    require(marker.read_bytes() == b"requested", "invalid probe witness")
+
+
+def vacant(port):
+    with socket.socket() as probe:
+        probe.settimeout(1)
+        require(probe.connect_ex(("127.0.0.1", port)) != 0, "listener survived")
+
 
 def trial(home, exe, fixture, expected):
     services = home / "services"
@@ -175,11 +240,7 @@ def trial(home, exe, fixture, expected):
     for mode in ("eof", "sigterm"):
         require(not marker.exists(), "unexpected pre-existing probe")
         with owner(start, home, env) as child:
-            deadline = time.monotonic() + 15
-            while not marker.is_file() or not marker.stat().st_size:
-                require(child.poll() is None and time.monotonic() < deadline, "probe not observed")
-                time.sleep(.01)
-            require(marker.read_bytes() == b"requested", "invalid probe witness")
+            wait_probe(child, marker)
             with gateway(child.pid, expected):
                 begin = time.monotonic()
                 if mode == "eof":
@@ -190,13 +251,26 @@ def trial(home, exe, fixture, expected):
                 elapsed = time.monotonic() - begin
                 verify_stop(code, completed_output(child), elapsed)
                 times[mode] = round(1000 * elapsed)
-        with socket.socket() as probe:
-            probe.settimeout(1)
-            require(probe.connect_ex(("127.0.0.1", port)) != 0, "listener survived")
+        vacant(port)
         marker.unlink()
         with owner([exe, "serve", "--noautostart", *roots], home, env) as child:
             observe(child, env, False)
         require(not marker.exists() and not any(staging.iterdir()), "opt-out spawned or staging retained")
+    # A stopped gateway cannot consume EOF. Prove that the failure path
+    # also drains the actual stalled service after its launcher is killed.
+    injected = False
+    try:
+        with owner(start, home, env, timeout=.3) as child:
+            wait_probe(child, marker)
+            with gateway(child.pid, expected) as fd:
+                signal.pidfd_send_signal(fd, signal.SIGSTOP)
+                injected = True
+                raise TimeoutError("injected stall")
+    except CleanupTimeout:
+        require(injected and empty(), "timeout did not drain original descendants")
+    else:
+        raise ValueError("missing forced cleanup")
+    vacant(port)
     return times
 
 
@@ -208,6 +282,8 @@ def main():
     require(sys.platform == "linux" and os.uname().machine == "x86_64", "Linux x64 only")
     held = verify(args.directory, args.version, args.source_revision, "linux-x64", args.archive_sha256)
     fixture = args.fixture.resolve(strict=True)
+    # PR_SET_CHILD_SUBREAPER applies only to this standalone proof process.
+    require(ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0, "subreaper unavailable")
     home = Path(tempfile.mkdtemp(prefix="launcher-stop-", dir=Path.home())).resolve()
     try:
         installed = home / "installed"
@@ -223,7 +299,7 @@ def main():
         raise
     shutil.rmtree(home)
     print(json.dumps({"archiveSha256": args.archive_sha256, "sourceRevision": args.source_revision,
-                      "target": "linux-x64", "elapsedMs": times, "qualified": False}))
+                      "target": "linux-x64", "elapsedMs": times, "forcedCleanupControl": True, "qualified": False}))
 
 
 if __name__ == "__main__":
