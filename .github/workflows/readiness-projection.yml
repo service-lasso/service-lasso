@@ -76,7 +76,9 @@ jobs:
           assert.equal(r.unavailableRefused,12);assert.equal(r.collationRows,89);
           for(const field of ['projectionOnly','generatedFactsOnly','nativeInvocation','nativeCommandExitMapping','staticOptionErrorText','invalidUtf8ArgvRefused','brokenStdoutRefused'])assert.equal(r[field],true);
           for(const field of ['liveObservation','readinessAuthority','installedDispatcher','productionAdmission'])assert.equal(r[field],false);
+          assert.deepEqual(Object.keys(r.pins).sort(),['cli','native','readiness']);
           for(const pin of Object.values(r.pins))assert.match(pin,/^[0-9a-f]{64}$/);
+          assert.match(r.framesSha256,/^[0-9a-f]{64}$/);
           JS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
