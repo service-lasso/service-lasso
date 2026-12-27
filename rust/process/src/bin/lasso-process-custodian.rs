@@ -98,6 +98,7 @@ fn snapshot(
     let window = o.combined.lock().unwrap().snapshot();
     Ok(Snapshot {
         direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: status,
@@ -290,14 +291,36 @@ fn run() -> io::Result<()> {
                 return Ok(());
             }
             #[cfg(target_os = "linux")]
-            Ok(Ok(action @ (Request::Screen | Request::Input(_) | Request::Resize(_, _)))) => {
+            Ok(Ok(
+                action @ (Request::Screen
+                | Request::Input(_)
+                | Request::InputV2(_)
+                | Request::Resize(_, _)),
+            )) => {
                 let pty = terminal
                     .as_mut()
                     .ok_or_else(|| io::Error::other("terminal not enabled"))?;
                 let mut state = snapshot(&mut active.tree, &out, &err)?;
                 match action {
-                    Request::Screen => (state.stdout, state.stdout_dropped) = pty.read()?,
+                    Request::Screen => {
+                        (state.stdout, state.stdout_dropped) = pty.read()?;
+                        state.terminal = Some(pty.status()?);
+                    }
                     Request::Input(bytes) if state.running => pty.input(&bytes)?,
+                    Request::InputV2(mut bytes) if state.running => {
+                        let result = pty.input_v2(&bytes);
+                        bytes.fill(0);
+                        if result.is_err() {
+                            write_frame(
+                                &mut writer,
+                                &Reply {
+                                    snapshot: None,
+                                    error: Some("terminal_v2_input_incomplete".into()),
+                                },
+                            )?;
+                            continue;
+                        }
+                    }
                     Request::Resize(rows, cols) if state.running => pty.resize(rows, cols)?,
                     _ => return Err(io::Error::other("terminal stopped")),
                 }
@@ -308,6 +331,34 @@ fn run() -> io::Result<()> {
                         error: None,
                     },
                 )?;
+            }
+            #[cfg(target_os = "linux")]
+            Ok(Ok(Request::FinishTerminalV2)) => {
+                let pty = terminal
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("terminal not enabled"))?;
+                active.shutdown()?;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for completion in [&out_done, &err_done] {
+                    if completion
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .ok()
+                        != Some(true)
+                    {
+                        return Err(io::Error::other("capture closure unconfirmed"));
+                    }
+                }
+                let mut state = snapshot_stopped(&mut active.tree, &out, &err);
+                (state.stdout, state.stdout_dropped) = pty.finish_capture()?;
+                state.terminal = Some(pty.status()?);
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(state),
+                        error: None,
+                    },
+                )?;
+                return Ok(());
             }
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
@@ -342,6 +393,7 @@ fn snapshot_stopped(tree: &mut Tree, out: &Arc<Mutex<Ring>>, err: &Arc<Mutex<Rin
     let window = o.combined.lock().unwrap().snapshot();
     Snapshot {
         direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: false,

@@ -38,6 +38,8 @@ pub struct Snapshot {
     pub direct: Option<DirectStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<output::Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalStatus>,
     pub pid: u32,
     pub running: bool,
     pub exit_code: Option<i32>,
@@ -45,6 +47,15 @@ pub struct Snapshot {
     pub stderr: Vec<u8>,
     pub stdout_dropped: u64,
     pub stderr_dropped: u64,
+}
+/// Private Screen metadata only; ordinary status omits it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TerminalStatus {
+    pub rows: u16,
+    pub cols: u16,
+    pub age_ms: u64,
+    pub idle_ms: u64,
 }
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum DirectStatus {
@@ -75,9 +86,13 @@ pub enum Request {
     #[cfg(target_os = "linux")]
     Input(Vec<u8>),
     #[cfg(target_os = "linux")]
+    InputV2(Vec<u8>),
+    #[cfg(target_os = "linux")]
     Resize(u16, u16),
     #[cfg(target_os = "linux")]
     Screen,
+    #[cfg(target_os = "linux")]
+    FinishTerminalV2,
     Status,
     Stop,
     FinishTask,
@@ -96,8 +111,11 @@ impl TaskOutput {
     }
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(deserialize_with = "required_nullable")]
     pub snapshot: Option<Snapshot>,
+    #[serde(deserialize_with = "required_nullable")]
     pub error: Option<String>,
 }
 fn teardown_phase(error: &io::Error) -> Option<&'static str> {
@@ -114,6 +132,13 @@ fn teardown_phase(error: &io::Error) -> Option<&'static str> {
         "stderr EOF deadline" => Some("stderr-eof-timeout"),
         _ => None,
     }
+}
+fn required_nullable<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(decoder)
 }
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
@@ -403,6 +428,11 @@ impl OwnedService {
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
+        #[cfg(target_os = "linux")]
+        let v2_input = matches!(&request, Request::InputV2(_));
+        #[cfg(not(target_os = "linux"))]
+        let v2_input = false;
+        let mut known_v2_refusal = false;
         let result = (|| {
             if Instant::now() >= deadline {
                 return Err(failure("custody response deadline"));
@@ -420,13 +450,15 @@ impl OwnedService {
                 return Err(failure("custody response deadline"));
             }
             if let Some(error) = reply.error {
+                known_v2_refusal =
+                    v2_input && reply.snapshot.is_none() && error == "terminal_v2_input_incomplete";
                 return Err(failure(error));
             }
             reply
                 .snapshot
                 .ok_or_else(|| failure("missing custody snapshot"))
         })();
-        if result.is_err() {
+        if result.is_err() && !known_v2_refusal {
             self.poisoned = true;
             self.input.take();
         }

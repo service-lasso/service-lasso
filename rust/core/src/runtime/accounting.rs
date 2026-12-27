@@ -106,7 +106,18 @@ impl Runtime {
     }
     pub(super) fn finish_process(&mut self, id: &str, kind: Termination) -> Result<()> {
         if let Some(r) = self.live.get_mut(id) {
-            let state = r.process.stop_snapshot()?;
+            let terminal::Final {
+                state,
+                #[cfg(target_os = "linux")]
+                closed,
+            } = r.process.stop_snapshot()?;
+            #[cfg(target_os = "linux")]
+            if let Some(closed) = closed {
+                self.closed_terminals.insert(id.to_owned(), closed);
+                while self.closed_terminals.len() > 256 {
+                    self.closed_terminals.pop_first();
+                }
+            }
             if let Some(m) = &mut self.metrics
                 && sample(&state, r.since, true)
                     .and_then(|obs| m.finished(id, kind, &now(), obs))

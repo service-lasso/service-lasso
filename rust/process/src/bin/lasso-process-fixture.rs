@@ -189,6 +189,31 @@ fn main() {
             }
         }
         #[cfg(target_os = "linux")]
+        Some("pty-v2") => {
+            use std::io::Read;
+            unsafe {
+                let mut mode: libc::termios = std::mem::zeroed();
+                assert_eq!(libc::tcgetattr(0, &mut mode), 0);
+                libc::cfmakeraw(&mut mode);
+                assert_eq!(libc::tcsetattr(0, libc::TCSANOW, &mode), 0);
+            }
+            println!("v2-ready");
+            std::io::stdout().flush().unwrap();
+            let mut bytes = vec![0u8; 48_000];
+            std::io::stdin().read_exact(&mut bytes).unwrap();
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open("v2-input-receipt")
+                .unwrap();
+            file.write_all(&bytes).unwrap();
+            file.sync_all().unwrap();
+            bytes.fill(0);
+            println!("v2-received");
+            std::io::stdout().flush().unwrap();
+            sleep();
+        }
+        #[cfg(target_os = "linux")]
         Some("pty") => {
             use std::io::IsTerminal;
             assert!(
@@ -207,6 +232,17 @@ fn main() {
                 }
                 if line == "burst\n" {
                     println!("{}end-burst", "x".repeat(131072));
+                }
+                if matches!(line.as_str(), "tail\n" | "finish\n") {
+                    use std::io::Write;
+                    println!("private-final-tail-witness");
+                    std::io::stdout().flush().unwrap();
+                    if let Some(path) = std::env::var_os("PTY_TAIL_READY") {
+                        std::fs::write(path, b"ready").unwrap();
+                    }
+                    if line == "finish\n" {
+                        return;
+                    }
                 }
                 if line == "pause\n" {
                     // Canonical mode discards overlong lines. Use raw mode so

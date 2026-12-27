@@ -2047,3 +2047,5 @@ Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A exi
 #2467 · SPEC-2467-combined-v6 C1–C3 · Compose exact v6 reader with reviewed lifetime hooks in isolated generated candidate; product archive proof and distinct review, no adoption/selection grant.
 
 - #2571 / SPEC-2571 S1–S3: actual guarded local certificate SDK proof under #2570; generated private stores only, no trust installation or adoption.
+
+Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound terminal viewer/controller HTTP, private transient frames and v2-only bounded input; no implicit launch or live adoption.

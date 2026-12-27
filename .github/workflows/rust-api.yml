@@ -4,6 +4,7 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/acceptance/*restart*
+      - rust/acceptance/terminal*
       - rust/acceptance/operations.mjs
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
@@ -131,7 +132,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/restart-doctor-target
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
@@ -142,6 +142,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Select isolated restart target
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/restart-doctor-target" >> "$GITHUB_ENV"
       - name: Build isolated restart candidate and actual reference
         run: |
           npm ci
@@ -154,3 +156,37 @@ jobs:
         run: python3 -B rust/acceptance/test_restart_inputs.py
       - name: Prove restart authority with pinned clients, previous reader and real Broker
         run: python3 -B rust/acceptance/restart_inputs.py "$CARGO_TARGET_DIR/debug"
+
+  terminal-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build isolated terminal participants
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/terminal-target" >> "$GITHUB_ENV"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/terminal-target"
+          export CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins
+      - name: Prove pinned native consumers, catalog and actual expiry
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B rust/acceptance/terminal_consumers.py --root "$GITHUB_WORKSPACE" --binary-dir "$CARGO_TARGET_DIR/debug" --directory "$RUNNER_TEMP/terminal-evidence" --timed --catalog
+      - name: Retain bounded terminal receipts and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: terminal-linux-evidence
+          if-no-files-found: warn
+          path: |
+            ${{ runner.temp }}/terminal-evidence/*.json
+            ${{ runner.temp }}/terminal-evidence/*.log
