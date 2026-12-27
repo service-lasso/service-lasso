@@ -22,5 +22,5 @@ chrono = "0.4"
 chrono-tz = "0.10"
 url = "2.5"
 
-[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dev-dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 libc = "0.2"

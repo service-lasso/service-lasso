@@ -1,10 +1,9 @@
 //! Retained generated capture; no installed source or release authority.
+use super::composed;
 use anyhow::{Context, ensure};
 use lasso_native::release_report::{Artifact, Frame, Manifest, Platform};
 use serde_json::Value;
 use std::path::{Component, Path, PathBuf};
-#[path = "../manifest_normalization/composed.rs"]
-mod composed;
 #[path = "../release_observations/reader.rs"]
 mod reader;
 pub(super) struct Held {

@@ -1,5 +1,8 @@
 //! Actual process interface for marked generated Linux/macOS roots only; never installed.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "manifest_normalization/composed.rs"]
+mod composed;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "release_reader/qualification.rs"]
 mod qualification;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

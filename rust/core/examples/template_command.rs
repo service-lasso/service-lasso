@@ -32,7 +32,8 @@ fn run() -> anyhow::Result<u8> {
                 c => lexical.push(c.as_os_str()),
             }
         }
-        Ok(qualification::catalog(&lexical)?
+        Ok(qualification::capture_catalog(&lexical)?
+            .rows
             .into_iter()
             .map(|row| row["manifest"].clone())
             .collect())

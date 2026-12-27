@@ -976,6 +976,7 @@ dependencies = [
  "lasso-engine-prototype",
  "lasso-process",
  "lasso-state",
+ "libc",
  "regex",
  "regress",
  "ryu-js",

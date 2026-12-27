@@ -9,7 +9,7 @@ mod qualification;
 fn main() -> anyhow::Result<()> {
     let args = std::env::args_os().skip(1).collect::<Vec<_>>();
     anyhow::ensure!(args.len() == 1, "one generated root required");
-    let rows = qualification::catalog(std::path::Path::new(&args[0]))?;
+    let rows = qualification::capture_catalog(std::path::Path::new(&args[0]))?.rows;
     println!("{}", composed::render(&serde_json::Value::Array(rows))?);
     Ok(())
 }

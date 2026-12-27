@@ -60,3 +60,14 @@ and runtime smoke behavior. Relevant host qualification remains explicit. Requir
 distinct exact-head review, applicable green checks, normal develop PR landing,
 postmerge results and recorded issue/worktree/evidence disposition. Parent #2466
 stays open for missing sources, commands, installed/default and host requirements.
+
+## Implementation checkpoint
+
+The isolated dependency composition retains reviewed aggregate `8827a900` and launcher
+`8384be6c`; only additive governance conflicts were resolved manually. The new Core
+facade reuses the exact generated release reader/normalizer and retains both template
+catalog captures through rendering, final verification and output flush. Launcher
+dispatch precedes runtime/client lookup; readiness and diagnostics remain unavailable
+without an admitted observation capability. Seven focused source/output tests pass.
+This is not installed archive or required-custody composition qualification; those C5
+proofs remain outstanding. Full offline metadata resolved all five affected consumers.

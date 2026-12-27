@@ -103,55 +103,7 @@ fn provenance(manifest: &Value, name: &str) -> Value {
     assets.dedup();
     json!({"sourcePath":format!("{name}/service.json"),"sourceType":source["type"],"repo":source["repo"],"releaseTag":source["tag"],"assetNames":assets,"checksumPresent":platforms.iter().any(|p|p.get("sha256").is_some_and(|v|v.as_str().is_some_and(|s|!s.is_empty()))||p.get("checksum").is_some_and(|v|!v.is_null())),"packagedRuntimeVersion":manifest["version"]})
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn held_readback_rejects_replacement_bytes_and_mode_drift() {
-        use std::os::unix::fs::PermissionsExt;
-        for drift in ["replace", "bytes", "mode", "directory"] {
-            let temporary = tempfile::tempdir().unwrap();
-            let path = temporary.path().join("service");
-            fs::create_dir(&path).unwrap();
-            fs::write(path.join("service.json"), b"first").unwrap();
-            let directory = open(None, &path, true).unwrap();
-            let directory_stamp = stamp(&directory.metadata().unwrap());
-            let file = open(Some(&directory), Path::new("service.json"), false).unwrap();
-            let (_, file_stamp) = read(&file, 16).unwrap();
-            match drift {
-                "replace" => {
-                    fs::rename(path.join("service.json"), path.join("held")).unwrap();
-                    fs::write(path.join("service.json"), b"first").unwrap();
-                }
-                "bytes" => fs::write(path.join("service.json"), b"changed").unwrap(),
-                "mode" => fs::set_permissions(
-                    path.join("service.json"),
-                    fs::Permissions::from_mode(0o400),
-                )
-                .unwrap(),
-                "directory" => {
-                    fs::rename(&path, temporary.path().join("original")).unwrap();
-                    fs::create_dir(&path).unwrap();
-                }
-                _ => unreachable!(),
-            }
-            let refused = if drift == "directory" {
-                same(None, &path, &directory, &directory_stamp, true).is_err()
-            } else {
-                same(
-                    Some(&directory),
-                    Path::new("service.json"),
-                    &file,
-                    &file_stamp,
-                    false,
-                )
-                .is_err()
-            };
-            assert!(refused, "changed member must refuse");
-        }
-    }
-}
-pub fn catalog(path: &Path) -> Result<Vec<Value>> {
+pub fn capture_catalog(path: &Path) -> Result<Catalog> {
     let path = PathBuf::from(path);
     ensure!(
         path.is_absolute() && path.canonicalize()? == path,
@@ -216,25 +168,108 @@ pub fn catalog(path: &Path) -> Result<Vec<Value>> {
             b["manifest"]["id"].as_str().unwrap(),
         )
     });
-    for (name, directory, before, file, file_stamp) in &held {
-        same(Some(&root), Path::new(name), directory, before, true)?;
+    let captured = Catalog {
+        path,
+        root,
+        root_stamp,
+        marker,
+        marker_stamp,
+        held,
+        rows,
+    };
+    captured.verify()?;
+    let output = super::composed::render(&Value::Array(captured.rows.clone()))?;
+    ensure!(output.len() <= MAX, "output limit");
+    Ok(captured)
+}
+
+pub struct Catalog {
+    path: PathBuf,
+    root: File,
+    root_stamp: Stamp,
+    marker: File,
+    marker_stamp: Stamp,
+    held: Vec<(String, File, Stamp, File, Stamp)>,
+    pub rows: Vec<Value>,
+}
+impl Catalog {
+    pub fn verify(&self) -> Result<()> {
+        let Self {
+            path,
+            root,
+            root_stamp,
+            marker,
+            marker_stamp,
+            held,
+            ..
+        } = self;
+        for (name, directory, before, file, file_stamp) in held {
+            same(Some(root), Path::new(name), directory, before, true)?;
+            same(
+                Some(directory),
+                Path::new("service.json"),
+                file,
+                file_stamp,
+                false,
+            )?;
+        }
+        same(None, path, root, root_stamp, true)?;
         same(
-            Some(directory),
-            Path::new("service.json"),
-            file,
-            file_stamp,
+            Some(root),
+            Path::new("DISCOVERY-QUALIFICATION"),
+            marker,
+            marker_stamp,
             false,
         )?;
+        Ok(())
     }
-    same(None, &path, &root, &root_stamp, true)?;
-    same(
-        Some(&root),
-        Path::new("DISCOVERY-QUALIFICATION"),
-        &marker,
-        &marker_stamp,
-        false,
-    )?;
-    let output = super::composed::render(&Value::Array(rows.clone()))?;
-    ensure!(output.len() <= MAX, "output limit");
-    Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn held_readback_rejects_replacement_bytes_and_mode_drift() {
+        use std::os::unix::fs::PermissionsExt;
+        for drift in ["replace", "bytes", "mode", "directory"] {
+            let temporary = tempfile::tempdir().unwrap();
+            let path = temporary.path().join("service");
+            fs::create_dir(&path).unwrap();
+            fs::write(path.join("service.json"), b"first").unwrap();
+            let directory = open(None, &path, true).unwrap();
+            let directory_stamp = stamp(&directory.metadata().unwrap());
+            let file = open(Some(&directory), Path::new("service.json"), false).unwrap();
+            let (_, file_stamp) = read(&file, 16).unwrap();
+            match drift {
+                "replace" => {
+                    fs::rename(path.join("service.json"), path.join("held")).unwrap();
+                    fs::write(path.join("service.json"), b"first").unwrap();
+                }
+                "bytes" => fs::write(path.join("service.json"), b"changed").unwrap(),
+                "mode" => fs::set_permissions(
+                    path.join("service.json"),
+                    fs::Permissions::from_mode(0o400),
+                )
+                .unwrap(),
+                "directory" => {
+                    fs::rename(&path, temporary.path().join("original")).unwrap();
+                    fs::create_dir(&path).unwrap();
+                }
+                _ => unreachable!(),
+            }
+            let refused = if drift == "directory" {
+                same(None, &path, &directory, &directory_stamp, true).is_err()
+            } else {
+                same(
+                    Some(&directory),
+                    Path::new("service.json"),
+                    &file,
+                    &file_stamp,
+                    false,
+                )
+                .is_err()
+            };
+            assert!(refused, "changed member must refuse");
+        }
+    }
 }

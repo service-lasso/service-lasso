@@ -1,5 +1,8 @@
 //! Generated Linux/macOS raw-manifest release composition only; no installed authority.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "manifest_normalization/composed.rs"]
+mod composed;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "release_reader/qualification.rs"]
 mod qualification;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
