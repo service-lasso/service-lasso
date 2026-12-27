@@ -82,6 +82,8 @@ try{
       await writeFile(inventory,JSON.stringify({version:1,members:{...members,[member]:digest(changed)}}));
       assert.equal((await readAuditEvents(input)).chainStatus,'broken');
       native('preflight',1);
+      native('snapshot',1);
+      assert.ok(!(await readdir(root)).includes('return-protected'));
     }finally{
       await writeFile(filename,original);
       await writeFile(inventory,inventoryBytes);
