@@ -1390,6 +1390,17 @@ impl Runtime {
             ensure!(!self.owner_stopping(), OwnerStopping(()));
             Ok(process.status()?.running)
         }) {
+            // This process has not entered live yet. A destructor cannot
+            // establish successful cancellation for the gateway owner.
+            if e.is::<OwnerStopping>()
+                && !matches!(process.stop_snapshot(), Ok(final_state)
+                    if final_state.state.pid == pid && !final_state.state.running)
+            {
+                // Keep the persisted owner for reconciliation. No rollback
+                // or normal shutdown may clear uncertain teardown evidence.
+                self.blocked = true;
+                anyhow::bail!("interrupted startup teardown unconfirmed");
+            }
             if tracked {
                 self.metrics
                     .as_mut()

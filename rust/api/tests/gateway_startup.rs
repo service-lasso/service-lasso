@@ -47,12 +47,12 @@ impl Drop for Owner {
 fn launch(skip: bool) -> (Owner, String) {
     launch_options(skip, &[])
 }
-fn spawn_owner(skip: bool, extra: &[String], stalled: Option<u16>) -> Owner {
+fn spawn_owner(skip: bool, extra: &[String], stalled: Option<(u16, bool)>) -> Owner {
     let root = tempfile::tempdir().unwrap();
     let services = root.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
     let mut manifest = json!({"id":"demo","name":"Demo","autostart":true,"executable":tool("fixture"),"args":["sleep"]});
-    if let Some(port) = stalled {
+    if let Some((port, _)) = stalled {
         manifest["args"] = json!([
             "stall-http",
             port.to_string(),
@@ -86,9 +86,22 @@ fn spawn_owner(skip: bool, extra: &[String], stalled: Option<u16>) -> Owner {
         cmd.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
         cmd.creation_flags(0x00000200);
     }
+    let custodian = tool("custodian");
+    #[cfg(target_os = "linux")]
+    let custodian = if matches!(stalled, Some((_, true))) {
+        use std::os::unix::fs::PermissionsExt;
+        // Forward every byte to the real custodian, but fail its final exit.
+        let wrapper = root.path().join("nonzero-custodian");
+        fs::copy(&custodian, wrapper.with_extension("real")).unwrap();
+        fs::write(&wrapper, b"#!/bin/sh\n\"$0.real\" \"$@\"\nexit 79\n").unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o700)).unwrap();
+        wrapper
+    } else {
+        custodian
+    };
     cmd.arg(workspace)
         .arg(services)
-        .arg(tool("custodian"))
+        .arg(custodian)
         .arg(env!("CARGO_BIN_EXE_lasso-api"));
     if skip {
         cmd.arg("--noautostart");
@@ -287,13 +300,13 @@ fn console_break_reaches_owner_without_killing_private_children() {
 #[cfg(target_os = "linux")]
 #[test]
 fn stop_during_autostart_never_announces_ready() {
-    for terminate in [false, true] {
+    for (terminate, fail_stop) in [(false, false), (true, false), (false, true)] {
         let port = std::net::TcpListener::bind(("127.0.0.1", 0))
             .unwrap()
             .local_addr()
             .unwrap()
             .port();
-        let mut owner = spawn_owner(false, &[], Some(port));
+        let mut owner = spawn_owner(false, &[], Some((port, fail_stop)));
         let root = owner.root.as_ref().unwrap().path().to_owned();
         let deadline = Instant::now() + Duration::from_secs(10);
         while !root.join("requested").is_file() {
@@ -315,7 +328,7 @@ fn stop_during_autostart_never_announces_ready() {
             elapsed < Duration::from_millis(2500),
             "startup stop took {elapsed:?}"
         );
-        assert!(stopped);
+        assert_eq!(stopped, !fail_stop);
         let mut output = String::new();
         owner
             .child
@@ -332,6 +345,13 @@ fn stop_during_autostart_never_announces_ready() {
             true
         );
         let life = state.read("lifecycle-v1").unwrap().unwrap();
+        if fail_stop {
+            assert_ne!(life["phase"], "stopped");
+            assert!(life["owners"]["demo"].is_u64());
+            drop(state);
+            drop(owner.root.take()); // Deliberate failed exit, actual port and lease released.
+            continue;
+        }
         assert_eq!(life["desired"], json!([]));
         assert_eq!(life["owners"], json!({}));
         assert_eq!(life["phase"], "stopped");
