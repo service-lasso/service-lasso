@@ -1,6 +1,6 @@
 // Generated Linux argv/observation proof only. Native performs no ambient reads.
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,readFile,readdir,lstat,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,lstat,stat,rm} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
@@ -31,7 +31,7 @@ async function fixture(spec,index){const base=join(root,'case-'+index);await mkd
  return {base,cwd,catalog,workspace,envServices:spec.noEnvironment?null:catalog,envWorkspace:spec.noEnvironment?null:workspace};}
 async function facts(f,argv,generatedAt){let services,workspace;for(let i=2;i<argv.length;i++){if(argv[i]==='--services-root')services=argv[++i];else if(argv[i]==='--workspace-root')workspace=argv[++i];}
  const servicesRoot=resolve(f.cwd,(services??f.envServices??'./services').trim()||'./services');let discovery;
- const directory=await lstat(servicesRoot).then(m=>m.isDirectory(),()=>false);
+ const directory=await stat(servicesRoot).then(m=>m.isDirectory(),()=>false);
  if(!directory)discovery={kind:'missing'};else{try{const list=await discoverServices(servicesRoot);discovery={kind:'present',services:list.map(s=>({id:s.manifest.id,enabled:s.manifest.enabled!==false,provider:s.manifest.role==='provider',dependencies:s.manifest.depend_on??[]}))};}catch(error){discovery={kind:'failed',message:error.message};}}
  return {cwd:f.cwd,defaultServicesRoot:'./services',defaultWorkspaceRoot:'./workspace',servicesRootEnvironment:f.envServices,workspaceRootEnvironment:f.envWorkspace,generatedAt,discovery,git:gitFacts(f.cwd)};
 }
@@ -88,5 +88,5 @@ finally:os.close(w)
 print('Closed readiness controls passed')`;
  const owned=spawnSync('python3',['-c',helper,native],{cwd:last.f.cwd,input:controls,encoding:'utf8',timeout:45000,maxBuffer:8192});assert.ifError(owned.error);assert.equal(owned.status,0,owned.stderr);assert.equal(owned.stdout,'Closed readiness controls passed\n');
  assert.equal(hash(await readFile(native)),pins.native);assert.equal(hash(await readFile(cli)),pins.cli);assert.equal(hash(await readFile(join(reference,'dist/runtime/cli/readiness.js'))),pins.readiness);assert.equal(git('rev-parse','HEAD'),revision);assert.equal(git('status','--porcelain'),'');
- console.log(JSON.stringify({sourceRevision:revision,pins,compared,optionsRefused,unavailableRefused,collationRows:collation.length,framesSha256:frames.digest('hex'),projectionOnly:true,generatedFactsOnly:true,nativeInvocation:true,nativeCommandExitMapping:true,staticOptionErrorText:true,invalidUtf8ArgvRefused:true,brokenStdoutRefused:true,clockObservation:'bounded reference timestamp for JSON; independent generated clock for text',liveObservation:false,readinessAuthority:false,installedDispatcher:false,productionAdmission:false}));complete=true;
+ console.log(JSON.stringify({sourceRevision:revision,host:{platform:process.platform,arch:process.arch,node:process.versions.node},pins,compared,optionsRefused,unavailableRefused,collationRows:collation.length,framesSha256:frames.digest('hex'),projectionOnly:true,generatedFactsOnly:true,nativeInvocation:true,nativeCommandExitMapping:true,staticOptionErrorText:true,invalidUtf8ArgvRefused:true,brokenStdoutRefused:true,clockObservation:'bounded reference timestamp for JSON; independent generated clock for text',liveObservation:false,readinessAuthority:false,installedDispatcher:false,productionAdmission:false}));complete=true;
 }finally{if(complete)await rm(root,{recursive:true});else console.error('Retained generated readiness fixture',root);}
