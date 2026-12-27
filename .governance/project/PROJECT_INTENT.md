@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
@@ -39,6 +39,10 @@ Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes a
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
+
+
+Development #2539 under #2272 covers diagnostics redaction in SPEC-2539 C1-C2.
+
 
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
 
