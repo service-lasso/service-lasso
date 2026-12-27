@@ -1,13 +1,13 @@
 // Explicit generated reference file only; native receives supplied JSON and never a path.
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,readdir,rm} from 'node:fs/promises';
-import {join,resolve,dirname} from 'node:path';
+import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 assert.equal(process.argv.length,4);
-const [native,referenceRoot]=process.argv.slice(2).map(resolve);
+const [native,referenceRoot]=process.argv.slice(2).map(p=>resolve(p));
 const registryModule=join(referenceRoot,'dist/runtime/instance/registry.js');
 const projectionModule=join(referenceRoot,'dist/server/operator-v2-instances.js');
 const {readRuntimeInstanceRegistry}=await import(pathToFileURL(registryModule));
