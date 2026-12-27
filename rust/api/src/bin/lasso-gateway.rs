@@ -287,11 +287,16 @@ async fn handler(
     }
     let session_role = app.sessions.role(&token);
     if uri.path() == "/api/runtime/auth/logout" && method == Method::POST {
-        if session_role.is_none() {
-            return error(401, "authentication_required");
-        }
-        app.sessions.revoke(&token);
-        return Json(json!({"ok":true})).into_response();
+        let mut response = if session_role.is_some() {
+            app.sessions.revoke(&token);
+            Json(json!({"ok":true})).into_response()
+        } else {
+            error(401, "authentication_required")
+        };
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+        return response;
     }
     let role = if viewer.is_some() {
         Role::Observer
@@ -812,6 +817,7 @@ fn actor(
         mut scheduled,
     } = identity;
     let mut next = Instant::now();
+    let mut fleet_pages = lasso_api::fleet::Pages::default();
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
@@ -916,6 +922,9 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        if lasso_api::fleet::route(&q).is_some() {
+            q.body = json!({"fleetSource":lasso_api::fleet::capture(&rt,&q,&mut fleet_pages,&call.actor),"requestShape":lasso_api::fleet::request_shape(&call.body,matches!(lasso_api::fleet::route(&q),Some(Ok(lasso_api::fleet::Route::Execute))))});
+        }
         if call.method == "GET"
             && let Some(kind) =
                 lasso_api::observability::kind(call.target.split('?').next().unwrap_or(""))
@@ -1072,12 +1081,29 @@ fn actor(
                         } else {
                             (200, d.result)
                         }
+                    } else if let Some(expected) = lasso_api::fleet::decide(&q) {
+                        if expected.status != d.status
+                            || expected.result != d.result
+                            || d.effect.is_some()
+                        {
+                            (503, json!({"error":"fleet_policy_unavailable"}))
+                        } else if expected.status == 200
+                            && matches!(
+                                lasso_api::fleet::route(&q),
+                                Some(Ok(lasso_api::fleet::Route::Preview
+                                    | lasso_api::fleet::Route::Execute))
+                            )
+                        {
+                            operations.fleet_handle(&mut rt, &q, &call.body, &call.actor)?
+                        } else {
+                            (expected.status, expected.result)
+                        }
                     } else if let Some((id, action)) = lasso_api::operator::route(&q) {
                         if d.status == 200
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.handle(&mut rt, &q, &id, action)?
+                            operations.http_handle(&mut rt, &q, &id, action, &call.actor)?
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }
