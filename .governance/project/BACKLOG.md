@@ -19,6 +19,10 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
 
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+
+
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
 - #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
@@ -2219,3 +2223,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
 - #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
+- #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.

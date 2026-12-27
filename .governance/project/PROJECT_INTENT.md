@@ -23,6 +23,10 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+
+
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
@@ -1954,3 +1958,4 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 - #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
+- #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
