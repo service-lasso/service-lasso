@@ -172,13 +172,21 @@ impl Engine {
     fn decide(&mut self, q: &Query) -> Result<Decision> {
         self.exchange(q, serde_json::to_vec(q)?)
     }
-    fn exchange(&mut self, q: &Query, mut frame: Vec<u8>) -> Result<Decision> {
+    fn exchange(&mut self, q: &Query, frame: Vec<u8>) -> Result<Decision> {
+        self.exchange_within(q, frame, Duration::from_secs(3))
+    }
+    fn exchange_within(
+        &mut self,
+        q: &Query,
+        mut frame: Vec<u8>,
+        timeout: Duration,
+    ) -> Result<Decision> {
         ensure!(frame.len() < self.limit(), "policy frame exceeds limit");
         frame.push(b'\n');
         self.tx
             .try_send(frame)
             .map_err(|_| anyhow::anyhow!("worker channel closed"))?;
-        let d: Decision = serde_json::from_slice(&self.rx.recv_timeout(Duration::from_secs(3))?)?;
+        let d: Decision = serde_json::from_slice(&self.rx.recv_timeout(timeout)?)?;
         ensure!(
             self.epoch == d.epoch && q.revision == d.revision && d.request_id == q.request_id,
             "stale decision"
@@ -1042,10 +1050,50 @@ fn dependency_profile(
     Some((if provider { "provider" } else { "process" }, occupied))
 }
 
-fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
+fn request_nonce() -> Result<String> {
     let mut bytes = [0; 16];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
-    let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
+    Ok(format!("{:032x}", u128::from_be_bytes(bytes)))
+}
+fn public_health(call: &Call) -> bool {
+    !call.browser
+        && !call.stdio
+        && call.key.is_none()
+        && call.method == "GET"
+        && call.target == "/api/health"
+        && call.body.is_null()
+        && matches!(call.role, Role::Anonymous | Role::Admin | Role::Observer)
+}
+fn health_query(
+    epoch: u64,
+    revision: u64,
+    digest: &str,
+    call: &Call,
+    binding: &str,
+) -> Result<Query> {
+    ensure!(public_health(call), "unexpected health request");
+    Ok(Query {
+        epoch,
+        revision,
+        request_id: request_nonce()?,
+        role: call.role,
+        method: call.method.clone(),
+        target: call.target.clone(),
+        body: V::Null,
+        services: vec![],
+        audit: vec![],
+        digest: digest.into(),
+        binding: format!(
+            "slrc_{:x}",
+            Sha256::digest(format!("{binding}:{:?}", call.role))
+        ),
+    })
+}
+fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Query> {
+    if public_health(call) {
+        return health_query(epoch, rt.revision(), &rt.inventory.digest, call, binding);
+    }
+    let request_id = request_nonce()?;
     if lasso_api::terminal_http::claimed(&call.target) {
         let selected = lasso_api::terminal_http::select(&call.method, &call.target)
             .map_err(|_| anyhow::anyhow!("invalid terminal route"))?;
@@ -1418,7 +1466,12 @@ fn update_http(rt: &mut Runtime, q: &Query, action: &str, id: Option<String>) ->
     Ok((200, json!({"action":"check","services":checked})))
 }
 
-fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)> {
+fn execute(
+    rt: &mut Runtime,
+    d: Decision,
+    key: Option<&str>,
+    turn: &mut dyn FnMut(u64) -> Result<()>,
+) -> Result<(u16, V)> {
     let Some(e) = d.effect else {
         return Ok((d.status, d.result));
     };
@@ -1429,9 +1482,9 @@ fn execute(rt: &mut Runtime, d: Decision, key: Option<&str>) -> Result<(u16, V)>
         offline: false,
     };
     let result = if let Some(key) = key {
-        rt.execute_once(request, key)
+        rt.dispatch_interactive(request, Some(key), turn)
     } else {
-        let outcome = rt.dispatch(request);
+        let outcome = rt.dispatch_interactive(request, None, turn);
         rt.record_effect(&e.service_id, &e.action, &d.request_id, outcome.is_ok())?;
         outcome
     };
@@ -1535,6 +1588,7 @@ fn actor(
     let mut fenced = false;
     let mut pending_commands = command_owner::Pending::default();
     let mut interrupted_read = None;
+    let mut deferred = None;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
     let mut retry_at = Instant::now();
@@ -1665,7 +1719,10 @@ fn actor(
         let call = if let Some(call) = interrupted_read.take() {
             call
         } else {
-            match rx.recv_timeout(Duration::from_millis(40)) {
+            match deferred
+                .take()
+                .map_or_else(|| rx.recv_timeout(Duration::from_millis(40)), Ok)
+            {
                 Ok(Work::Request(call)) => *call,
                 Ok(Work::Login { accepted, reply }) => {
                     let profile = (!fenced).then_some(LoginProfile { acknowledged: None });
@@ -2498,7 +2555,66 @@ fn actor(
                             (403, json!({"error":"operation_denied"}))
                         }
                     } else {
-                        execute(&mut rt, d, call.key.as_deref())?
+                        let digest = rt.inventory.digest.clone();
+                        let allow_health = !rt.broker_profile();
+                        let mut turn = |revision| {
+                            ensure!(
+                                engine.child.try_wait()?.is_none(),
+                                "worker exited during readiness"
+                            );
+                            if !allow_health || deferred.is_some() {
+                                return Ok(());
+                            }
+                            let Ok(work) = rx.try_recv() else {
+                                return Ok(());
+                            };
+                            // Never look past an earlier mutation, login, or other read.
+                            let health = match work {
+                                Work::Request(req) if public_health(&req) => *req,
+                                other => {
+                                    deferred = Some(other);
+                                    return Ok(());
+                                }
+                            };
+                            if health.reply.is_closed() {
+                                return Ok(());
+                            }
+                            if let Some(owner) = &custody {
+                                owner.verify()?;
+                            }
+                            let probe =
+                                health_query(engine.epoch, revision, &digest, &health, &binding)?;
+                            match engine.exchange_within(
+                                &probe,
+                                serde_json::to_vec(&probe)?,
+                                Duration::from_millis(200),
+                            ) {
+                                Ok(reply) => {
+                                    let _ = health.reply.send((reply.status, reply.result));
+                                    Ok(())
+                                }
+                                Err(err) => {
+                                    let disconnected = matches!(
+                                        err.downcast_ref::<mpsc::RecvTimeoutError>(),
+                                        Some(mpsc::RecvTimeoutError::Disconnected)
+                                    ) || engine.child.try_wait()?.is_some();
+                                    let _ = engine.child.kill();
+                                    let _ = engine.child.wait();
+                                    if disconnected
+                                        && restarts.len() < 5
+                                        && Instant::now() >= retry_at
+                                    {
+                                        interrupted_read = Some(health);
+                                    } else {
+                                        let _ = health
+                                            .reply
+                                            .send((503, json!({"error":"worker_unavailable"})));
+                                    }
+                                    Err(err)
+                                }
+                            }
+                        };
+                        execute(&mut rt, d, call.key.as_deref(), &mut turn)?
                     };
                     let _ = call.reply.send(reply);
                     if shutdown_requested {

@@ -1,6 +1,6 @@
 // Generated Linux workspaces only. The start and shutdown must exercise one actual owner.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
@@ -21,7 +21,7 @@ async function vacant(port) {
   await once(listener, "close");
   return n;
 }
-async function trial(terminate, retrying) {
+async function trial(terminate, retrying, loseWorker = false, natural = false) {
   const root = await mkdtemp(join(tmpdir(), "readiness-stop-"));
   const work = join(root, "workspace"),
     services = join(root, "services"),
@@ -66,20 +66,25 @@ async function trial(terminate, retrying) {
   let ok = false;
   try {
     const [line] = await bounded(once(lines, "line"), 15000, []);
-    const { api } = JSON.parse(line);
+    const { api, pid, epoch } = JSON.parse(line);
     assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
+    let settled = false;
     const pending = fetch(api + "/api/services/demo/start", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: '{"confirm":true}',
       signal: AbortSignal.timeout(12000),
-    }).then(
-      async (r) => {
-        await r.text();
-        return r.status;
-      },
-      () => null,
-    );
+    })
+      .then(
+        async (r) => {
+          await r.text();
+          return r.status;
+        },
+        () => null,
+      )
+      .finally(() => {
+        settled = true;
+      });
     const deadline = performance.now() + 8000;
     while (
       performance.now() < deadline &&
@@ -88,6 +93,92 @@ async function trial(terminate, retrying) {
       await pause(20);
     assert.equal(await readFile(marker, "utf8"), "requested");
     await pause(retrying ? 450 : 80);
+    const before = performance.now();
+    const health = await fetch(api + "/api/health", {
+      signal: AbortSignal.timeout(1500),
+    });
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).api.status, "up");
+    const healthMs = Math.ceil(performance.now() - before);
+    assert.equal(settled, false);
+    if (loseWorker) {
+      const recovered = bounded(once(lines, "line"), 5000, []);
+      // Pin the kernel task before checking both its owner and executable.
+      execFileSync("python3", [
+        "-I",
+        "-c",
+        String.raw`
+import os, signal, sys
+pid, owner = map(int, sys.argv[1:3])
+fd = os.pidfd_open(pid)
+if not os.path.samefile(f"/proc/{pid}/exe", sys.argv[3]):
+    raise RuntimeError("unexpected worker executable")
+with open(f"/proc/{pid}/status") as status:
+    if f"PPid:\t{owner}\n" not in status.readlines():
+        raise RuntimeError("unexpected worker parent")
+signal.pidfd_send_signal(fd, signal.SIGKILL)
+`,
+        String(pid),
+        String(child.pid),
+        tool("api"),
+      ]);
+      assert.equal(await bounded(pending, 2000, null), 409);
+      const [event] = await recovered;
+      const next = JSON.parse(event);
+      assert.equal(next.event, "recovered");
+      assert.equal(next.epoch, epoch + 1);
+      assert.notEqual(next.pid, pid);
+      await vacant(port);
+      const check = await fetch(api + "/api/health", {
+        signal: AbortSignal.timeout(1500),
+      });
+      assert.equal(check.status, 200);
+      const state = await fetch(api + "/api/services", {
+        headers,
+        signal: AbortSignal.timeout(1500),
+      });
+      assert.equal((await state.json()).services[0].lifecycle.running, false);
+      child.stdin.end();
+      assert.deepEqual(await bounded(closed, 10000, null), [0, null]);
+      ok = true;
+      return { loseWorker, healthMs, recovered: next.epoch };
+    }
+    let stopSettled = false;
+    const stop = fetch(api + "/api/services/demo/stop", {
+      method: "POST",
+      headers: { ...headers, "content-type": "application/json" },
+      body: '{"confirm":true}',
+      signal: AbortSignal.timeout(10000),
+    })
+      .then(
+        (r) => r.status,
+        () => null,
+      )
+      .finally(() => {
+        stopSettled = true;
+      });
+    await pause(150);
+    assert.equal(stopSettled, false, "stop overtook pending launch");
+    if (natural) {
+      let laterSettled = false;
+      const later = fetch(api + "/api/health", {
+        signal: AbortSignal.timeout(10000),
+      })
+        .then((r) => r.status)
+        .finally(() => {
+          laterSettled = true;
+        });
+      await pause(250);
+      assert.equal(laterSettled, false, "read overtook queued stop");
+      assert.equal(await pending, 409);
+      assert.equal(await stop, 200);
+      assert.equal(await later, 200);
+      await vacant(port);
+      child.stdin.end();
+      assert.deepEqual(await bounded(closed, 10000, null), [0, null]);
+      ok = true;
+      return { natural, healthMs, ordered: true };
+    }
     const start = performance.now();
     if (terminate) assert.equal(child.kill("SIGTERM"), true);
     else child.stdin.end();
@@ -99,6 +190,7 @@ async function trial(terminate, retrying) {
       "interrupted start must not succeed",
     );
     assert.ok(ms < 2500, "readiness delayed supervisor stop");
+    assert.notEqual(await stop, 200, "queued mutation ran during shutdown");
     await vacant(port);
     const reopened = fixture(tool("gateway"), args, env);
     try {
@@ -115,7 +207,7 @@ async function trial(terminate, retrying) {
       assert.equal(await reopened.close(), true);
     }
     ok = true;
-    return { terminate, retrying, ms: Math.ceil(ms) };
+    return { terminate, retrying, healthMs, ms: Math.ceil(ms) };
   } finally {
     lines.close();
     if (child.exitCode === null && child.signalCode === null) {
@@ -129,4 +221,6 @@ async function trial(terminate, retrying) {
 const cases = [];
 for (const retry of [true, false])
   for (const signal of [false, true]) cases.push(await trial(signal, retry));
+cases.push(await trial(false, false, true));
+cases.push(await trial(false, false, false, true));
 console.log(JSON.stringify({ cases, clean: true }));

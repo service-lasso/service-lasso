@@ -1175,8 +1175,16 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str, restart: bool) -> Result<()> {
+        self.launch_with_turn(id, restart, &mut |_| Ok(()))
+    }
+    fn launch_with_turn(
+        &mut self,
+        id: &str,
+        restart: bool,
+        turn: &mut dyn FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
         self.broker_effect_allowed()?;
-        let outcome = self.try_launch(id, restart, false);
+        let outcome = self.try_launch_with_turn(id, restart, false, None, turn);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -1193,6 +1201,16 @@ impl Runtime {
         restart: bool,
         prepared: bool,
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
+    ) -> Result<()> {
+        self.try_launch_with_turn(id, restart, prepared, admission, &mut |_| Ok(()))
+    }
+    fn try_launch_with_turn(
+        &mut self,
+        id: &str,
+        restart: bool,
+        prepared: bool,
+        admission: Option<&restart_doctor::LaunchAdmission<'_>>,
+        turn: &mut dyn FnMut(u64) -> Result<()>,
     ) -> Result<()> {
         ensure!(!self.owner_stopping(), "owner stopping");
         ensure!(
@@ -1296,6 +1314,11 @@ impl Runtime {
         self.persist("ownership_persisted", Some(id))?;
         if let Err(e) = cfg.wait_ready(|| {
             ensure!(!self.owner_stopping(), "owner stopping");
+            if !process.status()?.running {
+                return Ok(false);
+            }
+            turn(self.revision())?;
+            ensure!(!self.owner_stopping(), "owner stopping");
             Ok(process.status()?.running)
         }) {
             if tracked {
@@ -1330,7 +1353,10 @@ impl Runtime {
         Ok(())
     }
     fn start(&mut self, id: &str) -> Result<()> {
-        let outcome = self.start_plan(id, false);
+        self.start_with_turn(id, &mut |_| Ok(()))
+    }
+    fn start_with_turn(&mut self, id: &str, turn: &mut dyn FnMut(u64) -> Result<()>) -> Result<()> {
+        let outcome = self.start_plan(id, false, turn);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -1350,7 +1376,12 @@ impl Runtime {
         self.broker_preflight(&plan)?;
         Ok(plan)
     }
-    fn start_plan(&mut self, id: &str, restart: bool) -> Result<()> {
+    fn start_plan(
+        &mut self,
+        id: &str,
+        restart: bool,
+        turn: &mut dyn FnMut(u64) -> Result<()>,
+    ) -> Result<()> {
         let plan = self.preflight_start(id)?;
         let mut started = Vec::<String>::new();
         for key in plan {
@@ -1360,7 +1391,7 @@ impl Runtime {
             if self.running(&key) {
                 continue;
             }
-            if let Err(failure) = self.launch(&key, restart && key == id) {
+            if let Err(failure) = self.launch_with_turn(&key, restart && key == id, turn) {
                 for other in started.iter().rev() {
                     self.terminate(other)?;
                 }
@@ -1507,7 +1538,20 @@ impl Runtime {
     }
     /// Reserve a request before process effects. A lost response never grants
     /// permission to repeat an ambiguous effect after recovery.
-    pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+    pub fn execute_once(&mut self, request: Request, key: &str) -> Result<V> {
+        self.dispatch_interactive(request, Some(key), &mut |_| Ok(()))
+    }
+    /// Yield only the owner's revision between launch probes. A failed turn
+    /// aborts the launch through the existing rollback and receipt path.
+    pub fn dispatch_interactive(
+        &mut self,
+        mut request: Request,
+        key: Option<&str>,
+        turn: &mut dyn FnMut(u64) -> Result<()>,
+    ) -> Result<V> {
+        let Some(key) = key else {
+            return self.dispatch_with_turn(request, turn);
+        };
         self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
@@ -1555,7 +1599,7 @@ impl Runtime {
         );
         self.persist("operation_reserved", Some(&id))?;
         request.generation = Some(self.revision);
-        let result = self.dispatch(request);
+        let result = self.dispatch_with_turn(request, turn);
         let receipt = self.saved.receipts.get_mut(key).unwrap();
         receipt.digest = self.inventory.digest.clone();
         receipt.outcome = Some(match &result {
@@ -1652,6 +1696,13 @@ impl Runtime {
         &self.workspace_root
     }
     pub fn dispatch(&mut self, request: Request) -> Result<V> {
+        self.dispatch_with_turn(request, &mut |_| Ok(()))
+    }
+    fn dispatch_with_turn(
+        &mut self,
+        request: Request,
+        turn: &mut dyn FnMut(u64) -> Result<()>,
+    ) -> Result<V> {
         let id = request.service_id.as_deref().unwrap_or("");
         if request.action == "list" {
             let rows = self
@@ -1695,7 +1746,7 @@ impl Runtime {
             }
             "start" => {
                 self.saved.attempts.remove(id);
-                self.start(id)?;
+                self.start_with_turn(id, turn)?;
             }
             "stop" => self.stop(id)?,
             "restart" => {
@@ -1710,7 +1761,7 @@ impl Runtime {
                 self.persist("restarting", Some(id))?;
                 self.terminate(id)?;
                 self.saved.attempts.remove(id);
-                self.start_plan(id, true)?;
+                self.start_plan(id, true, turn)?;
             }
             _ => bail!("unsupported action"),
         }
