@@ -1,0 +1,43 @@
+# SPEC-2609 · Native Darwin managed terminal custody
+
+Status: Active / Development. Issue #2609 under #2551 and #2379; consumer TUI #375.
+Base: develop171d28a3. No release, publication, deployment or existing-state writes.
+
+## D1 · Independent Darwin PTY
+Implement rust/process/src/pty_darwin.rs as a dormant child of the existing Unix
+custody module. Preserve the original unreaped child/process-group authority and
+Tree::stop; never adopt PID files or invent a second group owner. Allocate real
+openpty ends, close-on-exec descriptors, private bounded capture, controlling
+terminal/session, checked1..1000 geometry and bounded non-retried input. Retain
+real partial/uncertain write outcomes without replay. Health/ports remain refused.
+Join and drain the capture owner, including spawn failure and native EOF/error;
+ordinary status does not expose private terminal bytes.
+
+## D2 · Suspend-aware lease clock
+Use Darwin CLOCK_MONOTONIC_RAW (mach_continuous_time equivalent) for elapsed
+leases, not wall-clock or mach_absolute_time. Apple documents this clock as
+including system sleep. Prove monotonic progress and process SIGSTOP/CONT passage
+on an actual Mac. Keep documented system-sleep semantics distinct from an actual
+machine-suspend experiment; shared hosted runners must not be put to sleep.
+Source: https://developer.apple.com/documentation/kernel/1646199-mach_continuous_time
+
+## D3 · Original custody and native proof
+Generated Darwin tests must observe actual I/O, resize, EOF and original child
+plus descendant drain after normal stop, owner loss and failed spawn. Retain
+native identity before namespace/process exit, do not signal numerical process
+groups after reaping the original leader, and preserve uncertain cleanup as a
+failed result. Cross compilation is source evidence only. Test both native
+Apple Silicon and Intel when required by current catalog/support policy.
+
+## D4 · Admission and integration gates
+Keep production process/Core/API policy unchanged until distinct source review
+and actual Mac backend proof pass. Coordinate shared lib.rs/custody.rs/custodian,
+fixture and HTTP gates with the root before editing. Integrate only after #2551
+with exact typed client and actual Rust TUI keyboard80x24/120x36 proof, viewer and
+controller denial/expiry, detach/reattach, terminal restoration and owner loss.
+No source-only, Linux or backend-only evidence grants HTTP/UI/host qualification.
+
+## Delivery
+Signed immediate pushes, distinct exact-head review, PR into develop, required
+checks, normal eligible merge under root integration custody, exact postmerge
+proof and issue/worktree closure. Preserve failure roots and other owners' state.
