@@ -1,0 +1,123 @@
+name: Rust generated reconciliation foundation
+
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - rust/core/**
+      - rust/process/**
+      - rust/state/**
+      - rust/acceptance/generated_*kill.py
+      - rust/acceptance/reconciliation_readers.py
+      - .github/workflows/rust-generated-reconciliation.yml
+  push:
+    branches: [develop]
+    paths:
+      - rust/core/**
+      - rust/process/**
+      - rust/state/**
+      - rust/acceptance/generated_*kill.py
+      - rust/acceptance/reconciliation_readers.py
+      - .github/workflows/rust-generated-reconciliation.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generated-foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 39d56b0ce69d55f990f21c55b897b2e1a456c723
+          path: previous
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.2.0
+        with:
+          python-version: '3.13'
+      - name: Establish isolated build and generated evidence roots
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = x86_64
+          test "$(git -C previous rev-parse HEAD)" = 39d56b0ce69d55f990f21c55b897b2e1a456c723
+          mkdir -m 700 "$RUNNER_TEMP/sl2515-generated"
+          mkdir -m 700 "$RUNNER_TEMP/sl2515-logs"
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/sl2515-candidate-target" >> "$GITHUB_ENV"
+          echo "TMPDIR=$RUNNER_TEMP/sl2515-generated" >> "$GITHUB_ENV"
+          echo "SL2515_LOGS=$RUNNER_TEMP/sl2515-logs" >> "$GITHUB_ENV"
+          git -C candidate rev-parse HEAD > "$RUNNER_TEMP/sl2515-logs/candidate-source.txt"
+          rustc --version > "$RUNNER_TEMP/sl2515-logs/rustc.txt"
+          cargo --version > "$RUNNER_TEMP/sl2515-logs/cargo.txt"
+      - name: Build exact previous ordinary reader separately
+        working-directory: previous
+        shell: bash
+        run: |
+          set -euo pipefail
+          CARGO_TARGET_DIR="$RUNNER_TEMP/sl2515-previous-target" cargo build --locked --manifest-path rust/state/Cargo.toml --bin state-fixture
+      - name: Build candidate companions and exact library test executable before use
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --manifest-path rust/core/Cargo.toml --check
+          cargo fmt --manifest-path rust/state/Cargo.toml --check
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/state/Cargo.toml --bins --example reconciliation-reader-fixture
+          cargo clippy --locked --manifest-path rust/core/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path rust/state/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked --manifest-path rust/core/Cargo.toml --lib --no-run --message-format=json > "$SL2515_LOGS/core-artifacts.jsonl"
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          rows = [json.loads(line) for line in Path(os.environ['SL2515_LOGS'], 'core-artifacts.jsonl').read_text().splitlines()]
+          found = [r['executable'] for r in rows if r.get('reason') == 'compiler-artifact' and r.get('target', {}).get('name') == 'lasso_native' and r.get('target', {}).get('kind') == ['lib'] and r.get('profile', {}).get('test') is True and r.get('executable')]
+          if len(found) != 1 or not Path(found[0]).is_file():
+              raise ValueError('exact current Core library test artifact missing or ambiguous')
+          with open(os.environ['GITHUB_ENV'], 'a') as out:
+              out.write('SL2515_CORE=' + str(Path(found[0]).resolve()) + '\n')
+          PY
+      - name: Test generated effects and ordinary State fences
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test minimum_reader 2>&1 | tee "$SL2515_LOGS/state-tests.log"
+          "$SL2515_CORE" runtime::generated_config --test-threads=1 2>&1 | tee "$SL2515_LOGS/generated-tests.log"
+      - name: Prove actual prior reader refusal and original-owner interruption
+        working-directory: candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/sl2515-previous-target/debug/state-fixture"
+          current="$CARGO_TARGET_DIR/debug/state-fixture"
+          previous_sha=$(sha256sum "$previous" | cut -d' ' -f1)
+          current_sha=$(sha256sum "$current" | cut -d' ' -f1)
+          core_sha=$(sha256sum "$SL2515_CORE" | cut -d' ' -f1)
+          python3 rust/acceptance/reconciliation_readers.py "$CARGO_TARGET_DIR/debug/examples/reconciliation-reader-fixture" "$previous" "$previous_sha" > "$SL2515_LOGS/reader-fence.json"
+          python3 rust/acceptance/generated_writer_kill.py "$SL2515_CORE" "$core_sha" "$previous" "$previous_sha" "$current" "$current_sha" > "$SL2515_LOGS/fresh-writer.json"
+          python3 rust/acceptance/generated_exchange_kill.py "$SL2515_CORE" "$core_sha" "$previous" "$previous_sha" "$current" "$current_sha" > "$SL2515_LOGS/forward.json"
+          python3 rust/acceptance/generated_inverse_kill.py "$SL2515_CORE" "$core_sha" "$previous" "$previous_sha" "$current" "$current_sha" > "$SL2515_LOGS/inverse.json"
+      - name: Retain generated-only qualification evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-reconciliation-linux-x64-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/sl2515-logs
+            ${{ runner.temp }}/sl2515-generated
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
