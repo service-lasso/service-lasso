@@ -190,6 +190,6 @@ Bind rendering to the eventual accepted path before writing, not the temporary
 stage name. Recheck the unchanged declaration, held local addresses and rendered
 projection before later ledger integration. Refuse changed sources or targets.
 Prove actual preferred-held fallback, reservation exclusion, endpoint-dependent
-rendered bytes and SERVICE_CWD, then preferred-now-free selection after release.
+rendered bytes and SERVICE_ROOT, then preferred-now-free selection after release.
 This preparation neither commits a selected-address receipt nor enables Runtime,
 recovery, launch or prior-generation reconciliation; G13–G15 remain open.
