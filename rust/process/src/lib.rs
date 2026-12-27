@@ -472,3 +472,7 @@ pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(all(windows, test))]
+#[path = "terminal/source_windows.rs"]
+mod terminal_source_windows;
