@@ -204,3 +204,12 @@ prove invalid/unsupported requests emit no result. Preserve request/source/binar
 pins, before/after source state and all earlier reader/report limits. Windows and
 macOS rendering require host legs; no installed, complete manifest-reader or
 production release-verifier qualification follows from this dormant slice.
+
+R1-F retains the first actual byte comparison failure: checksum-mismatch findings
+placed assetName before platform. The dormant renderer now orders only the two
+canonical platform-before-assetName finding shapes without changing library
+report values. Twenty-three supplied-fact reports compare both text and pretty
+JSON against actual canonical CLI stdout and exit status; five additional cases
+exercise last-value precedence, option-looking values, ignored runtime roots and
+default asset-directory binding. Invalid/binding/quota grammar controls emit no
+projection. Relative-path and full global grammar remain outside admission.
