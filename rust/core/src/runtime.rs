@@ -158,9 +158,11 @@ impl ReadinessTurn<'_> {
     }
 }
 
+type OwnerPoll<'a> = &'a mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>;
+
 #[derive(Default)]
 struct OwnerTurns<'a> {
-    poll: Option<&'a mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>>,
+    poll: Option<OwnerPoll<'a>>,
     budget: startup_budget::Budget,
 }
 
