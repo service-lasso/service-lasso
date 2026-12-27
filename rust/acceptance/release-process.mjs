@@ -156,7 +156,8 @@ try{
  }
  const f=await prepare({}),before=await snapshot(f.directory);
  const badArgv=[[],['release'],['release','other',f.manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...f.request.argv,'--unknown'],[...f.request.argv,'--assets-root'],[...f.request.argv,'extra'],[...f.request.argv,'--assets-root',''],[...f.request.argv,'--json=true'],[...f.request.argv,'--'],[...f.request.argv,...Array(65).fill('--json')],[...f.request.argv,'x'.repeat(4097)],['release','verify-manifest',f.manifestPath,...Array(25).fill(['--services-root','x'.repeat(4096)]).flat()]];
- for(const argv of badArgv.filter(argv=>!launcher||argv.length)){const result=run({argv});assert.equal(result.status,2);assert.equal(result.stdout,'');assert.equal(result.stderr,unavailable);}
+ const rejectedArgv=badArgv.filter(argv=>!launcher||argv.length);
+ for(const argv of rejectedArgv){const result=run({argv});assert.equal(result.status,2);assert.equal(result.stdout,'');assert.equal(result.stderr,unavailable);}
  const python=`import os,subprocess,json,sys
 native=sys.argv[1];argv=json.loads(sys.argv[2]);mode=sys.argv[3];launcher=sys.argv[4]=='launcher'
 if mode=='invalid-utf8':
@@ -176,10 +177,10 @@ print(json.dumps({'exit':p.returncode,'stdout':out,'stderr':p.stderr.decode()}))
  const relative={argv:['release','verify-manifest','source.json','--assets-root',f.assetsRoot,'--json']};
  const previousRelative=spawnSync(process.execPath,[cli,...relative.argv],{env:{PATH:'',HOME:f.directory,USERPROFILE:f.directory},cwd:f.directory,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
  assert.ifError(previousRelative.error);assert.equal(previousRelative.signal,null);assert.equal(JSON.parse(previousRelative.stdout).action,'verify-manifest');
- const nativeRelative=run(relative);assert.equal(nativeRelative.status,2);assert.equal(nativeRelative.stdout,'');assert.equal(nativeRelative.stderr,'generated release verification unavailable\n');
+ const nativeRelative=run(relative);assert.equal(nativeRelative.status,2);assert.equal(nativeRelative.stdout,'');assert.equal(nativeRelative.stderr,unavailable);
  assert.deepEqual(await snapshot(f.directory),before);
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'generated-unix-actual-release-process',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,argvRefusals:badArgv.length,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,nativePathSafetyDifferences:1,actualNativeProcessExit:true,pins,sourcePins,nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,generatedOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,canonicalLauncherRouting:launcher,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
+ passed=true;console.log(JSON.stringify({classification:'generated-unix-actual-release-process',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,argvRefusals:rejectedArgv.length,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,nativePathSafetyDifferences:1,actualNativeProcessExit:true,pins,sourcePins,nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,generatedOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,canonicalLauncherRouting:launcher,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release process fixture',root);}
