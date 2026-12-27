@@ -24,3 +24,9 @@ installed and explicit source Admin in isolated Chromium, proving that the
 first real durable effect initializes #2318 only for proven pristine state.
 Require fresh metrics provenance before reporting any successful dashboard.
 No catalog repinning, deployment, production migration or GA declaration.
+
+A4. Preserve the previous lifecycle encoding when no login journal or queue
+exists. Omit each absent field independently. Retain real journal and queue
+records so strict previous readers still reject unsupported state. Exercise
+the prior gateway on a restored update workspace and verify that its selection
+change invalidates the newer snapshot.
