@@ -2214,6 +2214,36 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
+- #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
+- #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.
+
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2656 · SPEC-2656 C1–C5 · Real native release/template launcher routing and installed proof, with existing closed capabilities and no fallback/adoption.
+- #2466 R1–R3: dormant release verify-manifest report preparation over generated supplied observations; no release trust, live reader, publication or installed command admission. See `SPEC-2466-release-projection.md`.
+
+- #2466 R1-B: supplied asset-observation/checksum fallback fragments only; depends on R1-A, with URL naming/native reader/full report and trust admission still open.
+
+- #2466 R1-C: bounded metadata-only release asset naming, existing locked URL parser; no URL acquisition, asset reader, file admission, release trust or installed command route.
+
+- #2466 R1-D: pure valid-reference-manifest report composition with projectionOnly fixture wrapper; supplied observations are not native file verification, source admission or release authority.
+
+- #2466 R1-E: generated Linux held asset-observation qualification over private marked regular files, reference-normalized manifest preparation only; no production reader, release admission, archive execution or installed routing.
+
+- #2466 R1-F: dormant canonical release argv/text/JSON/exit projection; SPEC-2466-release-projection R1-F, differential actual CLI proof required; no installed/reader/trust adoption.
+- #2466 · SPEC-2466 manifest normalization N1–N3 · Build reusable canonical normalization/validation primitives; first qualify partial header metadata, with no whole-manifest, Runtime or discovery admission.
+
+- #2466 remaining metadata packet: SPEC-2466-manifest-normalization N2-M ports, URLs and ordering; partial normalization only.
+
+- #2466 → SPEC-2466 N3-D: generated Linux read-only catalog discovery qualification around reviewed metadata; no Runtime/Inventory/CLI admission, Windows remains separate.
+- #2466 · SPEC-2466 C1–C3/T1 · Qualify exact canonical command, output and effect adapters in bounded slices; first stage read-only template upgrade projection, retaining runtime/mutation owners and installed-host gates.
+
+- #2466 → SPEC-2466 T2: dormant template argv/output adapter and generated Linux CLI composition of reviewed T1/N3-D; no production route or discovery admission.
+
+- #2466 R1-G: generated Linux raw-manifest release composition; SPEC-2466-release-projection R1-G; finite held-read proof only, no full/installed/adoption authority.
+
+- #2466 R1-H: generated actual OS argv/stdout/exit qualification over retained R1-G capture; SPEC-2466-release-projection R1-H, no installed/adoption authority.
+
+- #2466 R1-I: stage actual Linux/macOS Intel/ARM generated reader/process qualification and one reviewed aggregate landing; preserve all partial ancestry, no full/installed/adoption claim.

@@ -5,6 +5,38 @@ on:
     paths: &inputs
       - rust/acceptance/providers.mjs
       - rust/acceptance/provider-inventory.json
+      - rust/acceptance/manifest-normalization.mjs
+      - rust/acceptance/artifact-normalization.mjs
+      - rust/acceptance/execution-normalization.mjs
+      - rust/acceptance/declaration-normalization.mjs
+      - rust/acceptance/interactive-normalization.mjs
+      - rust/acceptance/log-normalization.mjs
+      - rust/acceptance/files-normalization.mjs
+      - rust/acceptance/ingress-normalization.mjs
+      - rust/acceptance/endpoint-normalization.mjs
+      - rust/acceptance/composed-normalization.mjs
+      - rust/acceptance/discovery-normalization.mjs
+      - rust/acceptance/capture-normalization.mjs
+      - rust/acceptance/action-normalization.mjs
+      - rust/acceptance/broker-normalization.mjs
+      - rust/acceptance/setup-normalization.mjs
+      - rust/acceptance/update-normalization.mjs
+      - rust/acceptance/network-normalization.mjs
+      - rust/acceptance/policy-normalization.mjs
+      - rust/acceptance/hook-normalization.mjs
+      - rust/acceptance/isolation-normalization.mjs
+      - rust/acceptance/health-normalization.mjs
+      - rust/acceptance/manifest-input-refusals.mjs
+      - src/runtime/discovery/**
+      - rust/acceptance/template-compatibility.mjs
+      - rust/acceptance/template-inventory.mjs
+      - rust/acceptance/template-command.mjs
+      - src/cli.ts
+      - src/runtime/cli/template.ts
+      - src/runtime/template/**
+      - src/runtime/updates/check.ts
+      - package-lock.json
+      - tsconfig.json
       - rust/core/**
       - rust/audit/**
       - rust/process/**
@@ -13,6 +45,17 @@ on:
       - rust/engine/**
       - services/**/service.json
       - src/runtime/lockfile/**
+      - src/runtime/release/manifest-verification.ts
+      - src/runtime/discovery/loadManifest.ts
+      - src/runtime/discovery/validateManifest.ts
+      - rust/acceptance/release-fragments.mjs
+      - rust/acceptance/release-assets.mjs
+      - rust/acceptance/release-names.mjs
+      - rust/acceptance/release-report.mjs
+      - rust/acceptance/release-command.mjs
+      - rust/acceptance/release-reader.mjs
+      - rust/acceptance/release-process.mjs
+      - rust/acceptance/release-observations.mjs
       - .github/workflows/rust-core.yml
   push:
     branches: [develop]
@@ -52,6 +95,7 @@ jobs:
       - name: Compare native lock generation with TypeScript
         shell: bash
         run: |
+          umask 022
           npm ci
           npm run build
           binary=rust/core/target/debug/lasso-native
@@ -61,6 +105,43 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then suffix=.exe; fi
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/core/tests/reference.mjs "$binary"
+          node rust/acceptance/release-fragments.mjs "rust/core/target/debug/examples/release_fragments$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-assets.mjs "rust/core/target/debug/examples/release_assets$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-names.mjs "rust/core/target/debug/examples/release_names$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-report.mjs "rust/core/target/debug/examples/release_report$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-command.mjs "rust/core/target/debug/examples/release_command$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+          if [ "$RUNNER_OS" = Linux ]; then
+            node rust/acceptance/release-observations.mjs "rust/core/target/debug/examples/release_observations" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+            node rust/acceptance/release-reader.mjs "rust/core/target/debug/examples/release_reader" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+            node rust/acceptance/release-process.mjs "rust/core/target/debug/examples/release_cli_qualification" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+          fi
+          node rust/acceptance/manifest-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/artifact-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/execution-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/declaration-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/interactive-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/log-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/files-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/ingress-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/endpoint-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/composed-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          if [ "$RUNNER_OS" = Linux ]; then
+            node rust/acceptance/discovery-normalization.mjs "rust/core/target/debug/examples/manifest_discovery" "$GITHUB_WORKSPACE/dist/runtime/discovery/discoverServices.js"
+            node rust/acceptance/template-command.mjs "rust/core/target/debug/examples/template_command" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+          fi
+          node rust/acceptance/capture-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/action-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/broker-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/setup-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/update-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/network-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/policy-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/hook-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/isolation-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/health-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/manifest-input-refusals.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
+          node rust/acceptance/template-compatibility.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/runtime/template/upgrade-compatibility.js"
+          node rust/acceptance/template-inventory.mjs "rust/core/target/debug/examples/template_compatibility$suffix" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
