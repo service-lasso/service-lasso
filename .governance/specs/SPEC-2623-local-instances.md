@@ -50,3 +50,14 @@ Prove real Rust TUI and independent reference/native HTTP positive, empty,
 malformed, foreign, duplicate, paging and unavailable cases with immutable source
 and binary identities, generated-state unchanged and failure roots preserved.
 Do not close the issue or claim installed/reader admission from pure examples.
+
+### P3-A - Qualification-only typed consumer preparation
+
+Build a Core-authored instance-only example against immutable TUI SDK revision
+2371b31bb989bb1b3e4e025c4ebd84c95bb87429 in a private extracted source tree.
+Use only explicit generated loopback origin and Admin-token child environment,
+call existing connect and records(Collection::Instances), and emit public typed
+metadata with projectionOnly=true/effectsVerified=false. Do not modify the public
+TUI probe, infer selection, use ambient connection defaults, or credit a build as
+actual HTTP/native registry qualification. Preserve source/binary pins for the
+later P3 route proof. Production and generated source capabilities stay separate.
