@@ -98,6 +98,7 @@ impl Operations {
             plan,
             Plan {
                 queue: None,
+                patch: None,
                 force: false,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(300),

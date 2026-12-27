@@ -53,6 +53,8 @@ mod guarded;
 mod history_restore;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_config.rs"]
+mod operator_config;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -60,7 +62,7 @@ fn stamp(seconds: i64) -> String {
 fn reject(code: u16, name: &str) -> Reply {
     (code, json!({"error":name,"code":name}))
 }
-fn envelope(q: &Query, data: V) -> Reply {
+pub(super) fn envelope(q: &Query, data: V) -> Reply {
     (
         200,
         json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),
@@ -79,6 +81,7 @@ struct Reservation {
 #[path = "queue_pages.rs"]
 mod queue_pages;
 struct Plan {
+    patch: Option<operator_config::Patch>,
     queue: Option<queue_pages::Intent>,
     force: bool,
     setup: Option<(String, String)>,
@@ -155,6 +158,7 @@ impl Record {
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
             && (v["actionId"] == "queue_plan_execute"
+                || v["actionId"] == "config_patch"
                 || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
@@ -336,6 +340,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "config-form" | "config-preview" => self.config_plan(rt, q, id, action),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
             "preview" => self.preview(rt, q, id),
@@ -443,15 +448,17 @@ impl Operations {
         }
         let expires = stamp(120);
         let plan = nonce()?;
-        let effect = if action == "configure" {
-            "materialize_config".to_owned()
-        } else {
-            format!("{action}_runtime")
+        // Execution verbs and MCP tool names are not public operator IDs.
+        let public = b["actionId"].as_str().unwrap();
+        let Some(effect) = lasso_api::operator::preview_effect(public, id) else {
+            return Ok(reject(400, "invalid_request"));
         };
-        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let phrase = format!("confirm {} {}", public.replace('_', "-"), nonce()?);
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":phrase,"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {
+                patch: None,
                 queue: None,
                 force,
                 setup: None,
@@ -533,7 +540,17 @@ impl Operations {
             return Ok(reject(409, "confirmation_required"));
         }
         let queue = p.queue.clone();
-        let action = if let Some(intent) = &queue {
+        let patch = p.patch.clone();
+        let action = if patch.is_some() {
+            if q.role != lasso_api::Role::Admin
+                || v["actionId"] != "config_patch"
+                || v["expectedRevision"] != q.digest
+                || rt.patch_source(id).ok().as_ref() != patch.as_ref().map(|p| p.source_hash())
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            "config_patch".to_owned()
+        } else if let Some(intent) = &queue {
             if !intent.validate(&self.pages, rt, q) {
                 return Ok(reject(409, "revision_conflict"));
             }
@@ -630,6 +647,8 @@ impl Operations {
         };
         let result = if let Some(plan) = restore {
             rt.restore_config(id, &plan, &key)
+        } else if let Some(patch) = patch {
+            patch.publish(rt, id, &key)
         } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
