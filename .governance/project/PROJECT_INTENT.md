@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2601 under #2268 covers loopback UDP readiness in SPEC-2601 U1-U2.
+
 Development #2598 under #2272 covers protected diagnostic history in SPEC-2598 D1-D2.
 
 Development #2597 under #2272 covers read-only health history custody in SPEC-2597 S1-S2.
