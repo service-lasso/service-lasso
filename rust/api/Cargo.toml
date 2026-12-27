@@ -30,4 +30,4 @@ ring = "0.17"
 tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = {version="1",features=["param"]}
+rustix = {version="1",features=["param","fs","process"]}
