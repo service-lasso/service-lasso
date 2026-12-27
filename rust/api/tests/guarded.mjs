@@ -45,7 +45,9 @@ const env = {
 const prefix = "service_lasso_",
   serviceId = "demo";
 const descriptors = getServiceLassoMcpCapabilities({
-  version: "0.1.0",
+  version: process.argv[3]?.startsWith("--installed-version=")
+    ? process.argv[3].slice("--installed-version=".length)
+    : "0.1.0",
   workspaceRoot: work,
   discovered: [],
   mcpOperatingMode: "guarded",

@@ -126,7 +126,9 @@ const discovered = [
 ];
 const registry = createServiceRegistry(discovered);
 const context = {
-  version: "0.1.0",
+  version: process.argv[3]?.startsWith("--installed-version=")
+    ? process.argv[3].slice("--installed-version=".length)
+    : "0.1.0",
   discovered,
   registry,
   graph: new DependencyGraph(registry),
