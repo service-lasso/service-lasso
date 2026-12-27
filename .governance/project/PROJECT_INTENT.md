@@ -2073,3 +2073,5 @@ Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A exi
 - #2571 / SPEC-2571 S1–S3: actual guarded local certificate SDK proof under #2570; generated private stores only, no trust installation or adoption.
 
 Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound terminal viewer/controller HTTP, private transient frames and v2-only bounded input; no implicit launch or live adoption.
+
+#2603 binds generated lifecycle return to the catalog and audit history through publication under SPEC-2603 H1–H2.
