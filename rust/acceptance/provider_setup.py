@@ -36,7 +36,7 @@ def reconcile(results, *, linux_all, participants, reader):
         raise ValueError("missing Linux setup participants")
     exact(results.get("providers"), dict(ok=False, exitCode=1, passedCases=7,
           blockers={"requiredRemainingIssues": 4}, inventoryVerified=True))
-    exact(results.get("operations"), dict(ok=True, exitCode=0, passedCases=9, setupReplayVerified=True))
+    exact(results.get("operations"), dict(ok=True, exitCode=0, passedCases=10, setupReplayVerified=True))
 
     def checked(name, evidence):
         exact(results.get(name), dict(ok=True, evidence=evidence))

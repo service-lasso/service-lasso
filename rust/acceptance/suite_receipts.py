@@ -120,7 +120,7 @@ def assess(name, raw, code, reference, *, continuity_ok=False, consumers=None):
                     blocked["outsideNativeProof"] = len(gaps) - len(covered)
                 else:
                     blocked.pop("outsideNativeProof", None)
-        if (name == "operations" and "setup-status-replay" in cases and len(cases) == 9
+        if (name == "operations" and set(cases) == REQUIRED[name] | {"setup-status-replay", "sdk-redaction"}
                 and value.get("focused") is False and not blocked and code == 0 and value["ok"]):
             result["setupReplayVerified"] = True
         if name == "providers":
