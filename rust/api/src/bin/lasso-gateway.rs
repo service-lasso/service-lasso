@@ -1582,10 +1582,8 @@ fn actor(
     mut engine: Engine,
     mut channel: Option<updates::Channel>,
     rx: mpsc::Receiver<Work>,
-    stop: mpsc::Receiver<()>,
     identity: OwnerIdentity<'_>,
 ) -> Result<()> {
-    rt.watch_owner_stop(stop)?;
     let OwnerIdentity {
         public,
         doctor_auth,
@@ -3230,31 +3228,41 @@ pub async fn serve(
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        #[cfg(target_os = "linux")]
-        if startup.prepared {
-            ensure!(
-                rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized
-                    && managed
-                        .as_mut()
-                        .context("missing managed Broker")?
-                        .login_profile(&rt)?
-                        .acknowledged
-                        == Some(true),
-                "prepared checkout requires acknowledged setup"
-            );
-            rt.start_prepared_checkout(rt.revision(), false)?;
-        }
-        if startup.autostart
-            && (!rt.broker_profile()
-                || rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized)
+        rt.watch_owner_stop(stop)?;
+        let startup_result = (|| -> Result<()> {
+            #[cfg(target_os = "linux")]
+            if startup.prepared && !rt.owner_stopping() {
+                ensure!(
+                    rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized
+                        && managed
+                            .as_mut()
+                            .context("missing managed Broker")?
+                            .login_profile(&rt)?
+                            .acknowledged
+                            == Some(true),
+                    "prepared checkout requires acknowledged setup"
+                );
+                rt.start_prepared_checkout(rt.revision(), false)?;
+            }
+            if startup.autostart
+                && !rt.owner_stopping()
+                && (!rt.broker_profile()
+                    || rt.broker_setup_state()? == lasso_state::BrokerSetupState::Initialized)
+            {
+                rt.apply_startup()?;
+            }
+            Ok(())
+        })();
+        if let Err(error) = startup_result
+            && !(error.is::<lasso_native::runtime::OwnerStopping>() && rt.owner_stopping())
         {
-            rt.apply_startup()?;
+            return Err(error);
         }
         let mut ready = json!({"event":"ready","api":format!("http://{origin}"),"pid":engine.child.id(),"epoch":engine.epoch});
         if let Some(value) = challenge {
             ready["viewerChallenge"] = json!(value);
         }
-        if !stdio_enabled {
+        if !stdio_enabled && !rt.owner_stopping() {
             println!("{ready}");
         }
         actor(
@@ -3263,7 +3271,6 @@ pub async fn serve(
             engine,
             channel,
             rx,
-            stop,
             OwnerIdentity {
                 doctor_auth,
                 metadata_profiles,

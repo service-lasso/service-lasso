@@ -145,6 +145,17 @@ struct Running {
 }
 pub type ManagedBroker = (BrokerProbe, broker_consumer::BrokerConnector);
 type AttachBroker<'a> = dyn FnMut(&mut Workspace) -> Result<ManagedBroker> + 'a;
+/// Only a latched owner stop may unwind startup through normal shutdown.
+/// Unrelated launch and rollback errors must still reach the caller.
+#[derive(Debug)]
+pub struct OwnerStopping(());
+impl std::fmt::Display for OwnerStopping {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("owner stopping")
+    }
+}
+impl std::error::Error for OwnerStopping {}
+
 /// Restricted view valid only for one probe turn. Check enrollment lazily
 /// when a read is actually waiting, never from a cached setup snapshot.
 pub struct ReadinessTurn<'a>(&'a Runtime);
@@ -1266,7 +1277,7 @@ impl Runtime {
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
         turn: &mut OwnerTurns<'_>,
     ) -> Result<()> {
-        ensure!(!self.owner_stopping(), "owner stopping");
+        ensure!(!self.owner_stopping(), OwnerStopping(()));
         ensure!(
             !prepared || admission.is_none(),
             "prepared Doctor admission prohibited"
@@ -1369,14 +1380,14 @@ impl Runtime {
         }
         self.persist("ownership_persisted", Some(id))?;
         if let Err(e) = cfg.wait_owned(&mut turn.budget, || {
-            ensure!(!self.owner_stopping(), "owner stopping");
+            ensure!(!self.owner_stopping(), OwnerStopping(()));
             if !process.status()?.running {
                 return Ok(false);
             }
             if let Some(poll) = &mut turn.poll {
                 poll(ReadinessTurn(self))?;
             }
-            ensure!(!self.owner_stopping(), "owner stopping");
+            ensure!(!self.owner_stopping(), OwnerStopping(()));
             Ok(process.status()?.running)
         }) {
             if tracked {

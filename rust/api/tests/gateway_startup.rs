@@ -47,11 +47,21 @@ impl Drop for Owner {
 fn launch(skip: bool) -> (Owner, String) {
     launch_options(skip, &[])
 }
-fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
+fn spawn_owner(skip: bool, extra: &[String], stalled: Option<u16>) -> Owner {
     let root = tempfile::tempdir().unwrap();
     let services = root.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
-    fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","autostart":true,"executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
+    let mut manifest = json!({"id":"demo","name":"Demo","autostart":true,"executable":tool("fixture"),"args":["sleep"]});
+    if let Some(port) = stalled {
+        manifest["args"] = json!([
+            "stall-http",
+            port.to_string(),
+            root.path().join("requested")
+        ]);
+        manifest["ports"] = json!({"service":port});
+        manifest["healthchecks"] = json!([{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health","timeout":5000,"start_period":350,"interval":4000,"retries":2}]);
+    }
+    fs::write(services.join("demo/service.json"), manifest.to_string()).unwrap();
     let workspace = root.path().join("workspace");
     drop(lasso_state::create_private_workspace(&workspace).unwrap());
     let mut runtime =
@@ -89,10 +99,14 @@ fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let mut owner = Owner {
+    Owner {
         child,
         root: Some(root),
-    };
+    }
+}
+
+fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
+    let mut owner = spawn_owner(skip, extra, None);
     let output = owner.child.stdout.take().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -268,4 +282,58 @@ fn console_break_reaches_owner_without_killing_private_children() {
     let workspace = owner.root.as_ref().unwrap().path().join("workspace");
     assert!(lasso_state::native_lease_available(&workspace).unwrap());
     let _state = lasso_state::Workspace::open(&workspace).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn stop_during_autostart_never_announces_ready() {
+    for terminate in [false, true] {
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let mut owner = spawn_owner(false, &[], Some(port));
+        let root = owner.root.as_ref().unwrap().path().to_owned();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !root.join("requested").is_file() {
+            assert!(owner.child.try_wait().unwrap().is_none() && Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let start = Instant::now();
+        if terminate {
+            assert_eq!(
+                unsafe { libc::kill(owner.child.id() as i32, libc::SIGTERM) },
+                0
+            );
+        } else {
+            drop(owner.child.stdin.take());
+        }
+        let stopped = owner.wait();
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(2500),
+            "startup stop took {elapsed:?}"
+        );
+        assert!(stopped);
+        let mut output = String::new();
+        owner
+            .child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut output)
+            .unwrap();
+        assert!(output.trim().is_empty(), "unexpected pre-ready output");
+        assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+        let state = lasso_state::Workspace::open(&root.join("workspace")).unwrap();
+        assert_eq!(
+            state.read("runtime-startup-v1").unwrap().unwrap()["enabled"],
+            true
+        );
+        let life = state.read("lifecycle-v1").unwrap().unwrap();
+        assert_eq!(life["desired"], json!([]));
+        assert_eq!(life["owners"], json!({}));
+        assert_eq!(life["phase"], "stopped");
+    }
 }
