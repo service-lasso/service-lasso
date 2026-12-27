@@ -2407,3 +2407,7 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2666 · SPEC-2666 R1–R2 · Extend the existing stop receiver across desired-service recovery.
 
 - #2668 · SPEC-2668 L1–L2 · Exercise pre-ready shutdown through the installed Rust CLI and confirmed operator API.
+
+- #2616 · SPEC-2616 P1–P2 · Local Rust diagnostics preview projection and paired CLI checks.
+
+Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.

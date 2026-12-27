@@ -108,6 +108,7 @@ jobs:
           node rust/core/tests/commandline.mjs "rust/core/target/debug/examples/commandline$suffix" "rust/core/target/debug/examples/endpoints$suffix"
           node rust/acceptance/baseline.mjs "rust/core/target/debug/examples/baseline$suffix"
           node rust/core/tests/health-regression.mjs "rust/core/target/debug/examples/health-regression$suffix"
+          node rust/core/tests/diagnostics-preview.mjs "rust/core/target/debug/examples/diagnostics_preview$suffix"
           node rust/core/tests/reference.mjs "$binary"
           node rust/acceptance/release-fragments.mjs "rust/core/target/debug/examples/release_fragments$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
           node rust/acceptance/release-assets.mjs "rust/core/target/debug/examples/release_assets$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"

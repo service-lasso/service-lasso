@@ -6,6 +6,8 @@ pub mod commandline;
 mod config;
 pub use config::{fixed_http_profile, process_health_profile};
 pub mod diagnostics;
+pub mod diagnostics_cli;
+pub mod diagnostics_preview;
 pub mod driver;
 pub mod endpoints;
 pub mod health_regression;
