@@ -1933,3 +1933,9 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2466 next read-only command preparation follows `SPEC-2466-release-projection.md`: canonical release-verification report parity over explicit generated observations, independent of release authority and without production routing or filesystem admission.
+
+#2466 R1-B extends dormant release report fragments over explicit supplied asset observations; no asset file reader, URL naming, complete verified report, release authority or installed command route.
+
+#2466 R1-C prepares canonical asset-name selection from supplied metadata only. Existing URL parsing is not transport, artifact acquisition or release authority; native filesystem and manifest-reader admission remain separate.
