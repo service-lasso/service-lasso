@@ -3,6 +3,8 @@
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
 mod broker;
+mod health_source;
+pub use health_source::HealthSource;
 mod io;
 mod json;
 mod legacy;
