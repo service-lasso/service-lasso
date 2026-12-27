@@ -578,6 +578,7 @@ mod tests {
                 fs::create_dir(dir).unwrap();
                 fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
             }
+            workspace.enter_development_reconciliation().unwrap();
             let stage = stage::Stage::write(stage::absolute(&base).unwrap(), &config).unwrap();
             Self {
                 workspace,
@@ -653,7 +654,7 @@ mod tests {
             .is_err()
         );
         drop(f.workspace);
-        let reopened = Workspace::open_existing(&f.work).unwrap();
+        let reopened = Workspace::open_existing_development_reconciliation(&f.work).unwrap();
         assert!(load(&reopened).unwrap().unwrap().phase == Phase::Committed);
         assert!(serde_json::from_value::<Saved>(reopened.read(KEY).unwrap().unwrap()).is_err());
         drop(reopened);
@@ -665,7 +666,7 @@ mod tests {
         )
         .err()
         .expect("normal Runtime adopted a development writer marker");
-        assert!(format!("{refused:#}").contains(MARKER));
+        assert!(format!("{refused:#}").contains("unsupported"));
         assert!(image(f.root.path()) == before);
         f.root.evidence("committed");
     }
@@ -689,7 +690,7 @@ mod tests {
         }));
         assert!(failure.is_err());
         drop(f.workspace);
-        let reopened = Workspace::open_existing(&f.work).unwrap();
+        let reopened = Workspace::open_existing_development_reconciliation(&f.work).unwrap();
         let row = load(&reopened).unwrap().unwrap();
         assert!(row.phase == Phase::Prepared);
         assert!(!f.base.join(&row.target).exists());
@@ -831,7 +832,7 @@ mod tests {
         }));
         assert!(failed.is_err());
         drop(f.workspace);
-        let mut reopened = Workspace::open_existing(&f.work).unwrap();
+        let mut reopened = Workspace::open_existing_development_reconciliation(&f.work).unwrap();
         assert!(load(&reopened).unwrap().unwrap().phase == Phase::Committed);
         assert!(
             complete(&mut reopened, &row, &mut f.stage, &f.base, || panic!(
@@ -862,7 +863,7 @@ mod tests {
         }));
         assert!(failed.is_err());
         drop(f.workspace);
-        let reopened = Workspace::open_existing(&f.work).unwrap();
+        let reopened = Workspace::open_existing_development_reconciliation(&f.work).unwrap();
         assert!(load(&reopened).unwrap().is_none());
         assert!(reopened.snapshot().unwrap() == before);
         assert!(!f.stage.ambiguous());

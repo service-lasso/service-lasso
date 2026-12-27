@@ -166,6 +166,7 @@ pub struct Workspace {
     root: Dir,
     state: Dir,
     lease: std::fs::File,
+    reader_ceiling: u32,
     // Recovery mutates private files even on a read; require one serialized owner.
     _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
@@ -184,6 +185,21 @@ impl CommittedFiles<'_> {
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         Self::open_mode(path.as_ref(), true, None)
+    }
+    /// Explicit trusted, isolated reconciliation proofs only. This retains the
+    /// existing lease and grants no managed recovery or configuration effect.
+    pub fn enter_development_reconciliation(&mut self) -> Result<()> {
+        self.snapshot()?;
+        self.reader_ceiling = RECONCILIATION_READER_VERSION;
+        Ok(())
+    }
+    /// Open an existing generated proof namespace with reader3 admission.
+    /// Never creates a namespace or grants normal Runtime/adoption authority.
+    pub fn open_existing_development_reconciliation(path: impl AsRef<Path>) -> Result<Self> {
+        let workspace =
+            Self::acquire_with_reader(path.as_ref(), false, None, RECONCILIATION_READER_VERSION)?;
+        workspace.recover()?;
+        Ok(workspace)
     }
     /// Recover an existing native namespace; never creates or adopts one.
     pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
@@ -225,6 +241,8 @@ impl Workspace {
         let head = decode_snapshot(&io::read(&self.state, "state.json")?.ok_or(Error::Corrupt)?)?;
         let accepted =
             decode_snapshot(&io::read(&self.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        self.admit_snapshot(&head)?;
+        self.admit_snapshot(&accepted)?;
         if head != accepted {
             return Err(Error::Corrupt);
         }
@@ -237,6 +255,20 @@ impl Workspace {
         Ok(workspace)
     }
     fn acquire(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        Self::acquire_with_reader(path, create, expected, FENCED_READER_VERSION)
+    }
+    fn acquire_with_reader(
+        path: &Path,
+        create: bool,
+        expected: Option<&str>,
+        reader_ceiling: u32,
+    ) -> Result<Self> {
+        if !matches!(
+            reader_ceiling,
+            FENCED_READER_VERSION | RECONCILIATION_READER_VERSION
+        ) {
+            return Err(Error::Unsupported);
+        }
         let path = path.to_path_buf();
         let root = io::root(&path)?;
         if expected
@@ -267,6 +299,7 @@ impl Workspace {
             root,
             state,
             lease,
+            reader_ceiling,
             _not_sync: std::marker::PhantomData,
         };
         workspace.verify()?;
@@ -292,11 +325,39 @@ impl Workspace {
         Ok(())
     }
 
-    fn current(&self) -> Result<Snapshot> {
-        match io::read(&self.state, "state.json")? {
-            Some(bytes) => decode_snapshot(&bytes),
-            None => Ok(Snapshot::default()),
+    fn admit_snapshot(&self, snapshot: &Snapshot) -> Result<()> {
+        if snapshot.minimum_reader_version() > self.reader_ceiling {
+            return Err(Error::Unsupported);
         }
+        Ok(())
+    }
+    fn admitted_journal(&self, bytes: &[u8]) -> Result<Journal> {
+        let value = json::parse_journal(bytes)?;
+        let journal: Journal = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
+        validate_snapshot(&journal.before)?;
+        validate_snapshot(&journal.after)?;
+        self.admit_snapshot(&journal.before)?;
+        self.admit_snapshot(&journal.after)?;
+        Ok(journal)
+    }
+    fn current(&self) -> Result<Snapshot> {
+        let raw = io::read(&self.state, "state.json")?;
+        let snapshot = raw
+            .as_deref()
+            .map(decode_snapshot)
+            .transpose()?
+            .unwrap_or_default();
+        self.admit_snapshot(&snapshot)?;
+        let accepted = io::read(&self.state, "accepted.json")?;
+        if accepted != raw
+            && let Some(bytes) = accepted
+        {
+            self.admit_snapshot(&decode_snapshot(&bytes)?)?;
+        }
+        if let Some(bytes) = io::read(&self.state, "journal.json")? {
+            self.admitted_journal(&bytes)?;
+        }
+        Ok(snapshot)
     }
 
     /// Reopen recovery never rolls back an accepted generation. A fully staged
@@ -315,6 +376,7 @@ impl Workspace {
             .map(decode_snapshot)
             .transpose()?
             .unwrap_or_default();
+        self.admit_snapshot(&head)?;
         let receipt = io::read(&self.state, "accepted.json")?;
         let independent;
         let accepted = if raw == receipt {
@@ -327,11 +389,9 @@ impl Workspace {
                 .unwrap_or_default();
             &independent
         };
+        self.admit_snapshot(accepted)?;
         if let Some(bytes) = io::read(&self.state, "journal.json")? {
-            let value = json::parse_journal(&bytes)?;
-            let journal: Journal = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
-            validate_snapshot(&journal.before)?;
-            validate_snapshot(&journal.after)?;
+            let journal = self.admitted_journal(&bytes)?;
             validate_reader_transition(&journal.before, &journal.after)?;
             if journal.schema != "service-lasso.native-journal.v1"
                 || journal.before.generation.checked_add(1) != Some(journal.after.generation)
@@ -362,6 +422,7 @@ impl Workspace {
     }
 
     fn accept(&self, head: &Snapshot) -> Result<()> {
+        self.admit_snapshot(head)?;
         io::remove(&self.state, "accepted.tmp")?;
         let bytes = serde_json::to_vec(head).map_err(|_| Error::Corrupt)?;
         io::write_new(&self.state, "accepted.tmp", &bytes)?;
@@ -456,6 +517,7 @@ impl Workspace {
             }
         }
         validate_snapshot(&after)?;
+        self.admit_snapshot(&after)?;
         validate_reader_transition(&before, &after)?;
         let candidate = serde_json::to_vec(&after).map_err(|_| Error::Corrupt)?;
         let journal = Journal {

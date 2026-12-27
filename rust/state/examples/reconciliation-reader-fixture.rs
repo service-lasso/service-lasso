@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("expected absolute fresh root, create|later, phase".into());
     }
     if args[2] == "later" {
-        let mut ws = Workspace::open_existing(&args[1])?;
+        let mut ws = Workspace::open_existing_development_reconciliation(&args[1])?;
         ws.commit(
             ws.generation()?,
             vec![Change::put("unrelated", json!(true))],
@@ -21,6 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut ws = create_private_workspace(&args[1])?;
     ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})?;
+    ws.enter_development_reconciliation()?;
     ws.commit_observed_with_minimum_reader(
         1,
         vec![Change::put(

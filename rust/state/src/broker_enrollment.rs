@@ -172,6 +172,7 @@ pub fn open_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspa
         root,
         state,
         lease,
+        reader_ceiling: crate::FENCED_READER_VERSION,
         _not_sync: std::marker::PhantomData,
     };
     let value = workspace
