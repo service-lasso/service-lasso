@@ -1,4 +1,6 @@
+mod stopped_actions;
 use super::*;
+pub use stopped_actions::verified_stopped_actions;
 const SEGMENT: usize = 32;
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
