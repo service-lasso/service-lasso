@@ -1,0 +1,34 @@
+{
+  "scope": "dormant Darwin final-capture and input uncertainty qualification preparation",
+  "sourceParent": "7ed04e36edf81b371b7c41172490d4d031cdc0e4",
+  "sources": [
+    {
+      "path": "rust/process/src/pty_darwin.rs",
+      "sha256": "47dfa37601e8c66480a2d6bc137b60f416d865d94fef8b3c62cbc689aaf29538"
+    },
+    {
+      "path": "rust/process/tests/darwin_terminal.rs",
+      "sha256": "7e09e4f8de332a400755c86bf34fff62dc3f2750b357904156b70c486c92c666"
+    }
+  ],
+  "change": [
+    "Drain readable bytes before POLLERR/HUP interpretation; POLLNVAL remains failed",
+    "Immediate slave close fixture emits exact32768-byte tail plus final marker",
+    "Late reader descriptor moved and closed once; actual POLLNVAL confirmation required; failed capture never EOF",
+    "Raw nonreading slave drives actual native backpressure/partial write and later input quarantine"
+  ],
+  "localProof": [
+    "Apple ARM cross-target strict all-target Clippy",
+    "process and included backend formatting/diff checks"
+  ],
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-controls-clippy.log",
+      "sha256": "48dbdcca44fc3632f684c08ea1669388b4ca744a01887d270c280dca5b1c59fd"
+    }
+  ],
+  "ownerEofLossProof": "pending separate control",
+  "nativeMacExecution": false,
+  "productionAdmission": false,
+  "qualified": false
+}

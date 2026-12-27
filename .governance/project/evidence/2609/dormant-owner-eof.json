@@ -1,0 +1,31 @@
+{
+  "scope": "generated dormant Darwin owner pipe EOF and controlled unwind test preparation",
+  "sourceParent": "b81972d9dcb5a93f8dfc3885c8e84981ee6ce14f",
+  "testSha256": "1897e97dc9051fa9380a839ff454f292d6bcaf9b05dbc84d277bcbea60055362",
+  "localProof": [
+    "Apple ARM cross-target strict all-target Clippy",
+    "format and diff checks"
+  ],
+  "nativeCasesPending": [
+    "Clean actual control-pipe EOF confirms helper/session/leaf exit",
+    "Controlled helper unwind returns failure and confirms same three original exits"
+  ],
+  "custody": [
+    "Actual original Child remains numeric-signal pin until observed exit/reap",
+    "Kqueue witnesses require source image, parent/group and stable birth around registration",
+    "No signal after reaped or unknown Child state",
+    "Bounded cleanup errors remain failed and preserve root"
+  ],
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-owner-clippy.log",
+      "sha256": "45a7abe50f97fddcd561a8e06ff481f07af7d0b8de88dd34069ca576c1fc3013"
+    }
+  ],
+  "nativeMacExecution": false,
+  "hardKillCleanupClaim": false,
+  "productionAdmission": false,
+  "httpVerified": false,
+  "tuiVerified": false,
+  "qualified": false
+}

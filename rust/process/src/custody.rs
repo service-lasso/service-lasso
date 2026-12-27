@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+#[path = "custody_darwin_dead.rs"]
+mod darwin_dead;
 #[cfg(target_os = "linux")]
 #[path = "pty.rs"]
 pub mod pty;
@@ -11,6 +14,8 @@ pub struct Tree {
     child: Child,
     signaled: bool,
     finished: bool,
+    #[cfg(target_os = "macos")]
+    darwin_dead: Option<darwin_dead::Identity>,
 }
 #[cfg(unix)]
 impl Tree {
@@ -26,6 +31,8 @@ impl Tree {
             child,
             signaled: false,
             finished: false,
+            #[cfg(target_os = "macos")]
+            darwin_dead: None,
         })
     }
     pub fn child(&mut self) -> &mut Child {
@@ -40,7 +47,15 @@ impl Tree {
             let result = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
             if result != 0 {
                 let e = io::Error::last_os_error();
-                if e.raw_os_error() != Some(libc::ESRCH) {
+                let accepted = e.raw_os_error() == Some(libc::ESRCH);
+                #[cfg(target_os = "macos")]
+                let accepted = accepted
+                    || (e.raw_os_error() == Some(libc::EPERM)
+                        && self
+                            .darwin_dead
+                            .as_ref()
+                            .is_some_and(|identity| identity.dead_original_alone(&self.child)));
+                if !accepted {
                     return Err(e);
                 }
             }

@@ -1,0 +1,43 @@
+name: Dormant Darwin terminal backend
+on:
+  pull_request:
+    branches: [develop]
+    paths: [rust/process/**, .github/workflows/rust-darwin-terminal.yml]
+  push:
+    branches: [develop]
+    paths: [rust/process/**, .github/workflows/rust-darwin-terminal.yml]
+permissions:
+  contents: read
+jobs:
+  darwin:
+    name: Generated Darwin PTY (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Record source and actual native toolchain
+        run: |
+          git rev-parse HEAD
+          uname -sm
+          rustc --version
+          cargo --version
+      - name: Check dormant backend formatting
+        run: |
+          cargo fmt --manifest-path rust/process/Cargo.toml --check
+          rustfmt --edition 2021 --check rust/process/src/pty_darwin.rs rust/process/src/custody_darwin_dead.rs
+      - name: Lint included actual backend and original owner
+        run: cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
+      - name: Prove real generated Darwin I/O, geometry, group drain and process clock suspension
+        run: cargo test --locked --manifest-path rust/process/Cargo.toml --test darwin_terminal -- --nocapture --test-threads=1
+      - name: Preserve existing process custody regressions
+        run: cargo test --locked --manifest-path rust/process/Cargo.toml -- --nocapture

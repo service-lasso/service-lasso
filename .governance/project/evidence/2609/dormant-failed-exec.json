@@ -1,0 +1,19 @@
+{
+  "scope": "generated dormant Darwin failed-exec descriptor qualification preparation",
+  "sourceParent": "f46df492237b64026a93b76310269c01fd45283e",
+  "testSha256": "6b93dd67c8a0f4ea8763d1043113f5b592422257f5173e674b69c50206f15a56",
+  "nativeCasePending": "32 actual non-executable-file spawn refusals after valid LaunchSpec, each with unchanged original descriptor count in dedicated test child",
+  "localProof": [
+    "Apple ARM strict all-target Clippy",
+    "format and diff checks"
+  ],
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-failed-spawn-clippy.log",
+      "sha256": "5686dbe2e76b2245639595173abad6797ae6bacbcb0aaf5a2912a50ca4df93bf"
+    }
+  ],
+  "nativeMacExecution": false,
+  "productionAdmission": false,
+  "qualified": false
+}

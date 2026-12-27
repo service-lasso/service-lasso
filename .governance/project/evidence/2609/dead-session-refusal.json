@@ -1,0 +1,21 @@
+{
+  "scope": "dormant Darwin dead-session refusal and marker framing correction",
+  "nativeFailure": {
+    "source": "afc806206deb4240dcce88bcbf15610965dd60b7",
+    "run": 52041997594,
+    "armJob": 160912642673,
+    "passed": 9,
+    "failed": 4,
+    "causes": [
+      "existing Tree EPERM after witnessed original leader exit",
+      "libtest first-line prefix before owned leaf marker"
+    ]
+  },
+  "exception": "only checked-setsid backend retains original identity; ordinary Tree spawn retains None; EPERM requires exact original zombie alone in two complete bounded group lists and stable identity",
+  "negativeControls": "actual live original, actual live descendant, independent original sessions, altered owner/parent/birth fences; native run pending",
+  "linuxProcessTestsPassed": 38,
+  "appleArmCrossClippy": "passed",
+  "nativeCorrectedExecution": "pending",
+  "productionActivation": false,
+  "httpTuiHostCredit": false
+}

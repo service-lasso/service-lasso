@@ -1,0 +1,25 @@
+{
+  "scope": "Darwin owner qualification read-error and exact unwind-witness correction",
+  "sourceParent": "829578ec6ff16c8d65a9c4985df75526fa35d333",
+  "finding": "stdin read error was conflated with EOF; arbitrary failure could satisfy expected unwind",
+  "testSha256": "2d8eb03b1fe385ede80e1eb783fed004cde33b4b867410aad29289b7871c89e4",
+  "correction": [
+    "Explicit EOF versus unexpected byte versus read error",
+    "Expected unwind exact byte sets guard intent",
+    "Guard writes exclusive0600 fixed witness only during expected unwind, after original Tree cleanup",
+    "Native EOF/unwind/unrelated-failure cases retain independent helper/session/leaf exits; unrelated failure must not create witness"
+  ],
+  "localProof": [
+    "Apple ARM strict all-target Clippy",
+    "format/diff checks"
+  ],
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-owner-witness-clippy.log",
+      "sha256": "5686dbe2e76b2245639595173abad6797ae6bacbcb0aaf5a2912a50ca4df93bf"
+    }
+  ],
+  "nativeMacExecution": false,
+  "productionAdmission": false,
+  "qualified": false
+}
