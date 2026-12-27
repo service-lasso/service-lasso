@@ -1,3 +1,4 @@
+import { setupStatus } from "./setup-status.mjs";
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -606,7 +607,7 @@ try {
     }),
   );
   const step = { serviceId: "setup", stepId: "finish" };
-  let invoke;
+  let invoke, setupReceipt;
   await session(async ({ op, maint }) => {
     await assert.rejects(op("run_setup_step", step), { code: -32602 });
     await maint("run_setup_step", { ...step, stepId: "missing" }, true);
@@ -624,9 +625,13 @@ try {
     privateInputs.push(invoke.confirmationPhrase, invoke.idempotencyKey);
     await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
     assert.equal((await maint("run_setup_step", invoke)).status, "succeeded");
+    setupReceipt = await setupStatus(maint, op, "setup");
   });
-  await session(async ({ maint }) => {
+  await session(async ({ maint, op }) => {
+    await setupStatus(maint, op, "setup", setupReceipt);
     assert.equal((await maint("run_setup_step", invoke)).status, "replayed");
+    await setupStatus(maint, op, "setup", setupReceipt);
+    witnessed.add("setup-status-replay");
     await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
   });
   const outputs = (
@@ -657,4 +662,5 @@ assert.deepEqual(operationCases, [
   "cancel-download",
   "install-replay",
   "owner-loss",
+  "setup-status-replay",
 ]);

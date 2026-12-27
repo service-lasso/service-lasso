@@ -1,3 +1,4 @@
+import { setupStatus } from "./setup-status.mjs";
 // Generated Linux-only stores, real SDK; no host trust changes.
 import assert from 'node:assert/strict';
 import {spawn, execFileSync} from 'node:child_process';
@@ -17,7 +18,7 @@ const key=()=>randomBytes(32).toString('hex'), admin=key(), config=key(), observ
 const privateValues=[admin,config,observer,httpObserver];
 const clean=value=>{const raw=JSON.stringify(value);for(const secret of privateValues)assert.ok(!raw.includes(secret),'private response');};
 const hash=raw=>createHash('sha256').update(raw).digest('hex');
-const pins={}; let completed=false, phase='prepare', invocation, data;
+const pins={}; let completed=false, phase='prepare', invocation, data, setupReceipt;
 async function snapshot(path){
  const rows=[];
  async function walk(p,rel){let st;try{st=await lstat(p);}catch(e){if(e.code==='ENOENT')return;throw e;}
@@ -72,14 +73,19 @@ try{
   // Audit facts are separate; service bytes and metadata must be unchanged.
   assert.deepEqual(await snapshot(services),before);
   assert.equal((await call('run_setup_step',invocation)).status,'succeeded');
+  setupReceipt=await setupStatus(call,read,'@localcert');
  });
  phase='verify';
  const dirs=[];async function find(p){for(const name of await readdir(p)){const q=join(p,name),st=await lstat(q);if(st.isDirectory())await find(q);else if(name==='mkcert.pem')dirs.push(p);}}await find(work);assert.equal(dirs.length,1);data=dirs[0];
  execFileSync(python,['-B','-c','import sys; from pathlib import Path; from localcert_setup import verify; verify(Path(sys.argv[1]))',data],{env:{PATH:'',PYTHONPATH:resolve('rust/acceptance')},timeout:10000,stdio:'pipe'});
  const before=await snapshot(data);phase='replay';
- await session(async call=>assert.equal((await call('run_setup_step',invocation)).status,'replayed'));
+ await session(async (call,read)=>{
+  await setupStatus(call,read,'@localcert',setupReceipt);
+  assert.equal((await call('run_setup_step',invocation)).status,'replayed');
+  await setupStatus(call,read,'@localcert',setupReceipt);
+ });
  assert.deepEqual(await snapshot(data),before);
  for(const name of ['@localcert','@java'])assert.equal(hash(await readFile(join(catalog,name,'service.json'))),pins[name]);
- completed=true;console.log(JSON.stringify({qualified:false,suite:'localcert-sdk',pins,generatedStores:1,files:5,postrestartReplay:true,trustInstall:false}));
+ completed=true;console.log(JSON.stringify({qualified:false,suite:'localcert-sdk',pins,generatedStores:1,files:5,postrestartReplay:true,stableSetupOperation:true,trustInstall:false}));
 } catch(error){console.error(JSON.stringify({suite:'localcert-sdk',phase,retainedRoot:root,pins,qualified:false}));throw error;
 }finally{if(completed)await rm(root,{recursive:true});}

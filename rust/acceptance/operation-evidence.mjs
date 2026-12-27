@@ -13,6 +13,6 @@ export function observedRustCases(output, required) {
 export function observedSdkCases(cases) {
   assert.ok(Array.isArray(cases), 'missing guarded SDK receipt');
   const observed = [...cases].sort();
-  assert.deepEqual(observed, ['cancel-check', 'cancel-download', 'install-replay', 'owner-loss']);
+  assert.deepEqual(observed, ['cancel-check', 'cancel-download', 'install-replay', 'owner-loss', 'setup-status-replay']);
   return observed;
 }

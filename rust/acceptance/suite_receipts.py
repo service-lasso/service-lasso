@@ -13,7 +13,7 @@ REQUIRED = {
                    "full_workspace_refuses_operation_and_keeps_service",
                    "native_gateway_ownership_authorization_and_replay",
                    "retirement_rejects_ambiguous_effects_and_corrupt_committed_history",
-                   "owner-loss", "cancel-check", "cancel-download", "install-replay"},
+                   "owner-loss", "cancel-check", "cancel-download", "install-replay", "setup-status-replay"},
     "scheduled-api": {"dagu-one-shot-replay", "dagu-reference-admission",
                       "real-operator-effect-replay", "declared-schedule-effect-deduplication",
                       "gateway-restart-persists-family-and-occurrence",
