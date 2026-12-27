@@ -92,12 +92,73 @@ try{
  let defaultRootComparisons=0;
  {
   const f=await prepare({}),before=await snapshot(f.directory);
+  for(const json of [false,true]){
+   const request={argv:['release','verify-manifest',f.manifestPath,...(json?['--json']:[])]};requestsHash.update(JSON.stringify(request)+'\n');
+   const actual=run(request);
+   const previous=spawnSync(process.execPath,[cli,...request.argv],{env:{PATH:'',HOME:f.directory,USERPROFILE:f.directory},cwd:f.directory,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+   assert.ifError(previous.error);assert.equal(previous.signal,null);assert.equal(actual.status,previous.status,actual.stderr);assert.equal(actual.stderr,'');assert.equal(actual.stdout,previous.stdout);defaultRootComparisons++;
+  }
+  assert.deepEqual(await snapshot(f.directory),before);
+ }
+ const checks=[
+  ['qualification','source-marker',async f=>rm(join(f.directory,marker))],
+  ['qualification','asset-marker',async f=>rm(join(f.assetsRoot,marker))],
+  ['qualification','source-mode',async f=>chmod(f.directory,0o755)],
+  ['qualification','asset-mode',async f=>chmod(f.assetsRoot,0o755)],
+  ['safety','source-hardlink',async f=>link(f.manifestPath,join(f.directory,'linked-source'))],
+  ['safety','source-symlink',async f=>{await file(join(f.directory,'target'),await readFile(f.manifestPath));await rm(f.manifestPath);await symlink('target',f.manifestPath);}],
+  ['safety','asset-hardlink',async f=>link(join(f.assetsRoot,'payload.bin'),join(f.assetsRoot,'linked-asset'))],
+  ['safety','asset-mode',async f=>chmod(join(f.assetsRoot,'payload.bin'),0o644)],
+  ['safety','duplicate-key',async f=>{const text=await readFile(f.manifestPath,'utf8');await file(f.manifestPath,'{"id":"duplicate",'+text.slice(1));}],
+  ['invalid','invalid-json',async f=>file(f.manifestPath,'{')],
+  ['invalid','invalid-declaration',async f=>{const m=JSON.parse(await readFile(f.manifestPath,'utf8'));m.name=123;await file(f.manifestPath,JSON.stringify(m));}],
+  ['only','source-fifo',async f=>{await rm(f.manifestPath);fifo(f.manifestPath);}],
+  ['only','source-directory',async f=>{await rm(f.manifestPath);await mkdir(f.manifestPath,{mode:0o700});}],
+  ['only','source-utf8',async f=>file(f.manifestPath,Buffer.from([255]))],
+  ['only','source-quota',async f=>file(f.manifestPath,' '.repeat(4*1024*1024+1))],
+  ['only','asset-fifo',async f=>{await rm(join(f.assetsRoot,'payload.bin'));fifo(join(f.assetsRoot,'payload.bin'));}],
+ ];
+ const counts={qualification:0,safety:0,invalid:0,only:0};
+ for(const [kind,label,change]of checks){
+  const f=await prepare({});await change(f);const before=await snapshot(f.directory);
+  if(kind==='safety'||kind==='qualification'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert.equal(previous.ok,true,label);}
+  if(kind==='invalid'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert(previous.findings.some(x=>x.code==='invalid-service-manifest'),label);}
+  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,'generated release verification unavailable\n',label);
+  assert.deepEqual(await snapshot(f.directory),before,label);counts[kind]++;
+ }
+ let nested=0;for(let i=0;i<33;i++)nested=[nested];
+ const minimal={id:'svc',name:'Service',description:'Bounded native refusal'};
+ const rawLimits=[
+  ['duplicate keys','{"id":"svc","name":"Service","description":"Bounded","version":"first","version":"last"}'],
+  ['unpaired surrogate',String.raw`{"id":"svc","name":"\ud800","description":"Bounded"}`],
+  ['overflowing ignored number','{"id":"svc","name":"Service","description":"Bounded","ignored":1e999}'],
+  ['object quota',JSON.stringify({...minimal,...Object.fromEntries(Array.from({length:257},(_,i)=>['extra'+i,i]))})],
+  ['array quota',JSON.stringify({...minimal,ignored:Array(4097).fill(0)})],
+  ['depth quota',JSON.stringify({...minimal,ignored:nested})],
+  ['string quota',JSON.stringify({...minimal,ignored:'x'.repeat(1024*1024+1)})],
+  ['byte quota',JSON.stringify({...minimal,ignored:'x'.repeat(4*1024*1024)})],
+  ...[
+   ['pattern byte quota',{VALUE:'a'.repeat(4097)}],['group quota',{VALUE:'(a)'.repeat(129)}],
+   ['nesting quota',{VALUE:'('.repeat(65)+'a'+')'.repeat(65)}],
+   ['alternative quota',{VALUE:Array(130).fill('a').join('|')}],
+   ['declaration quota',Object.fromEntries(Array.from({length:33},(_,i)=>['V'+i,'a']))],
+   ['total pattern quota',Object.fromEntries(Array.from({length:32},(_,i)=>['V'+i,'a'.repeat(1025)]))],
+  ].map(([name,outputvarregex])=>[name,JSON.stringify({...minimal,outputvarregex})]),
+ ];
+ for(const [label,raw]of rawLimits){
+  const f=await prepare({artifact:false});await file(f.manifestPath,raw);const before=await snapshot(f.directory);
+  const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});
+  assert(!previous.findings.some(row=>row.code==='invalid-service-manifest'),label);
+  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,'generated release verification unavailable\n',label);
+  assert.deepEqual(await snapshot(f.directory),before,label);
+ }
+ const f=await prepare({}),before=await snapshot(f.directory);
  const badArgv=[[],['release'],['release','other',f.manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...f.request.argv,'--unknown'],[...f.request.argv,'--assets-root'],[...f.request.argv,'extra'],[...f.request.argv,'--assets-root',''],[...f.request.argv,'--json=true'],[...f.request.argv,'--'],[...f.request.argv,...Array(65).fill('--json')],[...f.request.argv,'x'.repeat(4097)],['release','verify-manifest',f.manifestPath,...Array(25).fill(['--services-root','x'.repeat(4096)]).flat()]];
  for(const argv of badArgv){const result=run({argv});assert.equal(result.status,2);assert.equal(result.stdout,'');assert.equal(result.stderr,'generated release verification unavailable\n');}
  const python=`import os,subprocess,json,sys
 native=sys.argv[1];argv=json.loads(sys.argv[2]);mode=sys.argv[3]
 if mode=='invalid-utf8':
- p=subprocess.run([os.fsencode(native),b'\\xff'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={'PATH':''},timeout=15)
+ p=subprocess.run([os.fsencode(native),bytes([255])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={'PATH':''},timeout=15)
  out=p.stdout.decode()
 else:
  r,w=os.pipe();os.close(r)
