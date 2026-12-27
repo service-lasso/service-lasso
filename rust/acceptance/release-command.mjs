@@ -106,7 +106,18 @@ try{
  const words=['release','verify-manifest',manifestPath,'--assets-root',assetsRoot];
  const invalid=[[],['release'],['release','other',manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...words,'--unknown'],[...words,'--assets-root'],[...words,'extra'],[...words,'--assets-root',''],[...words,'--release-version','other'],[...words,'--assets-root','elsewhere'],[...words,'--json=true'],[...words,'--'],[...words,...Array(65).fill('--json')],[...words,'x'.repeat(4097)]];
  for(const argv of invalid){const r=run({argv,frame:sample});assert.notEqual(r.status,0);assert.equal(r.stdout,'');negative++;}
+ const boundary=structuredClone(sample);boundary.manifest.artifact.platforms=[];boundary.observations=[];
+ for(let i=0;i<32;i++){
+  const platform='bounded'+i,name='\u0001'.repeat(3500),checksum='\u0002'.repeat(3500);
+  boundary.manifest.artifact.platforms.push({platform,archiveType:'zip',assetName:name,assetUrl:null,sha256:null,checksumValue:null,checksumAssetName:checksum});
+  boundary.observations.push({platform,assetName:name,exists:false,actualSha256:null,checksumFiles:[]});
+ }
+ const boundaryResult=run({argv:[...words,'--json'],frame:boundary});assert.notEqual(boundaryResult.status,0);assert.equal(boundaryResult.stdout,'');negative++;
+ const relative=['release','verify-manifest','manifest/service.json','--assets-root',assetsRoot,'--json'];
+ const previousRelative=spawnSync(process.execPath,[cli,...relative],{env:{PATH:'',HOME:root,USERPROFILE:root},cwd:root,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+ assert(!previousRelative.error);assert.equal(previousRelative.signal,null);assert.equal(JSON.parse(previousRelative.stdout).action,'verify-manifest');
+ const nativeRelative=run({argv:relative,frame:lastFrame});assert.notEqual(nativeRelative.status,0);assert.equal(nativeRelative.stdout,'');
  assert.deepEqual(await snapshot(root),beforeNegative);
  passed=true;
- console.log(JSON.stringify({compared,cliComparisons,grammarComparisons,negative,sourceRevision,pins,sourcePins,framesSha256:framesHash.digest('hex'),projectionOnly:true,nativeManifestReader:false,nativeAssetReader:false,installedRouting:false,releaseAuthority:false}));
+ console.log(JSON.stringify({compared,cliComparisons,grammarComparisons,negative,nativePathSafetyDifferences:1,sourceRevision,pins,sourcePins,framesSha256:framesHash.digest('hex'),projectionOnly:true,nativeManifestReader:false,nativeAssetReader:false,installedRouting:false,releaseAuthority:false}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release command fixture',root);}
