@@ -62,7 +62,9 @@ jobs:
         shell: bash
         run: |
           python3 -B - <<'PY'
-          import hashlib, json, os, re
+          import hashlib, json, os, re, sys
+          if sys.flags.optimize:
+              raise RuntimeError("unoptimized proof validation required")
           from pathlib import Path
           root=Path(os.environ['PROOF_ROOT'])
           raw=(root/'canonical.json').read_bytes()
