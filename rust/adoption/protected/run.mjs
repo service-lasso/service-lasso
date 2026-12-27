@@ -10,6 +10,7 @@ import path from 'node:path';
 import {createInterface} from 'node:readline';
 import {pathToFileURL} from 'node:url';
 import {generate} from './reference-generation.mjs';
+import {verifySnapshot} from "./snapshot.mjs";
 assert.equal(process.platform,'linux','Linux focused protected preflight only');
 assert.equal(process.arch,'x64','pinned reference peer is Linux x64');
 const [bin,peer,...flags]=process.argv.slice(2);
@@ -76,12 +77,16 @@ try{
   const lockModule=pathToFileURL(path.join(build,'runtime/security/cross-process-file-lock.js')).href;
   const {withCrossProcessFileLock}=await import(lockModule);
   const lock=path.join(generated.workspace,'.service-lasso/mcp/operations.json.lock');
+  native('snapshot',1); // No reference writer exclusion.
   await withCrossProcessFileLock(lock,async()=>{
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
+    const source=await verifySnapshot({root,companion,native,generated,members,build,digest});
+    report.checks.push("private snapshot restart, exact protected readback, revocation and ledger continuity");
+    await assert.rejects(exerciseReturn({root,source:root,members,digest,generated,build}),/verified return required/);
+    await exerciseReturn({root,source,members,digest,generated,build});
+    report.checks.push('verified return operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   });report.checks.push('actual reference cross-process ledger lock contention');
-  await exerciseReturn({root,source:root,members,digest,generated,build});
-  report.checks.push('previous operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   const credential=path.join(generated.workspace,'.service-lasso/secretsbroker/runtime-credentials.json');
   const original=await readFile(credential);
   try{

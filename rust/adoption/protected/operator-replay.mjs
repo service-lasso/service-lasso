@@ -13,6 +13,7 @@ export async function exerciseReturn({
   generated,
   build,
 }) {
+  assert.equal(source, join(root, "return-protected"), "verified return required");
   const trial = join(root, "writer-trial");
   await mkdir(trial, { mode: 0o700 });
   const workspace = join(trial, "workspace"),
@@ -25,7 +26,7 @@ export async function exerciseReturn({
   const { readPrivateJson } = await load("runtime/security/private-json.js");
   const verify = async () => {
     for (const [name, pin] of Object.entries(members)) {
-      for (const base of new Set([root, source]))
+      for (const base of [root, source])
         assert.ok(
           digest(await readFile(join(base, name))) === pin,
           "protected original changed",

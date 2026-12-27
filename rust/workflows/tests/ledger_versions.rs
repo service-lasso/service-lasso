@@ -297,3 +297,102 @@ fn disabled_family_state_requires_v2_and_consistent_known_references() {
     }
     assert!(!w.0.join("effects").exists());
 }
+
+#[test]
+fn retired_prefix_survives_legacy_refusal_staged_interruption_and_new_submission() {
+    let w = Work::new();
+    let dir = w.0.join("ledger");
+    let mut native = Native(w.0.clone());
+    let mut engine = Engine::open(&dir).unwrap();
+    let root = engine
+        .submit(
+            "stable",
+            &service(),
+            "write",
+            &json!({}),
+            0,
+            Schedule::Interval { every_ms: 1 },
+        )
+        .unwrap();
+    for tick in 0..40 {
+        engine.tick(tick, &mut native).unwrap();
+    }
+    drop(engine);
+    assert_eq!(w.version(), 3);
+    let bytes = fs::read(w.ledger()).unwrap();
+    assert!(old::Engine::open(&dir).is_err());
+    assert_eq!(fs::read(w.ledger()).unwrap(), bytes);
+    // A staged but unrenamed candidate cannot replace accepted custody.
+    fs::copy(w.ledger(), dir.join("ledger.next")).unwrap();
+    let mut engine = Engine::open(&dir).unwrap();
+    assert!(engine.tick(39, &mut native).unwrap().is_none());
+    assert_eq!(engine.tick(40, &mut native).unwrap().unwrap(), "run-41");
+    engine
+        .submit_with_policy(
+            "fresh",
+            &service(),
+            "write",
+            &json!({}),
+            50,
+            Schedule::Once,
+            Policy {
+                concurrency_policy: ConcurrencyPolicy::SkipIfRunning,
+                failure_policy: FailurePolicy::Record,
+            },
+        )
+        .unwrap();
+    drop(engine);
+    assert_eq!(w.version(), 3);
+    let mut ledger: Value = serde_json::from_slice(&fs::read(w.ledger()).unwrap()).unwrap();
+    ledger["retired"][&root] = json!(100);
+    let corrupt = serde_json::to_vec(&ledger).unwrap();
+    fs::write(w.ledger(), &corrupt).unwrap();
+    assert!(Engine::open(&dir).is_err());
+    assert_eq!(fs::read(w.ledger()).unwrap(), corrupt);
+    assert_eq!(
+        fs::read_to_string(w.0.join("effects"))
+            .unwrap()
+            .lines()
+            .count(),
+        41
+    );
+}
+
+#[test]
+fn removing_one_of_two_retired_boundaries_cannot_backfill_the_family() {
+    let w = Work::new();
+    let dir = w.0.join("ledger");
+    let mut native = Native(w.0.clone());
+    let mut engine = Engine::open(&dir).unwrap();
+    for name in ["first", "second"] {
+        engine
+            .submit(
+                name,
+                &service(),
+                "write",
+                &json!({}),
+                0,
+                Schedule::Interval { every_ms: 1 },
+            )
+            .unwrap();
+    }
+    for tick in 0..40 {
+        for _ in 0..2 {
+            engine.tick(tick, &mut native).unwrap().unwrap();
+        }
+    }
+    drop(engine);
+    let mut ledger: Value = serde_json::from_slice(&fs::read(w.ledger()).unwrap()).unwrap();
+    let retired = ledger["retired"].as_object_mut().unwrap();
+    assert_eq!(retired.len(), 2);
+    retired.remove("run-1").unwrap();
+    fs::write(w.ledger(), serde_json::to_vec(&ledger).unwrap()).unwrap();
+    assert!(Engine::open(&dir).is_err());
+    assert_eq!(
+        fs::read_to_string(w.0.join("effects"))
+            .unwrap()
+            .lines()
+            .count(),
+        80
+    );
+}

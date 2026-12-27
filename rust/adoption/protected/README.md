@@ -59,8 +59,9 @@ Never upload these private roots as CI artifacts. Hosted disposable roots are
 retired with their runner. Live cutover, host trust changes, release and publication
 remain unauthorized.
 
-The generated operator trial (#2490) copies only the selected non-Broker files
-into an independent private workspace. The previous HTTP owner refuses a
+The generated operator trial (#2490) uses the verified return under the
+reference writer lock and rejects the original root as a replay source. It
+copies only selected non-Broker files into an independent private workspace. The previous HTTP owner refuses a
 relocated execute with an idempotency conflict. Its original receipt remains
 readable and the effect unchanged. A fresh confirmed append succeeds once and
 returns the same identity after another restart. The interrupted restart claim

@@ -1,12 +1,17 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
-pub use actions::{CommandInput, CommandOrigin};
+pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub mod terminal;
 
 mod releases;
+
+mod broker_setup;
+pub use broker_setup::BrokerProbe;
+
 mod update_policy;
 use crate::{
     config::Config,
@@ -24,7 +29,6 @@ use serde_json::{Value as V, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    net::TcpListener,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -81,12 +85,14 @@ struct Receipt {
 }
 struct Running {
     since: Instant,
-    process: OwnedService,
+    process: terminal::Process,
     config: Config,
     failures: u64,
     probe_at: Instant,
 }
 pub struct Runtime {
+    broker_profile: bool,
+    broker_probe: Option<BrokerProbe>,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -142,8 +148,23 @@ impl Runtime {
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    /// Acquire and validate linked journal readers under the native lease
-    /// before any desired service is recovered. The caller keeps their leases.
+    pub fn open_broker(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+    ) -> Result<Self> {
+        Self::open_broker_checked(root, services, custodian, probe, |_| Ok(())).map(|(rt, _)| rt)
+    }
+    pub fn open_broker_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, false, Some(probe), admit)
+    }
     pub fn open_checked<T>(
         root: &Path,
         services: &Path,
@@ -151,6 +172,19 @@ impl Runtime {
         writable: bool,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, writable, None, admit)
+    }
+    /// Acquire and validate linked journal readers under the native lease
+    /// before any desired service is recovered. The caller keeps their leases.
+    fn open_profile<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        profile: Option<Option<BrokerProbe>>,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        let broker_profile = profile.is_some();
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -179,7 +213,7 @@ impl Runtime {
             )
         }
         let sl = root.join(".service-lasso");
-        if sl.try_exists()? {
+        if !broker_profile && sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
                 ensure!(
@@ -188,7 +222,28 @@ impl Runtime {
                 )
             }
         }
-        let mut workspace = Workspace::open(root)?;
+        let mut workspace = if let Some(probe) = &profile {
+            let ws = lasso_state::open_generated_broker_workspace(root)?;
+            match ws.broker_setup_state()? {
+                lasso_state::BrokerSetupState::Fresh => {
+                    ensure!(probe.is_none(), "unexpected Broker probe")
+                }
+                lasso_state::BrokerSetupState::Initialized => {
+                    probe
+                        .as_ref()
+                        .context("missing Broker probe")?
+                        .verify(&ws)?;
+                }
+            }
+            ws
+        } else {
+            let ws = Workspace::open(root)?;
+            ensure!(
+                ws.read("broker-enrollment")?.is_none(),
+                "generated workspace requires explicit Broker profile"
+            );
+            ws
+        };
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
@@ -231,6 +286,8 @@ impl Runtime {
             }
         }
         let mut runtime = Self {
+            broker_profile,
+            broker_probe: profile.flatten(),
             editor,
             retention,
             releases: BTreeMap::new(),
@@ -238,7 +295,7 @@ impl Runtime {
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
-            fresh_startup: saved.phase == "stopped"
+            fresh_startup: (saved.phase == "stopped" || (broker_profile && !had_lifecycle))
                 && saved.desired.is_empty()
                 && saved.suspended.is_empty()
                 && saved.owners.is_empty(),
@@ -271,6 +328,9 @@ impl Runtime {
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
+        if broker_profile && runtime.broker_pristine() {
+            return Ok((runtime, readers));
+        }
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired {
@@ -318,6 +378,7 @@ impl Runtime {
                 <= lasso_state::MAX_NATIVE_BYTES)
     }
     pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale operator generation"
@@ -539,6 +600,9 @@ impl Runtime {
         Ok((program, args))
     }
     fn config_for_run(&self, id: &str) -> Result<Config> {
+        self.config_for_ports(id, self.live.get(id).map(|run| run.config.ports.as_slice()))
+    }
+    fn config_for_ports(&self, id: &str, ports: Option<&[std::net::SocketAddr]>) -> Result<Config> {
         let key = self
             .saved
             .data_paths
@@ -574,6 +638,9 @@ impl Runtime {
             }
             manifest["env"] = V::Object(environment);
         }
+        if let Some(ports) = ports {
+            crate::endpoints::project(&mut manifest, ports)?;
+        }
         Config::with_root(&manifest, Some(&cwd))
     }
     fn run_path(&self, id: &str) -> PathBuf {
@@ -600,6 +667,7 @@ impl Runtime {
         id: &str,
         action: inbox::Transition,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale Inbox generation"
@@ -611,6 +679,7 @@ impl Runtime {
     }
     /// Trusted producer callback only; deliberately absent from policy dispatch.
     pub fn observe_inbox_fact(&mut self, expected: u64, id: &str, fact: inbox::Fact) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision && self.inbox.available(),
             "Inbox source unavailable or stale"
@@ -731,6 +800,7 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         let outcome = self.try_launch(id);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
@@ -744,8 +814,17 @@ impl Runtime {
             return Ok(());
         }
         self.persist("preflight_reconciliation", Some(id))?;
-        let cfg = self.config_for_run(id)?;
+        let mut cfg = self.config_for_ports(id, None)?;
         validate_policy(&self.inventory.services[id])?;
+        let held = crate::endpoints::reserve(&self.inventory.services[id], &cfg.ports)?;
+        let selected = held
+            .iter()
+            .map(|socket| socket.local_addr())
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if selected != cfg.ports {
+            cfg = self.config_for_ports(id, Some(&selected))?;
+            ensure!(cfg.ports == selected, "endpoint reservation changed");
+        }
         let (program, args) = self.command(id)?;
         let args = if let Some(line) =
             crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
@@ -762,11 +841,6 @@ impl Runtime {
         } else {
             cfg.args(&args)?
         };
-        let held: Vec<_> = cfg
-            .ports
-            .iter()
-            .map(TcpListener::bind)
-            .collect::<std::io::Result<_>>()?;
         self.persist("allocation_reserved", Some(id))?;
         let cwd = self.materialize(id, &cfg)?;
         let service = self.base.join("run").join(id);
@@ -783,7 +857,8 @@ impl Runtime {
         };
         self.persist("configuration_materialized", Some(id))?;
         drop(held);
-        let mut process = OwnedService::start(&self.custodian, spec)?;
+        let mut process =
+            terminal::Process::start(&self.custodian, spec, &self.inventory.services[id])?;
         self.persist("process_spawned", Some(id))?;
         self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
@@ -911,6 +986,9 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {
+            return Ok(());
+        }
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
@@ -958,6 +1036,7 @@ impl Runtime {
     /// Reserve a request before process effects. A lost response never grants
     /// permission to repeat an ambiguous effect after recovery.
     pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
             "stale generation"
@@ -1030,6 +1109,7 @@ impl Runtime {
         )
     }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             self.inventory.services.contains_key(id)
                 && matches!(
@@ -1104,6 +1184,7 @@ impl Runtime {
             }
             _ => (),
         }
+        self.broker_effect_allowed()?;
         self.audit_ready()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
@@ -1268,6 +1349,7 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    terminal::validate(v)?;
     crate::provider::aliases(v)?;
     for field in [
         "broker",
@@ -1279,7 +1361,6 @@ fn validate_policy(v: &V) -> Result<()> {
         "doctor",
         "setup",
         "outputvarregex",
-        "terminal",
         "stdin",
         "healthcheck",
     ] {
