@@ -4,13 +4,24 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
+
+Preserve durable claim test evidence and deterministic teardown under #2486.
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
+Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
+enrollment and public setup readiness from protected identity/store evidence.
+Preserve default refusal, locked-store recovery, private credential custody and
+the outstanding native provisioning and packaged-client qualification gates.
+
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+Development #2429 / SPEC-2429 M1-M3 adds shared durable operator Graph preferences with service-scoped conditional revisions.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+
+
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
 
 
 Require unattended cross-feature client checks with pinned source and distinct installed evidence (#2477).
@@ -1864,6 +1875,8 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 ## Core #1925 ordinary Windows fixture portability
 
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
+
+Development #2422 / SPEC-2422 H1-H3 retains recurrence authority while bounding terminal history.
 
 Core #2001 / SPEC-2001 adds Linux same-OS-owner generation-bound local TUI sessions after actual secure setup and credential acknowledgement; explicit remote authentication and first-run gates remain authoritative.
 
