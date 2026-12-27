@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso
-          ref: a00252df7caa4813aff8685ccea3ab93de361ce1
+          ref: e5b692cd59678a7b8df83ddbbfc018942aa12f1f
           path: sources/core
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
