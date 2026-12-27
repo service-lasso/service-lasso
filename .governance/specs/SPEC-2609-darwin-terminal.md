@@ -83,3 +83,12 @@ lists containing only that original zombie, rechecked before wait. Any additiona
 member, missing metadata, live or foreign identity refuses. No numeric adoption,
 new session authority, broader descendant or atomic namespace claim. Real Darwin
 live-leader, live-descendant and mismatched original controls precede activation.
+
+### Darwin stream EOF is separate from group drain
+XNU revokes the controlling terminal at session-leader exit. The generated leaf
+ignores HUP before readiness and must remain alive after actual joined stream EOF.
+Original dead-leader clearance must still refuse while that leaf exists; only
+the retained Tree's group stop plus the held original leaf exit observation
+qualifies descendant drain. Do not invent a capture error for genuine EOF or
+use EOF alone to claim process ownership released. Production authority and
+non-Darwin behavior remain unchanged.

@@ -344,7 +344,7 @@ fn actual_darwin_io_resize_eof_and_joined_capture() {
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
-fn exited_leader_does_not_release_live_group_or_claim_eof() {
+fn exited_leader_stream_eof_does_not_release_a_live_original_group() {
     let root = generated();
     let (mut tree, mut pty) = Pty::spawn(&spec(&root, true), 24, 80).unwrap();
     let pid = tree.child().id();
@@ -365,7 +365,11 @@ fn exited_leader_does_not_release_live_group_or_claim_eof() {
     leader.exited();
     descendant.alive();
     assert!(!dead_original_alone_for_qualification(&tree));
-    assert!(pty.finish_capture(Duration::from_millis(100)).is_err());
+    // XNU revokes the controlling terminal on session-leader exit. Genuine
+    // stream EOF must never stand in for the independent Tree custody proof.
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+    descendant.alive();
+    assert!(!dead_original_alone_for_qualification(&tree));
     tree.stop().unwrap();
     descendant.exited();
     pty.finish_capture(Duration::from_secs(5)).unwrap();
