@@ -19,6 +19,8 @@ pub use operator_profile::OperatorHashes;
 mod broker_bootstrap;
 mod health_source;
 pub use health_source::HealthSource;
+mod certificate;
+pub use certificate::CertificateKind;
 mod io;
 pub use io::service_file_present;
 mod json;

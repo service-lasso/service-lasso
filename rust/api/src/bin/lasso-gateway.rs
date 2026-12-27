@@ -4,6 +4,8 @@ mod browser;
 mod capacity;
 #[path = "../command_owner.rs"]
 mod command_owner;
+#[path = "../certificate_inventory.rs"]
+mod certificate_inventory;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../doctor_operations.rs"]
@@ -2372,6 +2374,8 @@ fn actor(
                                 Err(_) => (503, json!({"error":"metadata_unavailable"})),
                             }
                         }
+                    } else if q.target.split('?').next() == Some("/api/operator/v2/certificates") {
+                        certificate_inventory::read(&rt, &q, &d)
                     } else if q.target.split('?').next()
                         == Some("/api/operator/v2/resource-samples")
                     {

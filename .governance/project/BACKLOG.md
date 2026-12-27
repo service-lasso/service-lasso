@@ -2354,3 +2354,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2614 · SPEC-2614 S1–S3 · Require durable status and replay identity for declared setup and localcert through the SDK.
 
 - #2618 · SPEC-2618 D1–D3 · Validate OpenObserve metadata before stopped transfer.
+- #2622 · SPEC-2622 C1–C3 · Serve fixed certificate validity rows to the Rust TUI.

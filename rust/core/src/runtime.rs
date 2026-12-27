@@ -995,6 +995,23 @@ impl Runtime {
         }
         Config::with_root(&manifest, Some(&cwd))
     }
+    /// Select only the declared local provider. A missing native file
+    /// never causes a fallback to older catalog material.
+    pub fn certificate_provider(&self) -> Result<PathBuf> {
+        const ID: &str = "@localcert";
+        ensure!(
+            !self.blocked
+                && self.inventory.services.contains_key(ID)
+                && self.workspace.generation()? == self.revision,
+            "provider unavailable"
+        );
+        self.validate_current()?;
+        Ok(if self.saved.data_paths.contains_key(ID) {
+            self.run_path(ID)
+        } else {
+            self.inventory.root.join(ID)
+        })
+    }
     fn run_path(&self, id: &str) -> PathBuf {
         self.base.join("run").join(id).join(
             self.saved

@@ -2089,3 +2089,4 @@ Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound t
 #2614 extends #2379 with durable SDK setup status and replay evidence under SPEC-2614 S1–S3.
 
 #2618 under #2285 adds stopped OpenObserve SQLite integrity verification under SPEC-2618 D1–D3.
+#2622 under #2379 covers read-only operator certificate inventory under SPEC-2622 C1–C3.
