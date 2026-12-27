@@ -13,7 +13,7 @@ import {lifecycleFailureDiagnostic} from './lifecycle-failure-diagnostics.js';
 import {makeTempServicesRoot,writeExecutableFixtureService} from './test-helpers.js';
 const categories=new Set(['ok','not_opened','identity_unavailable','command_size','command_query','command_bounds','command_empty','command_denied','command_length_changed','command_unsupported','command_native_failure','command_result_length','command_buffer_small','command_partial_copy','command_terminating','command_unsuccessful','command_buffer_overflow','other_failure']);
 test('actual Windows managed startup keeps command-query probe separate from custody', {skip:process.platform!=='win32'},async()=>{
- const owned=await mkdtemp(path.join(tmpdir(),'lasso-command-query-native-'));const old=process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';let confirmed=false;
+ const owned=await mkdtemp(path.join(tmpdir(),'lasso-command-query-native-'));const old=process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';let confirmed=false,outerPrimaryError;
  try{
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),probe=path.join(owned,'CommandQueryProbe.exe');
   try{execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/main:ServiceLassoCommandQueryProbe',`/out:${probe}`,path.resolve('src/runtime/process/windows-process-inspector.cs'),path.resolve('tests/windows-command-query-probe.cs')],{timeout:15000,windowsHide:true});}catch{assert.fail('qualification compiler refused; no raw arguments or output emitted');}
@@ -48,5 +48,13 @@ test('actual Windows managed startup keeps command-query probe separate from cus
    }
   }
   confirmed=true;
- }finally{setManagedProcessEnrollmentHookForTests(null);await stopAllManagedProcesses();if(old===undefined)delete process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;else process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS=old;if(confirmed)await rm(owned,{recursive:true,force:true});}
+ }catch(error){outerPrimaryError=error;throw error;}finally{
+  const cleanupErrors=[];
+  try{
+   try{setManagedProcessEnrollmentHookForTests(null);}catch(error){cleanupErrors.push(error);}
+   try{await stopAllManagedProcesses();}catch(error){cleanupErrors.push(error);}
+  }finally{if(old===undefined)delete process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;else process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS=old;}
+  if(confirmed&&cleanupErrors.length===0)await rm(owned,{recursive:true,force:true});
+  if(cleanupErrors.length)throw new AggregateError([...(outerPrimaryError?[outerPrimaryError]:[]),...cleanupErrors],'Windows query diagnostic or final owned cleanup failed');
+ }
 });
