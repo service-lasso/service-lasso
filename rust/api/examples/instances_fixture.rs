@@ -18,6 +18,13 @@ fn run() -> anyhow::Result<()> {
     );
     let source = source::Fixture::capture(Path::new(&args[1]))?;
     let registry = lasso_state::decode_bounded_json(source.bytes())?;
+    anyhow::ensure!(
+        registry.get("version").and_then(serde_json::Value::as_u64) == Some(1)
+            && registry
+                .get("instances")
+                .is_some_and(serde_json::Value::is_array),
+        "fixture document format"
+    );
     let rows = operator_instances::project_classified(instance_registry_metadata::terminal_facts(
         registry,
     )?)?;
