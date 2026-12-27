@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
@@ -10,8 +12,12 @@ Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generatio
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
 
+
+Require unattended cross-feature client checks with pinned source and distinct installed evidence (#2477).
 Development #2382 requires the same Rust supervisor and scoped operation ledger for native MCP standard streams and HTTP.
 
+
+Verify prior operator profile return against actual Broker authority under #2489.
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
@@ -31,6 +37,9 @@ SPEC-2333 verifies that external workflow triggers retain their source without c
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
+
+- **#2459 · Broker producer compatibility**
+Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
