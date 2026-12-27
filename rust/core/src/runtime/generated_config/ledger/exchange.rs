@@ -1,4 +1,4 @@
-//! One-file intent only. No accepted-file exchange or rollback method yet.
+//! One-file generated exchange. No rollback or normal Runtime adapter yet.
 use super::*;
 use std::{net::SocketAddr, os::fd::AsRawFd};
 const DOCUMENT: &str = "generated-config-exchange-v1";
@@ -87,12 +87,7 @@ struct Generation {
     directories: Vec<stage::DirectoryFact>,
     files: Vec<stage::FileFact>,
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Witness {
-    current: stage::FileFact,
-    backup: stage::FileFact,
-}
+type Witness = stage::SwapWitness;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Intent {
@@ -105,6 +100,8 @@ struct Intent {
     witness: Option<Witness>,
     current_binding: Option<String>,
     accepted_generation: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recorded_generation: Option<u64>,
     capacity: String,
 }
 impl Intent {
@@ -133,6 +130,9 @@ impl Intent {
         value["phase"] = json!("unknown_after_crash");
         value["current_binding"] = json!("f".repeat(64));
         value["accepted_generation"] = json!(u64::MAX);
+        if self.recorded_generation.is_some() {
+            value["recorded_generation"] = json!(u64::MAX);
+        }
         value["witness"] = serde_json::to_value(Witness {
             current: new.clone(),
             backup: old.clone(),
@@ -156,6 +156,42 @@ impl Intent {
         self.capacity = "x".repeat(size - current);
         Ok(())
     }
+    fn frames(&self, prior: &Record) -> Result<(Record, Record)> {
+        ensure!(
+            self.phase != "unknown_after_crash",
+            "exchange outcome uncertain"
+        );
+        let mut current = prior.clone();
+        let mut backup = prior.clone();
+        backup.root = self.candidate.root.clone();
+        backup.directories = Some(self.candidate.directories.clone());
+        backup.files = self.candidate.files.clone();
+        backup.selection = Some(self.claim.expected.clone());
+        if let Some(w) = &self.witness {
+            *current
+                .files
+                .iter_mut()
+                .find(|f| f.path == self.changed)
+                .context("current exchange file missing")? = w.current.clone();
+            *backup
+                .files
+                .iter_mut()
+                .find(|f| f.path == self.changed)
+                .context("backup exchange file missing")? = w.backup.clone();
+            if self.phase != "rolled_back" {
+                current.selection = Some(self.claim.expected.clone());
+            }
+        }
+        for frame in [&mut current, &mut backup] {
+            frame.binding = frame.commitment()?;
+            frame.reserve()?;
+            frame.valid()?;
+        }
+        Ok((current, backup))
+    }
+    fn current_receipt(&self, prior: &Record) -> Result<Record> {
+        Ok(self.frames(prior)?.0)
+    }
     fn valid(&self, prior: &Record) -> Result<()> {
         prior.valid()?;
         ensure!(
@@ -163,11 +199,7 @@ impl Intent {
                 && self.claim.valid()
                 && self.claim.prior == digest(prior)?
                 && prior.version == 3
-                && prior.phase == Phase::Committed
-                && self.phase == "prepared"
-                && self.witness.is_none()
-                && self.current_binding.is_none()
-                && self.accepted_generation.is_none(),
+                && prior.phase == Phase::Committed,
             "unsupported exchange intent"
         );
         ensure!(
@@ -228,6 +260,72 @@ impl Intent {
             changed == [self.changed.as_str()]
                 && prior.selection.as_ref() != Some(&self.claim.expected),
             "exactly one changed endpoint file required"
+        );
+        let base = self.claim.generation;
+        let generation = self.recorded_generation.unwrap_or(base + 1);
+        let old = prior
+            .files
+            .iter()
+            .find(|f| f.path == self.changed)
+            .context("original changed file missing")?;
+        let new = self
+            .candidate
+            .files
+            .iter()
+            .find(|f| f.path == self.changed)
+            .context("candidate changed file missing")?;
+        if let Some(w) = &self.witness {
+            let forward = w.current.same_original(new) && w.backup.same_original(old);
+            let reverse = w.current.same_original(old) && w.backup.same_original(new);
+            ensure!(
+                if self.phase == "rolled_back" {
+                    reverse
+                } else if self.phase == "unknown_after_crash" {
+                    forward || reverse
+                } else {
+                    forward
+                },
+                "exchange witness original changed"
+            );
+        }
+        ensure!(
+            match self.phase.as_str() {
+                "prepared" =>
+                    generation == base + 1
+                        && self.witness.is_none()
+                        && self.current_binding.is_none()
+                        && self.accepted_generation.is_none(),
+                "refused" =>
+                    self.recorded_generation == Some(base + 2)
+                        && self.witness.is_none()
+                        && self.current_binding.is_none()
+                        && self.accepted_generation.is_none(),
+                "exchanged" =>
+                    self.recorded_generation == Some(base + 2)
+                        && self.witness.is_some()
+                        && self.current_binding.as_ref()
+                            == Some(&self.current_receipt(prior)?.commitment()?)
+                        && self.accepted_generation.is_none(),
+                "committed" =>
+                    self.recorded_generation == Some(base + 3)
+                        && self.witness.is_some()
+                        && self.current_binding.as_ref()
+                            == Some(&self.current_receipt(prior)?.commitment()?)
+                        && self.accepted_generation == Some(generation),
+                "rolled_back" =>
+                    matches!(self.recorded_generation, Some(g) if g == base + 3 || g == base + 4)
+                        && self.witness.is_some()
+                        && self.current_binding.as_ref()
+                            == Some(&self.current_receipt(prior)?.commitment()?)
+                        && self.accepted_generation == Some(generation),
+                "unknown_after_crash" =>
+                    self.recorded_generation
+                        .is_some_and(|g| g >= base + 2 && g <= base + 5)
+                        && self.current_binding.is_none()
+                        && self.accepted_generation.is_none(),
+                _ => false,
+            },
+            "unconfirmed exchange state"
         );
         ensure!(
             self.binding == self.commitment()?,
@@ -359,7 +457,10 @@ fn linked(workspace: &Workspace, prior: &Record, intent: &Intent) -> Result<()> 
     ensure!(
         snapshot.minimum_reader_version() == 3
             && snapshot.documents.len() == 3
-            && snapshot.generation == intent.claim.generation + 1
+            && snapshot.generation
+                == intent
+                    .recorded_generation
+                    .unwrap_or(intent.claim.generation + 1)
             && snapshot.documents.get(super::DOCUMENT) == Some(&serde_json::to_value(prior)?)
             && snapshot.documents.get(DOCUMENT) == Some(&serde_json::to_value(intent)?),
         "exchange native links changed"
@@ -381,11 +482,60 @@ fn capacity(workspace: &Workspace, prior: &Record, intent: &Intent, saved: &Valu
     Ok(())
 }
 
+pub(in crate::runtime::generated_config) struct Permit<'a> {
+    workspace: &'a Workspace,
+    prior: Record,
+    intent: Intent,
+    parent: PathBuf,
+    authorize: &'a mut dyn FnMut() -> Result<()>,
+    used: bool,
+}
+impl Permit<'_> {
+    pub(in crate::runtime::generated_config) fn begin(&mut self) -> Result<()> {
+        ensure!(!self.used, "exchange permit consumed");
+        self.used = true;
+        Ok(())
+    }
+    pub(in crate::runtime::generated_config) fn path(&self) -> &str {
+        &self.intent.changed
+    }
+    pub(in crate::runtime::generated_config) fn check(
+        &self,
+        old: &mut stage::Stage,
+        candidate: &mut stage::Stage,
+    ) -> Result<()> {
+        ensure!(
+            self.intent.phase == "prepared" && self.intent.recorded_generation.is_some(),
+            "exchange permit unavailable"
+        );
+        linked(self.workspace, &self.prior, &self.intent)?;
+        let manifest = source(self.workspace, &self.intent.claim, true)?;
+        names(&self.parent, &self.prior, &self.intent)?;
+        render(&manifest, &self.parent, &self.prior, &self.intent)?;
+        ensure!(
+            old.name == self.prior.target && candidate.name == self.intent.candidate.name,
+            "exchange permit names changed"
+        );
+        let (current, backup) = self.intent.frames(&self.prior)?;
+        current.same_stage(old, &self.parent)?;
+        backup.same_stage(candidate, &self.parent)?;
+        linked(self.workspace, &self.prior, &self.intent)
+    }
+    pub(in crate::runtime::generated_config) fn authorize(&mut self) -> Result<()> {
+        linked(self.workspace, &self.prior, &self.intent)?;
+        (self.authorize)()?;
+        ensure!(self.intent.claim.current(), "exchange claim expired");
+        Ok(())
+    }
+}
+
 pub(in crate::runtime::generated_config) struct Prepared {
     owner: writer::Committed,
     selected: selected::Selected,
     stage: stage::Stage,
     intent: Intent,
+    attempted: bool,
+    poisoned: bool,
 }
 impl Prepared {
     pub(in crate::runtime::generated_config) fn prepare(
@@ -434,6 +584,7 @@ impl Prepared {
             changed.len() == 1,
             "exactly one changed endpoint file required"
         );
+        let generation = claim.generation;
         let mut intent = Intent {
             version: 1,
             claim,
@@ -450,6 +601,7 @@ impl Prepared {
             witness: None,
             current_binding: None,
             accepted_generation: None,
+            recorded_generation: Some(generation + 1),
             capacity: String::new(),
         };
         intent.binding = intent.commitment()?;
@@ -487,6 +639,8 @@ impl Prepared {
             selected,
             stage,
             intent,
+            attempted: false,
+            poisoned: false,
         };
         prepared.verify()?;
         Ok(prepared)
@@ -494,7 +648,159 @@ impl Prepared {
     pub(in crate::runtime::generated_config) fn snapshot(&self) -> Result<lasso_state::Snapshot> {
         Ok(self.owner.runtime.workspace.snapshot()?)
     }
+    fn record_effect(&mut self, next: Intent) -> Result<()> {
+        self.record_effect_observed(next, |_| {}, None)
+    }
+    fn record_effect_observed(
+        &mut self,
+        mut next: Intent,
+        observe: impl FnMut(lasso_state::CommitPhase),
+        authority: Option<&mut dyn FnMut() -> Result<()>>,
+    ) -> Result<()> {
+        linked(
+            &self.owner.runtime.workspace,
+            &self.owner.record,
+            &self.intent,
+        )?;
+        next.recorded_generation = Some(
+            self.owner
+                .runtime
+                .workspace
+                .generation()?
+                .checked_add(1)
+                .context("exchange generation overflow")?,
+        );
+        next.reserve(&self.owner.record)?;
+        next.valid(&self.owner.record)?;
+        let value = serde_json::to_value(&next)?;
+        if let Some(authorize) = authority {
+            // Metadata reservation/encoding cannot extend the effect authority window.
+            self.verify()?;
+            authorize()?;
+            ensure!(self.intent.claim.current(), "exchange claim expired");
+        }
+        self.poisoned = true;
+        self.owner.runtime.workspace.commit_observed(
+            self.intent
+                .recorded_generation
+                .context("legacy exchange cannot record effects")?,
+            vec![Change::put(DOCUMENT, value)],
+            observe,
+        )?;
+        linked(&self.owner.runtime.workspace, &self.owner.record, &next)?;
+        self.intent = next;
+        self.poisoned = false;
+        Ok(())
+    }
+    pub(in crate::runtime::generated_config) fn exchange(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+        mut observe: impl FnMut(&str),
+    ) -> Result<()> {
+        self.exchange_inner(&mut authorize, &mut observe, false)
+    }
+    pub(in crate::runtime::generated_config) fn unsupported(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.exchange_inner(&mut authorize, &mut |_| {}, true)
+    }
+    fn exchange_inner(
+        &mut self,
+        authorize: &mut dyn FnMut() -> Result<()>,
+        observe: &mut dyn FnMut(&str),
+        unsupported: bool,
+    ) -> Result<()> {
+        ensure!(
+            !self.attempted
+                && !self.poisoned
+                && self.intent.phase == "prepared"
+                && self.intent.recorded_generation.is_some(),
+            "exchange attempt already consumed"
+        );
+        self.verify()?;
+        self.attempted = true;
+        self.poisoned = true;
+        let outcome = {
+            let mut permit = Permit {
+                workspace: &self.owner.runtime.workspace,
+                prior: self.owner.record.clone(),
+                intent: self.intent.clone(),
+                parent: self.owner.parent.clone(),
+                authorize,
+                used: false,
+            };
+            stage::swap_file(
+                &mut self.owner.stage,
+                &mut self.stage,
+                &mut permit,
+                observe,
+                unsupported,
+            )
+        };
+        match outcome {
+            Ok(witness) => {
+                let mut next = self.intent.clone();
+                next.phase = "exchanged".into();
+                next.witness = Some(witness);
+                next.current_binding =
+                    Some(next.current_receipt(&self.owner.record)?.commitment()?);
+                self.record_effect(next)?;
+                observe("witness-committed");
+                self.verify()
+            }
+            Err(error) => {
+                let mut next = self.intent.clone();
+                next.phase = if error.uncertain {
+                    "unknown_after_crash"
+                } else {
+                    "refused"
+                }
+                .into();
+                next.current_binding = None;
+                next.accepted_generation = None;
+                let recorded = self.record_effect(next);
+                if error.uncertain {
+                    self.poisoned = true;
+                }
+                if let Err(record) = recorded {
+                    return Err(record.context("exchange outcome could not be recorded"));
+                }
+                Err(error.cause)
+            }
+        }
+    }
+    pub(in crate::runtime::generated_config) fn commit(
+        &mut self,
+        authorize: impl FnMut() -> Result<()>,
+    ) -> Result<()> {
+        self.commit_observed(authorize, |_| {})
+    }
+    pub(in crate::runtime::generated_config) fn commit_observed(
+        &mut self,
+        mut authorize: impl FnMut() -> Result<()>,
+        observe: impl FnMut(lasso_state::CommitPhase),
+    ) -> Result<()> {
+        ensure!(
+            !self.poisoned && self.intent.phase == "exchanged",
+            "confirmed exchange required"
+        );
+        self.verify()?;
+        let mut next = self.intent.clone();
+        next.phase = "committed".into();
+        next.accepted_generation = Some(
+            self.owner
+                .runtime
+                .workspace
+                .generation()?
+                .checked_add(1)
+                .context("exchange generation overflow")?,
+        );
+        self.record_effect_observed(next, observe, Some(&mut authorize))?;
+        self.verify()
+    }
     pub(in crate::runtime::generated_config) fn verify(&mut self) -> Result<()> {
+        ensure!(!self.poisoned, "exchange owner requires inspection");
         linked(
             &self.owner.runtime.workspace,
             &self.owner.record,
@@ -502,10 +808,9 @@ impl Prepared {
         )?;
         let manifest = source(&self.owner.runtime.workspace, &self.intent.claim, true)?;
         names(&self.owner.parent, &self.owner.record, &self.intent)?;
-        self.owner
-            .record
-            .same_stage(&mut self.owner.stage, &self.owner.parent)?;
-        self.stage.verify()?;
+        let (current, backup) = self.intent.frames(&self.owner.record)?;
+        current.same_stage(&mut self.owner.stage, &self.owner.parent)?;
+        backup.same_stage(&mut self.stage, &self.owner.parent)?;
         self.selected.verify(
             &manifest,
             &self.owner.parent.join(&self.owner.record.target),
@@ -543,22 +848,26 @@ pub(in crate::runtime::generated_config) fn inspect(
     let manifest = source(workspace, &intent.claim, true)?;
     names(parent, &prior, &intent)?;
     render(&manifest, parent, &prior, &intent)?;
+    let (current, backup) = intent.frames(&prior)?;
     let mut old = stage::ReadOnly::open(
         stage::absolute(parent)?,
         &prior.target,
         &prior.parent,
-        prior
+        current
             .directories
             .as_ref()
             .context("prior directories missing")?,
-        &prior.files,
+        &current.files,
     )?;
     let mut candidate = stage::ReadOnly::open(
         stage::absolute(parent)?,
         &intent.candidate.name,
         &prior.parent,
-        &intent.candidate.directories,
-        &intent.candidate.files,
+        backup
+            .directories
+            .as_ref()
+            .context("backup directories missing")?,
+        &backup.files,
     )?;
     old.verify()?;
     candidate.verify()?;

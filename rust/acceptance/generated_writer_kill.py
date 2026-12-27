@@ -35,7 +35,7 @@ def command(core, suffix):
     return [str(core), '--exact', PREFIX + suffix, '--ignored', '--nocapture', '--color', 'never']
 
 
-def ready(child):
+def ready(child, marker=b'SL2515-WRITER-READY'):
     deadline = time.monotonic() + 15
     buffered = b''
     total = 0
@@ -51,7 +51,7 @@ def ready(child):
             buffered += block
             while b'\n' in buffered:
                 line, buffered = buffered.split(b'\n', 1)
-                if line == b'SL2515-WRITER-READY':
+                if line == marker:
                     return
     raise ValueError('generated child did not acknowledge exact writer seam')
 

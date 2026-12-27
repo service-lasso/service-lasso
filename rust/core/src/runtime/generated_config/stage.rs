@@ -149,6 +149,11 @@ impl FileFact {
             && (0..1_000_000_000).contains(&self.modified.1)
             && (0..1_000_000_000).contains(&self.changed.1)
     }
+    pub(super) fn same_original(&self, other: &Self) -> bool {
+        let mut copy = self.clone();
+        copy.changed = other.changed;
+        self.valid() && other.valid() && copy == *other
+    }
     fn verify(&self, file: &mut fs::File) -> Result<()> {
         ensure!(
             *self == Self::held(&self.path, file, self.sha256.clone())?,
@@ -175,6 +180,7 @@ pub(super) struct Stage {
     files: Vec<(FileFact, fs::File)>,
     published: bool,
     accepted: bool,
+    quarantined: bool,
 }
 impl Stage {
     pub(super) fn write(parent: fs::File, config: &Config) -> Result<Self> {
@@ -220,6 +226,7 @@ impl Stage {
             files: Vec::new(),
             published: false,
             accepted: false,
+            quarantined: false,
         };
         for (relative, text) in config.generated_files() {
             let path = relative.to_str().context("non-Unicode generated path")?;
@@ -277,6 +284,7 @@ impl Stage {
         self.files.iter().map(|(fact, _)| fact.clone()).collect()
     }
     pub(super) fn verify(&mut self) -> Result<()> {
+        ensure!(!self.quarantined, "generated exchange outcome unconfirmed");
         verify_tree(
             &self.parent,
             &self.root,
@@ -305,7 +313,7 @@ impl Stage {
         self.published && self.accepted && self.name == target
     }
     pub(super) fn ambiguous(&self) -> bool {
-        self.published && !self.accepted
+        self.quarantined || (self.published && !self.accepted)
     }
     pub(super) fn publish(&mut self, target: &str) -> Result<()> {
         self.publish_after(target, || Ok(()))
@@ -539,4 +547,155 @@ impl ReadOnly {
             &mut self.files,
         )
     }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SwapWitness {
+    pub(super) current: FileFact,
+    pub(super) backup: FileFact,
+}
+pub(super) struct SwapFailure {
+    pub(super) cause: anyhow::Error,
+    pub(super) uncertain: bool,
+}
+/// No caller can supply names or descriptors independently of the committed permit.
+pub(super) fn swap_file(
+    old: &mut Stage,
+    candidate: &mut Stage,
+    permit: &mut ledger::exchange::Permit<'_>,
+    observe: &mut dyn FnMut(&str),
+    unsupported: bool,
+) -> std::result::Result<SwapWitness, SwapFailure> {
+    let outcome = (|| -> Result<SwapWitness> {
+        permit.begin()?;
+        permit.check(old, candidate)?;
+        observe("before-exchange");
+        permit.authorize()?;
+        permit.check(old, candidate)?;
+        let path = permit.path().to_owned();
+        let oi = old
+            .files
+            .iter()
+            .position(|(f, _)| f.path == path)
+            .context("original exchange file missing")?;
+        let ni = candidate
+            .files
+            .iter()
+            .position(|(f, _)| f.path == path)
+            .context("candidate exchange file missing")?;
+        let (parent, leaf) = path.rsplit_once('/').unwrap_or(("", &path));
+        let old_dir = if parent.is_empty() {
+            old.root.try_clone()?
+        } else {
+            old.directories
+                .get(parent)
+                .context("original exchange parent missing")?
+                .try_clone()?
+        };
+        let new_dir = if parent.is_empty() {
+            candidate.root.try_clone()?
+        } else {
+            candidate
+                .directories
+                .get(parent)
+                .context("candidate exchange parent missing")?
+                .try_clone()?
+        };
+        let leaf = CString::new(leaf)?;
+        let old_before = old.files[oi].0.clone();
+        let new_before = candidate.files[ni].0.clone();
+        // The final authority/expiry observation follows all potentially expensive reads.
+        permit.authorize()?;
+        old.quarantined = true;
+        candidate.quarantined = true;
+        let changed = if unsupported {
+            Err(std::io::Error::from_raw_os_error(95))
+        } else {
+            let code = unsafe {
+                renameat2(
+                    old_dir.as_raw_fd(),
+                    leaf.as_ptr(),
+                    new_dir.as_raw_fd(),
+                    leaf.as_ptr(),
+                    2,
+                )
+            };
+            if code == 0 {
+                Ok(())
+            } else {
+                Err(std::io::Error::last_os_error())
+            }
+        };
+        if let Err(error) = changed {
+            if matches!(error.raw_os_error(), Some(18 | 22 | 38 | 95)) {
+                verify_tree(
+                    &old.parent,
+                    &old.root,
+                    &old.name,
+                    &old.identity,
+                    &old.directories,
+                    &mut old.files,
+                )?;
+                verify_tree(
+                    &candidate.parent,
+                    &candidate.root,
+                    &candidate.name,
+                    &candidate.identity,
+                    &candidate.directories,
+                    &mut candidate.files,
+                )?;
+                old.quarantined = false;
+                candidate.quarantined = false;
+                bail!("native exchange unsupported");
+            }
+            return Err(error.into());
+        }
+        // A forced process death here leaves no post-exchange witness to infer from.
+        observe("after-exchange");
+        let old_after = FileFact::held(&path, &old.files[oi].1, old_before.sha256.clone())?;
+        let new_after = FileFact::held(&path, &candidate.files[ni].1, new_before.sha256.clone())?;
+        ensure!(
+            old_after.same_original(&old_before) && new_after.same_original(&new_before),
+            "exchanged original inode changed"
+        );
+        old_after.verify(&mut old.files[oi].1)?;
+        new_after.verify(&mut candidate.files[ni].1)?;
+        std::mem::swap(&mut old.files[oi], &mut candidate.files[ni]);
+        old.files[oi].0 = new_after.clone();
+        candidate.files[ni].0 = old_after.clone();
+        old.files[oi].1.sync_all()?;
+        candidate.files[ni].1.sync_all()?;
+        old_dir.sync_all()?;
+        new_dir.sync_all()?;
+        old.root.sync_all()?;
+        candidate.root.sync_all()?;
+        old.parent.sync_all()?;
+        verify_tree(
+            &old.parent,
+            &old.root,
+            &old.name,
+            &old.identity,
+            &old.directories,
+            &mut old.files,
+        )?;
+        verify_tree(
+            &candidate.parent,
+            &candidate.root,
+            &candidate.name,
+            &candidate.identity,
+            &candidate.directories,
+            &mut candidate.files,
+        )?;
+        old.quarantined = false;
+        candidate.quarantined = false;
+        Ok(SwapWitness {
+            current: new_after,
+            backup: old_after,
+        })
+    })();
+    outcome.map_err(|cause| SwapFailure {
+        cause,
+        uncertain: old.quarantined || candidate.quarantined,
+    })
 }

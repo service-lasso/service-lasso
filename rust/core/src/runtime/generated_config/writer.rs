@@ -669,6 +669,251 @@ mod tests {
             drop(foreign);
         }
     }
+    #[test]
+    fn native_forward_exchange_preserves_original_inodes_and_commits_once() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let claim = exchange_claim(&mut committed, expected);
+        let old = committed
+            .runtime
+            .workspace
+            .read("generated-config-v1")
+            .unwrap()
+            .unwrap();
+        let target = committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let port = parent.join(&target).join("settings/port");
+        let original = fs::metadata(&port).unwrap().ino();
+        let untouched = image(&parent.join(&target).join("settings/root"));
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        let initial = prepared.snapshot().unwrap();
+        let candidate = initial.documents["generated-config-exchange-v1"]["candidate"]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let next = fs::metadata(parent.join(&candidate).join("settings/port"))
+            .unwrap()
+            .ino();
+        assert_ne!(next, original);
+        let mut turns = Vec::new();
+        prepared
+            .exchange(|| Ok(()), |turn| turns.push(turn.to_owned()))
+            .unwrap();
+        assert_eq!(
+            turns,
+            ["before-exchange", "after-exchange", "witness-committed"]
+        );
+        assert_eq!(fs::metadata(&port).unwrap().ino(), next);
+        assert_eq!(
+            fs::metadata(parent.join(&candidate).join("settings/port"))
+                .unwrap()
+                .ino(),
+            original
+        );
+        assert_eq!(
+            fs::read_to_string(&port).unwrap(),
+            expected.port().to_string()
+        );
+        assert!(image(&parent.join(&target).join("settings/root")) == untouched);
+        let exchanged = prepared.snapshot().unwrap();
+        assert_eq!(
+            exchanged.documents["generated-config-exchange-v1"]["phase"],
+            "exchanged"
+        );
+        let before = image(&work);
+        assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+        assert!(image(&work) == before);
+        assert!(
+            prepared
+                .commit(|| anyhow::bail!("late receipt denial"))
+                .is_err()
+        );
+        assert!(prepared.snapshot().unwrap() == exchanged);
+        prepared.commit(|| Ok(())).unwrap();
+        let completed = prepared.snapshot().unwrap();
+        assert_eq!(
+            completed.documents["generated-config-exchange-v1"]["phase"],
+            "committed"
+        );
+        assert_eq!(completed.documents["generated-config-v1"], old);
+        assert_eq!(completed.documents[KEY]["data_paths"]["demo"], target);
+        let before = image(&work);
+        assert!(prepared.commit(|| Ok(())).is_err());
+        assert!(image(&work) == before);
+        drop(prepared);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        let before = image(&work);
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+        assert!(image(&work) == before);
+    }
+    #[test]
+    fn unsupported_exchange_and_late_authority_refuse_without_moving_files() {
+        for unsupported in [false, true] {
+            let root = Root::new();
+            let (mut committed, work, parent, expected) = committed_trial(root.path());
+            let claim = exchange_claim(&mut committed, expected);
+            let mut prepared =
+                ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+            let snap = prepared.snapshot().unwrap();
+            let intent = &snap.documents["generated-config-exchange-v1"];
+            let target = snap.documents[KEY]["data_paths"]["demo"].as_str().unwrap();
+            let candidate = intent["candidate"]["name"].as_str().unwrap();
+            let old = image(&parent.join(target));
+            let new = image(&parent.join(candidate));
+            let error = if unsupported {
+                prepared.unsupported(|| Ok(()))
+            } else {
+                prepared.exchange(|| anyhow::bail!("late authority denied"), |_| {})
+            }
+            .expect_err("refused exchange succeeded");
+            assert!(format!("{error:#}").contains(if unsupported {
+                "unsupported"
+            } else {
+                "denied"
+            }));
+            assert!(image(&parent.join(target)) == old && image(&parent.join(candidate)) == new);
+            assert_eq!(
+                prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+                "refused"
+            );
+            assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+            drop(prepared);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            ledger::exchange::inspect(&workspace, &parent).unwrap();
+        }
+    }
+    #[test]
+    fn failed_final_native_write_never_returns_committed_success_on_owner_retry() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let claim = exchange_claim(&mut committed, expected);
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared.exchange(|| Ok(()), |_| {}).unwrap();
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prepared.commit_observed(
+                || Ok(()),
+                |phase| {
+                    if phase == lasso_state::CommitPhase::Published {
+                        panic!("controlled native receipt acknowledgement loss");
+                    }
+                },
+            )
+        }));
+        assert!(failed.is_err());
+        let before = image(&work);
+        assert!(prepared.commit(|| Ok(())).is_err());
+        assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+        assert!(image(&work) == before);
+        assert_eq!(
+            prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+            "committed"
+        );
+        assert!(prepared.verify().is_err());
+        drop(prepared);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+    }
+    #[test]
+    fn unwind_immediately_after_kernel_exchange_cannot_mint_a_witness_or_retry() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let claim = exchange_claim(&mut committed, expected);
+        let target = committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let original = fs::metadata(parent.join(&target).join("settings/port"))
+            .unwrap()
+            .ino();
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        let initial = prepared.snapshot().unwrap();
+        let candidate = initial.documents["generated-config-exchange-v1"]["candidate"]["name"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let next = fs::metadata(parent.join(&candidate).join("settings/port"))
+            .unwrap()
+            .ino();
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            prepared.exchange(
+                || Ok(()),
+                |phase| {
+                    if phase == "after-exchange" {
+                        panic!("controlled post-exchange interruption");
+                    }
+                },
+            )
+        }));
+        assert!(interrupted.is_err());
+        assert_eq!(
+            fs::metadata(parent.join(&target).join("settings/port"))
+                .unwrap()
+                .ino(),
+            next
+        );
+        assert_eq!(
+            fs::metadata(parent.join(&candidate).join("settings/port"))
+                .unwrap()
+                .ino(),
+            original
+        );
+        assert!(prepared.verify().is_err());
+        assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+        assert!(prepared.commit(|| Ok(())).is_err());
+        assert!(prepared.snapshot().unwrap() == initial);
+        drop(prepared);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        let before = image(&work);
+        assert!(ledger::exchange::inspect(&workspace, &parent).is_err());
+        assert!(image(&work) == before);
+    }
+    #[test]
+    fn authority_expiry_crossed_after_preparation_precedes_native_exchange() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let expiry = chrono::Utc::now() + chrono::Duration::seconds(2);
+        let claim = ledger::exchange::Claim::issue(
+            &mut committed,
+            format!("generated-config-exchange-operation-{}", "d".repeat(32)),
+            "b".repeat(64),
+            vec![expected],
+            expiry.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        )
+        .unwrap();
+        let target = committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        let old = image(&parent.join(&target));
+        let error = prepared
+            .exchange(
+                || Ok(()),
+                |phase| {
+                    if phase == "before-exchange" {
+                        while chrono::Utc::now() <= expiry {
+                            std::thread::sleep(std::time::Duration::from_millis(5));
+                        }
+                    }
+                },
+            )
+            .expect_err("expired exchange succeeded");
+        assert!(format!("{error:#}").contains("expired"));
+        assert!(image(&parent.join(&target)) == old);
+        assert_eq!(
+            prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+            "refused"
+        );
+        drop(prepared);
+        let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+    }
     fn marked_child_root(fresh: bool) -> PathBuf {
         use std::io::Read;
         use std::os::unix::fs::OpenOptionsExt;
@@ -757,5 +1002,59 @@ mod tests {
         let phase = value["phase"].as_str().unwrap();
         assert!(matches!(phase, "prepared" | "committed"));
         println!("SL2515-WRITER-INSPECTED:{phase}");
+    }
+    #[test]
+    #[ignore = "explicit generated exchange process-kill controller only"]
+    fn generated_writer_exchange_kill_child() {
+        use std::io::Write;
+        fn ready() -> ! {
+            println!("SL2515-EXCHANGE-READY");
+            std::io::stdout().flush().unwrap();
+            loop {
+                std::thread::park();
+            }
+        }
+        let root = marked_child_root(true);
+        let phase = std::env::var("SL2515_GENERATED_CHILD_PHASE").unwrap();
+        assert!(matches!(
+            phase.as_str(),
+            "before-exchange" | "after-exchange" | "witness-committed" | "receipt-committed"
+        ));
+        let (mut committed, _work, _parent, expected) = committed_trial(&root);
+        let claim = exchange_claim(&mut committed, expected);
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared
+            .exchange(
+                || Ok(()),
+                |point| {
+                    if point == phase {
+                        ready();
+                    }
+                },
+            )
+            .unwrap();
+        assert_eq!(phase, "receipt-committed");
+        prepared.commit(|| Ok(())).unwrap();
+        ready();
+    }
+    #[test]
+    #[ignore = "explicit generated exchange read-only controller only"]
+    fn generated_writer_exchange_inspect_child() {
+        let root = marked_child_root(false);
+        let workspace =
+            Workspace::open_existing_development_reconciliation(root.join("work")).unwrap();
+        let parent = root.join("work/.service-lasso/native-state/services/run/demo");
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+        let value = workspace
+            .read("generated-config-exchange-v1")
+            .unwrap()
+            .unwrap();
+        let phase = value["phase"].as_str().unwrap();
+        assert!(matches!(
+            phase,
+            "prepared" | "refused" | "exchanged" | "committed"
+        ));
+        println!("SL2515-EXCHANGE-INSPECTED:{phase}");
     }
 }
