@@ -1972,3 +1972,5 @@ Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 #2466 R1-G combines reviewed raw declaration normalization and held generated file observations for finite release-command qualification; retain reduced limits and all writer/output/adoption boundaries.
 
 #2466 R1-H qualifies actual generated Linux process argv/stdout/exit through the same retained raw reader; installed routing, release authority and held writer/output decisions remain separate.
+
+#2466 R1-I stages bounded macOS generated read-only qualification and aggregates prior reviewed normalization/template/release ancestry to avoid repeated branch-direction churn; existing writer/output and adoption boundaries remain held.

@@ -285,3 +285,38 @@ safety envelopes and file/grammar refusal controls. Recheck immutable source and
 binary pins, before/after generated file state, old wrapper and old pure adapter.
 Linux generated execution only: Windows/macOS, installed main/help/global grammar,
 invalid-manifest output, release trust and full manifest adoption remain open.
+
+
+## R1-I - Staged macOS and aggregate qualification
+
+Stage the same generated held-file and process examples on macOS Intel and ARM,
+retaining Linux regression and Windows refusal. Admit only the explicit Linux
+and macOS compile targets, the existing marked roots, POSIX ownership/mode,
+regular/single-link/no-follow/nonblocking handles, stamp/absence rechecks and all
+finite safety envelopes. This is not production macOS ACL, source or release
+admission. Canonicalize only an existing generated test temp parent before
+creation; do not normalize production roots or relax alias/parent refusal.
+
+Require a closed expected target/triple and actual Node platform/architecture
+plus compiler host equality before build. Refuse missing, mismatched or unknown
+host declarations before creating qualification directories or Cargo output.
+Compile/test with the explicit matching triple, keep Cargo output under runner
+Temp, and bind each receipt/artifact to its actual checked matrix row and source.
+Run Node 22 with npm's umask 022 scoped to package preparation only.
+
+Actual Linux and both macOS host jobs must run held observer, raw-reader and
+actual-process comparisons plus held drift and pure metadata/command regressions.
+Host mismatch controls must fail closed. A staged source change or cross-build
+alone grants no macOS execution credit. Preserve failed generated roots locally;
+CI proof creates a separate owned marked temp namespace, bounds its inventory,
+and archives that namespace without following links on proof failure. Keep host
+receipts, successful proof JSON and failure artifacts; no generic runner capture.
+
+The aggregate candidate retains every earlier authored partial head, including
+reviewed merge-only refreshes, as ancestry. It may land once only after distinct
+final source/composition review and all applicable required/host gates. Do not
+close or rewrite existing partial PR heads while qualification proceeds. After
+actual aggregate landing, verify each partial head is reachable from the landed
+develop commit, verify postmerge results and record superseded PR/worktree/evidence
+disposition. Keep #2466 open for unsupported/full/installed/adoption requirements;
+keep launcher #2456 and held writer/output decisions separate.
