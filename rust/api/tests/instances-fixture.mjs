@@ -47,7 +47,7 @@ try{
   const raw=JSON.stringify({version:1,...registry});await writeFile(file,raw,{mode:0o600});
   const before=await readFile(file);const expected=projectLocalInstances((await readRuntimeInstanceRegistry()).instances);
   const p=await invoke(registry);assert.equal(p.status,0,p.stderr);assert.equal(p.stderr,'');
-  const out=JSON.parse(p.stdout);assert.deepEqual(out.rows,expected);assert(!p.stdout.includes(PRIVATE));
+  const out=JSON.parse(p.stdout);assert.equal(out.generatedFixtureOnly,true);assert.deepEqual(out.rows,expected);assert(!p.stdout.includes(PRIVATE));
   for(const key of ['registryAuthority','liveRegistryReader','processInspection','nativeHttp','connectionSelected'])assert.equal(out[key],false);
   assert.deepEqual(await readFile(file),before);assert.deepEqual((await readdir(root)).sort(),['.generated-instance-registry','.service-lasso']);assert.deepEqual(await readdir(state),['instances.json']);
  }
@@ -65,8 +65,9 @@ try{
  await writeFile(join(state,'foreign'),'preserve');refuse();assert.equal(await readFile(join(state,'foreign'),'utf8'),'preserve');await rm(join(state,'foreign'));
  await link(file,join(root,'linked'));refuse();await rm(join(root,'linked'));
  await rm(file);await symlink(marker,file);refuse();await rm(file);await writeFile(file,valid,{mode:0o600});
- const fifo=spawnSync('mkfifo',[join(state,'fifo')],{encoding:'utf8'});assert.equal(fifo.status,0);await rm(file);await symlink('fifo',file);refuse();await rm(file);await rm(join(state,'fifo'));await writeFile(file,valid,{mode:0o600});
+ await rm(file);const fifo=spawnSync('mkfifo',[file],{encoding:'utf8'});assert.equal(fifo.status,0);refuse();await rm(file);await mkdir(file,{mode:0o700});refuse();await rm(file,{recursive:true});await writeFile(file,valid,{mode:0o600});
  await rm(file);await writeFile(join(state,'instances.json.bak'),valid,{mode:0o600});refuse();await rm(join(state,'instances.json.bak'));await writeFile(file,valid,{mode:0o600});
+ for(const args of [[],['--generated-fixture',root,'extra'],['--generated-fixture','relative'],['--other',root]]){const p=spawnSync(native,args,{env:{PATH:''},encoding:'utf8',timeout:5000});assert.ifError(p.error);assert.equal(p.status,2);assert.equal(p.stdout,'');assert.equal(p.stderr,'generated instance fixture unavailable\n');refusals++;}
  assert.equal(hash(await readFile(native)),pins.native);assert.equal(hash(await readFile(registryModule)),pins.registry);assert.equal(hash(await readFile(projectionModule)),pins.projection);
  assert.equal(git('rev-parse','HEAD'),revision);assert.equal(git('status','--porcelain'),'');
  console.log(JSON.stringify({sourceRevision:revision,pins,compared:cases.length,refusals,framesSha256:frames.digest('hex'),projectionOnly:true,registryAuthority:false,liveRegistryReader:false,processInspection:false,nativeHttp:false,connectionSelected:false}));complete=true;
