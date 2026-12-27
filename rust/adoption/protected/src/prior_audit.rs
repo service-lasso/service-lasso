@@ -59,7 +59,7 @@ impl Chain {
             }
             all.extend_from_slice(bytes);
         }
-        let rows = lasso_audit::verify_jsonl(std::str::from_utf8(&all)?)?;
+        let rows = lasso_audit::verify_protected_reference(std::str::from_utf8(&all)?)?;
         ensure!(
             rows.len() == buckets.len() && !rows.is_empty(),
             "audit row count"
