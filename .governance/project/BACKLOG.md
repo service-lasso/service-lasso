@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2587 under #2268 covers resumable readiness in SPEC-2587 R1-R2.
+
 Development #2584 under #2248 covers lifecycle audit HTTP reads in SPEC-2584 A1-A2.
 
 Development #2582 under #2454 covers prepared supervisor startup in SPEC-2582 C1-C2.
