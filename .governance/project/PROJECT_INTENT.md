@@ -2143,3 +2143,5 @@ For #2647 verify both prior audit chains as part of generated protected handover
 - #2663 · SPEC-2663 G1–G2 · Honor shutdown before autostart readiness under #2590.
 
 - #2666 · SPEC-2666 R1–R2 · Extend the existing stop receiver across desired-service recovery.
+
+- #2668 · SPEC-2668 L1–L2 · Exercise pre-ready shutdown through the installed Rust CLI and confirmed operator API.
