@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1-T2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
@@ -31,12 +31,18 @@ Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
+
+#2459 · SPEC-2459 P1–P2 · Broker-generated create inventory identity.
 - #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 #2337 · SPEC-2337 · Linux terminal admission, launch-bound attachment and real Echo TUI lifecycle evidence under #2268.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 #2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
+
+
+Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1-T2.
+
 
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.

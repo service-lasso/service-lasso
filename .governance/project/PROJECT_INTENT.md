@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1-T2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
@@ -31,9 +31,16 @@ Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient cat
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
+
+- **#2459 · Broker producer compatibility**
+Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
+
+
+Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1-T2.
+
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 
