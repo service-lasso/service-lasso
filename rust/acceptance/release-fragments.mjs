@@ -10,7 +10,13 @@ assert.equal(process.argv.length,5);
 const [native,reference,catalog]=process.argv.slice(2).map(p=>resolve(p));
 const {verifyReleaseManifest}=await import(pathToFileURL(reference));
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const identities={native:hash(await readFile(native)),reference:hash(await readFile(reference))};
+const referenceRoot=resolve(dirname(reference),'../../..');
+const sourceFiles=['src/runtime/release/manifest-verification.ts','src/runtime/discovery/loadManifest.ts','src/runtime/discovery/validateManifest.ts'];
+const sourcePins=Object.fromEntries(await Promise.all(sourceFiles.map(async p=>[p,hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n'))])));
+const identities={native:hash(await readFile(native)),reference:hash(await readFile(reference)),referenceLock:hash((await readFile(join(referenceRoot,'package-lock.json'),'utf8')).replaceAll('\r\n','\n'))};
+const sourceRoot=resolve(import.meta.dirname,'../..');
+const git=(...args)=>{const p=spawnSync('git',args,{cwd:sourceRoot,encoding:'utf8'});assert.equal(p.status,0);return p.stdout.trim();};
+const sourceRevision=git('rev-parse','HEAD');assert.equal(git('status','--porcelain'),'');
 const root=await mkdtemp(join(tmpdir(),'native-release-fragments-'));
 const manifestPath=join(root,'service.json'),payload=Buffer.from('generated release verification payload\n');
 const digest=hash(payload),other='e'.repeat(64);
@@ -72,5 +78,12 @@ try {
   assert.deepEqual(await snapshot(),before);direct++;
  }
  assert.equal(hash(await readFile(native)),identities.native);assert.equal(hash(await readFile(reference)),identities.reference);
- passed=true;console.log(JSON.stringify({classification:'pure-release-report-fragments',identities,metadata,entries,direct,generatedStateUnchanged:true,nativeReader:false,releaseAuthority:false,installedRouting:false}));
+ let negative=0;
+ for(const request of [{kind:'unknown'},{kind:'metadata',extra:'not-reflected'},{kind:'entry',content:'x'.repeat(4*1024*1024+1),asset:'payload.bin'},{kind:'metadata',version:'x'.repeat(4097)}]) {
+  const p=spawnSync(native,[],{input:JSON.stringify(request),env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:1024*1024});
+  assert(!p.error);assert.equal(p.signal,null);assert.notEqual(p.status,0);assert.equal(p.stdout,'');negative++;
+ }
+ for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
+ assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
+ passed=true;console.log(JSON.stringify({classification:'pure-release-report-fragments',sourceRevision,identities,sourcePins,nodeVersion:process.version,metadata,entries,direct,negative,generatedStateUnchanged:true,nativeReader:false,releaseAuthority:false,installedRouting:false}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release fragment fixture',root);}

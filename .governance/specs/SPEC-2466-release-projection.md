@@ -35,3 +35,21 @@ Spec precedes implementation; dormant projection only in this slice. Obtain
 separate exact review, required checks, normal develop landing and postmerge
 verification. Keep #2466 open for native readers, argv/text/exit mapping,
 installed routing, all-host proof and the remaining canonical command families.
+
+## R1-A · First fragment packet
+
+The first dormant module implements only metadata/version findings, direct
+checksum precedence and first matching checksum-file row. The fixture compares
+these fragments against the actual unchanged exported verifier, which reads
+regular generated assets and validates the unchanged generated manifest shape.
+Native input is closed supplied observations, not a validated-manifest or file
+reader. It never hashes a caller-selected asset or returns a complete verified
+report. The remaining R1 report, asset inventory/selection and reader behavior
+remain open. Finite 4 MiB content/frame and 4096-byte metadata bounds precede
+projection; no persisted decoder or Cargo feature changes are introduced.
+
+Actual paired evidence includes ten metadata cases, thirteen checksum-file cases,
+and two direct-checksum cases, plus four closed/bounded-input refusals. Native and
+compiled/reference source/lock pins, Node version and clean source revision are
+recorded; each canonical call preserves generated file bytes and metadata. Both
+Linux and Windows jobs are required before claiming host qualification.
