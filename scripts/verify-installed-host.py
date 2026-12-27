@@ -22,13 +22,21 @@ def decode(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def controller(sources, pins):
+def controller(sources, pins, output):
     recipe["check_sources"](sources)
     if pins is None:
         return None
     sys.path.insert(0, str(sources / "core/rust/acceptance"))
     import installed_controller
-    return installed_controller.validate, installed_controller.identities(decode(pins))
+    import installed_sdk
+    import installed_transports
+    current = decode(pins)["releases"]["current"]
+    sdk = recipe["sdk_inputs"](output, current)
+    require(decode((output / "sdk-pins.json").read_bytes()) == sdk, "transport pin drift")
+    _, identity, reference = installed_sdk.inputs(sdk)
+    actual = installed_controller.identities(decode(pins))
+    require(identity["components"].items() <= actual.items(), "different Core executables")
+    return installed_controller.validate, actual, installed_transports.verify_all, identity, reference
 
 
 def verify(row, host, pins, proof):
@@ -52,12 +60,14 @@ def verify(row, host, pins, proof):
                 "routed archives differ")
         require({"before-" + k: v["revision"] for k, v in inputs["releases"]["prior"].items()}
                 == recipe["PREVIOUS"], "prior revisions")
-        validate, actual = proof
+        validate, actual, verify_all, identity, reference = proof
+        verify_all(linux["transports"], identity, reference)
         require(set(result) == {"qualified", "scope", "pinSetSha256", "hashes", "receipts"}
                 and result["hashes"] == actual, "unexpected installed identities")
         validate(inputs, actual, result["receipts"])
         recipe["verify_pair"](current, result)
-        expected["linuxJourneys"] = dict(controls=37, previous=recipe["PREVIOUS"], installed=result)
+        expected["linuxJourneys"] = dict(controls=37, previous=recipe["PREVIOUS"], installed=result,
+                                         transports=linux["transports"], transportControls=62)
     require(json.dumps(row, sort_keys=True) == json.dumps(expected, sort_keys=True),
             "wrong host or scope")
 
@@ -74,6 +84,13 @@ def controls(row, host, pins, proof):
     if pins is not None:
         changes.extend([
             lambda r: r.pop("linuxJourneys"),
+            lambda r: r["linuxJourneys"].pop("transports"),
+            lambda r: r["linuxJourneys"].update(transportControls=0),
+            lambda r: r["linuxJourneys"]["transports"]["sdk"]["components"].clear(),
+            lambda r: r["linuxJourneys"]["transports"]["sdk"]["helpers"].clear(),
+            lambda r: r["linuxJourneys"]["transports"]["rest"]["outsideNativeProof"].pop(),
+            lambda r: r["linuxJourneys"]["transports"]["stdio"]["observed"]["tools"].pop(),
+            lambda r: r["linuxJourneys"]["transports"].update(scope="other"),
             lambda r: r["linuxJourneys"]["installed"]["receipts"]["catalog"].update(target="other"),
             lambda r: r["linuxJourneys"]["installed"]["receipts"]["cancellation"]["runs"][0].update(executePosts=2),
             lambda r: r["linuxJourneys"]["installed"]["hashes"].update(extra="0" * 64),
@@ -101,6 +118,9 @@ if __name__ == "__main__":
     bound = (output / "pins.json").read_bytes() if target.startswith("linux-") else None
     row = decode(raw)
     if bound is not None:
+        transport = decode((output / "transports.json").read_bytes())
+        require(json.dumps(transport, sort_keys=True) == json.dumps(row["linuxJourneys"]["transports"], sort_keys=True),
+                "transport evidence changed")
         recorded = decode((output / "installed.json").read_bytes())
         require(json.dumps(recorded, sort_keys=True) == json.dumps(row["linuxJourneys"]["installed"], sort_keys=True),
                 "installed evidence changed")
@@ -109,7 +129,7 @@ if __name__ == "__main__":
         files = [p for p in (output / role).iterdir() if p.name.endswith((".zip", ".tar.gz"))]
         require(len(files) == 1 and recipe["pin"](files[0])["sha256"] == digest, "archive drift")
     sources = Path(sys.argv[4]).resolve(strict=True)
-    count = controls(row, target, bound, controller(sources, bound))
+    count = controls(row, target, bound, controller(sources, bound, output.resolve(strict=True)))
     recipe["check_sources"](sources)
     require(receipt.read_bytes() == raw, "receipt changed")
     print(f"Checked host binding and {count} altered routing receipts")
