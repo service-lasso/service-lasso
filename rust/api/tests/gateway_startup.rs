@@ -48,7 +48,12 @@ fn launch(skip: bool) -> (Owner, String) {
     launch_options(skip, &[])
 }
 fn launch_options(skip: bool, extra: &[String]) -> (Owner, String) {
-    let root = tempfile::tempdir().unwrap();
+    // macOS supplies a temporary parent through /var, an alias of /private/var.
+    // Resolve the test parent before creating anything, never a supplied workspace.
+    let parent = std::env::temp_dir();
+    #[cfg(target_os = "macos")]
+    let parent = parent.canonicalize().unwrap();
+    let root = tempfile::tempdir_in(parent).unwrap();
     let services = root.path().join("services");
     fs::create_dir_all(services.join("demo")).unwrap();
     fs::write(services.join("demo/service.json"),json!({"id":"demo","name":"Demo","autostart":true,"executable":tool("fixture"),"args":["sleep"]}).to_string()).unwrap();
