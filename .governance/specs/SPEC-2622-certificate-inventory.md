@@ -24,3 +24,9 @@ Exercise role denial, missing data, real leaf and authority, malformed and
 oversized files, aliases, replacements, clock boundaries and an actual TUI
 client. Track installed native generation separately under #2571 and #2379.
 This changes no publication, default or host trust.
+
+## C4 · Native creation under a permissive umask
+On Unix, create the new @localcert generation directory with mode 0700
+before materialization. Keep existing directories unchanged. Do not relax
+ownership checks to read a group-writable generation. Check setup and
+restart under umask 0002 in the integrated #2379 fixture.
