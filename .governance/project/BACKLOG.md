@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
@@ -17,6 +17,8 @@ Development #2558 under #2384 covers native launcher qualification in SPEC-2558 
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
 
 
+Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
 
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
@@ -31,6 +33,8 @@ Development #2558 under #2384 covers native launcher qualification in SPEC-2558 
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
+
+#2459 · SPEC-2459 P1–P2 · Broker-generated create inventory identity.
 - #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 #2337 · SPEC-2337 · Linux terminal admission, launch-bound attachment and real Echo TUI lifecycle evidence under #2268.
