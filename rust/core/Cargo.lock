@@ -812,11 +812,13 @@ dependencies = [
  "lasso-engine-prototype",
  "lasso-process",
  "lasso-state",
+ "libc",
  "regex",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "url",
 ]
 
 [[package]]
