@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+Development #2466 · SPEC-2466-readiness-adapter RG1–RG3 covers generated canonical readiness CLI observations/argv/rendering only; no live capture, writes or readiness authority.
