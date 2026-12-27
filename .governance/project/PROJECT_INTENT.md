@@ -31,6 +31,9 @@ Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient cat
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
 
+Development #2340 · SPEC-2340 OWN-1 / TERM-1 / REC-1. Integrate owned native command actions with actual terminal HTTP responses while preserving supervisor responsiveness.
+
+
 
 - **#2459 · Broker producer compatibility**
 Preserve explicit public producer identities under SPEC-2459 P1–P2.
