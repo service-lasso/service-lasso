@@ -528,4 +528,137 @@ mod host_tests {
         }
         Ok(())
     }
+    #[test]
+    #[ignore = "private supervisor-loss fixture, owned by the generated outer Job"]
+    fn console_owner() {
+        let root = Root {
+            path: PathBuf::from(std::env::var("CONPTY_FIXTURE_ROOT").unwrap()),
+            accepted: false,
+        };
+        let address = std::env::var("CONPTY_FIXTURE_ADDRESS")
+            .unwrap()
+            .parse()
+            .unwrap();
+        let session = Session::spawn(&spec(&root, address), 24, 80).unwrap();
+        let original = session
+            .0
+            .as_ref()
+            .unwrap()
+            .child
+            .as_ref()
+            .unwrap()
+            .state
+            .as_ref()
+            .unwrap()
+            .process
+            .as_raw_handle();
+        // Ephemeral locator over this original helper's pipe, never a PID.
+        println!("\r\nconpty-original-handle={}", original as usize);
+        std::io::stdout().flush().unwrap();
+        loop {
+            thread::sleep(Duration::from_secs(1));
+        }
+    }
+
+    #[test]
+    fn abrupt_original_supervisor_loss_kills_native_job_without_outer_cleanup_masking(
+    ) -> io::Result<()> {
+        use std::{
+            io::{BufRead, BufReader},
+            os::windows::io::{FromRawHandle, OwnedHandle},
+            sync::mpsc,
+        };
+        use windows_sys::Win32::{Foundation::DuplicateHandle, System::Threading::*};
+        let _fixture = super::super::FIXTURE_TESTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut root = Root {
+            path: tempfile::tempdir()?.keep().canonicalize()?,
+            accepted: false,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let address = listener.local_addr()?;
+        drop(listener);
+        let mut launch = spec(&root, address);
+        launch.args = vec![
+            "--exact".into(),
+            "custody::pty_windows::session::host_tests::console_owner".into(),
+            "--ignored".into(),
+            "--nocapture".into(),
+            "--test-threads=1".into(),
+        ];
+        launch.env.insert(
+            "CONPTY_FIXTURE_ROOT".into(),
+            root.path.to_str().unwrap().into(),
+        );
+        // Outer ordinary Job protects failure cleanup. Do not terminate it
+        // until native kill-on-close has independently passed the observations.
+        let mut outer = super::super::super::Tree::spawn(&launch)?;
+        let stdout = outer.child().stdout.take().unwrap();
+        let (send, receive) = mpsc::sync_channel(1);
+        let reader = thread::spawn(move || {
+            let result = (|| -> io::Result<usize> {
+                let mut reader = BufReader::new(stdout).take(16384);
+                let mut line = String::new();
+                while reader.read_line(&mut line)? != 0 {
+                    if let Some((_, value)) = line.split_once("conpty-original-handle=") {
+                        if !line.ends_with('\n') {
+                            return Err(io::Error::other("incomplete native locator"));
+                        }
+                        return value
+                            .trim()
+                            .parse()
+                            .map_err(|_| io::Error::other("invalid native locator"));
+                    }
+                    line.clear();
+                }
+                Err(io::Error::other("missing native locator"))
+            })();
+            let _ = send.send(result);
+        });
+        let locator = receive
+            .recv_timeout(Duration::from_secs(5))
+            .map_err(|_| io::Error::other("native owner readiness deadline"))??;
+        reader
+            .join()
+            .map_err(|_| io::Error::other("native locator reader failed"))?;
+        let mut observed = std::ptr::null_mut();
+        if unsafe {
+            DuplicateHandle(
+                outer.child().as_raw_handle(),
+                locator as super::super::Handle,
+                GetCurrentProcess(),
+                &mut observed,
+                PROCESS_SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                0,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let observed = unsafe { OwnedHandle::from_raw_handle(observed) };
+        assert_eq!(
+            unsafe { WaitForSingleObject(observed.as_raw_handle(), 0) },
+            258
+        );
+        wait_for(|| {
+            std::fs::read(root.path.join("initial-geometry")).is_ok_and(|value| value == b"24x80")
+                && TcpStream::connect_timeout(&address, Duration::from_millis(20)).is_ok()
+        });
+        outer.child().kill()?;
+        outer.child().wait()?;
+        assert_eq!(
+            unsafe { WaitForSingleObject(observed.as_raw_handle(), 5000) },
+            0
+        );
+        wait_for(|| TcpStream::connect_timeout(&address, Duration::from_millis(20)).is_err());
+        let released = TcpListener::bind(address)?;
+        assert!(!root.path.join("observed-input").exists());
+        assert!(!root.path.join("input-count").exists());
+        drop(released);
+        outer.stop()?;
+        root.accepted = true;
+        Ok(())
+    }
 }
