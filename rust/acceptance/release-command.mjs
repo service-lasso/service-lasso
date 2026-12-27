@@ -90,9 +90,9 @@ try{
   if(sample===undefined)sample=structuredClone(frame);
  }
  const grammarCases=[
-  {frame:sample,argv:['release','verify-manifest',manifestPath,'--assets-root','ignored','--assets-root',assetsRoot,'--json','--json']},
-  {frame:sample,argv:['release','verify-manifest',manifestPath,'--services-root','--json','--workspace-root','--assets-root','--assets-root',assetsRoot]},
-  {frame:{...sample,releaseVersion:'--json'},argv:['release','verify-manifest',manifestPath,'--release-version','ignored','--release-version','--json','--assets-root',assetsRoot]},
+  {frame:lastFrame,argv:['release','verify-manifest',manifestPath,'--assets-root','ignored','--assets-root',assetsRoot,'--json','--json']},
+  {frame:lastFrame,argv:['release','verify-manifest',manifestPath,'--services-root','--json','--workspace-root','--assets-root','--assets-root',assetsRoot]},
+  {frame:{...lastFrame,releaseVersion:'--json'},argv:['release','verify-manifest',manifestPath,'--release-version','ignored','--release-version','--json','--assets-root',assetsRoot]},
   ...[false,true].map(json=>({frame:{...lastFrame,assetsRoot:manifestDirectory,serviceJsonExists:true},argv:['release','verify-manifest',manifestPath,...(json?['--json']:[])]})),
  ];
  for(const request of grammarCases){
