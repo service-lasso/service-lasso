@@ -1954,3 +1954,4 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 - #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
+- #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
