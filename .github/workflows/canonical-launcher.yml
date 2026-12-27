@@ -1,0 +1,102 @@
+name: Generated canonical launcher routing
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/core/**
+      - rust/launcher/**
+      - rust/acceptance/canonical_launcher.py
+      - rust/acceptance/release-process.mjs
+      - rust/acceptance/template-command.mjs
+      - src/runtime/cli/**
+      - src/runtime/release/**
+      - src/runtime/template/**
+      - src/runtime/discovery/**
+      - src/cli.ts
+      - services/**
+      - package-lock.json
+      - .github/workflows/canonical-launcher.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  installed:
+    name: Canonical launcher installed archive (Linux x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare the unchanged canonical reference
+        shell: bash
+        run: |
+          (umask 022; npm ci --ignore-scripts --no-audit --no-fund)
+          (umask 022; npm run build)
+      - name: Build exact source through product packaging
+        shell: bash
+        run: |
+          SOURCE_SHA=$(git rev-parse HEAD)
+          VERSION="0.1.0-dev.${SOURCE_SHA:0:8}"
+          PROOF_ROOT="$RUNNER_TEMP/canonical-launcher-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          mkdir -m 700 "$PROOF_ROOT"
+          {
+            echo "SOURCE_SHA=$SOURCE_SHA"
+            echo "CANDIDATE_VERSION=$VERSION"
+            echo "PROOF_ROOT=$PROOF_ROOT"
+          } >> "$GITHUB_ENV"
+          python3 -B rust/launcher/packaging/build.py --expected-target linux-x64 --source-revision "$SOURCE_SHA" --version "$VERSION" --output "$PROOF_ROOT/package" --target-dir "$PROOF_ROOT/target" > "$PROOF_ROOT/build.json"
+      - name: Exercise verified installed commands without product runtimes
+        shell: bash
+        run: |
+          PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["PROOF_ROOT"]+"/build.json"))["sha256"])')
+          python3 -B rust/acceptance/canonical_launcher.py --directory "$PROOF_ROOT/package" --version "$CANDIDATE_VERSION" --source-revision "$SOURCE_SHA" --archive-sha256 "$PIN" --node "$(command -v node)" --reference "$GITHUB_WORKSPACE/dist" > "$PROOF_ROOT/canonical.json"
+      - name: Require the exact bounded proof receipt
+        shell: bash
+        run: |
+          python3 -B - <<'PY'
+          import hashlib, json, os, re
+          from pathlib import Path
+          root=Path(os.environ['PROOF_ROOT'])
+          raw=(root/'canonical.json').read_bytes()
+          assert 0<len(raw)<=65536
+          r=json.loads(raw)
+          b=json.loads((root/'build.json').read_bytes())
+          assert r['sourceRevision']==b['sourceRevision']==os.environ['SOURCE_SHA']
+          assert r['archiveSha256']==b['sha256'] and r['version']==os.environ['CANDIDATE_VERSION']
+          assert r['classification']=='generated-linux-installed-canonical-routing' and set(r['reports'])=={'release','template'}
+          archive=root/'package'/b['archive']
+          assert archive.name==b['archive'] and archive.is_file() and not archive.is_symlink()
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==r['archiveSha256']
+          assert set(r['installedFiles'])=={'service-lasso','lasso-api','lasso-gateway','lasso-process-custodian','core-components.json','core-provenance.json'}
+          assert all(re.fullmatch('[0-9a-f]{64}',v) for v in r['installedFiles'].values())
+          assert all(r[k] is False for k in ['installedDefault','releaseAuthority','liveReader','productionAdmission','qualified'])
+          assert r['generatedSourcesOnly'] is True and r['productPathEmpty'] is True and r['unavailableObservations']==2
+          a,t=r['reports']['release'],r['reports']['template']
+          assert a['sourceRevision']==t['sourceRevision']==r['sourceRevision']
+          assert a['cliComparisons']==54 and a['defaultRootComparisons']==2 and a['argvRefusals']==13 and a['normalizerSafetyRefusals']==14
+          assert a['brokenOutputRefused'] is True and a['invalidUtf8ArgvRefused'] is True and a['canonicalLauncherRouting'] is True
+          assert t['cases']==30 and t['rendered']==15 and t['refusal']==15 and t['blocked']==2 and t['nativeSafety']==2
+          assert a['pins']['native']==t['nativeSha256']==r['installedFiles']['service-lasso']
+          assert a['generatedStateUnchanged'] is True and t['sourceStateUnchanged'] is True
+          PY
+      - name: Retain exact archive and qualification receipts
+        if: ${{ always() && env.PROOF_ROOT != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: canonical-launcher-linux-x64
+          path: |
+            ${{ env.PROOF_ROOT }}/build.json
+            ${{ env.PROOF_ROOT }}/canonical.json
+            ${{ env.PROOF_ROOT }}/package/candidate.json
+            ${{ env.PROOF_ROOT }}/package/SHA256SUMS.txt
+            ${{ env.PROOF_ROOT }}/package/*.tar.gz
+          if-no-files-found: error
+          retention-days: 14

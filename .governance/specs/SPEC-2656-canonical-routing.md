@@ -78,3 +78,30 @@ Release keeps its qualified refusal exit 2. The existing release process driver
 now has an explicit launcher mode with the launcher static error and recognized
 release UTF-8 argv case; default example behavior is unchanged. Empty launcher
 argv remains the existing runtime path, outside the release adapter contract.
+
+## C5 qualification checkpoint
+
+Exact source `ed54976fb1273946738f229cff2161898148f8d5` builds through the
+product distribution path. Verified archive SHA-256
+`65adcc6ae7753752b1921a51514db722836a6be20aebd8f8f4a3b7b8cfdd5580`
+passed actual extracted launcher comparisons: 54 release CLI JSON/text cases,
+2 default-root cases, source/normalization/argv/UTF-8/output refusals, and 30
+template cases plus 2 deliberate path safety differences. Both commands run with
+empty native PATH; no installed bytes or generated state changed. Diagnostics and
+readiness each refused unavailable observations. The qualification controller
+retains failed roots, reuses existing archive verification, and binds all six
+installed member digests. Dedicated Linux CI repeats the exact archive proof
+with mandatory bounded receipt checks and archive upload; other host execution
+and any default installation or live source authority remain separate.
+
+A distinct composition with reviewed combined candidate `c734281d` at
+`3f1c22419ecd5dba909417d6df57fc8fccc4ff5f` builds with existing required-profile
+packaging mode. Archive SHA-256
+`794cd9dbb05d1b1b0e8050ce992a0a3c62d7725c13b7c366b347d77da1bf2378`
+passed 2 positive generated commands and 8 missing/malformed/substituted/retired
+lifetime-profile refusals before output. A 59,743-byte report blocked on a
+4,096-byte pipe retains its shared lifetime lease: retirement refuses until
+output drain/flush completes, then succeeds. This proves only the existing
+lifetime prerequisite and ordering, not release selection or execution authority.
+Core and launcher fmt checks pass; the combined API files are byte-identical to
+`c734281d` and retain its independent pre-existing formatting differences.

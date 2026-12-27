@@ -32,6 +32,7 @@ impl std::fmt::Display for OutputFailure {
     }
 }
 impl std::error::Error for OutputFailure {}
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn emit(stdout: &mut impl Write, bytes: &[u8]) -> anyhow::Result<()> {
     stdout
         .write_all(bytes)
