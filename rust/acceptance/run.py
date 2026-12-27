@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import provider_setup
 import suite_receipts
 import client_coverage
 import continuity
@@ -93,7 +94,7 @@ def isolation_readback():
 def policy_cases(check):
     check("isolation-readback", isolation_readback)
     for suite, names in (
-        ("lifecycle", ("declared_setup_orders_checks_outputs_and_refuses_unbound_inputs",)),
+        ("lifecycle", (provider_setup.DECLARED, provider_setup.CANCEL)),
         ("lifecycle", ("unsupported_launch_requirements_block_before_dependency_effects",
                        "isolation_is_checked_before_dependency_launch",
                        "isolation_refusal_keeps_live_restart_target_and_dependency",
@@ -130,24 +131,25 @@ def localcert_setup(python):
     return expected
 
 
-def localcert_sdk(python):
-    script = ROOT / "rust/api/tests/localcert.mjs"
+def setup_participants():
     inputs = {name: ROOT / "services" / name / "service.json" for name in ("@localcert", "@java")}
     inputs.update({name: BIN / name for name in ("lasso-gateway", "lasso-api", "lasso-process-custodian")})
 
-    def identities():
-        if any(not path.is_file() or path.is_symlink() for path in inputs.values()):
-            raise ValueError("bad installed localcert participant")
-        return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in inputs.items()}
+    if any(not path.is_file() or path.is_symlink() for path in inputs.values()):
+        raise ValueError("bad installed localcert participant")
+    return {name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in inputs.items()}
 
-    before = identities()
+
+def localcert_sdk(python):
+    script = ROOT / "rust/api/tests/localcert.mjs"
+    before = setup_participants()
     pins = dict(before, archive="08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46",
                 mkcert="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52")
     expected = dict(qualified=False, suite="localcert-sdk", pins=pins, generatedStores=1,
                     files=5, postrestartReplay=True, stableSetupOperation=True, certificateReads=2, trustInstall=False)
     raw = subprocess.run(["node", script, BIN, python], cwd=ROOT, timeout=850, check=True,
                          stdout=subprocess.PIPE).stdout
-    if identities() != before or raw != (json.dumps(expected, separators=(",", ":")) + "\n").encode():
+    if setup_participants() != before or raw != (json.dumps(expected, separators=(",", ":")) + "\n").encode():
         raise ValueError("invalid installed localcert proof")
     return expected
 
@@ -443,6 +445,10 @@ def main():
                         continuity_ok=name == "http" and results["http-continuity"]["ok"] is True)
                 except (OSError, subprocess.SubprocessError) as exc:
                     results[name] = {"ok": False, "error": type(exc).__name__}
+        if live_continuity:
+            check("provider-setup-coverage", lambda: provider_setup.reconcile(
+                results, linux_all=live_continuity, participants=setup_participants(),
+                reader=client_inputs.READER))
     reference = json.loads((HERE / "reference.json").read_text(encoding="utf8"))
     gaps = missing(reference, results)
     ok = all(item["ok"] for item in results.values())

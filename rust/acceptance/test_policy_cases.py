@@ -15,6 +15,7 @@ class PolicyCases(unittest.TestCase):
         http.assert_called_once_with()
         expected = [
             ("lifecycle", "declared_setup_orders_checks_outputs_and_refuses_unbound_inputs"),
+            ("lifecycle", "selected_setup_advances_owned_tasks_and_stops_between_effects"),
             ("lifecycle", "unsupported_launch_requirements_block_before_dependency_effects"),
             ("lifecycle", "isolation_is_checked_before_dependency_launch"),
             ("lifecycle", "isolation_refusal_keeps_live_restart_target_and_dependency"),
