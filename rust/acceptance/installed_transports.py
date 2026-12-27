@@ -7,6 +7,7 @@ from installed_sdk import HERE, decode, read, require, run, same, validate
 
 
 def verify_all(receipt, identity, reference):
+    require(isinstance(receipt, dict) and isinstance(receipt.get("sdk"), dict), "missing SDK")
     validate(receipt["sdk"], identity, reference)
     rest = decode(read(HERE / "installed_rest.json", 65536))
     rest["referenceDigest"] = identity["reference"]
