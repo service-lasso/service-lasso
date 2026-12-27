@@ -1,7 +1,16 @@
 // Private Linux supervisor trial. No installed default or production workspace.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import {
+  mkdtemp,
+  mkdir,
+  writeFile,
+  rm,
+  rename,
+  lstat,
+  readdir,
+  link,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { once } from "node:events";
 import { tmpdir } from "node:os";
@@ -12,6 +21,8 @@ import { fixture } from "./http-fixtures.mjs";
 const bin = resolve(process.argv[2]),
   tool = (name) => join(bin, "lasso-" + name);
 const root = await mkdtemp(join(tmpdir(), "prepared-supervisor-"));
+// Keep every Broker endpoint inside a short fresh test-only directory.
+const sockets = await mkdtemp("/tmp/sl-prepared-");
 const work = join(root, "workspace"),
   services = join(root, "services");
 const args = [work, services, tool("process-custodian"), tool("api")];
@@ -19,6 +30,7 @@ const flag = "--prepared-checkout";
 const admin = randomBytes(32).toString("hex");
 const env = {
   PATH: "",
+  TMPDIR: sockets,
   SERVICE_LASSO_API_TOKEN: admin,
   LASSO_OBSERVER_TOKEN: randomBytes(32).toString("hex"),
   LASSO_BROKER_WORKSPACE: "1",
@@ -45,7 +57,8 @@ async function reject(reason, extra = [], change = {}) {
   assert.equal(output, "");
   assert.match(err, reason);
 }
-async function session(prepared, run) {
+async function session(prepared, run, crash = false) {
+  let interrupted = false;
   const child = fixture(
     tool("gateway"),
     prepared ? [...args, flag] : args,
@@ -67,8 +80,37 @@ async function session(prepared, run) {
       assert.equal(res.status, status, path);
       return res.json();
     });
+    if (crash) {
+      // Keep a hard link to the exact generated socket while the owner is
+      // alive. #2585 tracks production recovery separately. This fixture
+      // never removes or replaces an endpoint supplied by another workspace.
+      const names = await readdir(sockets);
+      assert.equal(names.length, 1);
+      assert.match(
+        names[0],
+        /^service-lasso-secretsbroker-slw_[a-f0-9]{24}\.sock$/,
+      );
+      const endpoint = join(sockets, names[0]);
+      const held = await lstat(endpoint, { bigint: true });
+      assert.ok(held.isSocket());
+      const witness = join(sockets, "witness");
+      await link(endpoint, witness);
+      interrupted = await child.interruptOwner();
+      assert.equal(interrupted, true);
+      // Quarantine only the test fixture's witnessed remnant. No production recovery credit.
+      const stale = await lstat(endpoint, { bigint: true }).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+        return null;
+      });
+      if (stale) {
+        assert.equal(stale.dev, held.dev);
+        assert.equal(stale.ino, held.ino);
+        await rename(endpoint, join(sockets, "quarantine"));
+      }
+    }
   } finally {
-    assert.equal(await child.close(), true, "confirmed supervisor shutdown");
+    if (!interrupted)
+      assert.equal(await child.close(), true, "confirmed supervisor shutdown");
   }
 }
 const occupied = createServer((socket) => socket.destroy());
@@ -163,10 +205,52 @@ try {
   await session(false, (call) => state(call, false));
   await freePort(dependencyPort);
   await freePort(port);
+  // A previous boot committed desired owners but died before clean shutdown.
+  // Prepared entry must refuse before ordinary recovery can recreate an input.
+  await session(true, (call) => state(call, true), true);
+  const serviceRoot = join(
+    work,
+    ".service-lasso/native-state/services/run/echo-service",
+  );
+  const generations = (await readdir(serviceRoot)).filter((name) =>
+    /^[a-f0-9]{64}$/.test(name),
+  );
+  assert.equal(generations.length, 1);
+  const dir = join(serviceRoot, generations[0], "data");
+  const moved = join(root, "held-configuration");
+  await rename(dir, moved);
+  await reject(/prepared checkout requires settled recovery/);
+  await assert.rejects(lstat(dir), { code: "ENOENT" });
+  await freePort(dependencyPort);
+  await freePort(port);
+  await rename(moved, dir);
+  await reject(/prepared checkout requires settled recovery/);
+  await session(false, (call) => state(call, true));
+  await freePort(dependencyPort);
+  await freePort(port);
+  await rename(dir, moved);
+  await reject(/prepared checkout inputs unavailable/);
+  await assert.rejects(lstat(dir), { code: "ENOENT" });
+  await freePort(dependencyPort);
+  await freePort(port);
+  await rename(moved, dir);
+  await session(true, (call) => state(call, true));
+  await freePort(dependencyPort);
+  await freePort(port);
+  await rm(sockets, { recursive: true });
   await rm(root, { recursive: true });
-  console.log(JSON.stringify({ prepared: true, rollback: true, clean: true }));
+  console.log(
+    JSON.stringify({
+      prepared: true,
+      automaticBrokerRecovery: false,
+      recoveryRefused: true,
+      missingRefused: true,
+      rollback: true,
+      clean: true,
+    }),
+  );
 } catch (error) {
-  console.error("Retained generated supervisor trial", root);
+  console.error("Retained generated supervisor trial", root, sockets);
   throw error;
 } finally {
   if (occupied.listening) occupied.close();

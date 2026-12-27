@@ -2738,12 +2738,26 @@ pub async fn serve(
             if let Some(_host) = host {
                 #[cfg(target_os = "linux")]
                 {
+                    // Attach and admit run sequentially under the same workspace lease.
+                    let broker = std::cell::RefCell::new(_host);
                     Runtime::open_managed_checked(
                         &args[0],
                         &args[1],
                         &args[2],
-                        |w| _host.attach(w, false),
-                        admit,
+                        |w| broker.borrow_mut().attach(w, false),
+                        |rt| {
+                            if startup.prepared {
+                                ensure!(
+                                    rt.broker_setup_state()?
+                                        == lasso_state::BrokerSetupState::Initialized
+                                        && broker.borrow_mut().login_profile(rt)?.acknowledged
+                                            == Some(true),
+                                    "prepared checkout requires acknowledged setup"
+                                );
+                                rt.admit_prepared_checkout()?;
+                            }
+                            admit(rt)
+                        },
                     )?
                 }
                 #[cfg(not(target_os = "linux"))]
