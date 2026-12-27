@@ -480,7 +480,8 @@ mod host_tests {
             drop(listener);
             let mut session = Session::spawn(&spec(&root, address), 24, 80)?;
             wait_for(|| {
-                root.path.join("initial-geometry").is_file()
+                std::fs::read(root.path.join("initial-geometry"))
+                    .is_ok_and(|value| value == b"24x80")
                     && TcpStream::connect_timeout(&address, Duration::from_millis(20)).is_ok()
             });
             assert_eq!(std::fs::read(root.path.join("initial-geometry"))?, b"24x80");
@@ -497,7 +498,10 @@ mod host_tests {
                 session.input(b"owned-input\r".to_vec())?,
                 Delivery::Complete
             ));
-            wait_for(|| root.path.join("resized-geometry").is_file());
+            wait_for(|| {
+                std::fs::read(root.path.join("resized-geometry"))
+                    .is_ok_and(|value| value == b"36x120")
+            });
             assert_eq!(
                 std::fs::read(root.path.join("observed-input"))?,
                 b"owned-input"
