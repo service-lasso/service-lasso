@@ -13,6 +13,7 @@ const NOFOLLOW: i32 = 0x20000;
 const CLOEXEC: i32 = 0x80000;
 const NONBLOCK: i32 = 0x800;
 unsafe extern "C" {
+    fn geteuid() -> u32;
     fn openat(dir: i32, path: *const std::ffi::c_char, flags: i32, mode: u32) -> i32;
     fn mkdirat(dir: i32, path: *const std::ffi::c_char, mode: u32) -> i32;
     fn renameat2(
@@ -56,6 +57,41 @@ pub(super) fn absolute(path: &Path) -> Result<fs::File> {
     }
     Ok(dir)
 }
+type DirectoryStamp = (u64, u64, u64, u32, u32, u32, u64, i64, i64, i64, i64);
+fn directory_stamp(file: &fs::File) -> Result<DirectoryStamp> {
+    let m = file.metadata()?;
+    Ok((
+        m.dev(),
+        m.ino(),
+        m.nlink(),
+        m.mode(),
+        m.uid(),
+        m.gid(),
+        m.len(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    ))
+}
+fn private_directory(file: &fs::File) -> Result<()> {
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_dir()
+            && metadata.uid() == unsafe { geteuid() }
+            && metadata.mode() & 0o7777 == 0o700,
+        "generated directory privacy changed"
+    );
+    Ok(())
+}
+fn owned_parent(file: &fs::File) -> Result<()> {
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_dir() && metadata.uid() == unsafe { geteuid() } && metadata.mode() & 0o022 == 0,
+        "generated parent custody changed"
+    );
+    Ok(())
+}
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Identity {
@@ -88,7 +124,10 @@ impl FileFact {
     fn held(path: &str, file: &fs::File, sha256: String) -> Result<Self> {
         let m = file.metadata()?;
         ensure!(
-            m.is_file() && m.nlink() == 1 && m.mode() & 0o777 == 0o600,
+            m.is_file()
+                && m.nlink() == 1
+                && m.mode() & 0o7777 == 0o600
+                && m.uid() == unsafe { geteuid() },
             "generated file custody changed"
         );
         Ok(Self {
@@ -134,9 +173,12 @@ pub(super) struct Stage {
     root: fs::File,
     directories: BTreeMap<String, fs::File>,
     files: Vec<(FileFact, fs::File)>,
+    published: bool,
+    accepted: bool,
 }
 impl Stage {
     pub(super) fn write(parent: fs::File, config: &Config) -> Result<Self> {
+        owned_parent(&parent)?;
         let mut parents = BTreeSet::new();
         for (relative, _) in config.generated_files() {
             let path = relative.to_str().context("non-Unicode generated path")?;
@@ -176,6 +218,8 @@ impl Stage {
             root,
             directories: BTreeMap::new(),
             files: Vec::new(),
+            published: false,
+            accepted: false,
         };
         for (relative, text) in config.generated_files() {
             let path = relative.to_str().context("non-Unicode generated path")?;
@@ -233,6 +277,48 @@ impl Stage {
         self.files.iter().map(|(fact, _)| fact.clone()).collect()
     }
     pub(super) fn verify(&mut self) -> Result<()> {
+        let directories = std::iter::once(&self.root)
+            .chain(self.directories.values())
+            .chain(std::iter::once(&self.parent))
+            .collect::<Vec<_>>();
+        let before = directories
+            .iter()
+            .map(|file| directory_stamp(file))
+            .collect::<Result<Vec<_>>>()?;
+        owned_parent(&self.parent)?;
+        private_directory(&self.root)?;
+        for directory in self.directories.values() {
+            private_directory(directory)?;
+        }
+        let mut expected: BTreeMap<String, BTreeSet<std::ffi::OsString>> = BTreeMap::new();
+        expected.insert(String::new(), BTreeSet::new());
+        for path in self
+            .directories
+            .keys()
+            .chain(self.files.iter().map(|(fact, _)| &fact.path))
+        {
+            let (parent, name) = path.rsplit_once('/').unwrap_or(("", path));
+            expected
+                .entry(parent.into())
+                .or_default()
+                .insert(name.into());
+        }
+        for (name, directory) in std::iter::once(("", &self.root)).chain(
+            self.directories
+                .iter()
+                .map(|(name, file)| (name.as_str(), file)),
+        ) {
+            let desired = expected.get(name).cloned().unwrap_or_default();
+            let mut seen = BTreeSet::new();
+            for entry in fs::read_dir(format!("/proc/self/fd/{}", directory.as_raw_fd()))? {
+                let name = entry?.file_name();
+                ensure!(
+                    seen.len() < desired.len() && desired.contains(&name) && seen.insert(name),
+                    "unexpected generated entry"
+                );
+            }
+            ensure!(seen == desired, "generated entry missing");
+        }
         ensure!(
             Identity::held(&directory_at(&self.parent, &self.name)?)? == self.identity,
             "generated stage replaced"
@@ -260,9 +346,26 @@ impl Stage {
                 "generated name replaced"
             );
         }
+        for (file, stamp) in directories.iter().zip(before) {
+            ensure!(
+                directory_stamp(file)? == stamp,
+                "generated directory changed during verification"
+            );
+        }
         Ok(())
     }
+    pub(super) fn ambiguous(&self) -> bool {
+        self.published && !self.accepted
+    }
     pub(super) fn publish(&mut self, target: &str) -> Result<()> {
+        self.publish_after(target, || Ok(()))
+    }
+    pub(super) fn publish_after(
+        &mut self,
+        target: &str,
+        after: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
+        ensure!(!self.published, "generated publication already attempted");
         part(target)?;
         self.verify()?;
         let source = CString::new(self.name.as_str())?;
@@ -280,7 +383,11 @@ impl Stage {
             "generated destination unavailable"
         );
         self.name = target.into();
+        self.published = true;
+        after()?;
         self.parent.sync_all()?;
-        self.verify()
+        self.verify()?;
+        self.accepted = true;
+        Ok(())
     }
 }

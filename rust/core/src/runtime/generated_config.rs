@@ -14,11 +14,13 @@ fn hex(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{PermissionsExt, symlink};
     struct Root(Option<tempfile::TempDir>);
     impl Root {
         fn new() -> Self {
-            Self(Some(tempfile::tempdir().unwrap()))
+            let directory = tempfile::tempdir().unwrap();
+            fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            Self(Some(directory))
         }
         fn path(&self) -> &Path {
             self.0.as_ref().unwrap().path()
@@ -26,8 +28,11 @@ mod tests {
     }
     impl Drop for Root {
         fn drop(&mut self) {
-            if std::thread::panicking() {
-                let path = self.0.take().unwrap().keep();
+            if std::thread::panicking()
+                && let Some(directory) = self.0.take()
+            {
+                let _ = fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700));
+                let path = directory.keep();
                 eprintln!("Retained generated writer fixture {}", path.display());
             }
         }
@@ -121,5 +126,71 @@ mod tests {
         symlink(root.path().join("actual"), root.path().join("redirect")).unwrap();
         assert!(stage::absolute(&root.path().join("redirect")).is_err());
         assert_eq!(fs::read_dir(root.path().join("actual")).unwrap().count(), 0);
+    }
+    #[test]
+    fn private_directories_and_owned_parent_are_required() {
+        let root = Root::new();
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o770)).unwrap();
+        let result = stage::Stage::write(stage::absolute(root.path()).unwrap(), &config());
+        fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(result.is_err());
+        assert_eq!(fs::read_dir(root.path()).unwrap().count(), 0);
+        for relative in ["", "settings", "settings/port"] {
+            let root = Root::new();
+            let mut stage =
+                stage::Stage::write(stage::absolute(root.path()).unwrap(), &config()).unwrap();
+            fs::set_permissions(
+                root.path().join(&stage.name).join(relative),
+                fs::Permissions::from_mode(0o750),
+            )
+            .unwrap();
+            assert!(stage.verify().is_err());
+            assert!(stage.publish("accepted").is_err());
+            assert!(!root.path().join("accepted").exists());
+        }
+    }
+    #[test]
+    fn unexpected_entries_are_not_published() {
+        for relative in ["extra", "settings/extra", "data/extra"] {
+            let root = Root::new();
+            let mut stage =
+                stage::Stage::write(stage::absolute(root.path()).unwrap(), &config()).unwrap();
+            fs::write(
+                root.path().join(&stage.name).join(relative),
+                b"unowned entry",
+            )
+            .unwrap();
+            assert!(stage.verify().is_err());
+            assert!(stage.publish("accepted").is_err());
+            assert!(!root.path().join("accepted").exists());
+        }
+    }
+    #[test]
+    fn ambiguous_post_rename_result_is_retained_and_never_republished() {
+        let mut root = Root::new();
+        let mut stage =
+            stage::Stage::write(stage::absolute(root.path()).unwrap(), &config()).unwrap();
+        assert!(
+            stage
+                .publish_after("accepted", || anyhow::bail!("injected post-rename refusal"))
+                .is_err()
+        );
+        assert!(stage.ambiguous());
+        assert_eq!(
+            fs::read(root.path().join("accepted/settings/port")).unwrap(),
+            b"46217"
+        );
+        assert!(stage.publish("second").is_err());
+        assert!(!root.path().join("second").exists());
+        let evidence = root.0.take().unwrap().keep();
+        fs::write(
+            evidence.join("refusal.json"),
+            br#"{"postRename":true,"acceptedReceipt":false,"ambiguous":true}"#,
+        )
+        .unwrap();
+        eprintln!(
+            "Retained ambiguous generated writer evidence {}",
+            evidence.display()
+        );
     }
 }

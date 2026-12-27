@@ -133,3 +133,14 @@ same/growing/shrinking writes and redirected absolute ancestors. Retain failed
 roots on assertion failure. The module is cfg(test) only: normal configure/start,
 Runtime ledger, persisted adoption, recovery and reconciliation are unchanged.
 G13–G15 durable writer/claim integration and actual crash recovery remain open.
+
+G17. Before any later activation, recheck directory owner/privacy and the exact
+immediate entry set as well as held identity. Bound directory enumeration by
+the expected set, reject special permission bits, and compare directory stamps
+across the entire verification. A successful rename followed by any unconfirmed
+sync/check remains explicitly ambiguous, retains its generated refusal evidence,
+and cannot be published a second time. Eight descriptor controls now include
+wrong privacy, unexpected entries and an injected actual post-rename failure.
+The fixture explicitly creates0700 parents under any developer umask; admission
+is never relaxed to accommodate group-writable test directories. This remains
+cfg(test) only, without Runtime/state activation or a durable writer claim.
