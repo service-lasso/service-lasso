@@ -60,7 +60,7 @@ mod diagnostics_bundle;
 #[path = "../direct_http.rs"]
 mod direct_http;
 use lasso_api::{Decision, Query, Role};
-use lasso_native::runtime::{Request, Runtime};
+use lasso_native::runtime::{ReadinessTurn, Request, Runtime};
 use serde_json::{Value as V, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -1470,7 +1470,7 @@ fn execute(
     rt: &mut Runtime,
     d: Decision,
     key: Option<&str>,
-    turn: &mut dyn FnMut(u64) -> Result<()>,
+    turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
 ) -> Result<(u16, V)> {
     let Some(e) = d.effect else {
         return Ok((d.status, d.result));
@@ -2556,13 +2556,12 @@ fn actor(
                         }
                     } else {
                         let digest = rt.inventory.digest.clone();
-                        let allow_health = !rt.broker_profile();
-                        let mut turn = |revision| {
+                        let mut turn = |view: ReadinessTurn<'_>| {
                             ensure!(
                                 engine.child.try_wait()?.is_none(),
                                 "worker exited during readiness"
                             );
-                            if !allow_health || deferred.is_some() {
+                            if deferred.is_some() {
                                 return Ok(());
                             }
                             let Ok(work) = rx.try_recv() else {
@@ -2582,8 +2581,17 @@ fn actor(
                             if let Some(owner) = &custody {
                                 owner.verify()?;
                             }
-                            let probe =
-                                health_query(engine.epoch, revision, &digest, &health, &binding)?;
+                            if !view.health_admitted() {
+                                let _ = health.reply.send((403, json!({"error":"setup_required"})));
+                                return Ok(());
+                            }
+                            let probe = health_query(
+                                engine.epoch,
+                                view.revision(),
+                                &digest,
+                                &health,
+                                &binding,
+                            )?;
                             match engine.exchange_within(
                                 &probe,
                                 serde_json::to_vec(&probe)?,

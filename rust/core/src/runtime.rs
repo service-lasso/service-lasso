@@ -138,6 +138,22 @@ struct Running {
 }
 pub type ManagedBroker = (BrokerProbe, broker_consumer::BrokerConnector);
 type AttachBroker<'a> = dyn FnMut(&mut Workspace) -> Result<ManagedBroker> + 'a;
+/// Restricted view valid only for one probe turn. Check enrollment lazily
+/// when a read is actually waiting, never from a cached setup snapshot.
+pub struct ReadinessTurn<'a>(&'a Runtime);
+impl ReadinessTurn<'_> {
+    pub fn revision(&self) -> u64 {
+        self.0.revision()
+    }
+    pub fn health_admitted(&self) -> bool {
+        !self.0.broker_profile()
+            || matches!(
+                self.0.broker_setup_state(),
+                Ok(lasso_state::BrokerSetupState::Initialized)
+            )
+    }
+}
+
 pub struct Runtime {
     metrics: Option<metrics::MetricsLedger>,
     commands: commands::Journal,
@@ -1181,7 +1197,7 @@ impl Runtime {
         &mut self,
         id: &str,
         restart: bool,
-        turn: &mut dyn FnMut(u64) -> Result<()>,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
     ) -> Result<()> {
         self.broker_effect_allowed()?;
         let outcome = self.try_launch_with_turn(id, restart, false, None, turn);
@@ -1210,7 +1226,7 @@ impl Runtime {
         restart: bool,
         prepared: bool,
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
-        turn: &mut dyn FnMut(u64) -> Result<()>,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
     ) -> Result<()> {
         ensure!(!self.owner_stopping(), "owner stopping");
         ensure!(
@@ -1317,7 +1333,7 @@ impl Runtime {
             if !process.status()?.running {
                 return Ok(false);
             }
-            turn(self.revision())?;
+            turn(ReadinessTurn(self))?;
             ensure!(!self.owner_stopping(), "owner stopping");
             Ok(process.status()?.running)
         }) {
@@ -1355,7 +1371,11 @@ impl Runtime {
     fn start(&mut self, id: &str) -> Result<()> {
         self.start_with_turn(id, &mut |_| Ok(()))
     }
-    fn start_with_turn(&mut self, id: &str, turn: &mut dyn FnMut(u64) -> Result<()>) -> Result<()> {
+    fn start_with_turn(
+        &mut self,
+        id: &str,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
+    ) -> Result<()> {
         let outcome = self.start_plan(id, false, turn);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
@@ -1380,7 +1400,7 @@ impl Runtime {
         &mut self,
         id: &str,
         restart: bool,
-        turn: &mut dyn FnMut(u64) -> Result<()>,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
     ) -> Result<()> {
         let plan = self.preflight_start(id)?;
         let mut started = Vec::<String>::new();
@@ -1541,13 +1561,13 @@ impl Runtime {
     pub fn execute_once(&mut self, request: Request, key: &str) -> Result<V> {
         self.dispatch_interactive(request, Some(key), &mut |_| Ok(()))
     }
-    /// Yield only the owner's revision between launch probes. A failed turn
+    /// Yield a restricted view of owner state between launch probes. A failed turn
     /// aborts the launch through the existing rollback and receipt path.
     pub fn dispatch_interactive(
         &mut self,
         mut request: Request,
         key: Option<&str>,
-        turn: &mut dyn FnMut(u64) -> Result<()>,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
     ) -> Result<V> {
         let Some(key) = key else {
             return self.dispatch_with_turn(request, turn);
@@ -1701,7 +1721,7 @@ impl Runtime {
     fn dispatch_with_turn(
         &mut self,
         request: Request,
-        turn: &mut dyn FnMut(u64) -> Result<()>,
+        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
     ) -> Result<V> {
         let id = request.service_id.as_deref().unwrap_or("");
         if request.action == "list" {

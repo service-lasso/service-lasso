@@ -336,7 +336,7 @@ def main():
                       "metrics-live", "diagnostics-bundle", "inbox-reviews", "queue-reviews", "dagu"):
             check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
         if sys.platform == "linux":
-            for suite in ("doctor-broker", "broker-effects", "diagnostics-reference"):
+            for suite in ("doctor-broker", "broker-effects", "readiness-enrolled", "diagnostics-reference"):
                 check(suite, lambda name=suite: command("node", HERE / (name + ".mjs"), BIN))
             for case in ("direct_stdin", "session_fleet"):
                 check(case, lambda name=case: command(
