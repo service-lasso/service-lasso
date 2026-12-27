@@ -2217,3 +2217,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2623 - SPEC-2623 P1-P3: pure local-instance projection, verified existing canonical registry reads and local-only paged API/TUI proof; no new registry authority.

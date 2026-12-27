@@ -1,0 +1,52 @@
+# Development - #2623 Local instance metadata
+
+## P1 - Pure classified-record projection
+
+Reproduce src/server/operator-v2-instances.ts projectLocalInstances for bounded
+classified records and actual Rust TUI Explorer Instances DTOs. Emit only id,
+constant name, status, canonical loopback baseUrl and normalized lastSeen. Never
+emit paths, tokens, generation/process identifiers, command arguments or input
+extras. This does not select a connection or establish a registry authority.
+
+Filter invalid sl_ plus sixteen lowercase hex IDs, group/sort IDs, prefer active
+records, choose the greatest startedAt by JS UTF-16 lexical order with first-tie
+retention, and make duplicate-active groups unknown with no endpoint. Match
+WHATWG http/https loopback origin and numeric port; reject credential-bearing
+origins and drop path/query/fragment rather than expose them. Do not make requests.
+
+Bound input/frame, count and fields before expensive parsing. Support canonical
+writer ISO timestamps and explicit invalid-heartbeat null cases; unqualified
+legacy date grammar, over-limit or malformed classified facts fail unavailable
+rather than fabricate lastSeen/status or claim complete registry-reader parity.
+Keep the module dormant through an example-private compile path until facade
+integration is coordinated. Compare independent unchanged TS projection, positive,
+empty, duplicate, malformed/foreign URL, port and heartbeat cases; actual TUI
+consumption remains a separate required HTTP proof.
+
+## P2 - Existing canonical host registry reader
+
+Read only the existing canonical host registry defined by runtime/instance/registry.ts
+readRuntimeInstanceRegistry. No writer, alternate persisted path, new ID derivation,
+query-selected file, ambient runtime override or implicit connection selection.
+Use held regular files and verified original path/owner identity with bounded
+reads and final rechecks. Distinguish genuine absent registry from malformed,
+foreign, aliased or unsupported source; unavailable is not an invented empty list.
+
+Match normalizeRegistry and classifyRecord, including existing workspace process
+ownership, generation/instance binding, process identity/presence and lease expiry.
+Stored active status alone is insufficient. PID observation grants no process
+adoption/control. A current-workspace NativeInstance is not a global registry.
+Flag any missing captured home/source capability or unimplemented platform/legacy
+reader before activation; keep unsupported paths unavailable and land independent
+projection work without inferring authority.
+
+## P3 - Local-only paged route and real clients
+
+Coordinate shared gateway/lib wiring with the integration owner. GET operator-v2
+instances uses existing authorization, Host/Origin/local-only checks and no-store
+middleware before cached paging; preserve actor/role/route/epoch cursor binding,
+limits and frozen-snapshot behavior. No tokens, paths or connection effects.
+Prove real Rust TUI and independent reference/native HTTP positive, empty,
+malformed, foreign, duplicate, paging and unavailable cases with immutable source
+and binary identities, generated-state unchanged and failure roots preserved.
+Do not close the issue or claim installed/reader admission from pure examples.
