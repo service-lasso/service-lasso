@@ -41,3 +41,13 @@ No source-only, Linux or backend-only evidence grants HTTP/UI/host qualification
 Signed immediate pushes, distinct exact-head review, PR into develop, required
 checks, normal eligible merge under root integration custody, exact postmerge
 proof and issue/worktree closure. Preserve failure roots and other owners' state.
+
+### D3 qualification refinements
+Always attempt readable final bytes before interpreting POLLERR/HUP; POLLNVAL
+is an immediate capture failure. Add an actual immediate-close tail fixture,
+late controlled reader-descriptor failure (move ownership, close once, no stale
+File/double-close), and a raw slave that stops reading to force actual native
+backpressure/partial write and verify once-only input quarantine. Test failure
+injection is compiled only in the dormant qualification binary. These controls
+must run natively before any admission; they cannot replace owner EOF/loss or
+integrated HTTP/TUI gates.

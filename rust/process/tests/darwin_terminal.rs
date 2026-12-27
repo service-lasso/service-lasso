@@ -198,6 +198,28 @@ fn child_terminal() {
             && std::io::stderr().is_terminal()
     );
     assert_eq!(unsafe { libc::tcgetpgrp(0) }, std::process::id() as i32);
+    match std::env::var("D2609_MODE").as_deref() {
+        Ok("immediate") => {
+            std::io::stdout().write_all(&vec![b'Q'; 32768]).unwrap();
+            println!("darwin-immediate-tail");
+            std::io::stdout().flush().unwrap();
+            return;
+        }
+        Ok("blocked") => {
+            let mut settings: libc::termios = unsafe { std::mem::zeroed() };
+            assert_eq!(unsafe { libc::tcgetattr(0, &mut settings) }, 0);
+            unsafe {
+                libc::cfmakeraw(&mut settings);
+            }
+            assert_eq!(unsafe { libc::tcsetattr(0, libc::TCSANOW, &settings) }, 0);
+            println!("raw-ready");
+            std::io::stdout().flush().unwrap();
+            loop {
+                std::thread::sleep(Duration::from_secs(1));
+            }
+        }
+        _ => {}
+    }
     if std::env::var("D2609_TREE").as_deref() == Ok("1") {
         let mut leaf = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "child_leaf", "--nocapture", "--test-threads=1"])
@@ -342,5 +364,86 @@ fn continuous_clock_passes_real_process_suspend_without_wall_clock() {
     assert!(elapsed_clock().unwrap().checked_sub(before).unwrap() >= Duration::from_millis(350));
     assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGCONT) }, 0);
     assert!(child.0.wait().unwrap().success());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn immediate_slave_close_preserves_all_final_readable_bytes_before_eof() {
+    let root = generated();
+    let mut launch = spec(&root, false);
+    launch.env.insert("D2609_MODE".into(), "immediate".into());
+    let (mut tree, mut pty) = Pty::spawn(&launch, 24, 80).unwrap();
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+    let (bytes, dropped, eof) = pty.read().unwrap();
+    assert!(eof);
+    assert_eq!(dropped, 0);
+    assert!(bytes.windows(32768).any(|s| s.iter().all(|b| *b == b'Q')));
+    assert_eq!(
+        bytes
+            .windows(b"darwin-immediate-tail".len())
+            .filter(|s| *s == b"darwin-immediate-tail")
+            .count(),
+        1
+    );
+    tree.stop().unwrap();
+    drop(pty);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn actual_late_reader_close_is_failed_and_never_clean_eof() {
+    let root = generated();
+    let (mut tree, mut pty) = Pty::spawn(&spec(&root, false), 24, 80).unwrap();
+    let pid = tree.child().id();
+    let original = Witness::hold(pid, std::process::id(), pid);
+    let mut bytes = vec![];
+    wait_text(&pty, &mut bytes, b"native-size=24x80");
+    pty.fail_reader_for_qualification();
+    let until = Instant::now() + Duration::from_secs(3);
+    while pty.read().is_ok() {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(pty.reader_failure_confirmed());
+    assert!(pty.finish_capture(Duration::from_secs(1)).is_err());
+    tree.stop().unwrap();
+    original.exited();
+    assert!(pty.read().is_err());
+    drop(pty);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn actual_backpressure_quarantines_input_after_one_native_uncertain_write() {
+    let root = generated();
+    let mut launch = spec(&root, false);
+    launch.env.insert("D2609_MODE".into(), "blocked".into());
+    let (mut tree, mut pty) = Pty::spawn(&launch, 24, 80).unwrap();
+    let pid = tree.child().id();
+    let original = Witness::hold(pid, std::process::id(), pid);
+    let mut bytes = vec![];
+    wait_text(&pty, &mut bytes, b"raw-ready");
+    let mut uncertain = false;
+    for round in 0..64u8 {
+        let part = vec![b'A' + round % 26; 48000];
+        if let Err(error) = pty.input_v2(&part) {
+            assert!(
+                error.to_string() == "incomplete Darwin terminal write"
+                    || matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    )
+            );
+            uncertain = true;
+            break;
+        }
+    }
+    assert!(uncertain, "raw slave did not establish native backpressure");
+    assert_eq!(
+        pty.input_v2(b"must-not-retry").unwrap_err().to_string(),
+        "Darwin input refused"
+    );
+    tree.stop().unwrap();
+    original.exited();
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+    drop(pty);
     std::fs::remove_dir_all(root).unwrap();
 }

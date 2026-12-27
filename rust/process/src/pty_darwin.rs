@@ -1,6 +1,8 @@
 // Dormant Darwin backend. Included only by the Darwin qualification tests until admitted.
 use super::{command, Tree};
 use lasso_process::{failure, LaunchSpec};
+#[cfg(test)]
+use std::sync::atomic::AtomicU8;
 use std::{
     collections::VecDeque,
     fs::File,
@@ -41,6 +43,8 @@ pub struct Pty {
     stop: Arc<AtomicBool>,
     reader: Option<JoinHandle<()>>,
     input_uncertain: bool,
+    #[cfg(test)]
+    fail_reader: Arc<AtomicU8>,
 }
 fn size(rows: u16, cols: u16) -> io::Result<libc::winsize> {
     if !(1..=1000).contains(&rows) || !(1..=1000).contains(&cols) {
@@ -64,11 +68,34 @@ pub fn elapsed_clock() -> io::Result<Duration> {
     }
     Ok(Duration::new(value.tv_sec as u64, value.tv_nsec as u32))
 }
-fn capture(mut reader: File, sink: Arc<Mutex<Buffer>>, stop: Arc<AtomicBool>, capacity: usize) {
+fn capture(
+    mut reader: File,
+    sink: Arc<Mutex<Buffer>>,
+    stop: Arc<AtomicBool>,
+    capacity: usize,
+    #[cfg(test)] fail_reader: Arc<AtomicU8>,
+) {
     let mut bytes = [0; 4096];
     let end = loop {
         if stop.load(Ordering::Acquire) {
             break End::Abandoned;
+        }
+        #[cfg(test)]
+        if fail_reader.load(Ordering::Acquire) == 1 {
+            // Isolated qualification fault: move ownership before closing exactly
+            // once. No File remains capable of closing a reused descriptor.
+            use std::os::fd::IntoRawFd;
+            let descriptor = reader.into_raw_fd();
+            let closed = unsafe { libc::close(descriptor) };
+            let mut invalid = libc::pollfd {
+                fd: descriptor,
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let observed = unsafe { libc::poll(&mut invalid, 1, 0) };
+            let confirmed = closed == 0 && observed == 1 && invalid.revents & libc::POLLNVAL != 0;
+            fail_reader.store(if confirmed { 2 } else { 3 }, Ordering::Release);
+            break End::Failed;
         }
         let mut poll = libc::pollfd {
             fd: reader.as_raw_fd(),
@@ -85,7 +112,7 @@ fn capture(mut reader: File, sink: Arc<Mutex<Buffer>>, stop: Arc<AtomicBool>, ca
         if result == 0 {
             continue;
         }
-        if poll.revents & (libc::POLLNVAL | libc::POLLERR) != 0 {
+        if poll.revents & libc::POLLNVAL != 0 {
             break End::Failed;
         }
         match reader.read(&mut bytes) {
@@ -109,7 +136,10 @@ fn capture(mut reader: File, sink: Arc<Mutex<Buffer>>, stop: Arc<AtomicBool>, ca
                     io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
                 ) =>
             {
-                continue
+                if poll.revents & (libc::POLLERR | libc::POLLHUP) != 0 {
+                    break End::Failed;
+                }
+                continue;
             }
             // Darwin PTY master may report EIO after the last slave closes.
             Err(e) if e.raw_os_error() == Some(libc::EIO) => break End::Eof,
@@ -180,9 +210,22 @@ impl Pty {
         let stop = Arc::new(AtomicBool::new(false));
         let (capture_sink, capture_stop, capacity) =
             (sink.clone(), stop.clone(), spec.log_capacity);
+        #[cfg(test)]
+        let fail_reader = Arc::new(AtomicU8::new(0));
+        #[cfg(test)]
+        let reader_fault = fail_reader.clone();
         let worker = thread::Builder::new()
             .name("darwin-terminal-capture".into())
-            .spawn(move || capture(reader, capture_sink, capture_stop, capacity))?;
+            .spawn(move || {
+                capture(
+                    reader,
+                    capture_sink,
+                    capture_stop,
+                    capacity,
+                    #[cfg(test)]
+                    reader_fault,
+                )
+            })?;
         Ok((
             tree,
             Self {
@@ -191,8 +234,18 @@ impl Pty {
                 stop,
                 reader: Some(worker),
                 input_uncertain: false,
+                #[cfg(test)]
+                fail_reader,
             },
         ))
+    }
+    #[cfg(test)]
+    pub fn fail_reader_for_qualification(&self) {
+        self.fail_reader.store(1, Ordering::Release);
+    }
+    #[cfg(test)]
+    pub fn reader_failure_confirmed(&self) -> bool {
+        self.fail_reader.load(Ordering::Acquire) == 2
     }
     /// Destructive private bytes; ordinary process snapshots do not call this.
     pub fn read(&self) -> io::Result<(Vec<u8>, u64, bool)> {
