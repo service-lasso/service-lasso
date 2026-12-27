@@ -125,3 +125,5 @@ Native invalid-manifest reading, live filesystem admission, argv/text/exit mappi
 main/installed routing and release authority remain open under #2466.
 
 R1-D requires each observation to name the exact metadata-selected asset (or explicit absence for missing-name branches); mismatched/swapped observations and duplicate/missing platforms refuse before output. An artifact must contain a nonempty bounded platform list. These are consistency checks on supplied facts, not physical custody or source-validation authority.
+
+R1-D generated evidence compares twenty-three complete valid-manifest reports against both the unchanged verifier and actual canonical JSON CLI, plus ten explicit frame-consistency/limit refusals. Exact native/compiled/reference pins, normalized source/lock text and aggregate supplied-frame hash are recorded with a clean source revision. The native fixture still returns projectionOnly and always treats its successful projection as computation, not canonical CLI exit mapping, filesystem qualification or release authority.

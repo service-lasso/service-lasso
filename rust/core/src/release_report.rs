@@ -134,6 +134,21 @@ pub fn project(frame: Frame) -> Result<Value> {
     }
     let mut assets = Vec::new();
     for platform in &artifact.platforms {
+        ensure!(
+            !platform.platform.is_empty()
+                && platform.platform.len() <= 256
+                && [
+                    platform.asset_name.as_deref(),
+                    platform.asset_url.as_deref(),
+                    platform.sha256.as_deref(),
+                    platform.checksum_value.as_deref(),
+                    platform.checksum_asset_name.as_deref()
+                ]
+                .into_iter()
+                .flatten()
+                .all(field),
+            "platform metadata limit"
+        );
         let observation = observations
             .remove(&platform.platform)
             .ok_or_else(|| anyhow::anyhow!("missing or duplicate platform observation"))?;

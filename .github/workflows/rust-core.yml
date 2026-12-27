@@ -19,6 +19,7 @@ on:
       - rust/acceptance/release-fragments.mjs
       - rust/acceptance/release-assets.mjs
       - rust/acceptance/release-names.mjs
+      - rust/acceptance/release-report.mjs
       - .github/workflows/rust-core.yml
   push:
     branches: [develop]
@@ -68,6 +69,7 @@ jobs:
           node rust/acceptance/release-fragments.mjs "rust/core/target/debug/examples/release_fragments$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
           node rust/acceptance/release-assets.mjs "rust/core/target/debug/examples/release_assets$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
           node rust/acceptance/release-names.mjs "rust/core/target/debug/examples/release_names$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-report.mjs "rust/core/target/debug/examples/release_report$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           counter=rust/core/target/debug/examples/inbox-counts
           if [ "$RUNNER_OS" = Windows ]; then counter="$counter.exe"; fi
           node rust/core/tests/inbox-counts.mjs "$counter"
