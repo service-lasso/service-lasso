@@ -6,6 +6,8 @@ mod broker;
 mod io;
 mod json;
 mod legacy;
+mod runtime_logs;
+pub use runtime_logs::RuntimeLogs;
 pub use broker::BrokerRuntimePresence;
 #[cfg(windows)]
 mod windows;
