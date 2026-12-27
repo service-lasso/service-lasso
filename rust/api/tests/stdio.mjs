@@ -486,6 +486,9 @@ await rm(root, { force: true, recursive: true });
 console.log(
   JSON.stringify({
     transport: "stdio",
+    ...(process.argv[3] === "--installed-observations"
+      ? { observed: { tools: observed.tools, resources: observed.resources, templates: observed.templates } }
+      : {}),
     tools: observed.tools.length,
     resources: observed.resources.length,
     templates: observed.templates.length,
