@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2598 under #2272 covers protected diagnostic history in SPEC-2598 D1-D2.
+
 Development #2597 under #2272 covers read-only health history custody in SPEC-2597 S1-S2.
 
 Development #2596 under #2272 covers bounded health regression summaries in SPEC-2596 R1-R2.
