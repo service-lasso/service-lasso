@@ -1,0 +1,142 @@
+name: Generated Unix release qualification
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/core/**
+      - rust/acceptance/release-*.mjs
+      - rust/acceptance/composed-normalization.mjs
+      - rust/process/**
+      - rust/state/**
+      - rust/catalog/**
+      - services/**/service.json
+      - src/cli.ts
+      - src/runtime/cli/release.ts
+      - src/runtime/discovery/validateManifest.ts
+      - src/runtime/release/**
+      - package-lock.json
+      - .github/workflows/generated-release-unix.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  generated-readers:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: linux-x64
+            triple: x86_64-unknown-linux-gnu
+          - os: macos-15-intel
+            target: darwin-x64
+            triple: x86_64-apple-darwin
+          - os: macos-15
+            target: darwin-arm64
+            triple: aarch64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      EXPECTED_TARGET: ${{ matrix.target }}
+      EXPECTED_TRIPLE: ${{ matrix.triple }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Verify actual host before build and qualification directories
+        id: host
+        shell: bash
+        run: |
+          host_receipt=$(node rust/acceptance/release-host.mjs "$EXPECTED_TARGET" "$EXPECTED_TRIPLE")
+          node --test rust/acceptance/release-host.test.mjs
+          RECEIPTS="$RUNNER_TEMP/generated-release-$EXPECTED_TARGET-receipts"
+          FIXTURES="$RUNNER_TEMP/generated-release-$EXPECTED_TARGET-fixtures"
+          (
+            umask 077
+            mkdir "$RECEIPTS" "$FIXTURES"
+            printf '%s\n' "$host_receipt" > "$RECEIPTS/host.json"
+            printf 'generated-unix-release-ci-v1\n' > "$FIXTURES/CI-FIXTURE-ROOT"
+          )
+          printf 'CARGO_TARGET_DIR=%s\nRECEIPTS=%s\nFIXTURES=%s\n' "$RUNNER_TEMP/generated-release-cargo" "$RECEIPTS" "$FIXTURES" >> "$GITHUB_ENV"
+      - name: Build and test exact native host examples
+        shell: bash
+        run: |
+          cargo fmt --manifest-path rust/core/Cargo.toml --check
+          cargo test --locked --manifest-path rust/core/Cargo.toml --target "$EXPECTED_TRIPLE" --lib --example release_observations --example release_reader --example release_cli_qualification
+          cargo clippy --locked --manifest-path rust/core/Cargo.toml --target "$EXPECTED_TRIPLE" --all-targets -- -D warnings
+          cargo build --locked --manifest-path rust/core/Cargo.toml --target "$EXPECTED_TRIPLE" --examples
+      - name: Prepare unchanged canonical reference
+        shell: bash
+        run: |
+          (umask 022; npm ci; npm run build)
+      - name: Compare actual generated readers and process
+        id: proof
+        shell: bash
+        run: |
+          export TMPDIR="$FIXTURES"
+          examples="$CARGO_TARGET_DIR/$EXPECTED_TRIPLE/debug/examples"
+          reference="$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js"
+          cli="$GITHUB_WORKSPACE/dist/cli.js"
+          catalog="$GITHUB_WORKSPACE/services"
+          node rust/acceptance/release-observations.mjs "$examples/release_observations" "$reference" "$cli" "$catalog" > "$RECEIPTS/observations.json"
+          node rust/acceptance/release-reader.mjs "$examples/release_reader" "$reference" "$cli" "$catalog" > "$RECEIPTS/raw-reader.json"
+          node rust/acceptance/release-process.mjs "$examples/release_cli_qualification" "$reference" "$cli" "$catalog" > "$RECEIPTS/process.json"
+          node rust/acceptance/release-command.mjs "$examples/release_command" "$reference" "$cli" "$catalog" > "$RECEIPTS/command.json"
+          node rust/acceptance/composed-normalization.mjs "$examples/manifest_normalization" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js" > "$RECEIPTS/normalization.json"
+      - name: Verify complete source-bound host receipt inventory
+        shell: bash
+        run: |
+          node --input-type=module - "$RECEIPTS" <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,lstatSync} from 'node:fs';
+          import {join} from 'node:path';
+          const root=process.argv[2],names=['host','observations','raw-reader','process','command','normalization'],data={};
+          for(const name of names){
+            const path=join(root,name+'.json'),m=lstatSync(path);
+            assert(m.isFile()&&!m.isSymbolicLink()&&m.size>0&&m.size<=4*1024*1024);
+            data[name]=JSON.parse(readFileSync(path,'utf8'));
+          }
+          const host=data.host;
+          assert.equal(host.target,process.env.EXPECTED_TARGET);assert.equal(host.triple,process.env.EXPECTED_TRIPLE);
+          assert.equal(host.rustHost,host.triple);assert.equal(host.hostMatched,true);assert.equal(host.qualified,false);
+          assert.equal(host.nodePlatform,host.target.split('-')[0]);assert.equal(host.nodeArch,host.target.split('-')[1]);
+          for(const name of names.slice(1))assert.equal(data[name].sourceRevision,process.env.GITHUB_SHA);
+          for(const name of ['observations','raw-reader','process'])assert.deepEqual(data[name].host,{platform:host.nodePlatform,arch:host.nodeArch});
+          console.log('Verified six source-bound host receipts');
+          JS
+      - name: Preserve only owned generated fixtures on proof failure
+        if: failure() && steps.proof.outcome == 'failure'
+        shell: bash
+        run: |
+          python3 -B - <<'PY'
+          import os, pathlib, stat
+          root = pathlib.Path(os.environ['FIXTURES'])
+          st = root.lstat()
+          assert stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700
+          marker = root / 'CI-FIXTURE-ROOT'
+          m = marker.lstat()
+          assert stat.S_ISREG(m.st_mode) and m.st_nlink == 1 and m.st_uid == os.getuid() and stat.S_IMODE(m.st_mode) == 0o600
+          assert marker.read_bytes() == b'generated-unix-release-ci-v1\n'
+          count = total = 0
+          for parent, directories, files in os.walk(root, followlinks=False):
+              assert len(pathlib.Path(parent).relative_to(root).parts) <= 32
+              for name in directories + files:
+                  value = (pathlib.Path(parent) / name).lstat()
+                  count += 1
+                  if stat.S_ISREG(value.st_mode): total += value.st_size
+                  assert count <= 4096 and total <= 512 * 1024 * 1024
+          PY
+          tar -czf "$RECEIPTS/failed-generated-fixtures.tar.gz" -C "$FIXTURES" .
+      - name: Retain host-bound qualification evidence
+        if: always() && steps.host.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: generated-release-${{ matrix.target }}-${{ github.sha }}
+          path: ${{ env.RECEIPTS }}
+          if-no-files-found: error
+          retention-days: 14
