@@ -398,6 +398,8 @@ def main():
                     "core", "prepared_checkout", name))
             check("autostart-stop", lambda: exact_case(
                 "api", "gateway_startup", "stop_during_autostart_never_announces_ready"))
+            check("recovery-stop", lambda: exact_case(
+                "api", "gateway_startup", "interrupted_desired_recovery_stops_before_ready"))
             check("readiness-stop", lambda: command("node", HERE / "readiness-stop.mjs", BIN))
             check("prepared-supervisor", lambda: command("node", HERE / "prepared-supervisor.mjs", BIN))
             check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN, *cache_args))

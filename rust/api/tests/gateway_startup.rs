@@ -357,3 +357,167 @@ fn stop_during_autostart_never_announces_ready() {
         assert_eq!(life["phase"], "stopped");
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn interrupted_desired_recovery_stops_before_ready() {
+    use std::os::unix::fs::PermissionsExt;
+    for terminate in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("workspace");
+        let services = root.path().join("services");
+        let flag = root.path().join("stall");
+        let marker = root.path().join("requested");
+        let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
+        let script = root.path().join("generated-service");
+        fs::write(
+            &script,
+            br#"#!/bin/sh
+if [ -f "$1" ]; then
+    exec "$2" stall-http "$3" "$4"
+fi
+exec "$2" diagnostic-http "$3" "$1"
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::create_dir_all(services.join("demo")).unwrap();
+        fs::write(
+            services.join("demo/service.json"),
+            json!({
+                "id":"demo","name":"Demo","autostart":true,"executable":script,
+                "args":[flag,tool("fixture"),port.to_string(),marker],
+                "ports":{"service":port},
+                "healthchecks":[{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health",
+                "timeout":5000,"start_period":350,"interval":4000,"retries":2}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let mut rt =
+            lasso_native::runtime::Runtime::open(&workspace, &services, &tool("custodian"))
+                .unwrap();
+        rt.apply_runtime(
+            rt.revision(),
+            lasso_native::runtime::RuntimeAction::SetAutostart(true),
+            &[],
+        )
+        .unwrap();
+        rt.shutdown().unwrap();
+        drop(rt);
+        let launch = |recover: bool| {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_lasso-gateway"));
+            cmd.env_clear()
+                .env("PATH", "")
+                .env("SERVICE_LASSO_API_TOKEN", ADMIN)
+                .env("LASSO_OBSERVER_TOKEN", OBSERVER)
+                .arg(&workspace)
+                .arg(&services)
+                .arg(tool("custodian"))
+                .arg(env!("CARGO_BIN_EXE_lasso-api"));
+            cmd.env(
+                "LASSO_SUPERVISED_HTTP",
+                if recover { "resume-v1" } else { "start-v1" },
+            );
+            if recover {
+                cmd.arg("--noautostart");
+            }
+            let mut child = cmd
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let input = child.stdin.as_mut().unwrap();
+            if recover {
+                input.write_all(&[2; 32]).unwrap();
+            }
+            input.write_all(&[1; 32]).unwrap();
+            Owner { child, root: None }
+        };
+        let ready = |owner: &mut Owner| {
+            let output = owner.child.stdout.take().unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = tx.send(BufReader::new(output).lines().next().unwrap().unwrap());
+            });
+            let value: Value =
+                serde_json::from_str(&rx.recv_timeout(Duration::from_secs(12)).unwrap()).unwrap();
+            assert_eq!(value["event"], "ready");
+            assert_eq!(
+                running(
+                    value["api"]
+                        .as_str()
+                        .unwrap()
+                        .strip_prefix("http://")
+                        .unwrap()
+                ),
+                1
+            );
+        };
+        let mut first = launch(false);
+        ready(&mut first);
+        first.child.kill().unwrap();
+        first.child.wait().unwrap();
+        let until = Instant::now() + Duration::from_secs(8);
+        while TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            assert!(Instant::now() < until);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        fs::write(&flag, b"stall").unwrap();
+        let mut recovering = launch(true);
+        let until = Instant::now() + Duration::from_secs(12);
+        while !marker.is_file() {
+            assert!(
+                recovering.child.try_wait().unwrap().is_none() && Instant::now() < until,
+                "missing recovery probe"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let started = Instant::now();
+        if terminate {
+            assert_eq!(
+                unsafe { libc::kill(recovering.child.id() as i32, libc::SIGTERM) },
+                0
+            );
+        } else {
+            drop(recovering.child.stdin.take());
+        }
+        let stopped = recovering.wait();
+        let elapsed = started.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(2500),
+            "recovery stop took {elapsed:?}"
+        );
+        assert!(stopped);
+        let mut text = String::new();
+        recovering
+            .child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert!(text.trim().is_empty());
+        assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
+        let state = lasso_state::Workspace::open(&workspace).unwrap();
+        let life = state.read("lifecycle-v1").unwrap().unwrap();
+        assert_eq!(life["owners"], json!({}));
+        assert_eq!(life["desired"], json!([]));
+        assert_eq!(life["phase"], "stopped");
+        assert_eq!(
+            state.read("runtime-startup-v1").unwrap().unwrap()["enabled"],
+            true
+        );
+        drop(state);
+        fs::remove_file(&flag).unwrap();
+        let mut restored = launch(false);
+        ready(&mut restored);
+        drop(restored.child.stdin.take());
+        assert!(restored.wait());
+    }
+}

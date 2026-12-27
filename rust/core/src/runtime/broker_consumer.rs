@@ -300,9 +300,7 @@ impl Runtime {
         connector: BrokerConnector,
     ) -> Result<Self> {
         Self::open_profile(
-            root,
-            services,
-            custodian,
+            super::Opening::new(root, services, custodian),
             false,
             super::StartupBroker::Consumer(Box::new(connector)),
             |_| Ok(((), Default::default())),

@@ -249,6 +249,65 @@ enum StartupBroker<'a> {
     Managed(&'a mut AttachBroker<'a>),
     Consumer(Box<broker_consumer::BrokerConnector>),
 }
+/// One opening attempt. The owner can register cancellation before reconciliation
+/// without granting the journal admission callback mutable runtime access.
+pub struct Opening<'a> {
+    root: &'a Path,
+    services: &'a Path,
+    custodian: &'a Path,
+    stop: Option<std::sync::mpsc::Receiver<()>>,
+}
+impl<'a> Opening<'a> {
+    pub fn new(root: &'a Path, services: &'a Path, custodian: &'a Path) -> Self {
+        Self {
+            root,
+            services,
+            custodian,
+            stop: None,
+        }
+    }
+    pub fn with_stop(mut self, stop: std::sync::mpsc::Receiver<()>) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+    pub fn broker<T>(
+        self,
+        probe: Option<BrokerProbe>,
+        admit: impl FnOnce(&Runtime) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Runtime, T)> {
+        Runtime::open_profile(self, false, StartupBroker::Protected(probe), admit)
+    }
+    pub fn continuation<T>(
+        self,
+        proof: &lasso_state::HttpContinuation,
+        admit: impl FnOnce(&Runtime) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Runtime, T)> {
+        Runtime::open_profile(self, false, StartupBroker::Continuation(proof), admit)
+    }
+    pub fn direct<T>(
+        self,
+        writable: bool,
+        admit: impl FnOnce(&Runtime) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Runtime, T)> {
+        Runtime::open_profile(self, writable, StartupBroker::Direct, admit)
+    }
+    pub fn custody<T>(
+        self,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+        admit: impl FnOnce(&Runtime) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Runtime, T)> {
+        custody.admitted(self.root)?;
+        Runtime::open_profile(self, writable, StartupBroker::Custody(custody), admit)
+    }
+    pub fn managed<T>(
+        self,
+        mut attach: impl FnMut(&mut Workspace) -> Result<ManagedBroker>,
+        admit: impl FnOnce(&Runtime) -> Result<(T, commands::Coverage)>,
+    ) -> Result<(Runtime, T)> {
+        Runtime::open_profile(self, false, StartupBroker::Managed(&mut attach), admit)
+    }
+}
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, false, |_| {
@@ -280,14 +339,7 @@ impl Runtime {
         probe: Option<BrokerProbe>,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(
-            root,
-            services,
-            custodian,
-            false,
-            StartupBroker::Protected(probe),
-            admit,
-        )
+        Opening::new(root, services, custodian).broker(probe, admit)
     }
     pub fn open_continuation_checked<T>(
         root: &Path,
@@ -296,14 +348,7 @@ impl Runtime {
         proof: &lasso_state::HttpContinuation,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(
-            root,
-            services,
-            custodian,
-            false,
-            StartupBroker::Continuation(proof),
-            admit,
-        )
+        Opening::new(root, services, custodian).continuation(proof, admit)
     }
     pub fn open_custody(
         root: &Path,
@@ -325,14 +370,7 @@ impl Runtime {
         writable: bool,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(
-            root,
-            services,
-            custodian,
-            writable,
-            StartupBroker::Direct,
-            admit,
-        )
+        Opening::new(root, services, custodian).direct(writable, admit)
     }
     /// Admit the exact parent-held command lock and validate linked readers.
     pub fn open_custody_checked<T>(
@@ -343,42 +381,31 @@ impl Runtime {
         custody: &lasso_state::CommandCustody,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
-        custody.admitted(root)?;
-        Self::open_profile(
-            root,
-            services,
-            custodian,
-            writable,
-            StartupBroker::Custody(custody),
-            admit,
-        )
+        Opening::new(root, services, custodian).custody(writable, custody, admit)
     }
     pub fn open_managed_checked<T>(
         root: &Path,
         services: &Path,
         custodian: &Path,
-        mut attach: impl FnMut(&mut Workspace) -> Result<ManagedBroker>,
+        attach: impl FnMut(&mut Workspace) -> Result<ManagedBroker>,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(
-            root,
-            services,
-            custodian,
-            false,
-            StartupBroker::Managed(&mut attach),
-            admit,
-        )
+        Opening::new(root, services, custodian).managed(attach, admit)
     }
     /// Acquire and validate linked journal readers under the native lease
     /// before any desired service is recovered. The caller keeps their leases.
     fn open_profile<T>(
-        root: &Path,
-        services: &Path,
-        custodian: &Path,
+        opening: Opening<'_>,
         writable: bool,
         broker_source: StartupBroker<'_>,
         admit: impl FnOnce(&Self) -> Result<(T, commands::Coverage)>,
     ) -> Result<(Self, T)> {
+        let Opening {
+            root,
+            services,
+            custodian,
+            stop,
+        } = opening;
         let continuation = if let StartupBroker::Continuation(proof) = &broker_source {
             Some(*proof)
         } else {
@@ -570,7 +597,7 @@ impl Runtime {
             setup_task: None,
             blocked: false,
             observer: |_| {},
-            owner_stop: None,
+            owner_stop: stop,
             stopping: false,
         };
         if runtime.saved.digest != runtime.inventory.digest {
@@ -613,13 +640,22 @@ impl Runtime {
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired.into_iter().filter(|_| !unresolved_doctor) {
-            if !runtime
+            if runtime.owner_stopping() {
+                break;
+            }
+            if runtime
                 .inventory
                 .order(&id)?
                 .iter()
                 .any(|k| runtime.saved.suspended.contains(k))
             {
-                runtime.start(&id)?;
+                continue;
+            }
+            if let Err(error) = runtime.start(&id) {
+                if error.is::<OwnerStopping>() && runtime.owner_stopping() {
+                    break;
+                }
+                return Err(error);
             }
         }
         runtime.persist("generation_committed", None)?;

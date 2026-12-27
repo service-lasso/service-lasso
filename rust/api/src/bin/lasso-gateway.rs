@@ -3128,6 +3128,8 @@ pub async fn serve(
             let coverage = s.coverage()?;
             Ok((s, coverage))
         };
+        let opening =
+            lasso_native::runtime::Opening::new(&args[0], &args[1], &args[2]).with_stop(stop);
         let (mut rt, scheduled) = if broker_profile {
             ensure!(
                 !writable && args.len() == 4,
@@ -3142,10 +3144,7 @@ pub async fn serve(
                 {
                     // Attach and admit run sequentially under the same workspace lease.
                     let broker = std::cell::RefCell::new(_host);
-                    Runtime::open_managed_checked(
-                        &args[0],
-                        &args[1],
-                        &args[2],
+                    opening.managed(
                         |w| broker.borrow_mut().attach(w, false),
                         |rt| {
                             if startup.prepared {
@@ -3167,10 +3166,7 @@ pub async fn serve(
             } else {
                 let target = std::env::var("LASSO_BROKER_STATUS_TARGET").ok();
                 let token = std::env::var("LASSO_BROKER_STATUS_TOKEN").ok();
-                Runtime::open_broker_checked(
-                    &args[0],
-                    &args[1],
-                    &args[2],
+                opening.broker(
                     target
                         .zip(token)
                         .map(|(target, token)| lasso_native::runtime::BrokerProbe {
@@ -3182,11 +3178,11 @@ pub async fn serve(
                 )?
             }
         } else if let Some(proof) = continuation.as_ref() {
-            Runtime::open_continuation_checked(&args[0], &args[1], &args[2], proof, admit)?
+            opening.continuation(proof, admit)?
         } else if let Some(custody) = &custody {
-            Runtime::open_custody_checked(&args[0], &args[1], &args[2], writable, custody, admit)?
+            opening.custody(writable, custody, admit)?
         } else {
-            Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
+            opening.direct(writable, admit)?
         };
         let operations = operations::Operations::open(&mut rt)?;
         // Generated Broker workspaces have a separate enrollment owner and
@@ -3228,7 +3224,6 @@ pub async fn serve(
         } else {
             (None, Engine::new(&args[3], 1)?, args[3].clone())
         };
-        rt.watch_owner_stop(stop)?;
         let startup_result = (|| -> Result<()> {
             #[cfg(target_os = "linux")]
             if startup.prepared && !rt.owner_stopping() {
