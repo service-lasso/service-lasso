@@ -11,6 +11,10 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
 
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
+
+
 - #2361 — SPEC-2361 NR1–NR3. Native gateway observations for the Rust TUI.
 
 - #2402 · SPEC-2402 §§1–2 · Retire obsolete suspension during explicit stops and prove autostart on clean reopen.
