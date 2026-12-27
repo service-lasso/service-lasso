@@ -6,7 +6,14 @@ mod readiness_adapter;
 use std::io::{Read, Write};
 #[cfg(target_os = "linux")]
 fn run() -> std::process::ExitCode {
-    let words = std::env::args().skip(1).collect::<Vec<_>>();
+    let mut words = Vec::new();
+    for word in std::env::args_os().skip(1).take(65) {
+        let Some(value) = word.to_str().filter(|value| value.len() <= 4096) else {
+            eprintln!("readiness options invalid");
+            return std::process::ExitCode::from(1);
+        };
+        words.push(value.to_owned());
+    }
     let Ok(args) = readiness_adapter::parse(&words) else {
         eprintln!("readiness options invalid");
         return std::process::ExitCode::from(1);

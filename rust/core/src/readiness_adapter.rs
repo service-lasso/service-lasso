@@ -358,7 +358,12 @@ pub fn project(args: &Args, frame: Frame) -> Result<Value> {
     };
     ensure!(services.len() <= MAX_SERVICES, "service bound");
     let mut seen = HashSet::new();
+    let mut dependency_count = 0usize;
     for service in &services {
+        dependency_count = dependency_count
+            .checked_add(service.dependencies.len())
+            .ok_or_else(|| anyhow::anyhow!("dependency count"))?;
+        ensure!(dependency_count <= 65536, "dependency observation bound");
         ensure!(
             id(&service.id)
                 && seen.insert(service.id.as_str())
@@ -383,6 +388,10 @@ pub fn project(args: &Args, frame: Frame) -> Result<Value> {
     for service in services.iter().filter(|s| s.enabled) {
         for dependency in &service.dependencies {
             if by_id.get(dependency.as_str()).is_none_or(|s| s.provider) {
+                ensure!(
+                    required.len() < 4096 || required.contains(dependency),
+                    "provider requirement bound"
+                );
                 required.insert(dependency.clone());
             }
         }

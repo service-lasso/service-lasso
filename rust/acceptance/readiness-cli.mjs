@@ -64,15 +64,29 @@ try{
  for(const argv of [['readiness'],['readiness','wrong'],['readiness','gate','--'],['readiness','gate','--help'],['readiness','gate','extra'],['readiness','gate','--json=true'],['readiness','gate','--services-root'],['readiness','gate','--services-root',''],['readiness','gate','--force'],['readiness','gate','--generation','x']]){
   const before=await snapshot(last.f.base),old=command(process.execPath,[cli,...argv],last.f.cwd,referenceEnv),next=invoke(argv,last.input,last.f.cwd);assert.equal(old.status,1);assert.equal(next.status,old.status);assert.equal(old.stdout,'');assert.equal(next.stdout,'');assert.equal(next.stderr,'readiness options invalid\n');assert.deepEqual(await snapshot(last.f.base),before);optionsRefused++;
  }
- for(const change of ['source','git','missing-environment','missing-clock','duplicate-id','dependencies','source-rows','unsafe-path','unknown-field']){const input=structuredClone(last.input);
+ for(const change of ['source','git','missing-environment','missing-clock','duplicate-id','dependencies','source-rows','unsafe-path','unknown-field','total-dependencies','required-provider-limit','output-json']){const input=structuredClone(last.input);
   if(change==='source')input.discovery={kind:'unavailable'};if(change==='git')input.git={kind:'unavailable'};
   if(change==='missing-environment')delete input.servicesRootEnvironment;if(change==='missing-clock')delete input.generatedAt;
   if(change==='duplicate-id')input.discovery={kind:'present',services:[{id:'app',enabled:true,provider:false,dependencies:[]},{id:'app',enabled:true,provider:false,dependencies:[]}]};
   if(change==='dependencies')input.discovery={kind:'present',services:[{id:'app',enabled:true,provider:false,dependencies:Array(257).fill('app')}]};
   if(change==='source-rows')input.discovery={kind:'present',services:Array.from({length:4097},(_,i)=>({id:'p'+i,enabled:true,provider:true,dependencies:[]}))};
+  if(change==='total-dependencies')input.discovery={kind:'present',services:Array.from({length:257},(_,i)=>({id:'app'+i,enabled:true,provider:false,dependencies:Array(256).fill('absent')}))};
+  if(change==='required-provider-limit'||change==='output-json')input.discovery={kind:'present',services:Array.from({length:change==='output-json'?32:33},(_,i)=>({id:'app'+i,enabled:true,provider:false,dependencies:Array.from({length:128},(_,j)=>'p'+String(i*128+j).padStart(4,'0')+'a'.repeat(95))}))};
   if(change==='unsafe-path')input.cwd='/generated/\x1bprivate';if(change==='unknown-field')input.readinessAuthority=true;
-  const before=await snapshot(last.f.base),p=invoke(last.argv,input,last.f.cwd);assert.equal(p.status,2,change);assert.equal(p.stdout,'');assert.equal(p.stderr,'readiness observations unavailable\n');assert.deepEqual(await snapshot(last.f.base),before);unavailableRefused++;
+  const before=await snapshot(last.f.base),p=invoke(change==='output-json'?['readiness','gate','--json']:last.argv,input,last.f.cwd);assert.equal(p.status,2,change);assert.equal(p.stdout,'');assert.equal(p.stderr,'readiness observations unavailable\n');assert.deepEqual(await snapshot(last.f.base),before);unavailableRefused++;
  }
+ const controls=JSON.stringify(last.input);frames.update('invalid-UTF8-and-broken-stdout\n'+controls+'\n');
+ const helper=String.raw`import os,subprocess,sys
+binary=os.fsencode(sys.argv[1]);data=sys.stdin.buffer.read()
+p=subprocess.run([binary,b'readiness',b'gate',b'--services-root',b'\xffPRIVATE-ARGV'],input=data,env={'PATH':''},capture_output=True,timeout=15)
+assert (p.returncode,p.stdout,p.stderr)==(1,b'',b'readiness options invalid\n')
+r,w=os.pipe();os.close(r)
+try:
+ p=subprocess.run([binary,b'readiness',b'gate',b'--json'],input=data,env={'PATH':''},stdout=w,stderr=subprocess.PIPE,timeout=15)
+ assert p.returncode==2 and p.stderr==b''
+finally:os.close(w)
+print('Closed readiness controls passed')`;
+ const owned=spawnSync('python3',['-c',helper,native],{cwd:last.f.cwd,input:controls,encoding:'utf8',timeout:45000,maxBuffer:8192});assert.ifError(owned.error);assert.equal(owned.status,0,owned.stderr);assert.equal(owned.stdout,'Closed readiness controls passed\n');
  assert.equal(hash(await readFile(native)),pins.native);assert.equal(hash(await readFile(cli)),pins.cli);assert.equal(hash(await readFile(join(reference,'dist/runtime/cli/readiness.js'))),pins.readiness);assert.equal(git('rev-parse','HEAD'),revision);assert.equal(git('status','--porcelain'),'');
- console.log(JSON.stringify({sourceRevision:revision,pins,compared,optionsRefused,unavailableRefused,collationRows:collation.length,framesSha256:frames.digest('hex'),projectionOnly:true,generatedFactsOnly:true,nativeInvocation:true,nativeCommandExitMapping:true,staticOptionErrorText:true,clockObservation:'bounded reference timestamp for JSON; independent generated clock for text',liveObservation:false,readinessAuthority:false,installedDispatcher:false,productionAdmission:false}));complete=true;
+ console.log(JSON.stringify({sourceRevision:revision,pins,compared,optionsRefused,unavailableRefused,collationRows:collation.length,framesSha256:frames.digest('hex'),projectionOnly:true,generatedFactsOnly:true,nativeInvocation:true,nativeCommandExitMapping:true,staticOptionErrorText:true,invalidUtf8ArgvRefused:true,brokenStdoutRefused:true,clockObservation:'bounded reference timestamp for JSON; independent generated clock for text',liveObservation:false,readinessAuthority:false,installedDispatcher:false,productionAdmission:false}));complete=true;
 }finally{if(complete)await rm(root,{recursive:true});else console.error('Retained generated readiness fixture',root);}
