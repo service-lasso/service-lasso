@@ -1952,3 +1952,6 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2673 preserves ordinary Darwin fast-task custody with positive original-only
+completion evidence under SPEC-2673 T1–T3; PTY activation remains #2609.
