@@ -2352,3 +2352,5 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 #2603 · SPEC-2603 H1–H2 · Recheck sources of stopped lifecycle exports under #2287.
 
 - #2614 · SPEC-2614 S1–S3 · Require durable status and replay identity for declared setup and localcert through the SDK.
+
+- #2618 · SPEC-2618 D1–D3 · Validate OpenObserve metadata before stopped transfer.
