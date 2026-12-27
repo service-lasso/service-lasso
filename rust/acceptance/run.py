@@ -396,6 +396,8 @@ def main():
                          "physical_kill_does_not_adopt_partial_desired_roots"):
                 check(f"prepared-{case}", lambda name=case: exact_case(
                     "core", "prepared_checkout", name))
+            check("autostart-stop", lambda: exact_case(
+                "api", "gateway_startup", "stop_during_autostart_never_announces_ready"))
             check("readiness-stop", lambda: command("node", HERE / "readiness-stop.mjs", BIN))
             check("prepared-supervisor", lambda: command("node", HERE / "prepared-supervisor.mjs", BIN))
             check("operator-return", lambda: command("node", HERE / "operator-return.mjs", BIN, *cache_args))
