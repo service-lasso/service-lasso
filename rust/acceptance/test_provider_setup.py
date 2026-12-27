@@ -16,7 +16,7 @@ class ProviderSetup(unittest.TestCase):
         self.base = dict(suite='providers', ok=False, focused=False, requiredRemainingIssues=gaps,
                          cases=sorted(suites.REQUIRED['providers']), runtimes=['@node', '@java', '@python'])
         self.ops = dict(suite='operations', focused=False, ok=True, remaining=[],
-                        passed=sorted(suites.REQUIRED['operations'] | {'setup-status-replay'}))
+                        passed=sorted(suites.REQUIRED['operations'] | {'setup-status-replay','sdk-redaction'}))
         self.inputs = dict(linux_all=True, reader='f'*40, participants={k:'b'*64 for k in proof.PARTICIPANTS})
         self.results = dict(providers=assess(self.base), operations=assess(self.ops, 0))
         for name in [proof.DECLARED, proof.CANCEL]:
@@ -59,5 +59,6 @@ class ProviderSetup(unittest.TestCase):
             self.assertNotIn('inventoryVerified', assess(dict(self.base, **change)))
         for code in [0, 2, -9]:
             self.assertNotIn('inventoryVerified', assess(self.base, code))
-        passed = ['unrelated' if case == 'setup-status-replay' else case for case in self.ops['passed']]
-        self.assertNotIn('setupReplayVerified', assess(dict(self.ops, passed=passed), 0))
+        for name in self.ops['passed']:
+            passed = ['unrelated' if case == name else case for case in self.ops['passed']]
+            self.assertNotIn('setupReplayVerified', assess(dict(self.ops, passed=passed), 0))
