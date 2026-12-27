@@ -266,3 +266,14 @@ same State lease. A valid pending record is not completed retirement.
 ### Generated macOS fixture path identity
 
 Launcher control tests create their owned temporary root beneath the existing physical temporary directory on macOS. The host temporary-directory alias is resolved before generating any workspace; strict production caller-path validation remains unchanged. Native macOS execution is still required, and Linux tests do not count as macOS qualification.
+
+### macOS control-fixture qualification correction
+
+Inherited Core control tests in #2665 generated-readers darwin-arm64 job
+160970354811 refused UnsafePath in the shared fixture before any reader proof.
+That fixture used the macOS aliased temporary-parent spelling. Resolve only the
+existing owned TempDir parent under cfg(test)/macOS before deriving workspace,
+catalog and fake custodian children, matching the earlier launcher fixture fix.
+Production path policy and every non-macOS spelling remain unchanged. Linux
+controls and strict checks are required locally; native macOS rerun remains a
+separate hosted gate, and the failed job grants no qualification.

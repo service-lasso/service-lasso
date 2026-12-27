@@ -295,11 +295,17 @@ mod tests {
         std::path::PathBuf,
     ) {
         let root = tempfile::tempdir().unwrap();
-        let workspace = root.path().join("workspace");
+        // macOS may spell its existing temporary parent through /var's alias.
+        // Resolve only that owned existing parent; production paths stay strict.
+        #[cfg(target_os = "macos")]
+        let parent = root.path().canonicalize().unwrap();
+        #[cfg(not(target_os = "macos"))]
+        let parent = root.path().to_path_buf();
+        let workspace = parent.join("workspace");
         drop(lasso_state::create_private_workspace(&workspace).unwrap());
-        let services = root.path().join("services");
+        let services = parent.join("services");
         std::fs::create_dir(&services).unwrap();
-        let custodian = root.path().join("custodian");
+        let custodian = parent.join("custodian");
         std::fs::write(&custodian, b"metadata-only fixture, never executed").unwrap();
         (root, workspace, services, custodian)
     }
