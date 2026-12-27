@@ -1952,3 +1952,4 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+- #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
