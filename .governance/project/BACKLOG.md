@@ -2338,3 +2338,5 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2571 → SPEC-2571 S1–S3: red baseline, real Configuration install and fixed localcert chain, denied effects, certificate readback and postrestart replay; depends #2570/#2379.
 
 - [ ] #2551 — native terminal operator HTTP; SPEC-2551 T1–T14; dependency a39e181a, actual PTY/reference/client proof and protected delivery required.
+
+#2602 · SPEC-2602 C1–C2 · Prove installed command and setup cancellation under #2469.
