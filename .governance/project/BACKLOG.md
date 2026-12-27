@@ -2368,3 +2368,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2641 · SPEC-2641 P1–P3 · Check update hook bindings, rollback order and failure outcomes.
 - #2644 · SPEC-2644 S1–S2 · Read effective startup settings and compare guarded transitions across restart.
 - #2646 · SPEC-2646 R1–R3 · Rehearse prior-reader return beyond the recent receipt window.
+- #2647 · SPEC-2647 C1–C2 · Reject incomplete or altered runtime and service audit inputs.
