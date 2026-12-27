@@ -2205,3 +2205,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2466 R1–R3: dormant release verify-manifest report preparation over generated supplied observations; no release trust, live reader, publication or installed command admission. See `SPEC-2466-release-projection.md`.
 
 - #2466 R1-B: supplied asset-observation/checksum fallback fragments only; depends on R1-A, with URL naming/native reader/full report and trust admission still open.
+
+- #2466 R1-C: bounded metadata-only release asset naming, existing locked URL parser; no URL acquisition, asset reader, file admission, release trust or installed command route.
