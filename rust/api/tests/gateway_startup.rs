@@ -326,7 +326,7 @@ fn stop_during_autostart_never_announces_ready() {
             .unwrap();
         assert!(output.trim().is_empty(), "unexpected pre-ready output");
         assert!(TcpStream::connect(("127.0.0.1", port)).is_err());
-        let state = lasso_state::Workspace::open(&root.join("workspace")).unwrap();
+        let state = lasso_state::Workspace::open(root.join("workspace")).unwrap();
         assert_eq!(
             state.read("runtime-startup-v1").unwrap().unwrap()["enabled"],
             true
