@@ -81,6 +81,28 @@ fn damaged_sqlite_never_publishes_a_destination() {
         assert_eq!(fs::read(&sidecar).unwrap(), b"partial");
         fs::remove_file(sidecar).unwrap();
     }
+    // SQLite can ignore a partial last frame even when the older database
+    // passes integrity_check. Require every supplied WAL byte to be admitted.
+    let wal = db_dir.join("metadata.sqlite-wal");
+    let writer = rusqlite::Connection::open(&db).unwrap();
+    writer
+        .execute_batch(
+            "PRAGMA journal_mode=WAL; INSERT INTO meta VALUES(2); INSERT INTO meta VALUES(3);",
+        )
+        .unwrap();
+    let base = fs::read(&db).unwrap();
+    let mut frames = fs::read(&wal).unwrap();
+    assert!(frames.len() > 32 + 4096 + 24);
+    drop(writer);
+    fs::write(&db, &base).unwrap();
+    frames.pop();
+    fs::write(&wal, &frames).unwrap();
+    private(&wal, 0o600);
+    refuse(&root, false);
+    assert_eq!(fs::read(&wal).unwrap(), frames);
+    assert_eq!(fs::read(&db).unwrap(), base);
+    fs::remove_file(wal).unwrap();
+    fs::write(&db, &valid).unwrap();
     for name in ["backup", "native"] {
         let copy = root.join(name);
         for dir in [&copy, &copy.join("db"), &copy.join("wal")] {
