@@ -8,6 +8,7 @@ mod dependency_http;
 mod diagnostics;
 pub mod discovery;
 pub mod fleet;
+pub mod inbox_alias;
 mod history;
 mod mcp;
 pub mod mcp_logs;
