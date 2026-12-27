@@ -63,6 +63,34 @@ try{
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
   }finally{await writeFile(inventory,inventoryBytes);}
+  const profileMember='workspace/.service-lasso/local-operator-auth.json';
+  const profileFile=path.join(root,profileMember), originalProfile=await readFile(profileFile);
+  const previous=JSON.parse(originalProfile);
+  try{
+    for(const changes of [
+      {version:2},{credentialsAcknowledged:false},{forceSso:'false'},{seededAt:'2026-02-29T00:00:00.000Z'},
+      {passwordHash:'!'.repeat(43)},{tokenHash:'x'.repeat(44)},{tokenSalt:previous.passwordSalt},
+      {passwordSalt:'AAAAAAAAAAAAAAAAAAAAAB'},{unexpected:true},
+    ]){
+      const bytes=Buffer.from(JSON.stringify({...previous,...changes}));
+      await writeFile(profileFile,bytes);
+      await writeFile(inventory,JSON.stringify({version:1,members:{...members,[profileMember]:digest(bytes)}}));
+      native('preflight',1);
+    }
+  }finally{
+    await writeFile(profileFile,originalProfile);
+    await writeFile(inventory,inventoryBytes);
+  }
+  for(const sibling of ['local-operator-auth.pending','local-operator-first-run.json']){
+    const filename=path.join(path.dirname(profileFile),sibling);
+    for(const redirect of [false,true]){
+      if(redirect)await symlink('missing-generated-profile',filename);
+      else await writeFile(filename,'{}',{flag:'wx',mode:0o600});
+      try{native('preflight',1);}finally{await rm(filename);}
+    }
+  }
+  native();
+  report.checks.push('canonical acknowledged profile, nine changed projections and four unsettled siblings');
   native();report.checks.push('every required protected member omission refuses, including effects and both receipt/history families');
 
   const holder=spawn(companion,[root,'hold'],{env:{PATH:''},stdio:['ignore','pipe','ignore']});
