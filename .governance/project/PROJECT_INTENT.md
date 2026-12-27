@@ -2154,3 +2154,4 @@ Development #2667 under #2466 covers canonical diagnostics preview invocation/re
 
 - #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G30; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
 - #2675 · SPEC-2675 H1–H2 · Exercise installed discovery, configuration, diagnostics and HTTP continuity against one verified extraction.
+- #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
