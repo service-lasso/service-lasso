@@ -193,3 +193,14 @@ Prove actual preferred-held fallback, reservation exclusion, endpoint-dependent
 rendered bytes and SERVICE_ROOT, then preferred-now-free selection after release.
 This preparation neither commits a selected-address receipt nor enables Runtime,
 recovery, launch or prior-generation reconciliation; G13–G15 remain open.
+
+G21. Extend only the private test ledger with a distinct version2 selected
+writer record. Preserve version1 foundation decoding and commitments; version2
+binds ordered exact loopback addresses and requires the original live Selected
+reservation at prepare, exclusive publication and completion. Recompute Config
+from the unchanged declaration and final accepted path; require its generated
+path/size/hash facts to equal the actual held writer facts. Version2 cannot use
+the unselected version1 effect helpers. Reserve the expanded terminal capacity
+before intent. Prove real fallback bytes and durable selected facts, refusal on
+missing/changed reservation and no final selection on drift. This remains
+Linux x64 cfg(test), with no Runtime entry, replay, recovery or launch authority.
