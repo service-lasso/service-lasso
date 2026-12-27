@@ -34,12 +34,16 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 #2459 · SPEC-2459 P1–P2 · Broker-generated create inventory identity.
 - #2266 · SPEC-2266-native-task-output · Private bounded Broker CLI output; protocol and Core consumer phases remain separate.
+
+#2476 · SPEC-2476 D1–D2 · Direct stdin custody and authenticated HTTP under #2268.
 - #2206 · SPEC-2202 R4 · Lifecycle and startup recovery.
 #2337 · SPEC-2337 · Linux terminal admission, launch-bound attachment and real Echo TUI lifecycle evidence under #2268.
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 
 #2477 · SPEC-2477 A1–A2 · Automatic Rust client and previous-reader HTTP regression checks under #2379.
 #2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
+
+#2480 · SPEC-2480 L1–L2 · Current native service log reads, search and compatibility proofs.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
@@ -51,6 +55,8 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 #2489 · SPEC-2489 A1–A3 · Previous writer authentication through supervised restart.
 - #2209 · SPEC-2202 R7 · Reversible adoption qualification.
+
+#2485 · SPEC-2485 P1–P2 · Private protected copy preservation and interrupted readback.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
@@ -2217,4 +2223,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+- #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.

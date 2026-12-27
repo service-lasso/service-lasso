@@ -20,6 +20,8 @@ Development #2382 requires the same Rust supervisor and scoped operation ledger 
 Verify prior operator profile return against actual Broker authority under #2489.
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
+
+Require a private verified protected rollback copy before any return decision under #2485.
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
@@ -40,6 +42,8 @@ Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable na
 Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
+
+Bound current-run log search to verified process capture and authenticated disclosure (#2480).
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
@@ -51,6 +55,8 @@ Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1
 Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
+
+Native direct stdin remains opt-in and tied to owned process lifetime (#2476, SPEC-2476 D1–D2).
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
 Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
@@ -1952,4 +1958,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+- #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.

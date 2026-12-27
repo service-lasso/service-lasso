@@ -41,6 +41,10 @@ try{
     assert.deepEqual(baseline.serviceRoles.filter(row => row.defaultBaseline).map(row => [row.id, row.enabled]),
       [['@java', false], ['echo-service', true]]);
     assert.equal(a.body.capabilities.api.endpointGroups.find(group=>group.id==='operator-mcp').mutating,true);
+    const dependencies = result => result.body.capabilities.api.endpointGroups.filter(group => group.id === 'dependencies');
+    assert.equal(a.body.capabilities.features.dependencyGraph, true);
+    assert.deepEqual(dependencies(b), [{id:'dependencies',label:'Dependency graph',methods:['GET'],pathPrefix:'/api/dependencies',mutating:false}]);
+    assert.deepEqual(dependencies(a), dependencies(b));
     assert.deepEqual(Object.keys(a.body.capabilities.features).sort(),Object.keys(b.body.capabilities.features).sort());
     for(const name of ['providerConnections','workflowFacade','updates','recovery','serviceFiles','lanBinding'])assert.equal(a.body.capabilities.features[name],false);
   });

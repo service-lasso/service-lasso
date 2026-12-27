@@ -62,6 +62,7 @@ pub fn capabilities(services: &[V]) -> V {
             group("runtime","Runtime",json!(["GET","POST"]),"/api/runtime",true),
             group("services","Services",json!(["GET","POST"]),"/api/services",true),
             group("dashboard","Dashboard adapter",json!(["GET"]),"/api/dashboard",false),
+            group("dependencies","Dependency graph",json!(["GET"]),"/api/dependencies",false),
             group("operator-v2","Operator v2",json!(["GET","POST"]),"/api/operator/v2",true),
             group("operator-mcp","Operator MCP",json!(["POST"]),"/api/mcp",true)
         ]},
