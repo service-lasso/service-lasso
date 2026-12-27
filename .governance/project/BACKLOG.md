@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
+
 Development #2601 under #2268 covers loopback UDP readiness in SPEC-2601 U1-U2.
 
 Development #2598 under #2272 covers protected diagnostic history in SPEC-2598 D1-D2.
