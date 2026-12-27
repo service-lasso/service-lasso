@@ -95,7 +95,10 @@ by an absolute existing canonical directory. Require current-UID-owned 0700
 root and .service-lasso directories, exact 0600 single-link marker
 .generated-instance-registry containing service-lasso-instance-registry-fixture.v1
 plus newline, and exact 0600 single-link regular .service-lasso/instances.json.
-Only the fixed inventory is admitted; missing source, backup-only source, unknown
+The fixture document must be an object with version 1 and an instances array;
+other document versions/shapes remain unavailable even though the pure metadata
+normalizer can project an empty result from absent fields. Only the fixed inventory
+is admitted; missing source, backup-only source, unknown
 member, symlink, special file, alias, mode/owner drift and unknown arguments
 refuse without stdout or mutation. Open members relative to retained directory
 handles with no-follow/nonblocking flags. Bound source to 4 MiB before parsing,
