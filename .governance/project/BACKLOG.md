@@ -13,6 +13,10 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 - #2363 · SPEC-2363 BI1–BI3 · Installed Broker qualified source identifiers, closed metadata and Rust compatibility. Done via #2367 at e0b64d83 with postmerge proof recorded on #2363.
 
 
+
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
+
+
 - #2361 — SPEC-2361 NR1–NR3. Native gateway observations for the Rust TUI.
 - #2429 / SPEC-2429 M1-M3. Rust operator metadata reads and conditional favorites and Graph position edits over shared durable preferences.
 
