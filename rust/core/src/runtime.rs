@@ -37,6 +37,7 @@ pub mod broker_consumer;
 mod broker_setup;
 pub use broker_setup::BrokerProbe;
 
+pub mod update_hooks;
 mod update_policy;
 use crate::{
     config::Config,

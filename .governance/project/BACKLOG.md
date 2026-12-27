@@ -2365,3 +2365,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2634 · SPEC-2634 A1–A3 · Match the operator Audit page on verified lifecycle events.
 - #2637 · SPEC-2637 R1–R2 · Keep reviewed workspaces readable by both authenticated Audit routes.
 - #2639 · SPEC-2639 W1–W3 · Account for ordered declared timing during supervised interactive launches.
+- #2641 · SPEC-2641 P1–P3 · Check update hook bindings, rollback order and failure outcomes.

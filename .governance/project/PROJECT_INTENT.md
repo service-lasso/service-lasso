@@ -2098,3 +2098,4 @@ For #2632 preserve operator and Admin Inbox read contracts without widening revi
 For #2634 provide bounded operator Audit snapshots from verified native lifecycle events.
 For #2637 retain verified Audit reads across committed operator reviews without exposing private fields.
 For #2639 extend only responsive interactive readiness for long declared service startup checks.
+For #2641 bind the existing native hook preflight to ordered update success and failure decisions.
