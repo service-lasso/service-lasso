@@ -1,7 +1,7 @@
 // External test controller; accepts trusted binaries, never a source workspace.
 import {fixture} from '../../acceptance/http-fixtures.mjs';
 import assert from 'node:assert/strict';
-import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
+import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink,rename} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
@@ -284,6 +284,30 @@ try{
     const revision=String(accepted.generation);
     assert.match(run('export-runtime',1,[String(accepted.generation-1)]),/stale history generation/);
     await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    if(sealed){
+      const first=accepted.documents['lifecycle-v1'].history.sealed[0];
+      assert.match(first,/^[a-f0-9]{64}$/);
+      const segment=join(native,'.service-lasso/native-state','audit-'+first+'.jsonl');
+      const originalSegment=await readFile(segment);
+      const retained=join(root,'retained-earliest-audit');
+      await rename(segment,retained);
+      try{
+        run('export-runtime',1,[revision]);
+        await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+        const altered=Buffer.from(originalSegment);
+        altered[0]^=1;
+        await writeFile(segment,altered,{flag:'wx',mode:0o600});
+        run('export-runtime',1,[revision]);
+        await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+        assert.deepEqual(await readFile(segment),altered);
+        await unlink(segment);
+      }finally{
+        await assert.rejects(readFile(segment),e=>e.code==='ENOENT');
+        await rename(retained,segment);
+      }
+      assert.deepEqual(await readFile(segment),originalSegment);
+      report.sealedHistory.earliestSegmentRefusals=2;
+    }
     const declaration=join(root,'catalog/migration-demo/service.json');
     const manifest=await readFile(declaration);
     try{
