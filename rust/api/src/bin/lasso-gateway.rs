@@ -2,10 +2,10 @@
 mod browser;
 #[path = "../capacity.rs"]
 mod capacity;
-#[path = "../command_owner.rs"]
-mod command_owner;
 #[path = "../certificate_inventory.rs"]
 mod certificate_inventory;
+#[path = "../command_owner.rs"]
+mod command_owner;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../doctor_operations.rs"]
@@ -14,6 +14,8 @@ mod doctor_operations;
 mod gateway_startup;
 #[path = "../history_reads.rs"]
 mod history_reads;
+#[path = "../http_history.rs"]
+mod http_history;
 #[path = "../inbox_pages.rs"]
 mod inbox_pages;
 #[path = "../ingress.rs"]
@@ -33,8 +35,6 @@ mod operator_host;
 mod os_identity;
 #[path = "../resource_samples.rs"]
 mod resource_samples;
-#[path = "../http_history.rs"]
-mod http_history;
 #[path = "../restart_doctor_operations.rs"]
 mod restart_doctor_operations;
 #[path = "../routes.rs"]
@@ -369,7 +369,10 @@ async fn operator_no_store(
     next: axum::middleware::Next,
 ) -> Response {
     let operator = request.uri().path().starts_with("/api/operator/v2/")
-        || matches!(request.uri().path(), "/api/mcp/info" | "/api/audit" | "/api/runtime/settings/startup");
+        || matches!(
+            request.uri().path(),
+            "/api/mcp/info" | "/api/audit" | "/api/runtime/settings/startup"
+        );
     let terminal = lasso_api::terminal_http::claimed(&request.uri().to_string());
     let mut response = next.run(request).await;
     if terminal {
@@ -1119,9 +1122,14 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     let log_endpoint = lasso_api::current_logs::endpoint(&call.target).or_else(|| {
         (call.target.split('?').next() == Some(lasso_api::BUNDLE)).then_some(lasso_api::BUNDLE)
     });
-    if call.method == "GET" && call.target.split('?').next() == Some("/api/operator/v2/health-check-samples") {
+    if call.method == "GET"
+        && call.target.split('?').next() == Some("/api/operator/v2/health-check-samples")
+    {
         // Reading history cannot trigger the list projection or a fresh probe.
-    } else if log_endpoint.is_some() || lasso_api::operator_audit::claimed(&call.target) || lasso_api::inbox_alias::claimed(&call.target) {
+    } else if log_endpoint.is_some()
+        || lasso_api::operator_audit::claimed(&call.target)
+        || lasso_api::inbox_alias::claimed(&call.target)
+    {
         // Only authorize the route here. Select private capture after the reply.
     } else if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
         || lasso_api::runtime_control::route(&call.method, &call.target)
@@ -1369,7 +1377,8 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         {
             json!({"actionId":"service_remove_retain_data"})
         } else if lasso_api::service_meta::operator_target(&call.target).is_some()
-            || lasso_api::operator_audit::claimed(&call.target) || lasso_api::inbox_alias::claimed(&call.target)
+            || lasso_api::operator_audit::claimed(&call.target)
+            || lasso_api::inbox_alias::claimed(&call.target)
             || lasso_api::inbox_http::target(&call.target)
         {
             V::Null
@@ -2357,16 +2366,40 @@ fn actor(
                         }
                     } else if lasso_api::operator_audit::claimed(&q.target) {
                         use lasso_api::operator_audit::Fault;
-                        if call.stdio || q.method != "GET" || !matches!(call.role,Role::Admin|Role::Observer)
-                            || d.status != 200 || d.effect.is_some() || d.result != json!({"operatorAudit":true}) {
-                            (403,json!({"error":"permission_denied"}))
+                        if call.stdio
+                            || q.method != "GET"
+                            || !matches!(call.role, Role::Admin | Role::Observer)
+                            || d.status != 200
+                            || d.effect.is_some()
+                            || d.result != json!({"operatorAudit":true})
+                        {
+                            (403, json!({"error":"permission_denied"}))
                         } else {
-                            let page=rt.lifecycle_events().map_err(|_|Fault::Unavailable).and_then(|events|audit_pages.page(&q.target,call.actor,q.role==Role::Admin,&q.digest,events));
+                            let page = rt
+                                .lifecycle_events()
+                                .map_err(|_| Fault::Unavailable)
+                                .and_then(|events| {
+                                    audit_pages.page(
+                                        &q.target,
+                                        call.actor,
+                                        q.role == Role::Admin,
+                                        &q.digest,
+                                        events,
+                                    )
+                                });
                             match page {
-                                Ok(data)=>operations::envelope(&q,data),
-                                Err(Fault::Invalid)=>(400,json!({"error":"invalid_request","code":"invalid_request"})),
-                                Err(Fault::Stale)=>(409,json!({"error":"binding_stale","code":"binding_stale"})),
-                                Err(Fault::Unavailable)=>(503,json!({"error":"source_unavailable","code":"source_unavailable"})),
+                                Ok(data) => operations::envelope(&q, data),
+                                Err(Fault::Invalid) => (
+                                    400,
+                                    json!({"error":"invalid_request","code":"invalid_request"}),
+                                ),
+                                Err(Fault::Stale) => {
+                                    (409, json!({"error":"binding_stale","code":"binding_stale"}))
+                                }
+                                Err(Fault::Unavailable) => (
+                                    503,
+                                    json!({"error":"source_unavailable","code":"source_unavailable"}),
+                                ),
                             }
                         }
                     } else if lasso_api::inbox_alias::claimed(&q.target) {

@@ -61,7 +61,9 @@ use std::{
 };
 
 mod audit_history;
-pub use audit_history::{inspect_stopped_history, verified_stopped_actions, verify_complete_history};
+pub use audit_history::{
+    inspect_stopped_history, verified_stopped_actions, verify_complete_history,
+};
 mod broker_metadata;
 mod editor;
 mod login;

@@ -27,7 +27,6 @@ mod json;
 mod legacy;
 mod native_instance;
 mod runtime_logs;
-pub use runtime_logs::RuntimeLogs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
@@ -37,6 +36,7 @@ pub use native_instance::{
     HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
     native_possession_message, read_native_instance,
 };
+pub use runtime_logs::RuntimeLogs;
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;

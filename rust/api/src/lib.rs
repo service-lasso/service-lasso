@@ -25,9 +25,9 @@ pub mod direct;
 pub mod discovery;
 pub mod doctor;
 pub mod fleet;
-pub mod inbox_alias;
 mod history;
 mod http;
+pub mod inbox_alias;
 pub mod inbox_http;
 pub mod managed_update_http;
 mod mcp;
@@ -249,18 +249,22 @@ impl Query {
             });
         }
         if operator_audit::claimed(&self.target) {
-            return Ok(if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
-                self.response(200, json!({"operatorAudit":true}))
-            } else {
-                self.reject(403, "permission_denied")
-            });
+            return Ok(
+                if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
+                    self.response(200, json!({"operatorAudit":true}))
+                } else {
+                    self.reject(403, "permission_denied")
+                },
+            );
         }
         if inbox_alias::claimed(&self.target) {
-            return Ok(if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
-                self.response(200, json!({"inboxAlias":true}))
-            } else {
-                self.reject(403, "permission_denied")
-            });
+            return Ok(
+                if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
+                    self.response(200, json!({"inboxAlias":true}))
+                } else {
+                    self.reject(403, "permission_denied")
+                },
+            );
         }
         if inbox_http::target(&self.target) {
             return Ok(if inbox_http::allowed(self) {
