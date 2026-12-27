@@ -1,4 +1,5 @@
 import {checkClaims} from './claims.mjs';
+import {challengeHistory} from "./continuity.mjs";
 // No source-workspace argument: generates every protected fixture itself.
 import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
@@ -92,10 +93,12 @@ try{
     native();
   }
   report.checks.push('prior and native readers reject re-inventoried runtime and service audit mutations');
+  await challengeHistory({root,members,digest,native,readAuditEvents,refuse:denyProtectedReturn});
+  report.checks.push('twelve inconsistent histories and an otherwise verified truncated operation chain refuse');
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
   }finally{await writeFile(inventory,inventoryBytes);}
-  async function denyProfileReturn(){
+  async function denyProtectedReturn(){
     native('preflight',1);
     native('snapshot',1);
     assert.ok(!(await readdir(root)).includes('return-protected'));
@@ -112,7 +115,7 @@ try{
       const bytes=Buffer.from(JSON.stringify({...previous,...changes}));
       await writeFile(profileFile,bytes);
       await writeFile(inventory,JSON.stringify({version:1,members:{...members,[profileMember]:digest(bytes)}}));
-      await denyProfileReturn();
+      await denyProtectedReturn();
     }
   }finally{
     await writeFile(profileFile,originalProfile);
@@ -123,7 +126,7 @@ try{
     for(const redirect of [false,true]){
       if(redirect)await symlink('missing-generated-profile',filename);
       else await writeFile(filename,'{}',{flag:'wx',mode:0o600});
-      try{await denyProfileReturn();}finally{await rm(filename);}
+      try{await denyProtectedReturn();}finally{await rm(filename);}
     }
   }
   native();

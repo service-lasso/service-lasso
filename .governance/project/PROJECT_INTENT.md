@@ -2103,3 +2103,4 @@ For #2644 expose the effective catalog-bound startup policy to authenticated API
 For #2646 verify full stopped lifecycle sequences spanning sealed events and the retained receipt window.
 For #2647 verify both prior audit chains as part of generated protected handover.
 - #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
+- #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
