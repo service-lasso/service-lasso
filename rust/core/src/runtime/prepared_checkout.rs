@@ -73,6 +73,21 @@ impl Runtime {
         Ok(())
     }
 
+    /// Called in the supervisor admission callback, before normal recovery.
+    /// A previously interrupted launch belongs to ordinary recovery alone.
+    pub fn admit_prepared_checkout(&self) -> Result<()> {
+        ensure!(
+            self.saved.desired.is_empty()
+                && self.saved.owners.is_empty()
+                && self.saved.pending.is_none()
+                && !self.autostart_enabled()?,
+            "prepared checkout requires settled recovery"
+        );
+        self.prepared_roots(false)
+            .context("prepared checkout inputs unavailable")?;
+        Ok(())
+    }
+
     /// Trusted actor entry only. No public request or durable policy change.
     pub fn start_prepared_checkout(
         &mut self,
