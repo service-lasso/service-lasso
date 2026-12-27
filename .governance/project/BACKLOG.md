@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1-T2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
