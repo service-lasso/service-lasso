@@ -25,6 +25,7 @@ pub mod metrics;
 mod orchestration;
 mod prepared_checkout;
 mod setup;
+pub mod startup_budget;
 pub use setup::SetupState;
 mod direct;
 pub mod terminal;
