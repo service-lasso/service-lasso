@@ -144,3 +144,24 @@ wrong privacy, unexpected entries and an injected actual post-rename failure.
 The fixture explicitly creates0700 parents under any developer umask; admission
 is never relaxed to accommodate group-writable test directories. This remains
 cfg(test) only, without Runtime/state activation or a durable writer claim.
+
+
+G18. Add a test-only first-fresh-generation native ledger foundation. Bind the
+actual workspace identity, pre-prepare generation, actor/operation, service,
+catalog and definition commitments, expiry, held stage/root identity and ordered
+writer facts. One fresh record is admitted; an existing ledger never grants
+replay or replacement. Reserve the largest terminal representation and future
+lifecycle data-path insertion against the total native snapshot quota before
+prepared intent. Commit the reader3 requirement, lifecycle marker and prepared
+record atomically. Only the original successfully published stage can produce
+a committed receipt and data-path binding after fresh authority/expiry checks.
+Uncertain or interrupted publication stays prepared and blocks ordinary paths;
+never infer a receipt from discovered files or delete a changed generation.
+
+This foundation remains cfg(test), without a normal Runtime entry or activation.
+Current normal Core readers must continue refusing the unknown linked marker;
+new State-only readers and the private validator may inspect exact native facts.
+Prove native journal interruption/reopen, quota refusal before intent, tampered
+bindings, late authority refusal without selection, and actual previous-reader
+refusal. Keep G13–G15 Runtime/reader integration and prior/candidate reconciliation
+open; a first fresh receipt is not authority to rewrite an old generation.
