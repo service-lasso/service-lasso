@@ -2403,3 +2403,5 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
 
 - #2663 · SPEC-2663 G1–G2 · Honor shutdown before autostart readiness under #2590.
+
+- #2666 · SPEC-2666 R1–R2 · Extend the existing stop receiver across desired-service recovery.
