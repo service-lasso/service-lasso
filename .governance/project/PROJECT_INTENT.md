@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+- #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
