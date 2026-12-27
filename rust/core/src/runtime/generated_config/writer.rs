@@ -350,4 +350,86 @@ mod tests {
             }
         }
     }
+    fn marked_child_root(fresh: bool) -> PathBuf {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        unsafe extern "C" {
+            fn geteuid() -> u32;
+        }
+        let root = PathBuf::from(
+            std::env::var_os("SL2515_GENERATED_CHILD_ROOT").expect("explicit generated child root"),
+        );
+        let held = stage::absolute(&root).unwrap();
+        let named = fs::symlink_metadata(&root).unwrap();
+        let m = held.metadata().unwrap();
+        assert!(m.is_dir() && m.mode() & 0o7777 == 0o700 && m.uid() == unsafe { geteuid() });
+        assert_eq!((m.dev(), m.ino()), (named.dev(), named.ino()));
+        let mut marker = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(0x20800)
+            .open(root.join("generated-writer-child"))
+            .unwrap();
+        let m = marker.metadata().unwrap();
+        assert!(
+            m.is_file()
+                && m.nlink() == 1
+                && m.uid() == unsafe { geteuid() }
+                && m.mode() & 0o7777 == 0o600
+        );
+        let mut bytes = Vec::new();
+        marker.by_ref().take(64).read_to_end(&mut bytes).unwrap();
+        assert_eq!(bytes, b"generated-writer-child-v1\n");
+        let names = fs::read_dir(&root)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect::<BTreeSet<_>>();
+        let expected = if fresh {
+            vec!["generated-writer-child"]
+        } else {
+            vec!["generated-writer-child", "catalog", "work"]
+        };
+        assert_eq!(names, expected.into_iter().map(str::to_owned).collect());
+        root
+    }
+    #[test]
+    #[ignore = "explicit external generated process-kill controller only"]
+    fn generated_writer_kill_child() {
+        use std::io::Write;
+        let root = marked_child_root(true);
+        let phase = std::env::var("SL2515_GENERATED_CHILD_PHASE").unwrap();
+        assert!(matches!(
+            phase.as_str(),
+            "prepared" | "published" | "committed"
+        ));
+        let (runtime, claim, _work, _preferred) = fixture(&root);
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        if phase != "prepared" {
+            writer.publish(|| Ok(())).unwrap();
+        }
+        if phase == "committed" {
+            writer.complete(|| Ok(())).unwrap();
+        }
+        println!("SL2515-WRITER-READY");
+        std::io::stdout().flush().unwrap();
+        loop {
+            std::thread::park();
+        }
+    }
+    #[test]
+    #[ignore = "explicit external generated inspection controller only"]
+    fn generated_writer_inspect_child() {
+        let root = marked_child_root(false);
+        let workspace =
+            Workspace::open_existing_development_reconciliation(root.join("work")).unwrap();
+        let record = ledger::load(&workspace)
+            .unwrap()
+            .expect("fresh writer record");
+        let value = serde_json::to_value(record).unwrap();
+        assert_eq!(value["version"], 2);
+        assert_eq!(value["selection"].as_array().unwrap().len(), 1);
+        assert_eq!(workspace.snapshot().unwrap().minimum_reader_version(), 3);
+        let phase = value["phase"].as_str().unwrap();
+        assert!(matches!(phase, "prepared" | "committed"));
+        println!("SL2515-WRITER-INSPECTED:{phase}");
+    }
 }
