@@ -382,6 +382,8 @@ def main():
             "api", "gateway", "native_gateway_ownership_authorization_and_replay"))
         check("migration-build", lambda: build("adoption/migration", "--bins"))
         if sys.platform.startswith("linux"):
+            check("openobserve-integrity", lambda: exact_case(
+                "adoption/migration", "observe_integrity", "damaged_sqlite_never_publishes_a_destination"))
             check("configuration-return", lambda: command("node", ROOT / "rust/adoption/migration/config-return.mjs", BIN))
             check("protected-build", lambda: build("adoption/protected", "--bins"))
             check("protected-snapshot", lambda: protected_snapshot.execute(ROOT, BIN))
