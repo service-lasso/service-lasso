@@ -2,7 +2,7 @@
 use super::*;
 use anyhow::Context;
 
-fn checked_snapshot(path: &Path, native: bool) -> Result<Vec<u8>> {
+pub(super) fn checked_snapshot(path: &Path, native: bool, terminal: bool) -> Result<Vec<u8>> {
     let bytes = read(path)?;
     let value = lasso_state::decode_bounded_json(&bytes)
         .map_err(|_| anyhow::anyhow!("invalid Echo snapshot"))?;
@@ -22,7 +22,19 @@ fn checked_snapshot(path: &Path, native: bool) -> Result<Vec<u8>> {
         "tcpHealthAddress",
         "tcpHealthMode",
     ];
-    let base = if native { "./runtime/" } else { "./" };
+    let base = if terminal && native {
+        format!(
+            "{}/",
+            path.parent()
+                .context("missing runtime")?
+                .to_str()
+                .context("invalid runtime path")?
+        )
+    } else if native {
+        "./runtime/".to_owned()
+    } else {
+        "./".to_owned()
+    };
     ensure!(
         row.len() == expected.len() + 5
             && expected.iter().all(|k| value[*k].is_string())
@@ -47,11 +59,22 @@ fn checked_snapshot(path: &Path, native: bool) -> Result<Vec<u8>> {
 }
 
 #[cfg(target_os = "linux")]
-pub(super) fn archive(root: &Path, native_phase: bool) -> Result<()> {
+pub(super) fn archive(root: &Path, native_phase: bool, terminal: bool) -> Result<()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let native = root.join("native");
-    let backup = root.join("backup");
-    let legacy = root.join("legacy");
+    let mut backup = root.join("backup");
+    let mut legacy = root.join("legacy");
+    let service = if terminal { "echo-tui" } else { "echo-service" };
+    if terminal {
+        for p in [&mut backup, &mut legacy] {
+            safe(p, true)?;
+            ensure!(
+                fs::metadata(&*p)?.mode() & 0o077 == 0,
+                "private terminal parent required"
+            );
+            p.push(service);
+        }
+    }
     for p in [&native, &backup, &legacy] {
         safe(p, true)?;
         ensure!(
@@ -67,11 +90,24 @@ pub(super) fn archive(root: &Path, native_phase: bool) -> Result<()> {
             && state["owners"] == json!({}),
         "active native service"
     );
-    let initial = checked_snapshot(&legacy.join("state.json"), false)?;
+    if terminal {
+        ensure!(
+            state["installed"][service]
+                == "1ef3c0e61e7450d3eadfbbb62e87ecd50693b964b82e304fae014ce93425b078"
+                && state["data_paths"][service]
+                    .as_str()
+                    .is_some_and(|id| id.len() == 64 && id.bytes().all(|b| b.is_ascii_hexdigit())),
+            "missing terminal binding"
+        );
+    }
+    let initial = checked_snapshot(&legacy.join("state.json"), false, terminal)?;
     let old = backup.join("echo-observation-legacy.json");
     let (path, bytes) = if native_phase {
-        ensure!(read(&old)? == initial, "retired Echo snapshot drift");
-        let id = state["data_paths"]["echo-service"]
+        ensure!(
+            read(&old)? == initial && fs::metadata(&old)?.mode() & 0o077 == 0,
+            "retired Echo snapshot drift"
+        );
+        let id = state["data_paths"][service]
             .as_str()
             .context("missing Echo data binding")?;
         ensure!(
@@ -84,7 +120,7 @@ pub(super) fn archive(root: &Path, native_phase: bool) -> Result<()> {
             "native-state",
             "services",
             "run",
-            "echo-service",
+            service,
             id,
             "runtime",
         ] {
@@ -93,7 +129,7 @@ pub(super) fn archive(root: &Path, native_phase: bool) -> Result<()> {
         }
         (
             backup.join("echo-observation-native.json"),
-            checked_snapshot(&location.join("state.json"), true)?,
+            checked_snapshot(&location.join("state.json"), true, terminal)?,
         )
     } else {
         (old, initial)

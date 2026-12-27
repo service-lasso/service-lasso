@@ -1,23 +1,48 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod audit_http;
+pub mod current_logs;
+pub const BUNDLE: &str = "/api/diagnostics/bundle";
+pub fn bundle_policy(q: &Query) -> Decision {
+    if q.role != Role::Admin {
+        q.reject(403, "permission_denied")
+    } else if q.method != "GET" || q.target != BUNDLE {
+        q.reject(400, "invalid_request")
+    } else {
+        q.response(200, json!({"diagnosticsBundle":true}))
+    }
+}
+mod dagu;
+pub use dagu::external_occurrence;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
+pub mod direct;
 pub mod discovery;
+pub mod doctor;
 pub mod fleet;
+pub mod inbox_alias;
 mod history;
+mod http;
+pub mod inbox_http;
+pub mod managed_update_http;
 mod mcp;
+pub use mcp::http_info;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod operator_audit;
 pub mod queue_http;
+pub mod restart_doctor;
 pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
+pub mod terminal_http;
 pub mod update_http;
 pub mod wire;
 use anyhow::{Context, Result, ensure};
@@ -69,6 +94,7 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub mod event_page;
 pub fn management_allowed(role: Role, read: &str) -> bool {
     role == Role::Admin || (role == Role::Observer && read == "telemetry")
 }
@@ -134,6 +160,15 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
+        if terminal_http::claimed(&self.target) {
+            return Ok(terminal_http::policy(self));
+        }
+        if let Some(decision) = restart_doctor::decide(self) {
+            return Ok(decision);
+        }
+        if let Some(decision) = doctor::decide(self) {
+            return Ok(decision);
+        }
         if runtime_control::route(&self.method, &self.target) {
             return Ok(runtime_control::authorize(self));
         }
@@ -165,12 +200,33 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
-        if scheduled::route(self) {
+        if self.target == BUNDLE {
+            return Ok(bundle_policy(self));
+        }
+        if current_logs::endpoint(&self.target).is_some() {
+            return Ok(current_logs::policy(self));
+        }
+        if direct::claimed(&self.target) {
+            return Ok(direct::policy(self));
+        }
+        if self.target.starts_with("/api/native/v3/workflows/")
+            || scheduled::route(self)
+            || self.target.starts_with("/api/native/command-runs/")
+        {
             return Ok(if self.role == Role::Admin {
                 self.response(200, json!({"scheduledRoute":true}))
             } else {
                 self.reject(403, "permission_denied")
             });
+        }
+        if event_page::route(&self.target) {
+            if !event_page::allowed(self.role) || self.method != "GET" {
+                return Ok(self.reject(403, "permission_denied"));
+            }
+            if !self.body.is_null() || event_page::parse(&self.target).is_none() {
+                return Ok(self.reject(400, "invalid_request"));
+            }
+            return Ok(self.response(200, json!({"managementRead":"events"})));
         }
         if let Some(read) = management_read(&self.target) {
             if !management_allowed(self.role, read) || self.method != "GET" {
@@ -181,6 +237,34 @@ impl Query {
         if service_config::route(&self.method, &self.target).is_some() {
             return Ok(if service_config::allowed(self) {
                 self.response(200, json!({"serviceConfig":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if operator_audit::claimed(&self.target) {
+            return Ok(if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"operatorAudit":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if inbox_alias::claimed(&self.target) {
+            return Ok(if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"inboxAlias":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if inbox_http::target(&self.target) {
+            return Ok(if inbox_http::allowed(self) {
+                self.response(200, json!({"inboxReview":self.method}))
             } else {
                 self.reject(403, "permission_denied")
             });
@@ -197,6 +281,9 @@ impl Query {
         }
         if self.method == "PATCH" && path.ends_with("/meta") {
             return Ok(self.reject(403, "permission_denied"));
+        }
+        if let Some(response) = managed_update_http::authorize(self) {
+            return Ok(response);
         }
         if let Some(response) = update_http::authorize(self) {
             return Ok(response);
@@ -221,9 +308,23 @@ impl Query {
         if self.method != "GET" {
             return Ok(self.reject(405, "method_not_allowed"));
         }
+        if path == "/api/operator/v2/certificates" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"certificateInventory":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if path == "/api/operator/v2/resource-samples" {
             return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
                 self.response(200, json!({"resourceSamples":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if path == "/api/operator/v2/health-check-samples" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"httpHistory":true}))
             } else {
                 self.reject(403, "permission_denied")
             });
@@ -250,7 +351,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -261,6 +364,9 @@ impl Query {
                     let dependencies=s["dependencies"].as_array().into_iter().flatten().map(|dep|json!({"fromServiceId":dep,"toServiceId":id,"kind":"service","state":if self.services.iter().any(|item|item["id"]==*dep){"satisfied"}else{"blocked"}})).collect::<Vec<_>>();
                     let endpoints=s["ports"].as_object().into_iter().flatten().filter(|(_,n)|n.as_u64().is_some_and(|v|(1..65536).contains(&v))).map(|(label,port)|json!({"label":label,"port":port,"protocol":"tcp","availability":available})).collect::<Vec<_>>();
                     json!({"summary":summary,"provider":{"role":if s["role"]=="provider"{"provider"}else{"service"},"availability":available},"dependencies":dependencies,"endpoints":endpoints,"variableMetadata":[],"setupMetadata":[],"actionMetadata":[]})
+                }
+                "lifecycle-availability" if self.role == Role::Observer => {
+                    return Ok(self.reject(403, "permission_denied"));
                 }
                 "lifecycle-availability" => {
                     json!({"serviceId":id,"definitionRevision":null,"generation":null,"modelEpoch":null,"capabilities":[],"mutationBindings":[],"availability":{"supported":false,"available":false,"reasonCode":"unsupported_capability"}})
@@ -321,6 +427,8 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    service_meta::advertise(self, data);
+                    inbox_http::advertise(self, data);
                     queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
@@ -389,3 +497,10 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+#[cfg(target_os = "linux")]
+pub mod broker_bootstrap;
+pub mod config_history;
+pub mod config_patch;
+#[cfg(target_os = "linux")]
+pub mod operator_profile;

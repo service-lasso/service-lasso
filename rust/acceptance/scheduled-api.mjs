@@ -1,5 +1,7 @@
 // Black-box proof with packaged Rust binaries and generated disposable inputs.
+import {schedules, exerciseDagu, referenceDagu} from './dagu.mjs';
 import assert from 'node:assert/strict';
+import {actionProof} from './schedule-actions.mjs';
 import {spawn,spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
@@ -34,10 +36,10 @@ await mkdir(join(catalog,'demo'),{recursive:true});
 const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(reservation,'listening');
 const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
 const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),args:['health',`127.0.0.1:${port}`],ports:{health:port},
-  actions:{start:{mode:'built-in',nativeAction:'start',permissions:['service.action.run'],requiresConfirmation:true},stop:{mode:'built-in',nativeAction:'stop',schedules:{minute:{cron:'* * * * *'}}},
+  actions:{external:{mode:'built-in',nativeAction:'start',schedules},start:{mode:'built-in',nativeAction:'start',permissions:['service.action.run'],requiresConfirmation:true},stop:{mode:'built-in',nativeAction:'stop',schedules:{minute:{cron:'* * * * *'}}},
     restart:{mode:'built-in',nativeAction:'restart'},command:{mode:'command',command:sentinel},
     restricted:{mode:'built-in',nativeAction:'start',permissions:['ungranted']},
-    manual:{mode:'built-in',nativeAction:'start',manualOnly:true,schedules:{minute:{cron:'* * * * *'}}},
+    manual:{mode:'built-in',nativeAction:'start',manualOnly:true,schedules:{...schedules,minute:{cron:'* * * * *'}}},
     mixed:{mode:'built-in',nativeAction:'start',permissions:['service.action.run','service:configure']},
     badParent:{mode:'workflow',permissions:['*'],steps:[{id:'start',actionId:'start'}]},
     badChild:{mode:'workflow',permissions:['service.action.run'],steps:[{id:'mixed',actionId:'mixed'}]},
@@ -86,6 +88,12 @@ try{
   for(const [action,extra] of [['command',{}],['restricted',{}],['mixed',{}],['badParent',{}],['badChild',{}],['start',{actor:'admin'}],['start',{payloadRef:'private'}],['start',{payload:{password:sentinel}}],['start',{workflowId:root}]])
     await request(route(action),{body:{confirm:true,...extra},status:409,idempotency:key()});
   assert.equal((await status()).running,false);passed.push('authentication-confirmation-capability-denials');
+  await exerciseDagu({request,route,key,observer,submit,terminal,health,runs,status,close,launch});
+  passed.push('dagu-one-shot-replay');
+  if (!process.argv.includes('--native-only')) {
+    await referenceDagu();
+    passed.push('dagu-reference-admission');
+  }
   const manualKey=key();const first=await submit('start',manualKey);assert.equal((await terminal('start',first.run.runId)).status,'succeeded');
   assert.equal(await health(),'owned-health\n');const pid=(await status()).pid;assert.ok(pid>0);
   const replay=await submit('start',manualKey);assert.equal(replay.run.runId,first.run.runId);assert.equal((await status()).pid,pid);
@@ -132,7 +140,9 @@ try{
   const ledger=JSON.parse(await readFile(join(workspace,'.service-lasso','native-state','workflows','ledger.json'),'utf8'));
   assert.ok(ledger.runs.every(r=>r.service.ownerBinding && !JSON.stringify(r).includes(admin)));
   passed.push('private-ledger-and-owned-teardown');
-  console.log(JSON.stringify({suite:'scheduled-api',ok:true,passed,unsupported:['command','handler','payloadRef','dagu','unknown-permissions'],platform:process.platform}));
+  const full = process.argv[4] === "--linked-actions";
+  if (full) passed.push(...actionProof(bin, process.argv[3], process.argv[5]));
+  console.log(JSON.stringify({suite:'scheduled-api',ok:true,passed,unsupported:full?[]:['command','handler','payloadRef','unknown-permissions'],platform:process.platform}));
 }finally{
   await close();await rm(root,{recursive:true,force:true});
 }

@@ -1,5 +1,8 @@
 #[path = "../custody.rs"]
 mod custody;
+#[cfg(target_os = "linux")]
+#[path = "../direct.rs"]
+mod direct;
 use custody::Tree;
 use lasso_process::output::{Capture, Stream};
 use lasso_process::{read_frame, write_frame, Reply, Request, Snapshot};
@@ -94,6 +97,8 @@ fn snapshot(
     let e = err.lock().unwrap();
     let window = o.combined.lock().unwrap().snapshot();
     Ok(Snapshot {
+        direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: status,
@@ -135,6 +140,7 @@ fn running(tree: &mut Tree) -> io::Result<(bool, Option<i32>)> {
     }
 }
 fn run() -> io::Result<()> {
+    let _artifact = lasso_state::ArtifactGuard::from_env().map_err(io::Error::other)?;
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let stdin = io::stdin();
@@ -150,7 +156,14 @@ fn run() -> io::Result<()> {
     });
     #[cfg(target_os = "linux")]
     let mut terminal_size = None;
+    #[cfg(target_os = "linux")]
+    let mut interactive = false;
     let spec = match rx.recv_timeout(Duration::from_secs(5)) {
+        #[cfg(target_os = "linux")]
+        Ok(Ok(Request::LaunchDirect(spec))) => {
+            interactive = true;
+            spec
+        }
         Ok(Ok(Request::Launch(spec))) => spec,
         #[cfg(target_os = "linux")]
         Ok(Ok(Request::LaunchTerminal(spec, rows, cols))) => {
@@ -174,11 +187,21 @@ fn run() -> io::Result<()> {
             let (tree, pty) = custody::pty::Pty::spawn(&spec, rows, cols)?;
             (tree, Some(pty))
         }
+        None if interactive => (
+            Tree::spawn_with_input(&spec, std::process::Stdio::piped())?,
+            None,
+        ),
         None => (Tree::spawn(&spec)?, None),
     };
     #[cfg(not(target_os = "linux"))]
     let tree = Tree::spawn(&spec)?;
     let mut active = ActiveCustody { tree, lease };
+    #[cfg(target_os = "linux")]
+    let mut channel = if interactive {
+        active.tree.child().stdin.take()
+    } else {
+        None
+    };
     let combined = Arc::new(Mutex::new(Capture::new()));
     #[cfg(target_os = "linux")]
     if terminal.is_some() {
@@ -213,6 +236,22 @@ fn run() -> io::Result<()> {
     )?;
     loop {
         match rx.recv() {
+            #[cfg(target_os = "linux")]
+            Ok(Ok(Request::Direct(input))) => {
+                let mut state = snapshot(&mut active.tree, &out, &err)?;
+                state.direct = Some(if state.running {
+                    direct::exchange(&mut channel, input)
+                } else {
+                    lasso_process::DirectStatus::Unavailable
+                });
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(state),
+                        error: None,
+                    },
+                )?;
+            }
             Ok(Ok(Request::Status)) => write_frame(
                 &mut writer,
                 &Reply {
@@ -252,14 +291,36 @@ fn run() -> io::Result<()> {
                 return Ok(());
             }
             #[cfg(target_os = "linux")]
-            Ok(Ok(action @ (Request::Screen | Request::Input(_) | Request::Resize(_, _)))) => {
+            Ok(Ok(
+                action @ (Request::Screen
+                | Request::Input(_)
+                | Request::InputV2(_)
+                | Request::Resize(_, _)),
+            )) => {
                 let pty = terminal
                     .as_mut()
                     .ok_or_else(|| io::Error::other("terminal not enabled"))?;
                 let mut state = snapshot(&mut active.tree, &out, &err)?;
                 match action {
-                    Request::Screen => (state.stdout, state.stdout_dropped) = pty.read()?,
+                    Request::Screen => {
+                        (state.stdout, state.stdout_dropped) = pty.read()?;
+                        state.terminal = Some(pty.status()?);
+                    }
                     Request::Input(bytes) if state.running => pty.input(&bytes)?,
+                    Request::InputV2(mut bytes) if state.running => {
+                        let result = pty.input_v2(&bytes);
+                        bytes.fill(0);
+                        if result.is_err() {
+                            write_frame(
+                                &mut writer,
+                                &Reply {
+                                    snapshot: None,
+                                    error: Some("terminal_v2_input_incomplete".into()),
+                                },
+                            )?;
+                            continue;
+                        }
+                    }
                     Request::Resize(rows, cols) if state.running => pty.resize(rows, cols)?,
                     _ => return Err(io::Error::other("terminal stopped")),
                 }
@@ -270,6 +331,34 @@ fn run() -> io::Result<()> {
                         error: None,
                     },
                 )?;
+            }
+            #[cfg(target_os = "linux")]
+            Ok(Ok(Request::FinishTerminalV2)) => {
+                let pty = terminal
+                    .as_mut()
+                    .ok_or_else(|| io::Error::other("terminal not enabled"))?;
+                active.shutdown()?;
+                let deadline = Instant::now() + Duration::from_secs(2);
+                for completion in [&out_done, &err_done] {
+                    if completion
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .ok()
+                        != Some(true)
+                    {
+                        return Err(io::Error::other("capture closure unconfirmed"));
+                    }
+                }
+                let mut state = snapshot_stopped(&mut active.tree, &out, &err);
+                (state.stdout, state.stdout_dropped) = pty.finish_capture()?;
+                state.terminal = Some(pty.status()?);
+                write_frame(
+                    &mut writer,
+                    &Reply {
+                        snapshot: Some(state),
+                        error: None,
+                    },
+                )?;
+                return Ok(());
             }
             Ok(Ok(Request::Stop)) => {
                 active.shutdown()?;
@@ -303,6 +392,8 @@ fn snapshot_stopped(tree: &mut Tree, out: &Arc<Mutex<Ring>>, err: &Arc<Mutex<Rin
     let e = err.lock().unwrap();
     let window = o.combined.lock().unwrap().snapshot();
     Snapshot {
+        direct: None,
+        terminal: None,
         output: Some(window),
         pid: tree.child().id(),
         running: false,

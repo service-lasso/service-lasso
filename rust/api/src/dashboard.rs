@@ -1,8 +1,7 @@
 //! Service Admin read projections. Only supervisor-provided public fields
 //! leave the gateway. Never infer browser mutation authority from visibility.
 use super::{Decision, Query};
-#[path = "http.rs"]
-mod http;
+use crate::http;
 use serde_json::{Value as V, json};
 
 fn status(s: &V) -> &'static str {
@@ -57,8 +56,10 @@ fn row(q: &Query, s: &V, now: &str) -> V {
         "dependencies":dependencies,"dependents":dependents,
         "environmentVariables":[],"recentLogs":[],"actions":[]
     });
-    if s["customIsolation"] != true {
-        record["isolation"] = json!({"declaredMode":"direct","effectiveMode":"direct","require":"none","workspace":[],"limitsEnforced":false,"degradeReasons":[],"startBlocked":false});
+    if let Ok(policy) =
+        lasso_native::isolation::status(s.get("customIsolation").unwrap_or(&json!({})))
+    {
+        record["isolation"] = policy;
     }
     record
 }

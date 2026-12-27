@@ -52,6 +52,7 @@ mod tests {
     fn proof_binds_existing_key_role_nonce_and_native_instance() {
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag: None,
             workspace_id: "a".repeat(64),
             services_id: "b".repeat(64),
             instance_id: format!("native-owner-{}", "c".repeat(32)),

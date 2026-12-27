@@ -6,10 +6,16 @@ pub(super) struct Retention {
 }
 impl Retention {
     pub(super) fn load(workspace: &Workspace, ids: &[String]) -> Result<Self> {
+        Self::from_segments(ids, |id| workspace.read_receipts(id))
+    }
+    pub(super) fn from_segments(
+        ids: &[String],
+        read: impl Fn(&str) -> lasso_state::Result<Vec<u8>>,
+    ) -> Result<Self> {
         let mut keys = BTreeSet::new();
         ensure!(ids.len() <= 128, "invalid archive index");
         for id in ids {
-            let bytes = workspace.read_receipts(id)?;
+            let bytes = read(id)?;
             let rows: BTreeMap<String, V> = serde_json::from_slice(&bytes)?;
             ensure!(
                 !rows.is_empty() && rows.len() <= 128,

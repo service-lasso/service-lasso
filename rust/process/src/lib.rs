@@ -35,7 +35,11 @@ pub struct TcpHealth {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<DirectStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<output::Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalStatus>,
     pub pid: u32,
     pub running: bool,
     pub exit_code: Option<i32>,
@@ -44,17 +48,51 @@ pub struct Snapshot {
     pub stdout_dropped: u64,
     pub stderr_dropped: u64,
 }
+/// Private Screen metadata only; ordinary status omits it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TerminalStatus {
+    pub rows: u16,
+    pub cols: u16,
+    pub age_ms: u64,
+    pub idle_ms: u64,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DirectStatus {
+    Available,
+    Unavailable,
+    Busy,
+    Accepted { bytes: usize, appended: bool },
+}
+
+pub fn valid_direct_input(input: &str) -> bool {
+    // ECMAScript trim includes BOM and excludes NEXT LINE.
+    input
+        .chars()
+        .any(|c| c == '\u{85}' || (!c.is_whitespace() && c != '\u{feff}'))
+        && !input.contains('\0')
+        && input.encode_utf16().count() <= 2048
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    LaunchDirect(Box<LaunchSpec>),
+    #[cfg(target_os = "linux")]
+    Direct(Option<String>),
     Launch(Box<LaunchSpec>),
     #[cfg(target_os = "linux")]
     LaunchTerminal(Box<LaunchSpec>, u16, u16),
     #[cfg(target_os = "linux")]
     Input(Vec<u8>),
     #[cfg(target_os = "linux")]
+    InputV2(Vec<u8>),
+    #[cfg(target_os = "linux")]
     Resize(u16, u16),
     #[cfg(target_os = "linux")]
     Screen,
+    #[cfg(target_os = "linux")]
+    FinishTerminalV2,
     Status,
     Stop,
     FinishTask,
@@ -73,8 +111,11 @@ impl TaskOutput {
     }
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(deserialize_with = "required_nullable")]
     pub snapshot: Option<Snapshot>,
+    #[serde(deserialize_with = "required_nullable")]
     pub error: Option<String>,
 }
 fn teardown_phase(error: &io::Error) -> Option<&'static str> {
@@ -91,6 +132,13 @@ fn teardown_phase(error: &io::Error) -> Option<&'static str> {
         "stderr EOF deadline" => Some("stderr-eof-timeout"),
         _ => None,
     }
+}
+fn required_nullable<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(decoder)
 }
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
@@ -319,9 +367,30 @@ impl OwnedService {
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::Launch(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_direct(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::LaunchDirect(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn direct(&mut self, input: Option<&str>) -> io::Result<DirectStatus> {
+        if input.is_some_and(|s| !valid_direct_input(s)) {
+            return Err(failure("invalid service input"));
+        }
+        self.request(Request::Direct(input.map(String::from)))?
+            .direct
+            .ok_or_else(|| failure("missing stdin result"))
+    }
+
+    fn start_request(custodian: &Path, spec: LaunchSpec, request: Request) -> io::Result<Self> {
         spec.validate()?;
         let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
-        let mut owner = Self::launch(custodian, &spec, deadline)?;
+        let mut owner = Self::launch_request(custodian, &spec, deadline, request)?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
@@ -359,6 +428,11 @@ impl OwnedService {
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
+        #[cfg(target_os = "linux")]
+        let v2_input = matches!(&request, Request::InputV2(_));
+        #[cfg(not(target_os = "linux"))]
+        let v2_input = false;
+        let mut known_v2_refusal = false;
         let result = (|| {
             if Instant::now() >= deadline {
                 return Err(failure("custody response deadline"));
@@ -376,13 +450,15 @@ impl OwnedService {
                 return Err(failure("custody response deadline"));
             }
             if let Some(error) = reply.error {
+                known_v2_refusal =
+                    v2_input && reply.snapshot.is_none() && error == "terminal_v2_input_incomplete";
                 return Err(failure(error));
             }
             reply
                 .snapshot
                 .ok_or_else(|| failure("missing custody snapshot"))
         })();
-        if result.is_err() {
+        if result.is_err() && !known_v2_refusal {
             self.poisoned = true;
             self.input.take();
         }

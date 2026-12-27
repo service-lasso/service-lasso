@@ -75,7 +75,7 @@ def worker(owner, event, hashes, custody, service, replacement=False):
     return descriptor
 
 
-def recover(home, env, api, token, owner, first, event, hashes, continuity, custody, service):
+def recover(home, env, api, token, owner, first, event, hashes, continuity, custody, service, *, routes=None):
     tmux = ["/usr/bin/tmux", "-S", str(home / "term.sock"), "-f", "/dev/null"]
 
     def tm(*args, allow_gone=False):
@@ -104,12 +104,28 @@ def recover(home, env, api, token, owner, first, event, hashes, continuity, cust
         raise ValueError("live TUI refresh")
 
     try:
+        command = [str(home / "tui")] if routes is None else [str(routes["launcher"]), "tui"]
         tm("new-session", "-d", "-x", "160", "-y", "45", "-s", "proof",
-           str(home / "tui"), "--api", api, "--token-env", "SERVICE_LASSO_API_TOKEN")
-        original = pane()
+           *command, "--api", api, "--token-env", "SERVICE_LASSO_API_TOKEN")
+        leader = pane()
         before = uptime(0)
+        original = leader
+        image = home / "tui"
+        if routes is not None:
+            custody.hold(leader, "client-launcher", hashes["launcher"])
+            require(os.path.samefile(f"/proc/{leader}/exe", routes["launcher"]), "launcher identity")
+            owned = children(leader)
+            require(len(owned) == 1, "terminal child count")
+            original, image = owned.pop(), routes["image"]
         custody.hold(original, "terminal", hashes["tui"])
-        require(os.path.samefile(f"/proc/{original}/exe", home / "tui"), "direct terminal")
+
+        def confirm_terminal():
+            require(pane() == leader and os.path.samefile(f"/proc/{original}/exe", image),
+                    "terminal replacement")
+            if routes is not None:
+                require(children(leader) == {original}, "terminal ancestry")
+
+        confirm_terminal()
         handle = worker(owner, first, hashes, custody, service)
         signal.pidfd_send_signal(handle, signal.SIGKILL)
         replacement = event(owner)
@@ -119,6 +135,6 @@ def recover(home, env, api, token, owner, first, event, hashes, continuity, cust
         continuity()
         # Observe a second display change entirely after verified replacement.
         uptime(uptime(before))
-        require(os.path.samefile(f"/proc/{original}/exe", home / "tui") and pane() == original, "terminal replacement")
+        confirm_terminal()
     finally:
         tm("kill-server", allow_gone=True)

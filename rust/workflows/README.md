@@ -152,3 +152,19 @@ The previous five-field reader cannot resume these journals. Preserve the
 original before enabling a new recurrence. The current 1,024-run or 16 MiB
 ledger cap applies to all families. High-frequency sustained use remains
 unqualified under #2422.
+### Recurring history retention (#2422)
+
+A leased ledger retains the original request, its idempotency key and the
+latest occurrence of each schedule. Once more than 32 generated occurrences
+accumulate in one family, the engine can retire a contiguous prefix of successful
+or skipped occurrences, retaining the latest eight. At 1,016 rows or 8 MiB it
+can reduce that window to the newest occurrence. Failed, interrupted, active
+and manual records stay in the ledger. They can still exhaust capacity, which
+remains visible through the existing schedule and submission errors.
+
+Only retirement publishes version 3. Each retired family records the last
+retired due instant. The reader checks each following occurrence in order
+before use. The next ID advances beyond the maximum retained ID. Retired
+occurrence IDs no longer resolve, while the original request still replays
+and its ID cancels the family. Older readers must refuse version 3. Retain a
+compatible snapshot and verify reader admission before any rollback (#2425).

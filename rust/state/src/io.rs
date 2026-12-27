@@ -99,6 +99,27 @@ fn traverse_namespace(path: &Path, canonical_catalog: bool) -> Result<Dir> {
     Ok(dir)
 }
 
+/// Metadata-only readiness. Never follow redirected parents or leaves.
+pub fn service_file_present(root: &Path, relative: &str) -> bool {
+    let mut parts = relative.split('/').rev();
+    let Some(name) = parts.next().filter(|s| safe_name(s)) else {
+        return false;
+    };
+    let Ok(mut dir) = traverse(root) else {
+        return false;
+    };
+    for part in parts.rev() {
+        if !safe_name(part) {
+            return false;
+        }
+        let Ok(child) = dir.open_dir_nofollow(part) else {
+            return false;
+        };
+        dir = child;
+    }
+    dir.symlink_metadata(name).is_ok_and(|meta| regular(&meta))
+}
+
 pub(crate) fn create_private(path: &Path) -> Result<()> {
     let parent = traverse(path.parent().ok_or(Error::UnsafePath)?)?;
     let name = path.file_name().ok_or(Error::UnsafePath)?;
@@ -107,7 +128,7 @@ pub(crate) fn create_private(path: &Path) -> Result<()> {
     sync_dir(&parent)
 }
 
-fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
+pub(crate) fn new_directory(parent: &Dir, name: &std::ffi::OsStr) -> Result<Dir> {
     #[cfg(windows)]
     {
         Ok(Dir::from_std_file(crate::windows::create(
@@ -323,7 +344,7 @@ fn windows_owner(file: &std::fs::File) -> Result<()> {
     crate::windows::validate(file)
 }
 
-fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+pub(crate) fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }

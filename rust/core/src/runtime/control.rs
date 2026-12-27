@@ -116,7 +116,9 @@ fn quiescent_locked(workspace: &Workspace, path: &Path, services: &Path) -> Resu
         "native catalog lane mismatch"
     );
     saved.history.verified(workspace)?;
-    Ok(saved.phase == "stopped"
+    let restart_settled = restart_doctor::settled(workspace, saved.restart_doctor_epoch)?;
+    Ok(restart_settled
+        && saved.phase == "stopped"
         && saved.desired.is_empty()
         && saved.owners.is_empty()
         && saved.pending.is_none())
@@ -170,10 +172,53 @@ impl Runtime {
         self.workspace.retire_native_instance(expected)?;
         Ok(())
     }
+    pub fn publish_supervised_instance(
+        &mut self,
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        api: &str,
+        prior: Option<&lasso_state::HttpContinuation>,
+    ) -> Result<NativeInstance> {
+        self.publish_supervised_artifact_instance(key, admin, api, prior, None)
+    }
+    pub fn publish_supervised_artifact_instance(
+        &mut self,
+        key: &[u8; 32],
+        admin: &[u8; 32],
+        api: &str,
+        prior: Option<&lasso_state::HttpContinuation>,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
+        if let Some(proof) = prior {
+            proof.recheck(&self.workspace, &self.inventory.root)?;
+        } else {
+            ensure!(
+                lasso_state::read_native_instance(&self.workspace_root)?.is_none(),
+                "unexpected existing locator"
+            );
+        }
+        let id = lasso_state::HttpContinuation::owner_id(
+            key,
+            admin,
+            &self.workspace.native_workspace_id()?,
+            &instance_catalog_id(&self.inventory)?,
+            api,
+        );
+        self.publish_artifact_instance(&id, api, artifact_tag)
+    }
     pub fn publish_instance(&mut self, id: &str, api: &str) -> Result<NativeInstance> {
+        self.publish_artifact_instance(id, api, None)
+    }
+    pub fn publish_artifact_instance(
+        &mut self,
+        id: &str,
+        api: &str,
+        artifact_tag: Option<String>,
+    ) -> Result<NativeInstance> {
         ensure!(!self.blocked, "reopen required");
         let record = NativeInstance {
             schema_version: 1,
+            artifact_tag,
             workspace_id: self.workspace.native_workspace_id()?,
             services_id: instance_catalog_id(&self.inventory)?,
             instance_id: id.into(),
@@ -304,6 +349,28 @@ mod tests {
         (root, workspace, services, custodian)
     }
     #[test]
+    fn supervised_publication_preserves_explicit_artifact_binding() {
+        for tag in [None, Some("a".repeat(64))] {
+            let (_root, workspace, services, custodian) = fixture();
+            let mut rt = Runtime::open(&workspace, &services, &custodian).unwrap();
+            let record = rt
+                .publish_supervised_artifact_instance(
+                    &[1; 32],
+                    &[2; 32],
+                    "http://127.0.0.1:12345",
+                    None,
+                    tag.clone(),
+                )
+                .unwrap();
+            assert_eq!(record.artifact_tag, tag);
+            assert_eq!(
+                lasso_state::read_native_instance(&workspace).unwrap(),
+                Some(record)
+            );
+            rt.shutdown().unwrap();
+        }
+    }
+    #[test]
     fn command_name_requires_explicit_live_custody_before_runtime_open() {
         let (_root, workspace, services, custodian) = fixture();
         let parent = lasso_state::CommandCustody::create(&workspace, &"a".repeat(32)).unwrap();
@@ -322,7 +389,7 @@ mod tests {
                 &custodian,
                 false,
                 &owner,
-                |_| -> Result<()> {
+                |_| -> Result<((), crate::runtime::commands::Coverage)> {
                     called.store(true, std::sync::atomic::Ordering::SeqCst);
                     assert!(matches!(
                         Workspace::open(&workspace),

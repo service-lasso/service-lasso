@@ -4,7 +4,7 @@ import {spawn, execFileSync} from 'node:child_process';
 import {mkdtemp, mkdir, writeFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join, isAbsolute} from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
@@ -16,10 +16,17 @@ const credential = () => randomBytes(32).toString('hex');
 const admin = credential(), observer = credential();
 try {
   // Pinned test-only tooling, automatically acquired outside the product tree.
+  const progress = process.argv[3] === '--combined' ? ['ignore', 2, 2] : 'inherit';
   const tooling = join(root, 'tooling');
-  execFileSync('npm', ['install', '--prefix', tooling, '--ignore-scripts', '--no-audit', '--no-fund', 'playwright@1.66.1'], {stdio:'inherit'});
+  execFileSync('npm', ['install', '--prefix', tooling, '--ignore-scripts', '--no-audit', '--no-fund', 'playwright@1.66.1'], {stdio:progress});
   process.env.PLAYWRIGHT_BROWSERS_PATH = join(root, 'browsers');
-  execFileSync(process.execPath, [join(tooling,'node_modules/playwright/cli.js'), 'install', 'chromium'], {stdio:'inherit'});
+  execFileSync(process.execPath, [join(tooling,'node_modules/playwright/cli.js'), 'install', 'chromium'], {stdio:progress});
+  if (process.argv[3] === '--combined') {
+    for (const suite of ['operator-login', 'managed-provisioning']) {
+      const script = fileURLToPath(new URL(`../../../acceptance/${suite}.mjs`, import.meta.url));
+      execFileSync(process.execPath, [script, bin, tooling, ...process.argv.slice(4)], {stdio:'inherit', timeout:240000});
+    }
+  }
   const {chromium} = await import(pathToFileURL(join(tooling,'node_modules/playwright/index.mjs')));
   const work = join(root,'work'), services = join(root,'services');
   await mkdir(work, {mode:0o700});
@@ -101,4 +108,7 @@ try {
   } finally { await rm(root,{recursive:true,force:true}); }
 }
 
-console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry, cross-origin refusal and clean native shutdown');
+if (process.argv[3] === '--combined') {
+  console.log(JSON.stringify({suite:'token-session',ok:true,qualified:false,chromium:true,
+    login:true,observerDenied:true,logout:true,expiry:true,originDenied:true,cleanShutdown:true}));
+} else console.log('PASS SPEC-2245: real Chromium sign-in, authenticated read, permission denial, logout revocation, expiry, cross-origin refusal and clean native shutdown');

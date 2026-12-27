@@ -1,0 +1,38 @@
+{
+  "suite": "http",
+  "focused": true,
+  "ok": true,
+  "qualified": false,
+  "passed": [
+    "reference-native /api/dashboard",
+    "reference-native /api/dashboard?unused=1",
+    "reference-native /api/dashboard/services",
+    "reference-native /api/dashboard/services?unused=1",
+    "reference-native /api/dashboard/services/demo",
+    "reference-native /api/dashboard/services/d%65mo?unused=1",
+    "reference-native /api/dashboard/services/%40demo?unused=1",
+    "unknown-service",
+    "native-auth-required",
+    "native-observer-read",
+    "native-observer-mutation-denied",
+    "native-ambiguous-identity",
+    "native-foreign-origin",
+    "native-invalid-json",
+    "native-invalid-segment %",
+    "native-invalid-segment %2F",
+    "native-invalid-segment %5c",
+    "native-invalid-segment %00",
+    "native-invalid-segment %ff"
+  ],
+  "failures": [],
+  "outsideNativeProof": [
+    "reference-authentication-permissions",
+    "public-runtime-discovery-security",
+    "configuration",
+    "updates",
+    "diagnostics",
+    "trusted-ingress",
+    "subscription-streams",
+    "reconnect-resumption"
+  ]
+}

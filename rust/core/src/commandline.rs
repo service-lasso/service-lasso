@@ -51,6 +51,45 @@ pub fn parse(line: &str) -> Result<Vec<String>> {
     ensure!(result.len() <= 256, "too many command arguments");
     Ok(result)
 }
+/// A selected platform line owns argv, never the executable authority.
+/// The caller still checks the installed native bytes, manifest pin, and
+/// literal argument policy before constructing a runnable command.
+pub(crate) fn action_arguments(
+    action: &Value,
+    program: &std::path::Path,
+    declared: &Value,
+) -> Result<Vec<String>> {
+    let mode = action.get("mode");
+    if let Some(line) = select(action, crate::manifest::host().0)? {
+        ensure!(
+            mode.is_none_or(|v| v == "command" || v == "handler") && !line.contains("${"),
+            "unsupported direct action"
+        );
+        let mut words = parse(line)?.into_iter();
+        let selected = words.next().context("missing action program")?;
+        ensure!(
+            std::path::Path::new(&selected).is_absolute()
+                && program.as_os_str() == std::ffi::OsStr::new(&selected),
+            "action requires pinned absolute program"
+        );
+        return Ok(words.collect());
+    }
+    ensure!(
+        mode.is_none_or(|v| v == "command"),
+        "unsupported action mode"
+    );
+    ensure!(
+        action.get("command").is_none_or(|v| v == declared
+            || v.as_str()
+                .is_some_and(|s| std::path::Path::new(s) == program)),
+        "action requires service executable"
+    );
+    Ok(action
+        .get("args")
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()?
+        .unwrap_or_default())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

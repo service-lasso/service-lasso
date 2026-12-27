@@ -199,6 +199,17 @@ pub fn run_ready(
     run_resolved(resolved, Components::load()?, translate_ready, on_ready)
 }
 pub fn resolve(args: &[String]) -> Result<Resolved> {
+    if [
+        "LASSO_SUPERVISED_HTTP",
+        "LASSO_BROKER_WORKSPACE",
+        "LASSO_OWNED_BROKER_CATALOG",
+        "LASSO_OWNED_BROKER_CACHE",
+    ]
+    .iter()
+    .any(|key| std::env::var_os(key).is_some())
+    {
+        return Err("explicit protected profile requires its own supervisor".into());
+    }
     let mut services = None;
     let mut workspace = None;
     let mut options = Vec::new();
@@ -283,6 +294,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
     for name in [
         "SERVICE_LASSO_API_TOKEN",
         "LASSO_OBSERVER_TOKEN",
+        "SERVICE_LASSO_MCP_MODE",
         "LASSO_MCP_READ_TOKEN",
         "LASSO_MCP_AUDIT_TOKEN",
         "LASSO_MCP_LOG_TOKEN",
@@ -296,6 +308,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
         "LASSO_VIEWER_INGRESS_WORKSPACE",
         "LASSO_WRITABLE_CATALOG",
         "LASSO_BROWSER_SESSION_TTL_SECONDS",
+        lasso_state::ARTIFACT_CUSTODY_ENV,
         "SystemRoot",
         "SYSTEMROOT",
         "TEMP",

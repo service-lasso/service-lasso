@@ -11,6 +11,7 @@ pub enum Policy {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Startup {
     pub autostart: bool,
+    pub prepared: bool,
     pub port: u16,
     pub policy: Policy,
 }
@@ -27,6 +28,7 @@ impl Startup {
         );
         let mut value = Self {
             autostart: true,
+            prepared: false,
             port: 0,
             policy: Policy::Automatic,
         };
@@ -36,7 +38,11 @@ impl Startup {
         let mut words = args[boundary..].iter();
         while let Some(word) = words.next() {
             match word.to_str() {
-                Some("--noautostart") if !noautostart => {
+                Some("--prepared-checkout") if !noautostart && !value.prepared => {
+                    value.prepared = true;
+                    value.autostart = false;
+                }
+                Some("--noautostart") if !noautostart && !value.prepared => {
                     noautostart = true;
                     value.autostart = false;
                 }
@@ -152,6 +158,19 @@ pub fn signals(stop: mpsc::Sender<()>) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn exclusive_prepared_mode() {
+        let flag = "--prepared-checkout";
+        let (_, startup) = Startup::parse(args(&[flag])).unwrap();
+        assert!(startup.prepared && !startup.autostart);
+        for pair in [
+            [flag, flag],
+            [flag, "--noautostart"],
+            ["--noautostart", flag],
+        ] {
+            assert!(Startup::parse(args(&pair)).is_err());
+        }
+    }
     fn args(extra: &[&str]) -> Vec<PathBuf> {
         let root = std::env::current_dir().unwrap();
         ["work", "services", "custodian", "engine"]
@@ -167,6 +186,7 @@ mod tests {
             default,
             Startup {
                 autostart: true,
+                prepared: false,
                 port: 0,
                 policy: Policy::Automatic
             }
@@ -204,6 +224,7 @@ mod tests {
         assert!(
             Startup {
                 autostart: false,
+                prepared: false,
                 port,
                 policy: Policy::Fixed
             }
@@ -213,6 +234,7 @@ mod tests {
         );
         let next = Startup {
             autostart: false,
+            prepared: false,
             port,
             policy: Policy::Preferred,
         }

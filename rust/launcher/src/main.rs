@@ -129,6 +129,7 @@ fn run() -> Result<ExitCode> {
     if let Some(result) = information::run(&args) {
         return Ok(result);
     }
+    let _artifact = lasso_state::ArtifactGuard::from_env()?;
     if native_command {
         return Ok(ExitCode::from(lasso_native::qualified_commands::run(&args)));
     }

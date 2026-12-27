@@ -94,6 +94,103 @@ fn duplicate(source: &Path, dest: &Path, tree: &Tree) -> Result<()> {
     Ok(())
 }
 
+// Open only a disposable copy with SQLite. OpenObserve often leaves committed
+// metadata in its SQLite WAL. A check of just the main file can silently see an
+// older database. Rebuild the transient index, never trust or edit source SHM.
+fn integrity(root: &Path, tree: &Tree) -> Result<()> {
+    use rusqlite::{Connection, OpenFlags};
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+    let invalid = || anyhow::anyhow!("invalid metadata");
+    let scratch = tempfile::Builder::new()
+        .permissions(fs::Permissions::from_mode(0o700))
+        .tempdir()?;
+    let copy = |name: &str| -> Result<Option<u64>> {
+        let relative = Path::new("db").join(name);
+        let Some(entry) = tree.get(&relative) else {
+            return Ok(None);
+        };
+        let (length, digest) = entry.as_ref().ok_or_else(invalid)?;
+        let source = root.join(&relative);
+        safe(&source, false)?;
+        let mut input = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(source)?;
+        ensure!(input.metadata()?.is_file(), "invalid metadata");
+        let mut output = OpenOptions::new()
+            .create_new(true)
+            .mode(0o600)
+            .write(true)
+            .open(scratch.path().join(name))?;
+        let mut checked = Sha256::new();
+        let mut block = [0u8; 16384];
+        let mut remaining = *length;
+        while remaining > 0 {
+            let n = remaining.min(block.len() as u64) as usize;
+            input.read_exact(&mut block[..n])?;
+            checked.update(&block[..n]);
+            output.write_all(&block[..n])?;
+            remaining -= n as u64;
+        }
+        ensure!(
+            input.read(&mut [0])? == 0 && <[u8; 32]>::from(checked.finalize()) == *digest,
+            "copy drift"
+        );
+        Ok(Some(*length))
+    };
+    let bytes = copy("metadata.sqlite")?.ok_or_else(invalid)?;
+    ensure!(bytes >= 512, "invalid metadata");
+    let wal = copy("metadata.sqlite-wal")?.unwrap_or(0);
+    ensure!(
+        !tree.contains_key(Path::new("db/metadata.sqlite-journal")),
+        "invalid metadata"
+    );
+    if let Some(entry) = tree.get(Path::new("db/metadata.sqlite-shm")) {
+        let (size, _) = entry.as_ref().ok_or_else(invalid)?;
+        ensure!(
+            wal > 0 && *size > 0 && size % 32768 == 0,
+            "invalid metadata"
+        );
+    }
+    let db = Connection::open_with_flags(
+        scratch.path().join("metadata.sqlite"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(std::time::Duration::ZERO)?;
+    db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY;")?;
+    let page = u64::from(db.query_row("PRAGMA page_size", [], |r| r.get::<_, u32>(0))?);
+    ensure!(
+        page.is_power_of_two() && (512..=65536).contains(&page) && bytes.is_multiple_of(page),
+        "invalid metadata"
+    );
+    if wal > 0 {
+        // SQLite stops at a damaged or incomplete tail. Refuse if even one
+        // supplied byte is outside the recovered committed frame sequence.
+        let (busy, frames, written): (i64, i64, i64) =
+            db.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?;
+        ensure!(
+            busy == 0
+                && frames > 0
+                && frames == written
+                && wal == 32 + (frames as u64) * (24 + page),
+            "invalid metadata"
+        );
+    }
+    let result: String = db.query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))?;
+    ensure!(result == "ok", "invalid metadata");
+    let tables: u32 = db.query_row(
+        "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN ('meta','file_list')",
+        [],
+        |r| r.get(0),
+    )?;
+    ensure!(tables == 2, "invalid metadata");
+    db.close().map_err(|_| invalid())?;
+    scratch.close()?;
+    Ok(())
+}
+
 pub(super) fn transfer(root: &Path, rollback: bool) -> Result<()> {
     let lock_path = root.join("store.lock");
     safe(&lock_path, false)?;
@@ -104,9 +201,11 @@ pub(super) fn transfer(root: &Path, rollback: bool) -> Result<()> {
     let native = root.join("native");
     let returned = root.join("return");
     let source = scan(&legacy)?;
+    integrity(&legacy, &source).map_err(|_| anyhow::anyhow!("invalid metadata"))?;
     let files = if rollback {
         ensure!(scan(&backup)? == source, "source or backup drift");
         let edited = scan(&native)?;
+        integrity(&native, &edited).map_err(|_| anyhow::anyhow!("invalid metadata"))?;
         duplicate(&native, &returned, &edited)?;
         edited
     } else {

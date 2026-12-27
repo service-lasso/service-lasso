@@ -1,5 +1,7 @@
 //! Explicit, private writable catalogs. Ordinary catalog admission never claims one.
 use super::*;
+mod registration;
+pub use registration::RegistrationClaim;
 use sha2::{Digest, Sha256};
 const DOC: &str = "catalog-editor-v1";
 const MARKER: &str = ".native-writable-catalog";
@@ -114,6 +116,8 @@ struct State {
     backups: Vec<Backup>,
     receipts: BTreeMap<String, Receipt>,
     pending: Option<Pending>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    registrations: BTreeMap<String, registration::Entry>,
 }
 pub(super) struct Editor {
     workspace: Workspace,
@@ -145,6 +149,7 @@ impl Editor {
                 && state.receipts.len() <= 128,
             "unbound catalog"
         );
+        registration::validate(&state.registrations)?;
         for b in &state.backups {
             part(&b.service)?;
             document(b.content.as_bytes())?;
@@ -326,6 +331,7 @@ pub fn prepare_catalog(source: &Path, destination: &Path, owner: &Path) -> Resul
         backups: vec![],
         receipts: BTreeMap::new(),
         pending: None,
+        registrations: BTreeMap::new(),
     };
     target.commit(
         target.generation()?,
@@ -386,6 +392,9 @@ impl Runtime {
                 "environment declaration change unsupported"
             );
         }
+        self.projected_inventory(id, value, false)
+    }
+    fn projected_inventory(&self, id: &str, value: V, registering: bool) -> Result<Inventory> {
         let mut services = self.inventory.services.clone();
         services.insert(id.into(), value);
         let (platform, arch) = crate::manifest::host();
@@ -395,7 +404,20 @@ impl Runtime {
         graph.validate().map_err(anyhow::Error::msg)?;
         graph.global().map_err(anyhow::Error::msg)?;
         for (id, m) in &services {
-            validate_policy(m)?;
+            if registering {
+                // Registration does not authorize a launch. Retain disabled
+                // and exact legacy process-probe declarations in the manifest.
+                let mut policy = m.clone();
+                if policy["enabled"] == false {
+                    policy.as_object_mut().unwrap().remove("enabled");
+                }
+                if policy["healthcheck"] == json!({"type":"process"}) {
+                    policy.as_object_mut().unwrap().remove("healthcheck");
+                }
+                validate_policy(&policy)?;
+            } else {
+                validate_policy(m)?;
+            }
             Config::with_root(m, Some(&self.run_path(id)))?;
         }
         Ok(Inventory {
@@ -404,6 +426,37 @@ impl Runtime {
             services,
             graph,
         })
+    }
+    /// Same authority and launch restrictions as the explicit native editor.
+    pub fn scalar_editable(&self, selector: &str) -> bool {
+        matches!(
+            selector.split('.').next(),
+            Some("enabled" | "autostart" | "monitoring" | "restartPolicy")
+        )
+    }
+    pub fn patch_source(&self, id: &str) -> Result<String> {
+        ensure!(
+            self.live.is_empty()
+                && self.retry.is_empty()
+                && self.saved.desired.is_empty()
+                && self.saved.owners.is_empty(),
+            "not stopped"
+        );
+        let editor = self.editor.as_ref().context("immutable catalog")?;
+        ensure!(
+            editor.state.pending.is_none()
+                && editor.state.backups.len() < 128
+                && editor.state.receipts.len() < 128,
+            "editor unavailable"
+        );
+        let source = self.config_document(id)?;
+        Ok(source["hash"].as_str().context("hash")?.to_owned())
+    }
+    pub fn validate_patch(&self, id: &str, next: &V) -> Result<()> {
+        ensure!(self.inventory.services.contains_key(id), "unknown service");
+        let bytes = format!("{}\n", serde_json::to_string_pretty(next)?);
+        self.edited_inventory(id, document(bytes.as_bytes())?)?;
+        Ok(())
     }
     pub fn config_document(&self, id: &str) -> Result<V> {
         ensure!(!self.blocked, "reopen required");
@@ -425,12 +478,77 @@ impl Runtime {
             json!({"serviceId":id,"fileName":"server.json","path":"service.json","content":content,"hash":hash(content.as_bytes()),"updatedAt":editor.state.backups.iter().rev().find(|b|b.service==id).map(|b|b.at.clone()).unwrap_or_else(||"1970-01-01T00:00:00.000Z".into()),"backupCount":revisions.len(),"revisions":revisions,"revision":self.revision,"safety":{"rawSecretValuesLoaded":false,"omittedSensitiveFields":["resolved environment values","provider credentials","authorization headers","runtime-only process state"]}}),
         )
     }
+    pub fn restore_candidate(
+        &self,
+        id: &str,
+        revision: &str,
+        before: &str,
+        current: &str,
+    ) -> Result<String> {
+        ensure!(
+            self.live.is_empty()
+                && self.retry.is_empty()
+                && self.saved.desired.is_empty()
+                && self.saved.owners.is_empty(),
+            "not stopped"
+        );
+        let editor = self.editor.as_ref().context("immutable catalog")?;
+        ensure!(
+            editor.state.pending.is_none()
+                && editor.state.backups.len() < 128
+                && editor.state.receipts.len() < 128,
+            "editor unavailable"
+        );
+        let source = self.config_document(id)?;
+        ensure!(
+            before != current && source["hash"] == current,
+            "source changed"
+        );
+        let mut rows = editor
+            .state
+            .backups
+            .iter()
+            .filter(|b| b.service == id && b.id == revision);
+        let row = rows.next().context("missing backup")?;
+        ensure!(
+            rows.next().is_none() && row.before == before && hash(row.content.as_bytes()) == before,
+            "backup changed"
+        );
+        let value = document(row.content.as_bytes())?;
+        ensure!(value["id"] == id, "backup service changed");
+        self.edited_inventory(id, value)?;
+        Ok(row.content.clone())
+    }
+    pub fn restore_config(&mut self, id: &str, plan: &V, key: &str) -> Result<V> {
+        let field = |k: &str| plan[k].as_str().context("invalid restore binding");
+        let before = field("backupHash")?;
+        let current = field("currentHash")?;
+        let content = self.restore_candidate(id, field("revisionId")?, before, current)?;
+        let body =
+            json!({"content":content,"expectedRevision":self.revision,"expectedHash":current});
+        let (status, _) = self.publish_config(id, &body, Some(key), true)?;
+        ensure!(
+            status == 200 && self.config_document(id)?["hash"] == before,
+            "restore not verified"
+        );
+        Ok(V::Null)
+    }
     pub fn save_config_document(
         &mut self,
         id: &str,
         body: &V,
         key: Option<&str>,
     ) -> Result<(u16, V)> {
+        self.publish_config(id, body, key, false)
+    }
+    fn publish_config(
+        &mut self,
+        id: &str,
+        body: &V,
+        key: Option<&str>,
+        exact_backup: bool,
+    ) -> Result<(u16, V)> {
+        self.broker_effect_allowed()?;
         ensure!(!self.blocked, "reopen required");
         let bad = |status, error| Ok((status, json!({"error":error})));
         let Some(editor) = self.editor.as_ref() else {
@@ -504,7 +622,11 @@ impl Runtime {
             Ok(v) => v,
             Err(_) => return bad(400, "unsupported_document"),
         };
-        let normalized = format!("{}\n", serde_json::to_string_pretty(&value)?);
+        let normalized = if exact_backup {
+            content.to_owned()
+        } else {
+            format!("{}\n", serde_json::to_string_pretty(&value)?)
+        };
         if normalized.len() > LIMIT {
             return bad(400, "unsupported_document_size");
         }
@@ -583,6 +705,18 @@ impl Runtime {
             self.blocked = true;
         }
         transaction
+    }
+}
+
+#[cfg(unix)]
+impl Editor {
+    pub(super) fn detach_identity(&self, id: &str) -> Result<String> {
+        ensure!(self.state.pending.is_none(), "pending editor publication");
+        Ok(self.workspace.detachable_identity(id)?)
+    }
+    pub(super) fn detach(&self, id: &str, identity: &str, key: &str) -> Result<()> {
+        self.workspace.detach_registration(id, identity, key)?;
+        Ok(())
     }
 }
 
