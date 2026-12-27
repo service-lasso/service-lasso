@@ -11,6 +11,8 @@ import unittest
 from unittest.mock import patch
 
 import terminal_consumers as subject
+import terminal_catalog_ui as catalog_ui
+from types import SimpleNamespace
 
 
 class ConsumerCustody(unittest.TestCase):
@@ -49,6 +51,22 @@ class ConsumerCustody(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "reference API tree changed"):
                     subject.source(root, root, subject.GO, [])
             self.assertFalse((root / "source.tar").exists())
+
+    def test_catalog_pin_failure_precedes_process_access_or_scratch(self):
+        with tempfile.TemporaryDirectory(prefix="terminal-catalog-pin-control-") as name:
+            root = Path(name)
+            bundle = root / "bundle"
+            bundle.mkdir()
+            binary = root / "tui"
+            binary.write_bytes(b"untrusted fixture")
+            (bundle / "catalog_terminal.py").write_bytes(b"untrusted fixture")
+            scratch = root / "must-not-be-created"
+            args = SimpleNamespace(bundle=str(bundle), binary=str(binary), scratch=str(scratch), pid=os.getpid())
+            with patch.object(catalog_ui.os, "pidfd_open", create=True) as process_access:
+                with self.assertRaises(ValueError):
+                    catalog_ui.run(args)
+                process_access.assert_not_called()
+            self.assertFalse(scratch.exists())
 
     def test_build_failure_and_interruption_retain_private_fixture(self):
         for error in [ValueError("closed fixture failure"), KeyboardInterrupt()]:
