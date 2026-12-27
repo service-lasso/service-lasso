@@ -586,6 +586,18 @@ impl Runtime {
     }
 }
 
+#[cfg(unix)]
+impl Editor {
+    pub(super) fn detach_identity(&self, id: &str) -> Result<String> {
+        ensure!(self.state.pending.is_none(), "pending editor publication");
+        Ok(self.workspace.detachable_identity(id)?)
+    }
+    pub(super) fn detach(&self, id: &str, identity: &str, key: &str) -> Result<()> {
+        self.workspace.detach_registration(id, identity, key)?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

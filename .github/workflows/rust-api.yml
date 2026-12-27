@@ -25,6 +25,7 @@ on:
       - rust/broker/**
       - rust/acceptance/dashboard-reads.mjs
       - rust/acceptance/discovery*.mjs
+      - rust/acceptance/removal.mjs
       - rust/acceptance/config*.mjs
       - rust/acceptance/fleet*.mjs
       - src/runtime/operator/mcp.ts
@@ -122,6 +123,7 @@ jobs:
           node rust/api/tests/telemetry.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/removal.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
           fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")

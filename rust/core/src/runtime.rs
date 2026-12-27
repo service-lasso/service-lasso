@@ -34,6 +34,7 @@ mod audit_history;
 mod editor;
 mod metadata;
 mod queue;
+mod removal;
 mod retention;
 pub use editor::prepare_catalog;
 const KEY: &str = "lifecycle-v1";
