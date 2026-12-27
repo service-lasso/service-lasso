@@ -41,7 +41,7 @@ async function start() {
   );
   return current.ready;
 }
-async function call(api, path, who = admin, method = "GET", status = 200) {
+async function call(api, path, who = admin, method = "GET", status = 200, suffix = "") {
   const res = await fetch(api + "/api/" + path, {
     method,
     headers: {
@@ -49,7 +49,7 @@ async function call(api, path, who = admin, method = "GET", status = 200) {
       ...(method === "POST"
         ? {
             "content-type": "application/json",
-            "idempotency-key": key + path.split("/").at(-1),
+            "idempotency-key": key + path.split("/").at(-1)+suffix,
           }
         : {}),
     },
@@ -60,7 +60,7 @@ async function call(api, path, who = admin, method = "GET", status = 200) {
   const raw = await res.text();
   for (const s of [root, admin, observer, audit, key])
     assert.ok(!raw.includes(s), "sensitive response");
-  if (path.startsWith("audit") && api !== reference)
+  if ((path.startsWith("audit") || path.startsWith("operator/v2/audit")) && api !== reference)
     assert.equal(res.headers.get("cache-control"), "no-store");
   return JSON.parse(raw);
 }
@@ -184,6 +184,35 @@ try {
     const actual = await call(api, path, observer);
     assert.deepEqual(comparePage(actual), comparePage(expected), q);
   }
+  const route="operator/v2/audit";
+  const filters=["","limit=1","limit=0x2","status=success","status=denied","status=failure","filter=all","serviceId=absent","serviceId=demo","action=start","action=stop&status=success"];
+  for (const query of filters) {
+    const path=route+"?"+query;
+    const old=(await call(reference,path)).data;
+    const fresh=(await call(api,path,observer)).data;
+    assert.deepEqual(fresh.rows,old.rows,query);
+    assert.equal(fresh.truncated,old.truncated);
+    assert.equal(Boolean(fresh.nextCursor),Boolean(old.nextCursor));
+    assert.equal(fresh.snapshotId,fresh.sourceRevision);
+  }
+  await call(api,route,null,"GET",401);
+  await call(api,route,audit,"GET",401);
+  for(const query of ["limit=0","limit=26","status=bad","status=all&status=all","cursor=bad","other=x"]){
+    for(const base of [reference,api]) await call(base,route+"?"+query,admin,"GET",400);
+  }
+  const first=(await call(api,route+"?limit=1",observer)).data;
+  const next=route+"?limit=1&cursor="+encodeURIComponent(first.nextCursor);
+  await call(api,next,admin,"GET",409);
+  await call(api,next+"&status=all",observer,"GET",409);
+  await call(api,"services/demo/start",admin,"POST",200,"again");
+  const second=(await call(api,next,observer)).data;
+  assert.equal(second.snapshotId,first.snapshotId);
+  assert.equal(second.rows[0].rowId,full.events[1].id);
+  assert.equal((await call(api,route)).data.rows.length,4);
+  assert.equal(await current.close(),true);
+  api=await start();
+  await call(api,next,observer,"GET",409);
+  assert.equal((await call(api,route)).data.rows.length,4);
   assert.equal(await previous.close(), true);
   previous = null;
   assert.equal(await current.close(), true);
@@ -191,7 +220,7 @@ try {
   await rm(root, { recursive: true });
   console.log(
     JSON.stringify({
-      restQueries: queries.length,
+      restQueries: queries.length, operatorQueries: filters.length,
       effects: actions.length,
       restart: true,
       refusals: 3,

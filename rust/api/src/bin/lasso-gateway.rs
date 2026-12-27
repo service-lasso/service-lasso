@@ -1121,7 +1121,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     });
     if call.method == "GET" && call.target.split('?').next() == Some("/api/operator/v2/health-check-samples") {
         // Reading history cannot trigger the list projection or a fresh probe.
-    } else if log_endpoint.is_some() || lasso_api::inbox_alias::claimed(&call.target) {
+    } else if log_endpoint.is_some() || lasso_api::operator_audit::claimed(&call.target) || lasso_api::inbox_alias::claimed(&call.target) {
         // Only authorize the route here. Select private capture after the reply.
     } else if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
         || lasso_api::runtime_control::route(&call.method, &call.target)
@@ -1369,7 +1369,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         {
             json!({"actionId":"service_remove_retain_data"})
         } else if lasso_api::service_meta::operator_target(&call.target).is_some()
-            || lasso_api::inbox_alias::claimed(&call.target)
+            || lasso_api::operator_audit::claimed(&call.target) || lasso_api::inbox_alias::claimed(&call.target)
             || lasso_api::inbox_http::target(&call.target)
         {
             V::Null
@@ -1599,6 +1599,7 @@ fn actor(
     };
     let mut managed_updates = lasso_api::managed_update_http::Managed::default();
     let mut fleet_pages = lasso_api::fleet::Pages::default();
+    let mut audit_pages = lasso_api::operator_audit::Pages::new()?;
     let mut inbox_pages = inbox_pages::Pages::new()?;
     let mut history = history_reads::Pages::default();
     #[cfg(target_os = "linux")]
@@ -2335,6 +2336,20 @@ fn actor(
                                 Ok((200, data)) => operations::envelope(&q, data),
                                 Ok(reply) => reply,
                                 Err(_) => (503, json!({"error":"source_unavailable"})),
+                            }
+                        }
+                    } else if lasso_api::operator_audit::claimed(&q.target) {
+                        use lasso_api::operator_audit::Fault;
+                        if call.stdio || q.method != "GET" || !matches!(call.role,Role::Admin|Role::Observer)
+                            || d.status != 200 || d.effect.is_some() || d.result != json!({"operatorAudit":true}) {
+                            (403,json!({"error":"permission_denied"}))
+                        } else {
+                            let page=rt.lifecycle_events().map_err(|_|Fault::Unavailable).and_then(|events|audit_pages.page(&q.target,call.actor,q.role==Role::Admin,&q.digest,events));
+                            match page {
+                                Ok(data)=>operations::envelope(&q,data),
+                                Err(Fault::Invalid)=>(400,json!({"error":"invalid_request","code":"invalid_request"})),
+                                Err(Fault::Stale)=>(409,json!({"error":"binding_stale","code":"binding_stale"})),
+                                Err(Fault::Unavailable)=>(503,json!({"error":"source_unavailable","code":"source_unavailable"})),
                             }
                         }
                     } else if lasso_api::inbox_alias::claimed(&q.target) {
