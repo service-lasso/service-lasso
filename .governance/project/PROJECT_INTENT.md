@@ -2050,4 +2050,4 @@ Development #2267 / SPEC-2267 G3-G5 integrates the private compiler and G4-A exi
 
 Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound terminal viewer/controller HTTP, private transient frames and v2-only bounded input; no implicit launch or live adoption.
 
-- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G21; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.
+- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G22; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.

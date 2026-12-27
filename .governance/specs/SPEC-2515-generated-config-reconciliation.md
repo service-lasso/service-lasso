@@ -204,3 +204,19 @@ the unselected version1 effect helpers. Reserve the expanded terminal capacity
 before intent. Prove real fallback bytes and durable selected facts, refusal on
 missing/changed reservation and no final selection on drift. This remains
 Linux x64 cfg(test), with no Runtime entry, replay, recovery or launch authority.
+
+G22. Compose the first writer with a consumed test-only Runtime owner. Admit
+only a fresh direct workspace whose native documents contain the lifecycle
+record alone, with no installed/configured target, desired/live/retry/setup or
+unsettled ownership. Refuse Broker profiles and provider-dependent targets.
+Retain the existing Runtime lease and catalog custody; consume and block its
+ordinary methods before adopting reader3 or preparing a writer claim. Bind the
+caller claim to the actual Runtime workspace/generation/catalog/definition.
+The final generated run parent must be absent or empty before staging. Require
+fresh authority/expiry before staging and each later effect. Returned private
+writer owns Runtime, original reservation and held stage through completion;
+its drop does not launch, erase prepared evidence or invoke ordinary shutdown.
+Prove the actual Runtime initialized under checked reader admission, reservation
+remains held, durable receipt matches actual rendered bytes, ordinary reopen
+refuses without writes, and any prior configured/foreign or denied target stays
+unchanged. This is cfg(test) only, without normal entry or recovery/adoption.
