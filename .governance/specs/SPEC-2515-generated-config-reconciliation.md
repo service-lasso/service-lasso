@@ -118,3 +118,18 @@ writer identity and committed outcome; matching bytes alone never suffice.
 The later reconciliation stage retains immutable prior receipts and adds the
 separate prior/candidate rollback protocol. This first stage grants no old-tree
 adoption, automatic repair, endpoint-dependent rewrite or launch authority.
+
+G16. The first descriptor writer foundation is Linux x64 and test-only. It writes
+actual Config-rendered bytes into a fresh0700 descriptor-relative stage, holds
+regular single-link0600 files, records only ordered path/size/hash/physical stamps,
+syncs directory ancestry and uses exclusive renameat2 publication. Verify every
+held/named directory and file again, including data/.state. Receipt-only limits
+are512-byte paths and256 unique generated parent directories, in addition to
+existing Config byte/file limits. Denial happens before an accepted path changes.
+
+Five real filesystem controls prove literal rendered output, fact privacy,
+exclusive no-clobber, named directory replacement/symlink refusal, in-place
+same/growing/shrinking writes and redirected absolute ancestors. Retain failed
+roots on assertion failure. The module is cfg(test) only: normal configure/start,
+Runtime ledger, persisted adoption, recovery and reconciliation are unchanged.
+G13–G15 durable writer/claim integration and actual crash recovery remain open.
