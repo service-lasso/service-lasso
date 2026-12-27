@@ -39,6 +39,9 @@ impl Drop for FixtureRoot {
     }
 }
 fn fixture() -> (FixtureRoot, Runtime) {
+    fixture_options(true)
+}
+fn fixture_options(terminal: bool) -> (FixtureRoot, Runtime) {
     let root = FixtureRoot(Some(tempfile::tempdir().unwrap()));
     let workspace = root.path().join("workspace");
     fs::create_dir(&workspace).unwrap();
@@ -50,13 +53,16 @@ fn fixture() -> (FixtureRoot, Runtime) {
     let tools = Path::new(env!("CARGO_BIN_EXE_lasso-gateway"))
         .parent()
         .unwrap();
-    fs::write(
-        service.join("service.json"),
-        serde_json::to_vec(&json!({"id":"echo-tui","name":"Echo",
+    let mut declaration = json!({"id":"echo-tui","name":"Echo",
         "executable":tools.join("lasso-process-fixture"),"args":["pty"],
         "env":{"PTY_TAIL_READY":root.path().join("tail-ready")},
-        "terminal":{"enabled":true,"rows":30,"cols":100}}))
-        .unwrap(),
+        "terminal":{"enabled":true,"rows":30,"cols":100}});
+    if !terminal {
+        declaration.as_object_mut().unwrap().remove("terminal");
+    }
+    fs::write(
+        service.join("service.json"),
+        serde_json::to_vec(&declaration).unwrap(),
     )
     .unwrap();
     let rt = Runtime::open(&workspace, &catalog, &tools.join("lasso-process-custodian")).unwrap();
@@ -696,5 +702,77 @@ fn real_incomplete_input_quarantines_control_without_resend_or_restart() {
     ));
     assert_eq!(metadata["inputAllowed"], true);
     assert_ne!(metadata["sessionId"], attached["sessionId"]);
+    rt.shutdown().unwrap();
+}
+
+#[test]
+fn undeclared_terminal_control_refuses_permission_and_viewers_refuse_capability() {
+    let (_root, mut rt) = fixture_options(false);
+    let mut owner = match Owner::new(&rt, "native-owner-fixture".into()) {
+        Ok(v) => v,
+        Err(_) => panic!("owner root"),
+    };
+    let actor = [5; 32];
+    let active = |_: &[u8; 32]| true;
+    let metadata = admitted(call(
+        &mut owner,
+        &mut rt,
+        actor,
+        "GET",
+        "",
+        Value::Null,
+        None,
+        None,
+        &active,
+    ));
+    assert_eq!(metadata["availability"]["supported"], false);
+    assert_eq!(metadata["sessionId"], Value::Null);
+    for suffix in ["/attach", "/input/disable", "/detach"] {
+        denied(
+            call(
+                &mut owner,
+                &mut rt,
+                actor,
+                "POST",
+                suffix,
+                json!({}),
+                None,
+                None,
+                &active,
+            ),
+            422,
+        );
+    }
+    denied(
+        call(
+            &mut owner,
+            &mut rt,
+            actor,
+            "GET",
+            "/output",
+            Value::Null,
+            None,
+            None,
+            &active,
+        ),
+        422,
+    );
+    for (suffix, body) in [
+        ("/input/preview", json!({})),
+        (
+            "/input/enable",
+            json!({"planId":"p","confirmationId":"c","confirmationResponse":"r"}),
+        ),
+        ("/input", json!({"dataBase64":"eA=="})),
+        ("/resize", json!({"rows":24,"cols":80})),
+    ] {
+        denied(
+            call(
+                &mut owner, &mut rt, actor, "POST", suffix, body, None, None, &active,
+            ),
+            403,
+        );
+    }
+    assert!(!rt.running("echo-tui"));
     rt.shutdown().unwrap();
 }

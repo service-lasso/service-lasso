@@ -19,6 +19,7 @@ import store_binding
 import history_receipts
 import prior_schedule_reader
 import client_inputs
+import terminal_consumers
 import restart_inputs
 
 HERE = Path(__file__).resolve().parent
@@ -239,6 +240,7 @@ def main():
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         client_inputs.run_consumers(check, ROOT, BIN)
+        terminal_consumers.run(check, ROOT, BIN, timed=args.scope == "all")
         if sys.platform == "linux":
             check("restart-doctor", restart_doctor)
         if not live_continuity:

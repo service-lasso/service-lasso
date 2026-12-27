@@ -249,3 +249,31 @@ preserve those limits. Eleven scoped unit cases, private nine-route worker-frame
 proof and strict API all-target lint pass. Repeated HTTP negatives, unchanged Go,
 full48000-byte HTTP receipt, actual catalog Echo, expiry crossings and hosted
 qualification remain T7 obligations, not completed claims.
+
+## T14 · Repeatable consuming and expiry proof
+
+Build the exact Rust client25e8c159 and unchanged Go API/c8009ca3 qualification
+consumer from immutable source archives in isolated targets. Verify the unchanged
+Go API tree and fixture digest, preserve failed generated roots, and check binary
+identities before and after execution. Hosted source acquisition fetches only the
+explicit commits; no client source or API is rewritten.
+
+The generated Linux HTTP matrix covers all nine methods, actor/logout/source
+binding, closed denials,48,000-byte accepted input with independent child receipt,
+48,001-byte refusal, real backpressure quarantine without resend, explicit cursor
+gap, final native EOF tail, and ordinary state privacy. A fresh normal catalog
+Echo install/start proves both consumers and SQLite preservation over restart.
+The unmodified60-second preview,5-minute controller and15-minute viewer deadlines
+were crossed in real time: expired requests do not change ordinary state; fresh
+explicit grants work on the same launch. Idle remains observational for v2.
+No8-hour wall-clock, other-host, universal parser, or catalog UI claim follows.
+
+Register a separate bounded Linux CI lane for those proofs; preserve the existing
+gateway lane deadline. The full local controller invokes actual expiry only in
+all scope, and contracts scope still invokes actual HTTP consumers. Product TUI
+keyboard evidence is separate:07e7505 on frozen bfc0dc5e passed80x24/120x36 on the
+generated Demo; it does not qualify catalog, expiry, gaps, final-tail or other hosts.
+
+Undeclared terminal controls preserve the unchanged reference403 permission
+refusal; undeclared viewer operations remain422 unsupported. Native regression
+covers both classes without launching a child. Hosted gates remain pending.

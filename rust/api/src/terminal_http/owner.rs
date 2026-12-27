@@ -371,7 +371,16 @@ impl Owner {
         let id = &selection.service;
         let configured = self.source(rt, id)?;
         if !configured && selection.kind != Kind::Metadata {
-            return Err(refuse(422, "unsupported_capability"));
+            return Err(
+                if matches!(
+                    selection.kind,
+                    Kind::Preview | Kind::Enable | Kind::Input | Kind::Resize
+                ) {
+                    refuse(403, "permission_denied")
+                } else {
+                    refuse(422, "unsupported_capability")
+                },
+            );
         }
         if configured {
             self.refresh(
