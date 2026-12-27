@@ -185,6 +185,8 @@ fn interrupt(phase: &str) {
         "catalog_published" => 3,
         "catalog_accepted" => 4,
         "catalog_receipted" => 5,
+        "removal_prepared" => 6,
+        "removal_detached" => 7,
         _ => 0,
     };
     if stage > 0 && FAULT.load(Ordering::SeqCst) == stage {
@@ -324,4 +326,178 @@ fn editor_refuses_a_divergent_pending_stage_without_deleting_it() {
             .unwrap()["name"],
         "Before"
     );
+}
+
+#[test]
+fn restore_recovers_original_bytes_at_every_publication_boundary() {
+    let _guard = FAULT_LOCK.lock().unwrap();
+    for stage in 1..=5 {
+        let f = Fixture::new();
+        f.prepare();
+        let mut rt = f.open().unwrap();
+        let original = rt.config_document("demo").unwrap();
+        let edit = Fixture::body(&rt);
+        assert_eq!(
+            rt.save_config_document("demo", &edit, Some(&"a".repeat(64)))
+                .unwrap()
+                .0,
+            200
+        );
+        let changed = rt.config_document("demo").unwrap();
+        let plan = json!({"revisionId":changed["revisions"][0]["id"],"backupHash":original["hash"],"currentHash":changed["hash"]});
+        rt.observe(interrupt);
+        FAULT.store(stage, Ordering::SeqCst);
+        let key = "b".repeat(64);
+        let interrupted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rt.restore_config("demo", &plan, &key)
+        }));
+        FAULT.store(0, Ordering::SeqCst);
+        assert!(interrupted.is_err());
+        drop(rt);
+        let mut rt = f.open().unwrap();
+        let actual = rt.config_document("demo").unwrap();
+        let expected = if stage < 3 { &changed } else { &original };
+        assert_eq!(actual["hash"], expected["hash"]);
+        assert_eq!(actual["content"], expected["content"]);
+        assert!(rt.restore_config("demo", &plan, &key).is_err());
+        assert_eq!(actual, rt.config_document("demo").unwrap());
+        rt.shutdown().unwrap();
+    }
+}
+#[cfg(unix)]
+#[test]
+fn retained_registration_has_one_owner_across_interruptions() {
+    let _guard = FAULT_LOCK.lock().unwrap();
+    for stage in [0, 6, 7] {
+        let f = Fixture::new();
+        f.prepare();
+        let mut rt = f.open().unwrap();
+        let key = "e".repeat(64);
+        let original = f.catalog.join("demo/service.json");
+        let retained = f.catalog.join(format!(
+            ".service-lasso-removed/service-{key}/service/service.json"
+        ));
+        let bytes = fs::read(&original).unwrap();
+        let revision = rt.removal_revision("demo").unwrap();
+        rt.observe(interrupt);
+        FAULT.store(stage, Ordering::SeqCst);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            rt.detach_registration("demo", &revision, &key)
+        }));
+        FAULT.store(0, Ordering::SeqCst);
+        if stage == 0 {
+            result.unwrap().unwrap();
+        } else {
+            assert!(result.is_err());
+        }
+        drop(rt);
+        let mut reopened = f.open().unwrap();
+        assert_eq!(original.exists(), stage == 6);
+        assert_eq!(retained.exists(), stage != 6);
+        assert_eq!(
+            fs::read(if stage == 6 { original } else { retained }).unwrap(),
+            bytes
+        );
+        assert_eq!(reopened.config_document("demo").is_ok(), stage == 6);
+        if stage != 6 {
+            assert!(
+                reopened
+                    .detach_registration("demo", &revision, &key)
+                    .is_err()
+            );
+        }
+        assert!(f.source.join("demo/service.json").exists());
+    }
+}
+#[cfg(unix)]
+#[test]
+fn removal_refuses_replacement_aliases_and_foreign_custody() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    for attack in 0..7 {
+        let f = Fixture::new();
+        f.prepare();
+        let mut rt = f.open().unwrap();
+        let key = "e".repeat(64);
+        let revision = rt.removal_revision("demo").unwrap();
+        let service = f.catalog.join("demo");
+        let file = service.join("service.json");
+        let bytes = fs::read(&file).unwrap();
+        let vault = f.catalog.join(".service-lasso-removed");
+        let other = f.source.join("other");
+        match attack {
+            0 => {
+                fs::rename(&file, &other).unwrap();
+                fs::copy(&other, &file).unwrap();
+            }
+            1 => {
+                fs::rename(&service, &other).unwrap();
+                fs::create_dir(&service).unwrap();
+                fs::set_permissions(&service, fs::Permissions::from_mode(0o700)).unwrap();
+                fs::rename(other.join("service.json"), &file).unwrap();
+            }
+            2 => fs::hard_link(&file, &other).unwrap(),
+            3 => fs::write(service.join("data"), "private").unwrap(),
+            4 => symlink(&f.source, &vault).unwrap(),
+            5 => {
+                fs::create_dir(&vault).unwrap();
+                fs::set_permissions(&vault, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            _ => {
+                fs::create_dir(&vault).unwrap();
+                fs::set_permissions(&vault, fs::Permissions::from_mode(0o700)).unwrap();
+                fs::create_dir(vault.join(format!("service-{key}"))).unwrap();
+            }
+        }
+        assert!(
+            rt.detach_registration("demo", &revision, &key).is_err(),
+            "case {attack}"
+        );
+        assert_eq!(fs::read(&file).unwrap(), bytes);
+        assert!(!f.source.join(format!("service-{key}")).exists());
+    }
+}
+#[cfg(unix)]
+#[test]
+fn live_registration_cannot_be_removed() {
+    let f = Fixture::new();
+    f.prepare();
+    let mut rt = f.open().unwrap();
+    let revision = rt.removal_revision("demo").unwrap();
+    rt.dispatch(
+        serde_json::from_value(
+            json!({"action":"start","serviceId":"demo","generation":rt.revision()}),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(rt.removal_revision("demo"), Err("service_running"));
+    assert!(
+        rt.detach_registration("demo", &revision, &"e".repeat(64))
+            .is_err()
+    );
+    rt.shutdown().unwrap();
+    assert!(f.catalog.join("demo/service.json").is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn dependents_and_baseline_services_protect_registration() {
+    let f = Fixture::new();
+    for id in ["dependent", "echo-service", "provider"] {
+        fs::create_dir(f.source.join(id)).unwrap();
+        let mut m = json!({"id":id,"name":id,"description":"fixture","executable":tool("fixture"),"args":["sleep"]});
+        if id == "dependent" {
+            m["depend_on"] = json!(["demo"]);
+        }
+        if id == "provider" {
+            m["role"] = json!("provider");
+        }
+        fs::write(f.source.join(id).join("service.json"), m.to_string()).unwrap();
+    }
+    f.prepare();
+    let rt = f.open().unwrap();
+    assert_eq!(rt.removal_revision("demo"), Err("service_has_dependents"));
+    for id in ["echo-service", "provider"] {
+        assert_eq!(rt.removal_revision(id), Err("service_protected"));
+    }
 }

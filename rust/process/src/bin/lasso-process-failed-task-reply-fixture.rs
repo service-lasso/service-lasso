@@ -33,6 +33,8 @@ fn main() {
             Request::Launch(_) | Request::Status | Request::FinishTask | Request::Stop
         ));
         let snapshot = Snapshot {
+            direct: None,
+            terminal: None,
             output: None,
             pid: std::process::id() + u32::from(finish && mode == "wrong-pid"),
             running: (stopping && (!finish || mode == "stop-running"))

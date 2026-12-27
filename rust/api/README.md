@@ -46,7 +46,7 @@ refuses new keys at capacity. No automatic archival is enabled.
 Service Admin summary, service list and detail are read-only development
 projections. Verify with the catalog-pinned client against real loopback
 requests using a synthetic tab credential. Browser login, favorites,
-ingress, declared isolation, logs, variables and action controls still
+ingress, logs, variables and action controls still
 require integration. Native MCP advertises only service list/detail, health
 dependency status and configuration drift, with matching resource reads.
 Drift reports the original configuration application separately from current
@@ -189,6 +189,15 @@ and retain generated roots; successful controller output follows confirmed
 shutdown and removal. These suites do not enable commands, handlers, payload
 references, Dagu execution, live adoption or a public qualification claim.
 
+#2383 startup integration accepts optional --noautostart, --port NUMBER and
+--port-policy automatic|preferred|fixed after the existing positional paths.
+Fixed selection refuses occupied ports; preferred selection uses the existing
+unconfigured-range order and retains its bound listener. SIGINT/SIGTERM request
+the same owned teardown as stdin EOF. The gateway query dispatcher is unchanged.
+Full canonical discovery, reservation-ledger/range integration and launcher
+distribution remain staged requirements of SPEC-2383; this hook alone grants no
+installed default transition.
+
 ### Local MCP standard streams (#2382)
 
 The native gateway also accepts the unchanged MCP stdio SDK when
@@ -209,3 +218,8 @@ Run `node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"` after building
 the reference and native companions. The SDK driver exercises discovery,
 private reads, read-only denial, guarded effects, replay, worker replacement
 on Linux, malformed input and EOF. This is a development gateway proof.
+
+For #2544 run `node rust/acceptance/isolation-policy.mjs ABSOLUTE_BIN_DIR`
+after building the reference and native fixtures. The dashboard shows declared
+policies and degradation. Neither mode enforces resource limits, user changes
+or hardening. Requests requiring these protections fail before launch.

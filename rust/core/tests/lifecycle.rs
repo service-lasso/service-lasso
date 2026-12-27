@@ -1359,6 +1359,35 @@ fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
 }
 
 #[test]
+fn owned_slow_http_rolls_back_on_exit_and_trickle() {
+    for (mode, timeout, retries) in [("exit-http", 5000, 3), ("trickle-http", 650, 1)] {
+        let stack = Stack::new();
+        let marker = stack._dir.path().join("requested");
+        put(
+            &stack.services,
+            "web",
+            json!({
+                "executable":tool("fixture"),"args":[mode,stack.port.to_string(),marker],
+                "ports":{"service":stack.port},"depend_on":["db"],
+                "healthchecks":[{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health",
+                    "timeout":timeout,"start_period":350,"interval":3000,"retries":retries}]
+            }),
+        );
+        let mut rt = stack.open().unwrap();
+        let start = Instant::now();
+        assert!(call(&mut rt, "start", "web").is_err());
+        let elapsed = start.elapsed();
+        assert_eq!(fs::read(marker).unwrap(), b"requested");
+        assert!(elapsed < Duration::from_secs(3), "{mode}: {elapsed:?}");
+        if mode == "trickle-http" {
+            assert!(elapsed >= Duration::from_millis(990));
+        }
+        assert!(!rt.running("web") && !rt.running("db"));
+        rt.shutdown().unwrap();
+    }
+}
+
+#[test]
 fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     let stack = Stack::new();
     let target = |args: &str, checks: Value| {
@@ -1470,5 +1499,118 @@ fn explicit_release_retires_only_obsolete_suspension() {
         );
         assert!(!rt.running("right") && !rt.running("transient-db"));
         rt.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn ranged_endpoint_wraps_and_releases_partial_reservations() {
+    let s = Stack::new();
+    let (preferred, alternate) = (0..100)
+        .find_map(|_| {
+            let held = listener();
+            let n = held.local_addr().unwrap().port();
+            if n < 1025 {
+                return None;
+            }
+            TcpListener::bind(("127.0.0.1", n - 1))
+                .ok()
+                .map(|other| (held, other))
+        })
+        .expect("neighboring loopback pair");
+    let port = preferred.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port,
+      "range":{"start":port-1,"end":port}}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "ranged", manifest.clone());
+    let mut files = manifest;
+    files["config"] = json!({"files":[{"path":"runtime/assigned","content":"${LISTEN}"}]});
+    put(&s.services, "rendered", files);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "ranged").is_err());
+    drop(alternate);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port - 1)).is_err());
+    assert_eq!(rt.config_drift("ranged").unwrap()["summary"]["drifted"], 0);
+    call(&mut rt, "stop", "ranged").unwrap();
+    assert_eq!(call(&mut rt, "start", "rendered").unwrap()["healthy"], true);
+    let path = s
+        .root
+        .join(".service-lasso/native-state/services/run/rendered")
+        .join(&rt.inventory.digest)
+        .join("runtime/assigned");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("127.0.0.1:{}", port - 1)
+    );
+    assert_eq!(
+        rt.config_drift("rendered").unwrap()["summary"]["unchanged"],
+        1
+    );
+    call(&mut rt, "stop", "rendered").unwrap();
+    drop(preferred);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
+    call(&mut rt, "stop", "ranged").unwrap();
+}
+
+#[test]
+fn isolation_is_checked_before_dependency_launch() {
+    let s = Stack::new();
+    for require in ["hardened", "dedicated-user", "limits", "none"] {
+        put(
+            &s.services,
+            "web",
+            json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"],"isolation":{"require":require,"limits":{"cpuPercent":25},"mode":"compose-scripts","workspace":["var"]}}),
+        );
+        let mut rt = s.open().unwrap();
+        for action in ["start", "restart"] {
+            let outcome = call(&mut rt, action, "web");
+            assert_eq!(
+                outcome.is_ok(),
+                require == "none",
+                "{action} {require}: {outcome:?}"
+            );
+            assert_eq!(rt.running("web"), require == "none");
+            assert_eq!(rt.running("db"), require == "none");
+        }
+    }
+}
+
+#[test]
+fn isolation_refusal_keeps_live_restart_target_and_dependency() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    let owners = ["web", "db"].map(|id| rt.private_output(id).unwrap().pid);
+    let before = rt.revision();
+    for blocked in ["web", "db"] {
+        for policy in [
+            json!({"require":"limits"}),
+            json!({"require":"dedicated-user"}),
+            json!({"require":"hardened"}),
+            json!({"mode":"unknown"}),
+        ] {
+            // Inject the policy at the admission boundary, independently of
+            // the on-disk drift guard, with real desired owners already live.
+            rt.inventory.services.get_mut(blocked).unwrap()["isolation"] = policy;
+            let err = call(&mut rt, "restart", "web").unwrap_err();
+            assert!(err.to_string().contains("isolation"), "{err}");
+            assert_eq!(rt.revision(), before);
+            assert_eq!(
+                ["web", "db"].map(|id| rt.private_output(id).unwrap().pid),
+                owners
+            );
+        }
+        rt.inventory
+            .services
+            .get_mut(blocked)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("isolation");
     }
 }

@@ -2,11 +2,35 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod artifact_custody;
+pub use artifact_custody::{
+    ARTIFACT_CUSTODY_ENV, ArtifactGuard, ArtifactProfile, ArtifactRetirement,
+};
+mod command_custody;
+pub use command_custody::CommandCustody;
 mod broker;
+#[cfg(unix)]
+mod catalog_detach;
+#[cfg(target_os = "linux")]
+mod operator_profile;
+#[cfg(target_os = "linux")]
+pub use operator_profile::OperatorHashes;
+#[cfg(target_os = "linux")]
+mod broker_bootstrap;
 mod io;
+pub use io::service_file_present;
 mod json;
 mod legacy;
+mod native_instance;
 pub use broker::BrokerRuntimePresence;
+pub use broker::enrollment::{
+    BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
+    create_broker_workspace_with, open_generated_broker_workspace,
+};
+pub use native_instance::{
+    HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
+    native_possession_message, read_native_instance,
+};
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
@@ -26,10 +50,13 @@ pub enum CatalogPhase {
     Staged,
 }
 const SCHEMA: &str = "service-lasso.native-state.v1";
+const FENCED_READER_VERSION: u32 = 2;
 pub type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error("required artifact lifetime custody is unavailable")]
+    ArtifactCustody,
     #[error("workspace lease is already held")]
     Busy,
     #[error("unsafe, redirected or replaced state path")]
@@ -57,6 +84,13 @@ pub enum Error {
 pub struct Snapshot {
     #[serde(rename = "schemaVersion")]
     schema_version: String,
+    #[serde(
+        default,
+        rename = "minimumReaderVersion",
+        deserialize_with = "deserialize_reader_requirement",
+        skip_serializing_if = "Option::is_none"
+    )]
+    minimum_reader_version: Option<u32>,
     pub generation: u64,
     pub documents: BTreeMap<String, Value>,
 }
@@ -64,9 +98,23 @@ impl Default for Snapshot {
     fn default() -> Self {
         Self {
             schema_version: SCHEMA.into(),
+            minimum_reader_version: None,
             generation: 0,
             documents: BTreeMap::new(),
         }
+    }
+}
+
+fn deserialize_reader_requirement<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<u32>, D::Error> {
+    u32::deserialize(deserializer).map(Some)
+}
+
+impl Snapshot {
+    /// Compatibility admission only; this never grants a document or process effect.
+    pub fn minimum_reader_version(&self) -> u32 {
+        self.minimum_reader_version.unwrap_or(1)
     }
 }
 
@@ -116,13 +164,88 @@ pub struct Workspace {
     _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
 
+/// A borrowed inspection capability. No write, recovery or workspace access.
+pub struct CommittedFiles<'a>(&'a Workspace);
+impl CommittedFiles<'_> {
+    pub fn audit(&self, digest: &str) -> Result<Vec<u8>> {
+        self.0.read_audit(digest)
+    }
+    pub fn receipts(&self, digest: &str) -> Result<Vec<u8>> {
+        self.0.read_receipts(digest)
+    }
+}
+
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+        Self::open_mode(path.as_ref(), true, None)
+    }
+    /// Recover an existing native namespace; never creates or adopts one.
+    pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, None)
+    }
+    /// Fence physical replacement before any namespace creation or recovery.
+    pub fn open_bound(path: impl AsRef<Path>, expected_workspace: &str) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, Some(expected_workspace))
+    }
+    /// Inspect only an existing, fully committed generation while holding the
+    /// normal exclusive lease. Never finish or discard an interrupted write.
+    pub fn inspect_committed<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot) -> T,
+    ) -> Result<T> {
+        Self::inspect_with_files(path, |head, _| inspect(head))
+    }
+
+    pub fn inspect_with_files<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot, CommittedFiles<'_>) -> T,
+    ) -> Result<T> {
+        let ws = Self::acquire(path.as_ref(), false, None)?;
+        let head = ws.committed_snapshot()?;
+        let result = inspect(&head, CommittedFiles(&ws));
+        if ws.committed_snapshot()? != head {
+            return Err(Error::Corrupt);
+        }
+        ws.verify()?;
+        Ok(result)
+    }
+
+    fn committed_snapshot(&self) -> Result<Snapshot> {
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&self.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&self.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&self.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        Ok(head)
+    }
+
+    fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let workspace = Self::acquire(path, create, expected)?;
+        workspace.recover()?;
+        Ok(workspace)
+    }
+    fn acquire(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let path = path.to_path_buf();
         let root = io::root(&path)?;
-        let service = io::child(&root, ".service-lasso", true)?;
-        let state = io::child(&service, "native-state", true)?;
-        let lease = io::open(&state, "lease", true)?.into_std();
+        if expected
+            .is_some_and(|id| native_instance::root_identity(&root).ok().as_deref() != Some(id))
+        {
+            return Err(Error::UnsafePath);
+        }
+        let service = io::child(&root, ".service-lasso", create)?;
+        let state = io::child(&service, "native-state", create)?;
+        let lease = if create {
+            io::open(&state, "lease", true)?
+        } else {
+            io::open_existing_write(&state, "lease")?
+        }
+        .into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()
@@ -140,7 +263,7 @@ impl Workspace {
             lease,
             _not_sync: std::marker::PhantomData,
         };
-        workspace.recover()?;
+        workspace.verify()?;
         Ok(workspace)
     }
 
@@ -173,17 +296,37 @@ impl Workspace {
     /// Reopen recovery never rolls back an accepted generation. A fully staged
     /// but unpublished generation is discarded. Ambiguous/corrupt journals block.
     pub fn recover(&self) -> Result<()> {
+        self.recovered_head().map(|_| ())
+    }
+
+    // Keep the validated bytes local to one recovery. Never cache across
+    // operations or use length, timestamp or generation as identity.
+    fn recovered_head(&self) -> Result<(Option<Vec<u8>>, Snapshot)> {
         self.verify()?;
-        let head = self.current()?;
-        let accepted = match io::read(&self.state, "accepted.json")? {
-            Some(bytes) => decode_snapshot(&bytes)?,
-            None => Snapshot::default(),
+        let raw = io::read(&self.state, "state.json")?;
+        let head = raw
+            .as_deref()
+            .map(decode_snapshot)
+            .transpose()?
+            .unwrap_or_default();
+        let receipt = io::read(&self.state, "accepted.json")?;
+        let independent;
+        let accepted = if raw == receipt {
+            &head
+        } else {
+            independent = receipt
+                .as_deref()
+                .map(decode_snapshot)
+                .transpose()?
+                .unwrap_or_default();
+            &independent
         };
         if let Some(bytes) = io::read(&self.state, "journal.json")? {
             let value = json::parse_journal(&bytes)?;
             let journal: Journal = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
             validate_snapshot(&journal.before)?;
             validate_snapshot(&journal.after)?;
+            validate_reader_transition(&journal.before, &journal.after)?;
             if journal.schema != "service-lasso.native-journal.v1"
                 || journal.before.generation.checked_add(1) != Some(journal.after.generation)
             {
@@ -192,7 +335,7 @@ impl Workspace {
             if head != journal.before && head != journal.after {
                 return Err(Error::Corrupt);
             }
-            if accepted != journal.before && accepted != head {
+            if accepted != &journal.before && accepted != &head {
                 return Err(Error::Corrupt);
             }
             self.accept(&head)?;
@@ -200,7 +343,7 @@ impl Workspace {
             io::remove(&self.state, "candidate.json")?;
             io::remove(&self.state, "journal.json")?;
         } else {
-            if accepted != head {
+            if accepted != &head {
                 return Err(Error::Corrupt);
             }
             io::remove(&self.state, "accepted.tmp")?;
@@ -209,7 +352,7 @@ impl Workspace {
                 io::remove(&self.state, "candidate.json")?;
             }
         }
-        Ok(())
+        Ok((raw, head))
     }
 
     fn accept(&self, head: &Snapshot) -> Result<()> {
@@ -222,8 +365,11 @@ impl Workspace {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> {
-        self.recover()?;
-        self.current()
+        let (raw, head) = self.recovered_head()?;
+        if io::read(&self.state, "state.json")? != raw {
+            return Err(Error::Corrupt);
+        }
+        Ok(head)
     }
     pub fn generation(&self) -> Result<u64> {
         Ok(self.snapshot()?.generation)
@@ -247,10 +393,34 @@ impl Workspace {
         &mut self,
         expected_generation: u64,
         changes: Vec<Change>,
+        observe: impl FnMut(CommitPhase),
+    ) -> Result<u64> {
+        self.commit_with_reader(expected_generation, changes, None, observe)
+    }
+
+    /// Explicitly adopts the closed reader fence. Ordinary writes preserve it;
+    /// no default workspace or default commit silently opts in.
+    pub fn commit_observed_with_minimum_reader(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        minimum_reader: u32,
+        observe: impl FnMut(CommitPhase),
+    ) -> Result<u64> {
+        if minimum_reader != FENCED_READER_VERSION {
+            return Err(Error::Unsupported);
+        }
+        self.commit_with_reader(expected_generation, changes, Some(minimum_reader), observe)
+    }
+
+    fn commit_with_reader(
+        &mut self,
+        expected_generation: u64,
+        changes: Vec<Change>,
+        minimum_reader: Option<u32>,
         mut observe: impl FnMut(CommitPhase),
     ) -> Result<u64> {
-        self.recover()?;
-        let before = self.current()?;
+        let before = self.snapshot()?;
         if expected_generation != before.generation {
             return Err(Error::Conflict {
                 expected: expected_generation,
@@ -258,6 +428,9 @@ impl Workspace {
             });
         }
         let mut after = before.clone();
+        if let Some(minimum) = minimum_reader {
+            after.minimum_reader_version = Some(minimum);
+        }
         after.generation = before.generation.checked_add(1).ok_or(Error::Exhausted)?;
         let mut seen = std::collections::BTreeSet::new();
         for change in changes {
@@ -274,6 +447,7 @@ impl Workspace {
             }
         }
         validate_snapshot(&after)?;
+        validate_reader_transition(&before, &after)?;
         let candidate = serde_json::to_vec(&after).map_err(|_| Error::Corrupt)?;
         let journal = Journal {
             schema: "service-lasso.native-journal.v1".into(),
@@ -328,6 +502,12 @@ fn decode_snapshot(bytes: &[u8]) -> Result<Snapshot> {
     Ok(snapshot)
 }
 fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
+    if snapshot
+        .minimum_reader_version
+        .is_some_and(|v| v != FENCED_READER_VERSION)
+    {
+        return Err(Error::Unsupported);
+    }
     if snapshot.schema_version != SCHEMA {
         return Err(Error::Unsupported);
     }
@@ -336,6 +516,13 @@ fn validate_snapshot(snapshot: &Snapshot) -> Result<()> {
     }
     let bytes = serde_json::to_vec(snapshot).map_err(|_| Error::Corrupt)?;
     json::parse(&bytes, MAX_NATIVE_BYTES, 256)?;
+    Ok(())
+}
+
+fn validate_reader_transition(before: &Snapshot, after: &Snapshot) -> Result<()> {
+    if after.minimum_reader_version() < before.minimum_reader_version() {
+        return Err(Error::Corrupt);
+    }
     Ok(())
 }
 
@@ -391,6 +578,105 @@ impl Workspace {
             return Err(Error::UnsafePath);
         }
         Ok(())
+    }
+    /// Publish only within a newly and exclusively acquired service directory.
+    /// A lost response or an interrupted stage never authorizes reusing a directory.
+    pub fn catalog_register(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        self.catalog_register_files(id, bytes, std::iter::empty())
+    }
+    /// Files are read one at a time from the verified package. Failure leaves a
+    /// reserved directory with no published manifest, never an overwrite target.
+    pub fn catalog_register_files<'a>(
+        &self,
+        id: &str,
+        bytes: &[u8],
+        files: impl Iterator<Item = Result<(&'a str, Vec<u8>)>>,
+    ) -> Result<()> {
+        use sha2::{Digest, Sha256};
+        use std::io::{Read, Write};
+        let mut dirs = BTreeMap::new();
+        let mut digests = BTreeMap::new();
+        let mut remaining = 256usize * 1024 * 1024;
+        let name = id.strip_prefix('@').unwrap_or(id);
+        if !io::safe_name(name) || id.len() > 128 || name.contains('@') {
+            return Err(Error::UnsafePath);
+        }
+        self.verify()?;
+        let directory = io::new_directory(&self.root, id.as_ref())?;
+        self.catalog_identity(id, &directory)?;
+        for member in files {
+            let (path, data) = member?;
+            remaining = remaining.checked_sub(data.len()).ok_or(Error::Oversized)?;
+            if digests.len() >= 4096 || path.len() > 1024 || path.split('/').count() > 32 {
+                return Err(Error::Oversized);
+            }
+            let mut parent = directory.try_clone()?;
+            let mut prefix = String::new();
+            let mut parts = path.split('/').peekable();
+            while let Some(part) = parts.next() {
+                let name = part.to_ascii_lowercase();
+                if !io::safe_name(part)
+                    || part.starts_with('.')
+                    || part.ends_with('.')
+                    || matches!(name.as_str(), "service.json" | "service.pending.json")
+                {
+                    return Err(Error::UnsafePath);
+                }
+                prefix.push_str(part);
+                if parts.peek().is_some() {
+                    prefix.push('/');
+                    let folded = prefix.to_ascii_lowercase();
+                    parent = match dirs.get(&folded) {
+                        Some(original) if original == &prefix => io::child(&parent, part, false)?,
+                        Some(_) => return Err(Error::UnsafePath),
+                        None => {
+                            if dirs.len() >= 4096 {
+                                return Err(Error::Oversized);
+                            }
+                            dirs.insert(folded, prefix.clone());
+                            io::new_directory(&parent, part.as_ref())?
+                        }
+                    };
+                } else {
+                    if digests
+                        .insert(path.to_ascii_lowercase(), (path, Sha256::digest(&data)))
+                        .is_some()
+                    {
+                        return Err(Error::UnsafePath);
+                    }
+                    let mut file = io::new_file(&parent, part)?;
+                    file.write_all(&data)?;
+                    file.sync_all()?;
+                    io::sync_dir(&parent)?;
+                }
+            }
+        }
+        for (_, (path, expected)) in digests {
+            let mut parent = directory.try_clone()?;
+            let mut parts = path.split('/');
+            let name = parts.next_back().ok_or(Error::UnsafePath)?;
+            for part in parts {
+                parent = io::child(&parent, part, false)?;
+            }
+            let mut file = io::open(&parent, name, false)?.take(256 * 1024 * 1024 + 1);
+            let mut hash = Sha256::new();
+            std::io::copy(&mut file, &mut hash)?;
+            if hash.finalize() != expected {
+                return Err(Error::Corrupt);
+            }
+        }
+        self.catalog_identity(id, &directory)?;
+        io::write_new(&directory, "service.pending.json", bytes)?;
+        self.catalog_identity(id, &directory)?;
+        // A hard link creates a complete file and never replaces another writer.
+        directory.hard_link("service.pending.json", &directory, "service.json")?;
+        io::sync_dir(&directory)?;
+        directory.remove_file("service.pending.json")?;
+        io::sync_dir(&directory)?;
+        if self.catalog_read(id)? != bytes {
+            return Err(Error::Corrupt);
+        }
+        self.catalog_identity(id, &directory)
     }
     pub fn catalog_create(&self, id: &str, bytes: &[u8]) -> Result<()> {
         let directory = self.catalog_directory(id, true)?;

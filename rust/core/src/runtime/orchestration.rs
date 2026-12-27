@@ -51,7 +51,7 @@ impl Runtime {
             for key in self.inventory.order(id)? {
                 if checked.insert(key.clone()) {
                     let m = &self.inventory.services[&key];
-                    validate_policy(m)?;
+                    validate_service_policy(m)?;
                     self.config_for_run(&key)?;
                     if m["role"] == "provider" {
                         ensure!(self.dependency_ready(&key), "provider unavailable");
@@ -63,7 +63,7 @@ impl Runtime {
                 }
             }
         }
-        Ok(())
+        self.broker_preflight(&checked.into_iter().collect::<Vec<_>>())
     }
 
     fn start_roots(&mut self, roots: &[String]) -> Result<()> {
@@ -136,6 +136,8 @@ impl Runtime {
         action: RuntimeAction,
         approved: &[String],
     ) -> Result<()> {
+        ensure!(!self.restart_doctor_busy(), "restart operation busy");
+        self.broker_runtime_effect_allowed(action)?;
         ensure!(
             revision == self.revision && self.runtime_targets(action)? == approved,
             "stale runtime confirmation"
@@ -159,7 +161,7 @@ impl Runtime {
                 }
                 // Desired roots remain unchanged, including across an interruption.
                 for id in approved {
-                    self.launch(id)?;
+                    self.launch(id, true)?;
                 }
                 self.persist("generation_committed", None)
             }

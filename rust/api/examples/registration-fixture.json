@@ -1,0 +1,1 @@
+{"id":"added","name":"Registered","version":"1.0.0","enabled":false,"artifact":{"kind":"archive","source":{"type":"github-release","repo":"service-lasso/lasso-node","tag":"v1.0.0"},"platforms":{"default":{"assetName":"node.zip","archiveType":"zip","command":"node","checksum":{"algorithm":"sha256","value":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}}}}
