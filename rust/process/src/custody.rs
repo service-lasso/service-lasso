@@ -63,10 +63,91 @@ impl Tree {
         Ok(())
     }
 }
+#[cfg(all(windows, test))]
+#[path = "pty_windows.rs"]
+#[allow(dead_code)]
+mod pty_windows;
+
+#[cfg(windows)]
+struct OwnedJob(std::os::windows::io::OwnedHandle);
+
+#[cfg(windows)]
+impl OwnedJob {
+    fn create() -> io::Result<Self> {
+        use std::{
+            mem::{size_of, zeroed},
+            os::windows::io::FromRawHandle,
+        };
+        use windows_sys::Win32::System::JobObjects::*;
+        let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+        let job = Self(unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(raw) });
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if unsafe {
+            SetInformationJobObject(
+                job.raw(),
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(job)
+    }
+    fn raw(&self) -> windows_sys::Win32::Foundation::HANDLE {
+        use std::os::windows::io::AsRawHandle;
+        self.0.as_raw_handle()
+    }
+    fn assign(&self, process: windows_sys::Win32::Foundation::HANDLE) -> io::Result<()> {
+        if unsafe {
+            windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(self.raw(), process)
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    fn terminate(&self) -> io::Result<()> {
+        if unsafe { windows_sys::Win32::System::JobObjects::TerminateJobObject(self.raw(), 1) } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+    fn wait_empty(&self) -> io::Result<()> {
+        use windows_sys::Win32::System::JobObjects::*;
+        loop {
+            let mut accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION =
+                unsafe { std::mem::zeroed() };
+            if unsafe {
+                QueryInformationJobObject(
+                    self.raw(),
+                    JobObjectBasicAccountingInformation,
+                    &mut accounting as *mut _ as *mut _,
+                    std::mem::size_of_val(&accounting) as u32,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            if accounting.ActiveProcesses == 0 {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
 #[cfg(windows)]
 pub struct Tree {
     child: Child,
-    job: windows_sys::Win32::Foundation::HANDLE,
+    job: OwnedJob,
     finished: bool,
 }
 #[cfg(windows)]
@@ -76,42 +157,14 @@ impl Tree {
             mem::{size_of, zeroed},
             os::windows::{io::AsRawHandle, process::CommandExt},
         };
-        use windows_sys::Win32::{
-            Foundation::*,
-            System::{JobObjects::*, Threading::*},
-        };
-        let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
-        if job.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { zeroed() };
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if unsafe {
-            SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            )
-        } == 0
-        {
-            unsafe { CloseHandle(job) };
-            return Err(io::Error::last_os_error());
-        }
+        use windows_sys::Win32::{Foundation::*, System::Threading::*};
+        let job = OwnedJob::create()?;
         let mut command = command(spec);
         command.creation_flags(CREATE_SUSPENDED);
-        let mut child = match command.spawn() {
-            Ok(c) => c,
-            Err(e) => {
-                unsafe { CloseHandle(job) };
-                return Err(e);
-            }
-        };
-        if unsafe { AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) } == 0 {
-            let error = io::Error::last_os_error();
+        let mut child = command.spawn()?;
+        if let Err(error) = job.assign(child.as_raw_handle() as HANDLE) {
             let _ = child.kill();
             let _ = child.wait();
-            unsafe { CloseHandle(job) };
             return Err(error);
         }
         // The primary thread is suspended and cannot fork before job assignment.
@@ -121,7 +174,6 @@ impl Tree {
             let error = io::Error::last_os_error();
             let _ = child.kill();
             let _ = child.wait();
-            unsafe { CloseHandle(job) };
             return Err(error);
         }
         let mut entry: THREADENTRY32 = unsafe { zeroed() };
@@ -152,7 +204,6 @@ impl Tree {
         if !found {
             let _ = child.kill();
             let _ = child.wait();
-            unsafe { CloseHandle(job) };
             return Err(lasso_process::failure("resume assigned process failed"));
         }
         Ok(Self {
@@ -165,35 +216,13 @@ impl Tree {
         &mut self.child
     }
     pub fn stop(&mut self) -> io::Result<()> {
-        use windows_sys::Win32::System::JobObjects::*;
         if self.finished {
             return Ok(());
         }
-        if unsafe { TerminateJobObject(self.job, 1) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
+        self.job.terminate()?;
         self.child.wait()?;
-        // Termination is asynchronous; retain lease/job until all members exit.
-        loop {
-            let mut accounting: JOBOBJECT_BASIC_ACCOUNTING_INFORMATION =
-                unsafe { std::mem::zeroed() };
-            if unsafe {
-                QueryInformationJobObject(
-                    self.job,
-                    JobObjectBasicAccountingInformation,
-                    &mut accounting as *mut _ as *mut _,
-                    std::mem::size_of_val(&accounting) as u32,
-                    std::ptr::null_mut(),
-                )
-            } == 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-            if accounting.ActiveProcesses == 0 {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        // Retain the original lease and Job until every assigned member exits.
+        self.job.wait_empty()?;
         self.finished = true;
         Ok(())
     }
@@ -202,7 +231,6 @@ impl Tree {
 impl Drop for Tree {
     fn drop(&mut self) {
         let _ = self.stop();
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.job) };
     }
 }
 #[cfg(unix)]
