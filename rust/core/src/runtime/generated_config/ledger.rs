@@ -1,4 +1,5 @@
 //! Test-only first-fresh-writer ledger; no normal Runtime entry or activation.
+pub(super) mod exchange;
 use super::*;
 use chrono::Utc;
 use lasso_state::{Change, Workspace};

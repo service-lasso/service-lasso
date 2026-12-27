@@ -21,10 +21,10 @@ pub(super) struct Writer {
     parent: PathBuf,
 }
 pub(super) struct Committed {
-    runtime: Runtime,
-    stage: stage::Stage,
-    record: ledger::Record,
-    parent: PathBuf,
+    pub(super) runtime: Runtime,
+    pub(super) stage: stage::Stage,
+    pub(super) record: ledger::Record,
+    pub(super) parent: PathBuf,
 }
 impl Committed {
     pub(super) fn verify(&mut self) -> Result<()> {
@@ -534,6 +534,139 @@ mod tests {
             assert!(writer.into_committed().is_err());
             assert!(image(&work) == before);
             assert!(Workspace::open_existing_development_reconciliation(&work).is_ok());
+        }
+    }
+    fn committed_trial(root: &Path) -> (Committed, PathBuf, PathBuf, std::net::SocketAddr) {
+        let (runtime, claim, work, preferred) = fixture(root);
+        let expected = preferred.local_addr().unwrap();
+        let mut writer = Writer::prepare(runtime, claim, || Ok(())).unwrap();
+        writer.publish(|| Ok(())).unwrap();
+        writer.complete(|| Ok(())).unwrap();
+        let parent = writer.parent.clone();
+        let committed = writer.into_committed().unwrap();
+        drop(preferred);
+        (committed, work, parent, expected)
+    }
+    fn exchange_claim(
+        owner: &mut Committed,
+        expected: std::net::SocketAddr,
+    ) -> ledger::exchange::Claim {
+        ledger::exchange::Claim::issue(
+            owner,
+            format!("generated-config-exchange-operation-{}", "c".repeat(32)),
+            "b".repeat(64),
+            vec![expected],
+            (chrono::Utc::now() + chrono::Duration::minutes(1))
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+        )
+        .unwrap()
+    }
+    #[test]
+    fn one_file_exchange_intent_is_durable_without_moving_any_accepted_bytes() {
+        let root = Root::new();
+        let (mut committed, work, parent, expected) = committed_trial(root.path());
+        let original = committed
+            .runtime
+            .workspace
+            .read("generated-config-v1")
+            .unwrap()
+            .unwrap();
+        let target = committed.runtime.workspace.read(KEY).unwrap().unwrap()["data_paths"]["demo"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let before = image(&parent.join(&target));
+        let claim = exchange_claim(&mut committed, expected);
+        let mut prepared =
+            ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+        prepared.verify().unwrap();
+        let snapshot = prepared.snapshot().unwrap();
+        assert_eq!(snapshot.documents["generated-config-v1"], original);
+        assert_eq!(
+            snapshot.documents[KEY]["generated_config_exchange_epoch"],
+            1
+        );
+        assert_eq!(
+            snapshot.documents["generated-config-exchange-v1"]["phase"],
+            "prepared"
+        );
+        assert!(snapshot.documents["generated-config-exchange-v1"]["witness"].is_null());
+        assert!(image(&parent.join(&target)) == before);
+        drop(prepared);
+        let mut workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+        let all = image(&work);
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+        assert!(image(&work) == all);
+        let candidate = snapshot.documents["generated-config-exchange-v1"]["candidate"]["name"]
+            .as_str()
+            .unwrap();
+        fs::rename(parent.join(candidate), work.join("retained-candidate")).unwrap();
+        let old = ledger::Inspection::open(&workspace, &parent)
+            .err()
+            .expect("old inspector ignored exchange epoch");
+        assert!(format!("{old:#}").contains("generated_config_exchange_epoch"));
+        fs::rename(work.join("retained-candidate"), parent.join(candidate)).unwrap();
+        ledger::exchange::inspect(&workspace, &parent).unwrap();
+        let candidate_file = parent.join(candidate).join("settings/port");
+        fs::write(&candidate_file, fs::read(&candidate_file).unwrap()).unwrap();
+        let drift = image(&work);
+        assert!(ledger::exchange::inspect(&workspace, &parent).is_err());
+        assert!(image(&work) == drift);
+        assert_eq!(
+            workspace.read("generated-config-v1").unwrap(),
+            Some(original)
+        );
+        let mut altered = workspace
+            .read("generated-config-exchange-v1")
+            .unwrap()
+            .unwrap();
+        altered["capacity"] = json!("");
+        workspace
+            .commit(
+                workspace.generation().unwrap(),
+                vec![Change::put("generated-config-exchange-v1", altered)],
+            )
+            .unwrap();
+        let bad = image(&work);
+        let error = ledger::exchange::inspect(&workspace, &parent)
+            .expect_err("altered rollback reservation admitted");
+        assert!(format!("{error:#}").contains("exchange reservation changed"));
+        assert!(image(&work) == bad);
+    }
+    #[test]
+    fn changed_selection_and_late_exchange_denial_preserve_prior_receipt_and_root() {
+        for changed in [false, true] {
+            let root = Root::new();
+            let (mut committed, work, parent, expected) = committed_trial(root.path());
+            let claim = exchange_claim(&mut committed, expected);
+            let before = committed.runtime.workspace.snapshot().unwrap();
+            let target = before.documents[KEY]["data_paths"]["demo"]
+                .as_str()
+                .unwrap();
+            let files = image(&parent.join(target));
+            let foreign = if changed {
+                Some(TcpListener::bind(expected).unwrap())
+            } else {
+                None
+            };
+            let mut calls = 0;
+            assert!(
+                ledger::exchange::Prepared::prepare(committed, claim, || {
+                    calls += 1;
+                    ensure!(calls == 1, "late denial");
+                    Ok(())
+                })
+                .is_err()
+            );
+            assert!(image(&parent.join(target)) == files);
+            let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+            assert!(workspace.snapshot().unwrap() == before);
+            if changed {
+                assert_eq!(fs::read_dir(&parent).unwrap().count(), 1);
+            } else {
+                assert_eq!(calls, 2);
+            }
+            drop(foreign);
         }
     }
     fn marked_child_root(fresh: bool) -> PathBuf {
