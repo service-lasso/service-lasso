@@ -83,19 +83,24 @@ sys.path.insert(0,sys.argv[1])
 import terminal_catalog_ui as subject
 mode=sys.argv[3]
 def interrupt(captured):
-    if mode=='interrupt' and captured>=1:
+    if mode in ('interrupt','recapture') and captured>=1:
+        if mode=='recapture':
+            def unavailable(_self):raise RuntimeError('injected recapture unavailable')
+            subject.terminal_ui_custody.Custody.capture=unavailable
         signal.raise_signal(signal.SIGTERM)
 try:
     subject.owned_child(['/usr/bin/python3','-B',sys.argv[2],mode],{'PATH':''},Path('/usr/bin/python3'),timeout=.8,on_capture=interrupt)
 except subject.OwnedChildFailure as error:
-    assert error.drained and error.captured>=1
-    expected={'timeout':'TimeoutExpired','interrupt':'InterruptedError','hard-exit':'ValueError'}[mode]
+    assert error.known_drained and error.captured>=1
+    assert error.drained is (mode!='recapture')
+    assert error.capture_uncertain is (mode=='recapture')
+    expected={'timeout':'TimeoutExpired','interrupt':'InterruptedError','hard-exit':'ValueError','recapture':'InterruptedError'}[mode]
     assert error.reason==expected,(mode,error.reason)
     print(json.dumps({'case':mode,'originalHandlesExited':True,'capturedDescendants':error.captured}))
 else:
     raise AssertionError('failed driver unexpectedly succeeded')
 """
-            for mode in ["timeout", "interrupt", "hard-exit"]:
+            for mode in ["timeout", "interrupt", "hard-exit", "recapture"]:
                 run = subprocess.run(["/usr/bin/python3", "-B", "-c", code, str(Path(__file__).parent.resolve()), str(driver), mode],
                                      capture_output=True, text=True, timeout=20)
                 self.assertEqual(run.returncode, 0, run.stderr)

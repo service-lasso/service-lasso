@@ -26,7 +26,8 @@ class Held:
         self.fd = os.pidfd_open(pid)
         self.directory = Path('/proc') / str(pid)
         try:
-            require(not self.exited(), 'owned process exited before capture')
+            if self.exited():
+                raise OwnedExited('owned process exited before capture')
             ppid, self.birth = stat_fields(self.directory)
             require(parent is None or ppid == parent, 'owned child parent changed')
             info = (self.directory / 'exe').stat()
@@ -123,7 +124,10 @@ class Custody:
             for child in parent.children():
                 if child not in self.held:
                     require(len(self.held) < 32, 'generated process roster overflow')
-                    self.held[child] = Held(child, self.images, parent.pid)
+                    try:
+                        self.held[child] = Held(child, self.images, parent.pid)
+                    except (OwnedExited, ProcessLookupError):
+                        continue
                 elif self.held[child].exited():
                     # A reaped-status pidfd can coexist with the same zombie in
                     # its parent's children list. Compare birth before treating

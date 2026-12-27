@@ -38,9 +38,10 @@ def pins(bundle, binary):
 
 
 class OwnedChildFailure(RuntimeError):
-    def __init__(self, reason, captured, drained):
+    def __init__(self, reason, captured, drained, known_drained=False, capture_uncertain=False):
         super().__init__("owned catalog child failed")
         self.reason, self.captured, self.drained = reason, captured, drained
+        self.known_drained, self.capture_uncertain = known_drained, capture_uncertain
 
 
 def owned_child(command, env, binary, *, timeout=180, on_capture=None):
@@ -98,57 +99,92 @@ def owned_child(command, env, binary, *, timeout=180, on_capture=None):
     finally:
         # An outer TERM/INT cannot cut across the bounded cleanup interval.
         mask = signal.pthread_sigmask(signal.SIG_BLOCK, set(handlers))
-        drained = False
+        known_drained = False
+        capture_uncertain = False
+        def recapture():
+            nonlocal capture_uncertain
+            try:
+                capture()
+            except BaseException:
+                capture_uncertain = True
+        def kill_known():
+            nonlocal capture_uncertain
+            for pid, held in reversed(list(custody.held.items())):
+                if pid != own.pid:
+                    try:
+                        held.kill()
+                    except BaseException:
+                        capture_uncertain = True
+        def known_exited():
+            nonlocal capture_uncertain
+            for pid, held in custody.held.items():
+                if pid != own.pid:
+                    try:
+                        if not held.exited():
+                            return False
+                    except BaseException:
+                        capture_uncertain = True
+                        return False
+            return True
         try:
             if child is not None and failure is not None:
                 root = custody.held.get(child.pid)
-                if root is not None and not root.exited():
-                    frozen = False
-                    try:
-                        signal.pidfd_send_signal(root.fd, signal.SIGSTOP)
-                        end = time.monotonic() + 1
-                        while time.monotonic() < end and not root.exited():
-                            root.valid()
-                            if (root.directory / "stat").read_text().rsplit(")", 1)[1].split()[0] in ("T", "t"):
-                                frozen = True
-                                break
-                            time.sleep(.005)
-                    except (terminal_ui_custody.OwnedExited, ProcessLookupError, FileNotFoundError):
-                        require(root.exited(100))
-                    if not frozen and not root.exited():
-                        root.kill()  # Pending SIGKILL prevents a return to child-spawning user code.
-                # Frozen driver cannot spawn; the subreaper still owns children if it already exited.
                 try:
-                    capture()
-                except (terminal_ui_custody.OwnedExited, ProcessLookupError):
-                    capture()
-                for pid, held in reversed(list(custody.held.items())):
-                    if pid != own.pid:
-                        held.kill()
-                child.wait(timeout=5)
+                    if root is not None and not root.exited():
+                        frozen = False
+                        try:
+                            signal.pidfd_send_signal(root.fd, signal.SIGSTOP)
+                            end = time.monotonic() + 1
+                            while time.monotonic() < end and not root.exited():
+                                root.valid()
+                                if (root.directory / "stat").read_text().rsplit(")", 1)[1].split()[0] in ("T", "t"):
+                                    frozen = True
+                                    break
+                                time.sleep(.005)
+                        except (terminal_ui_custody.OwnedExited, ProcessLookupError, FileNotFoundError):
+                            require(root.exited(100))
+                        if not frozen and not root.exited():
+                            root.kill()
+                except BaseException:
+                    capture_uncertain = True
+                # Capture failure cannot skip signalling the original held roster.
+                recapture()
+                kill_known()
+                try:
+                    child.wait(timeout=5)
+                except BaseException:
+                    capture_uncertain = True
                 end = time.monotonic() + 5
                 while time.monotonic() < end:
-                    capture()
-                    active = [held for pid, held in custody.held.items() if pid != own.pid and not held.exited()]
-                    for held in active:
-                        held.kill()
-                    if not active:
-                        drained = True
+                    recapture()
+                    kill_known()
+                    if known_exited():
+                        known_drained = True
                         break
                     time.sleep(.01)
-                require(drained)
                 for pid, held in custody.held.items():
-                    if pid != own.pid:
+                    if pid != own.pid and held.exited():
                         try:
                             os.waitid(os.P_PIDFD, held.fd, os.WEXITED | os.WNOHANG)
                         except ChildProcessError:
                             pass
-                raise OwnedChildFailure(type(failure).__name__, max(captured, sum(pid not in (own.pid, child.pid) for pid in custody.held)), drained) from None
+                error = OwnedChildFailure(type(failure).__name__,
+                    max(captured, sum(pid not in (own.pid, child.pid) for pid in custody.held)),
+                    known_drained and not capture_uncertain, known_drained, capture_uncertain)
+                if not known_drained:
+                    error.retained_custody = custody
+                raise error from None
         finally:
             if child is not None:
                 for stream in (child.stdout, child.stderr):
                     stream.close()
-            custody.close()
+            if failure is None or known_drained:
+                custody.close()
+            else:
+                # Never close a known-live handle and call it drained.
+                for pid, held in custody.held.items():
+                    if pid == own.pid or held.exited():
+                        held.close()
             for kind, handler in handlers.items():
                 signal.signal(kind, handler)
             signal.pthread_sigmask(signal.SIG_SETMASK, mask)
@@ -157,7 +193,7 @@ def owned_child(command, env, binary, *, timeout=180, on_capture=None):
 def run(args):
     bundle, binary, scratch = Path(args.bundle), Path(args.binary), Path(args.scratch)
     pins(bundle, binary)
-    require(digest(Path(__file__).with_name("terminal_ui_custody.py")) == FILES["native_terminal_custody.py"])
+    require(digest(Path(__file__).with_name("terminal_ui_custody.py")) == "5188f1f64da81cd7debfb1fee7bef5e025e3fea47103ea32c528ab863921c636")
     require(not scratch.exists() and args.pid > 1)
     scratch.mkdir(mode=0o700)
     (scratch / "generated-catalog-ui").write_bytes(b"generated-catalog-ui-v1\n")

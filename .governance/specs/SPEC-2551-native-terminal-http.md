@@ -304,7 +304,7 @@ the existing CI lane continues actual rebuilt SDK/catalog/expiry qualification.
 The optional UI wrapper now retains original driver/descendant pidfds through
 its deadline. Only that standalone Linux qualification process is a subreaper,
 so a hard-exited driver cannot hide a newly detached child. Observe validated
-ancestry/image/birth through the unchanged reviewed custody helper. On failure,
+ancestry/image/birth through the reviewed custody helper with typed confirmed-exit handling. On failure,
 freeze the original driver before a final capture and signal only held pidfds;
 require exit before closing handles. TERM/INT unwind through bounded cleanup,
 and startup signal masking closes the interval before original driver capture
@@ -313,3 +313,12 @@ budget exceeds the180-second driver deadline plus explicit1/5/5-second cleanup
 budgets. Actual independent-session descendant trials cover deadline, SIGTERM
 unwind and hard driver exit; failed fixtures are retained. No product process,
 permission, host qualification or ordinary shutdown contract changes.
+
+A failed final recapture cannot skip original-roster teardown. Always attempt
+pidfd kill/drain for the already-held original handles; record capture uncertainty
+separately and never label the overall roster drained when recapture is unknown.
+An actual detached descendant control injects recapture failure after admission:
+original handles must exit, while overall drained remains false. The local
+custody helper now treats only a confirmed exited initial pidfd as OwnedExited
+and skips that dead candidate; live parent/image/birth checks are unchanged.
+The three frozen TUI driver dependencies remain unchanged.
