@@ -2217,3 +2217,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2626 · SPEC-2626 L1–L3 · Verify previous runtime log inputs for stopped diagnostic reads.
+
+Development #2672 under #2466 covers private generated preview observations in SPEC-2672 O1-O4, reusing #2626 custody; no production source activation or new public flags.
