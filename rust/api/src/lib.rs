@@ -35,6 +35,7 @@ pub use mcp::http_info;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod operator_audit;
 pub mod queue_http;
 pub mod restart_doctor;
 pub mod runtime_control;

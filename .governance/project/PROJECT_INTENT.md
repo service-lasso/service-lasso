@@ -2095,3 +2095,4 @@ Under #2626 keep stopped diagnostic log provenance explicit and separate from li
 For #2629 use bounded launch-specific HTTP check history for Dashboard without adding traffic.
 Under #2630 verify Dashboard HTTP and certificate observations through actual pinned Rust client readers.
 For #2632 preserve operator and Admin Inbox read contracts without widening review authority.
+For #2634 provide bounded operator Audit snapshots from verified native lifecycle events.
