@@ -2100,3 +2100,4 @@ For #2637 retain verified Audit reads across committed operator reviews without 
 For #2639 extend only responsive interactive readiness for long declared service startup checks.
 For #2641 bind the existing native hook preflight to ordered update success and failure decisions.
 For #2644 expose the effective catalog-bound startup policy to authenticated API readers.
+For #2646 verify full stopped lifecycle sequences spanning sealed events and the retained receipt window.
