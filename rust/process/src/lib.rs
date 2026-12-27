@@ -35,7 +35,11 @@ pub struct TcpHealth {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct: Option<DirectStatus>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<output::Window>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub terminal: Option<TerminalStatus>,
     pub pid: u32,
     pub running: bool,
     pub exit_code: Option<i32>,
@@ -44,17 +48,51 @@ pub struct Snapshot {
     pub stdout_dropped: u64,
     pub stderr_dropped: u64,
 }
+/// Private Screen metadata only; ordinary status omits it.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct TerminalStatus {
+    pub rows: u16,
+    pub cols: u16,
+    pub age_ms: u64,
+    pub idle_ms: u64,
+}
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DirectStatus {
+    Available,
+    Unavailable,
+    Busy,
+    Accepted { bytes: usize, appended: bool },
+}
+
+pub fn valid_direct_input(input: &str) -> bool {
+    // ECMAScript trim includes BOM and excludes NEXT LINE.
+    input
+        .chars()
+        .any(|c| c == '\u{85}' || (!c.is_whitespace() && c != '\u{feff}'))
+        && !input.contains('\0')
+        && input.encode_utf16().count() <= 2048
+}
+
 #[derive(Serialize, Deserialize)]
 pub enum Request {
+    #[cfg(target_os = "linux")]
+    LaunchDirect(Box<LaunchSpec>),
+    #[cfg(target_os = "linux")]
+    Direct(Option<String>),
     Launch(Box<LaunchSpec>),
     #[cfg(target_os = "linux")]
     LaunchTerminal(Box<LaunchSpec>, u16, u16),
     #[cfg(target_os = "linux")]
     Input(Vec<u8>),
     #[cfg(target_os = "linux")]
+    InputV2(Vec<u8>),
+    #[cfg(target_os = "linux")]
     Resize(u16, u16),
     #[cfg(target_os = "linux")]
     Screen,
+    #[cfg(target_os = "linux")]
+    FinishTerminalV2,
     Status,
     Stop,
     FinishTask,
@@ -73,9 +111,34 @@ impl TaskOutput {
     }
 }
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Reply {
+    #[serde(deserialize_with = "required_nullable")]
     pub snapshot: Option<Snapshot>,
+    #[serde(deserialize_with = "required_nullable")]
     pub error: Option<String>,
+}
+fn teardown_phase(error: &io::Error) -> Option<&'static str> {
+    match error.to_string().as_str() {
+        "process tree teardown unconfirmed" => Some("process-tree"),
+        "custody marker truncation unconfirmed" => Some("marker-truncate"),
+        "custody marker sync unconfirmed" => Some("marker-sync"),
+        "capture closure unconfirmed" => Some("capture-eof"),
+        "stdout EOF unconfirmed" => Some("stdout-eof"),
+        "stderr EOF unconfirmed" => Some("stderr-eof"),
+        "stdout EOF acknowledgment missing" => Some("stdout-eof-channel"),
+        "stderr EOF acknowledgment missing" => Some("stderr-eof-channel"),
+        "stdout EOF deadline" => Some("stdout-eof-timeout"),
+        "stderr EOF deadline" => Some("stderr-eof-timeout"),
+        _ => None,
+    }
+}
+fn required_nullable<'de, D, T>(decoder: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(decoder)
 }
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
@@ -262,11 +325,18 @@ impl OwnedService {
             .collect::<io::Result<_>>()?;
         let deadline =
             deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
-        let mut child = Command::new(custodian)
+        let mut command = Command::new(custodian);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Gateway console events must not bypass the private Stop/EOF protocol.
+            command.creation_flags(0x00000200); // CREATE_NEW_PROCESS_GROUP
+        }
+        let mut child = command.spawn()?;
         let input = child.stdin.take();
         let stdout = child
             .stdout
@@ -297,9 +367,30 @@ impl OwnedService {
         Ok(owner)
     }
     pub fn start(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::Launch(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn start_direct(custodian: &Path, spec: LaunchSpec) -> io::Result<Self> {
+        let request = Request::LaunchDirect(Box::new(spec.clone()));
+        Self::start_request(custodian, spec, request)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub fn direct(&mut self, input: Option<&str>) -> io::Result<DirectStatus> {
+        if input.is_some_and(|s| !valid_direct_input(s)) {
+            return Err(failure("invalid service input"));
+        }
+        self.request(Request::Direct(input.map(String::from)))?
+            .direct
+            .ok_or_else(|| failure("missing stdin result"))
+    }
+
+    fn start_request(custodian: &Path, spec: LaunchSpec, request: Request) -> io::Result<Self> {
         spec.validate()?;
         let deadline = Instant::now() + Duration::from_millis(spec.startup_timeout_ms);
-        let mut owner = Self::launch(custodian, &spec, deadline)?;
+        let mut owner = Self::launch_request(custodian, &spec, deadline, request)?;
         loop {
             let status = owner.request_before(Request::Status, deadline)?;
             if !status.running {
@@ -337,6 +428,11 @@ impl OwnedService {
         if self.poisoned {
             return Err(failure("custody channel poisoned; teardown unconfirmed"));
         }
+        #[cfg(target_os = "linux")]
+        let v2_input = matches!(&request, Request::InputV2(_));
+        #[cfg(not(target_os = "linux"))]
+        let v2_input = false;
+        let mut known_v2_refusal = false;
         let result = (|| {
             if Instant::now() >= deadline {
                 return Err(failure("custody response deadline"));
@@ -354,13 +450,15 @@ impl OwnedService {
                 return Err(failure("custody response deadline"));
             }
             if let Some(error) = reply.error {
+                known_v2_refusal =
+                    v2_input && reply.snapshot.is_none() && error == "terminal_v2_input_incomplete";
                 return Err(failure(error));
             }
             reply
                 .snapshot
                 .ok_or_else(|| failure("missing custody snapshot"))
         })();
-        if result.is_err() {
+        if result.is_err() && !known_v2_refusal {
             self.poisoned = true;
             self.input.take();
         }
@@ -418,7 +516,14 @@ impl OwnedService {
                 } else {
                     {
                         self.poisoned = true;
-                        Err(failure("custodian did not exit successfully"))
+                        Err(failure(
+                            match result.as_ref().err().and_then(teardown_phase) {
+                                Some(phase) => {
+                                    format!("custodian did not exit successfully ({phase})")
+                                }
+                                None => "custodian did not exit successfully".into(),
+                            },
+                        ))
                     }
                 };
             }
@@ -471,4 +576,24 @@ pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
         return Err(failure("health identity mismatch"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod teardown_phase_privacy_tests {
+    use super::*;
+    #[test]
+    fn unknown_or_suffixed_private_errors_are_not_reported() {
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline")),
+            Some("stdout-eof-timeout")
+        );
+        assert_eq!(
+            teardown_phase(&failure("PRIVATE-CANARY/path and service output")),
+            None
+        );
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline PRIVATE-CANARY")),
+            None
+        );
+    }
 }

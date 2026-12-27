@@ -22,6 +22,7 @@ let owner,origin,reference,referenceOrigin,passed=false;
 const witnessed=[],goPreviews=new Set();
 async function request(path,body,status=200,credential=admin,target=origin){
   const response=await fetch(target+path,{method:body===undefined?'GET':'POST',headers:{...(credential?{'x-service-lasso-admin-token':credential}:{}),'content-type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(40000)});
+  if(target===origin && path===startup && status===200)assert.equal(response.headers.get('cache-control'),'no-store');
   const text=await response.text();assert.equal(response.status,status,path+' '+text);
   // Native responses have the strict privacy obligation; the legacy reference
   // lifecycle route returns its historical service detail outside this contract.
@@ -34,6 +35,13 @@ async function request(path,body,status=200,credential=admin,target=origin){
     return result.data;
   }
   return result;
+}
+const startup='/api/runtime/settings/startup';
+async function checkStartup(enabled,compare=true){
+  const current=await request(startup,undefined,200,observer);
+  assert.deepEqual(current,{startup:{schema:"service-lasso.runtime-startup-settings.v1",autostart:enabled}});
+  assert.deepEqual(await request(startup),current);
+  if(compare)assert.deepEqual(current,await ref(startup));
 }
 const availability=()=>request('/api/operator/v2/runtime/availability?actions=extended');
 const ref=(path,body,status=200)=>request(path,body,status,null,referenceOrigin);
@@ -114,6 +122,9 @@ try{
   await open();
   const old=await request('/api/operator/v2/runtime/availability');
   assert.equal(old.capabilities.length,2);assert.ok(!Object.hasOwn(old,'startup'));
+  await checkStartup(false,false);
+  await request(startup,undefined,401,null);
+  await request(startup,{autostart:true},405);
   const source=await availability();assert.equal(source.capabilities.length,4);assert.equal(source.startup.autostart,false);
   assert.deepEqual(normalizedAvailability(old),normalizedAvailability(await ref('/api/operator/v2/runtime/availability')));
   await compareAvailability();
@@ -148,8 +159,10 @@ try{
   const set=await preview('runtime_set_autostart',{autostart:true});assert.deepEqual(set.targets,[]);await execute(set);
   assert.equal((await availability()).startup.autostart,true);
   await referenceAction('runtime_set_autostart',{autostart:true});await compareAvailability();
+  await checkStartup(true);
   const disable=await preview('runtime_set_autostart',{autostart:false});await execute(disable);assert.equal((await availability()).startup.autostart,false);
   await referenceAction('runtime_set_autostart',{autostart:false});await compareAvailability();
+  await checkStartup(false);
   const recovery=await request('/api/operator/v2/services/api/recovery?limit=1');
   assert.equal(recovery.doctor.id,'service_recovery_doctor');assert.equal(recovery.doctor.expectedRevision,null);assert.equal(recovery.doctor.availability.reasonCode,'not_configured');
   assert.ok(recovery.history.rows.length===1 && recovery.history.rows[0].kind==='restart');
@@ -199,6 +212,7 @@ try{
   await request(sessionPath,undefined,401,sessionOne);
   witnessed.push('distinct authenticated sessions cannot execute or read peer grants; revoked session denied');
   assert.equal(await owner.close(),true);owner=null;await open();
+  await checkStartup(false);
   const replay=await request('/api/operator/v2/runtime/execute',started.args);assert.deepEqual(replay,started.submission);
   assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
   witnessed.push('durable replay after owner reopen does not restart');
@@ -221,16 +235,26 @@ try{
   await open();
   reference=fixture(process.execPath,[fileURLToPath(new URL('./fleet-reference.mjs',import.meta.url)),join(root,'reference'),catalog],process.env);
   referenceOrigin=await reference.ready;
-  const declaredDoctor=(await request('/api/operator/v2/services/api/recovery?limit=25')).doctor;
+  const configured=await request('/api/operator/v2/services/api/recovery?limit=25');
+  const declaredDoctor=configured.doctor;
   const referenceDoctor=(await ref('/api/operator/v2/services/api/recovery?limit=25')).doctor;
   assert.equal(referenceDoctor.availability.available,true);
-  assert.equal(declaredDoctor.availability.available,false);
-  assert.equal(declaredDoctor.availability.reasonCode,'source_unavailable');
-  assert.equal(declaredDoctor.expectedRevision,null);
+  assert.deepEqual(declaredDoctor.availability,referenceDoctor.availability);
+  assert.match(configured.definitionRevision,/^[a-f0-9]{64}$/);
+  assert.equal(declaredDoctor.expectedRevision,configured.definitionRevision);
   for(const field of ['id','requiredProfile','requiredScopes','confirmationPolicy','bindingRequirements'])assert.deepEqual(declaredDoctor[field],referenceDoctor[field]);
-  witnessed.push('configured doctor deliberately unavailable with null grant pending #2416; reference executor available');
+  witnessed.push('configured Doctor matches reference availability and binds the current definition');
   assert.equal(await owner.close(),true);owner=null;
   assert.equal(await reference.close(),true);reference=null;
+  manifest.doctor.steps[0].command=join(root,'missing-doctor');
+  await writeFile(manifestPath,JSON.stringify(manifest));
+  await open();
+  const missing=(await request('/api/operator/v2/services/api/recovery?limit=25')).doctor;
+  assert.equal(missing.availability.available,false);
+  assert.equal(missing.availability.reasonCode,'source_unavailable');
+  assert.equal(missing.expectedRevision,null);
+  assert.equal(await owner.close(),true);owner=null;
+  manifest.doctor.steps[0].command=join(bin,'lasso-process-fixture');
   manifest.artifact={kind:'archive',source:{type:'github-release',repo:'fixture/fleet',tag:'v1'},platforms:{default:{assetName:'fixture.zip',archiveType:'zip',command:'fixture',sha256:'a'.repeat(64)}}};
   await writeFile(manifestPath,JSON.stringify(manifest));
   await open();

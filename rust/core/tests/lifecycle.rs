@@ -1359,6 +1359,35 @@ fn endpoint_selectors_bind_real_health_and_refuse_occupied_ports() {
 }
 
 #[test]
+fn owned_slow_http_rolls_back_on_exit_and_trickle() {
+    for (mode, timeout, retries) in [("exit-http", 5000, 3), ("trickle-http", 650, 1)] {
+        let stack = Stack::new();
+        let marker = stack._dir.path().join("requested");
+        put(
+            &stack.services,
+            "web",
+            json!({
+                "executable":tool("fixture"),"args":[mode,stack.port.to_string(),marker],
+                "ports":{"service":stack.port},"depend_on":["db"],
+                "healthchecks":[{"type":"http","url":"http://127.0.0.1:${SERVICE_PORT}/health",
+                    "timeout":timeout,"start_period":350,"interval":3000,"retries":retries}]
+            }),
+        );
+        let mut rt = stack.open().unwrap();
+        let start = Instant::now();
+        assert!(call(&mut rt, "start", "web").is_err());
+        let elapsed = start.elapsed();
+        assert_eq!(fs::read(marker).unwrap(), b"requested");
+        assert!(elapsed < Duration::from_secs(3), "{mode}: {elapsed:?}");
+        if mode == "trickle-http" {
+            assert!(elapsed >= Duration::from_millis(990));
+        }
+        assert!(!rt.running("web") && !rt.running("db"));
+        rt.shutdown().unwrap();
+    }
+}
+
+#[test]
 fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     let stack = Stack::new();
     let target = |args: &str, checks: Value| {
@@ -1526,4 +1555,129 @@ fn ranged_endpoint_wraps_and_releases_partial_reservations() {
     assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
     assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
     call(&mut rt, "stop", "ranged").unwrap();
+}
+
+#[test]
+fn isolation_is_checked_before_dependency_launch() {
+    let s = Stack::new();
+    for require in ["hardened", "dedicated-user", "limits", "none"] {
+        put(
+            &s.services,
+            "web",
+            json!({"depend_on":["db"],"executable":tool("fixture"),"args":["sleep"],"isolation":{"require":require,"limits":{"cpuPercent":25},"mode":"compose-scripts","workspace":["var"]}}),
+        );
+        let mut rt = s.open().unwrap();
+        for action in ["start", "restart"] {
+            let outcome = call(&mut rt, action, "web");
+            assert_eq!(
+                outcome.is_ok(),
+                require == "none",
+                "{action} {require}: {outcome:?}"
+            );
+            assert_eq!(rt.running("web"), require == "none");
+            assert_eq!(rt.running("db"), require == "none");
+        }
+    }
+}
+
+#[test]
+fn isolation_refusal_keeps_live_restart_target_and_dependency() {
+    let s = Stack::new();
+    let mut rt = s.open().unwrap();
+    call(&mut rt, "start", "web").unwrap();
+    let owners = ["web", "db"].map(|id| rt.private_output(id).unwrap().pid);
+    let before = rt.revision();
+    for blocked in ["web", "db"] {
+        for policy in [
+            json!({"require":"limits"}),
+            json!({"require":"dedicated-user"}),
+            json!({"require":"hardened"}),
+            json!({"mode":"unknown"}),
+        ] {
+            // Inject the policy at the admission boundary, independently of
+            // the on-disk drift guard, with real desired owners already live.
+            rt.inventory.services.get_mut(blocked).unwrap()["isolation"] = policy;
+            let err = call(&mut rt, "restart", "web").unwrap_err();
+            assert!(err.to_string().contains("isolation"), "{err}");
+            assert_eq!(rt.revision(), before);
+            assert_eq!(
+                ["web", "db"].map(|id| rt.private_output(id).unwrap().pid),
+                owners
+            );
+        }
+        rt.inventory
+            .services
+            .get_mut(blocked)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .remove("isolation");
+    }
+}
+#[test]
+fn selected_setup_advances_owned_tasks_and_stops_between_effects() {
+    use lasso_native::runtime::SetupState;
+    use sha2::{Digest, Sha256};
+    let s = Stack::new();
+    let exe = tool("fixture");
+    let id = "provision";
+    let pin = format!("{:x}", Sha256::digest(fs::read(&exe).unwrap()));
+    put(
+        &s.services,
+        id,
+        json!({"executable":exe,"args":["sleep"],"setup":{"nativeSubcommandsSha256":pin,"steps":{
+            "first":{"executable":exe,"args":["task-first"],"outputs":["data/first"]},
+            "finish":{"executable":exe,"args":["task-next"],"depend_on":["first"],"rerun":"ifMissing","creates":["data/effects"]},
+            "missing":{"executable":exe,"args":["task-success"],"outputs":["data/missing"]},
+            "exit":{"executable":exe,"args":["exit"]},
+            "timeout":{"executable":exe,"args":["sleep"],"timeoutSeconds":1},
+            "hold":{"executable":exe,"args":["sleep"],"timeoutSeconds":30},
+            "after":{"executable":exe,"args":["task-next"],"depend_on":["hold"]}
+        }}}),
+    );
+    let mut rt = s.open().unwrap();
+    let cwd = s
+        .root
+        .join(".service-lasso/native-state/services/run/provision")
+        .join(&rt.inventory.digest);
+    let settle = |rt: &mut lasso_native::runtime::Runtime| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let state = rt.advance_selected_setup();
+            if state != SetupState::Pending {
+                return state;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    let hash = rt.setup_binding(id, "after").unwrap();
+    assert!(rt.begin_selected_setup(id, "first", &hash).is_err());
+    rt.begin_selected_setup(id, "after", &hash).unwrap();
+    assert!(rt.begin_selected_setup(id, "after", &hash).is_err());
+    assert!(rt.apply_setup(rt.revision(), id, "after", &hash).is_err());
+    assert_eq!(rt.advance_selected_setup(), SetupState::Pending);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.cancel_selected_setup().unwrap();
+    assert_eq!(settle(&mut rt), SetupState::Cancelled);
+    assert!(!cwd.join("data/effects").exists());
+    for step in ["exit", "missing", "timeout", "finish", "finish"] {
+        let hash = rt.setup_binding(id, step).unwrap();
+        rt.begin_selected_setup(id, step, &hash).unwrap();
+        assert_eq!(
+            settle(&mut rt),
+            if step == "finish" {
+                SetupState::Succeeded
+            } else {
+                SetupState::Failed
+            }
+        );
+    }
+    assert_eq!(fs::read(cwd.join("data/effects")).unwrap(), b"x");
+    let hash = rt.setup_binding(id, "hold").unwrap();
+    rt.begin_selected_setup(id, "hold", &hash).unwrap();
+    assert_eq!(rt.advance_selected_setup(), SetupState::Pending);
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    rt.shutdown().unwrap();
+    assert!(rt.cancel_selected_setup().is_err());
 }

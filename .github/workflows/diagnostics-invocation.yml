@@ -1,0 +1,87 @@
+name: Generated diagnostics CLI invocation
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - rust/core/**
+      - rust/acceptance/diagnostics-cli.mjs
+      - src/cli.ts
+      - src/contracts/service-root.ts
+      - src/runtime/config.ts
+      - src/runtime/cli/diagnostics.ts
+      - src/runtime/diagnostics/**
+      - src/runtime/discovery/**
+      - src/runtime/workspace/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/diagnostics-invocation.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  invocation:
+    name: Diagnostics argv and public reference (Linux x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check the generated proof host
+        shell: bash
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          assert.equal(process.platform,'linux');assert.equal(process.arch,'x64');
+          JS
+          echo "CARGO_TARGET_DIR=$RUNNER_TEMP/diagnostics-invocation-target" >> "$GITHUB_ENV"
+      - name: Build dormant example and unchanged public reference
+        shell: bash
+        run: |
+          cargo build --locked --manifest-path rust/core/Cargo.toml --example diagnostics_cli
+          (umask 022; npm ci --ignore-scripts --no-audit --no-fund)
+          (umask 022; npm run build)
+      - name: Compare actual argv, response and refusal behavior
+        shell: bash
+        run: |
+          node rust/acceptance/diagnostics-cli.mjs "$CARGO_TARGET_DIR/debug/examples/diagnostics_cli" "$GITHUB_WORKSPACE/dist/cli.js" > "$RUNNER_TEMP/diagnostics-invocation.json"
+      - name: Require exact source-bound generated evidence
+        shell: bash
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync,lstatSync} from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const path=process.env.RUNNER_TEMP+'/diagnostics-invocation.json';
+          const m=lstatSync(path);assert(m.isFile()&&!m.isSymbolicLink()&&m.size>0&&m.size<=65536);
+          const r=JSON.parse(readFileSync(path));
+          assert.equal(r.classification,'generated-linux-diagnostics-invocation');
+          assert.equal(r.sourceRevision,execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim());
+          assert.deepEqual(r.host,{platform:'linux',arch:'x64'});
+          assert.equal(r.compared,36);assert.equal(r.jsonResponses,18);assert.equal(r.textResponses,18);
+          assert.equal(r.parseRefusals,12);assert.equal(r.adapterOnlyRefusals,1);assert.equal(r.observationRefusals,20);
+          assert.equal(r.validReferenceOutputQuotaRefusals,1);
+          for(const k of ['brokenOutputRefused','invalidUtf8ArgvRefused','nativeGeneratedStateUnchanged','metadataOnly'])assert.equal(r[k],true);
+          for(const k of ['liveSourceCaptured','apiCalled','installedRouting','releaseAuthority','qualified'])assert.equal(r[k],false);
+          assert.deepEqual(Object.keys(r.pins).sort(),['cli','native','referenceLock']);
+          for(const v of Object.values(r.pins))assert.match(v,/^[a-f0-9]{64}$/);
+          assert.match(r.requestsSha256,/^[a-f0-9]{64}$/);
+          assert.deepEqual(Object.keys(r.referenceSourceSha256).sort(),['src/cli.ts','src/contracts/service-root.ts','src/runtime/cli/diagnostics.ts','src/runtime/config.ts','src/runtime/diagnostics/bundle.ts']);
+          for(const v of Object.values(r.referenceSourceSha256))assert.match(v,/^[a-f0-9]{64}$/);
+          JS
+      - name: Retain generated invocation receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: diagnostics-invocation-linux-x64
+          path: ${{ runner.temp }}/diagnostics-invocation.json
+          if-no-files-found: error
+          retention-days: 14

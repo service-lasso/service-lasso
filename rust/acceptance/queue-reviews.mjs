@@ -1,3 +1,5 @@
+import {checkHistory} from "./offline-history.mjs";
+import {accounting,refuseLive} from "./offline-accounting.mjs";
 // Real queue actions in a new native owner. No HTTP seed route.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
@@ -38,7 +40,7 @@ const path = "/api/operator/v2/queue",
 let api,
   child,
   done = false;
-async function start() {
+async function start(previous) {
   child = fixture(
     join(bin, "lasso-gateway"),
     [
@@ -47,9 +49,20 @@ async function start() {
       join(bin, "lasso-process-custodian"),
       join(bin, "lasso-api"),
     ],
-    env,
+    previous?{...env,LASSO_SUPERVISED_HTTP:"resume-v1"}:env,
+    previous?{privateInput:Buffer.concat([randomBytes(32),previous])}:{},
   );
   api = await child.ready;
+}
+import { projectAudit } from "../../dist/server/operator-v2-projections.js";
+async function checkReviews(expected) {
+  const raw=await call("/api/audit",200,undefined,observer);
+  const projected=await call("/api/operator/v2/audit",200,undefined,observer);
+  assert.deepEqual(projected.rows,projectAudit(raw.events,new URLSearchParams()));
+  for(const action of expected) assert.ok(projected.rows.some(row=>row.action===action&&row.status==="success"&&row.integrity==="verified"),action);
+  for(const event of raw.events.filter(e=>e.action.startsWith("operator."))) {
+    assert.ok(!("key" in event || "metadata" in event));
+  }
 }
 async function call(
   route,
@@ -204,6 +217,7 @@ try {
     "acknowledged",
   );
   const fresh = await call(path);
+  await checkReviews(["operator.action.record","operator.action.defer","operator.action.acknowledge"]);
   const plan = await call(preview, 200, {
     expectedRevision: fresh.sourceRevision,
   });
@@ -238,11 +252,15 @@ try {
   assert.deepEqual(await call(exec, 200, body), accepted);
   assert.deepEqual((await call(details)).operation, accepted.operation);
   assert.equal((await call(path + "?status=acknowledged")).rows.length, 2);
+  await checkReviews(["operator.action.record","operator.action.defer","operator.action.acknowledge"]);
   const reopened = await call(record, 200, make("blocked_start"));
   assert.equal(reopened.queue.items[0].status, "open");
   assert.equal(reopened.queue.acknowledgementHistory.length, 2);
+  refuseLive(bin,work);
   assert(await child.close());
   child = null;
+  await accounting(bin,work,"queue",process.argv[3]);
+  await checkHistory(bin,work,false);
   const owner = spawn(
     join(bin, "lasso-gateway"),
     [
@@ -251,9 +269,11 @@ try {
       join(bin, "lasso-process-custodian"),
       join(bin, "lasso-api"),
     ],
-    { env, stdio: ["pipe", "pipe", "inherit"] },
+    { env:{...env,LASSO_SUPERVISED_HTTP:"start-v1"}, stdio: ["pipe", "pipe", "inherit"] },
   );
   const exited = once(owner, "close");
+  const previous=randomBytes(32);
+  owner.stdin.write(previous);
   const lines = createInterface({ input: owner.stdout });
   const state = async () =>
     JSON.parse(
@@ -306,7 +326,7 @@ try {
       await bounded(exited, 10000, null);
     }
   }
-  await start();
+  await start(previous);
   const recovered = await call(op + opid);
   assert.equal(recovered.operation.status, "unknown_after_crash");
   assert.deepEqual(await call(exec.replace("demo", "slow"), 200, interrupted), {

@@ -1,4 +1,10 @@
-//! Generated-only read-only protected inventory preflight, never adoption authority.
+//! Generated-only protected preflight and private snapshot, never adoption authority.
+mod claims;
+mod continuity;
+mod prior_audit;
+mod prior_profile;
+#[cfg(target_os = "linux")]
+mod snapshot;
 use anyhow::{Result, bail, ensure};
 use lasso_state::Workspace;
 use serde_json::{Value, json};
@@ -37,6 +43,9 @@ fn safe(path: &Path, directory: bool) -> Result<()> {
     Ok(())
 }
 fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
+    read_member(root, relative, false)
+}
+fn read_member(root: &Path, relative: &str, sync: bool) -> Result<Vec<u8>> {
     ensure!(
         !relative.is_empty() && relative.len() <= 1024,
         "invalid inventory member"
@@ -83,6 +92,22 @@ fn read(root: &Path, relative: &str) -> Result<Vec<u8>> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
+        if sync {
+            use std::os::unix::fs::OpenOptionsExt;
+            file.sync_all()?;
+            for (ancestor, before) in ancestors.iter().rev() {
+                let dir = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                    .open(ancestor)?;
+                let meta = dir.metadata()?;
+                ensure!(
+                    meta.dev() == before.dev() && meta.ino() == before.ino(),
+                    "changed directory before sync"
+                );
+                dir.sync_all()?;
+            }
+        }
         for (ancestor, before) in &ancestors {
             safe(ancestor, true)?;
             let after = fs::symlink_metadata(ancestor)?;
@@ -182,8 +207,34 @@ fn run() -> Result<()> {
             std::thread::park();
         }
     }
-    ensure!(args[2] == "preflight", "unknown protected operation");
-    let manifest = lasso_state::decode_bounded_json(&read(&root, "INVENTORY.json")?)?;
+    ensure!(
+        matches!(
+            args[2].as_str(),
+            "preflight"
+                | "lookup"
+                | "snapshot"
+                | "resume-snapshot"
+                | "pause-snapshot"
+                | "verify-return"
+                | "pause-operator"
+                | "restore-operator"
+                | "resume-operator"
+                | "pause-prefix"
+                | "resume-prefix"
+                | "pause-resumed"
+        ),
+        "unknown protected operation"
+    );
+    #[cfg(target_os = "linux")]
+    let guard = (!matches!(args[2].as_str(), "preflight" | "lookup"))
+        .then(|| snapshot::guard(&root))
+        .transpose()?;
+    let original = read(&root, "INVENTORY.json")?;
+    let manifest = lasso_state::decode_bounded_json(&original)?;
+    ensure!(
+        manifest.as_object().is_some_and(|m| m.len() == 2),
+        "invalid inventory"
+    );
     ensure!(manifest["version"] == 1, "unsupported protected inventory");
     let entries = manifest["members"]
         .as_object()
@@ -240,6 +291,8 @@ fn run() -> Result<()> {
             == expected,
         "incomplete protected member inventory"
     );
+    let mut claims = Vec::new();
+    let mut receipt = None;
     let mut active = 0;
     let mut completed = 0;
     let mut idempotency = 0;
@@ -247,6 +300,8 @@ fn run() -> Result<()> {
     let mut auth = false;
     let mut store = false;
     let mut history = false;
+    let mut records = continuity::Records::default();
+    let mut audit = prior_audit::Sources::default();
     for (name, expected) in entries {
         ensure!(allowed(name), "unadmitted protected member");
         let mut bytes = read(&root, name)?;
@@ -256,6 +311,9 @@ fn run() -> Result<()> {
         );
         if name.ends_with("data/effects") {
             ensure!(bytes == b"x", "irreversible fixture effect replayed");
+            continue;
+        }
+        if audit.collect(name, &mut bytes)? {
             continue;
         }
         if name.ends_with(".jsonl") {
@@ -303,24 +361,17 @@ fn run() -> Result<()> {
             );
             store = true;
         } else if name.ends_with("local-operator-auth.json") {
-            ensure!(
-                value["version"] == 1 && value["credentialsAcknowledged"] == true,
-                "unsupported local auth state"
-            );
-            for key in ["tokenSalt", "tokenHash", "passwordSalt", "passwordHash"] {
-                ensure!(
-                    value[key].as_str().is_some_and(|s| s.len() >= 16),
-                    "invalid local auth hash"
-                );
-            }
+            prior_profile::check(&root, &value)?;
             auth = true;
         } else if name.ends_with("mcp/operations.json") {
             let p = private_payload(&value)?;
             ensure!(p["version"] == 1, "unsupported operation ledger");
+            records.operations = p["operations"].clone();
             for record in p["operations"]
                 .as_array()
                 .ok_or_else(|| anyhow::anyhow!("operation ledger required"))?
             {
+                claims.push(record.clone());
                 match record["status"].as_str() {
                     Some("running") => active += 1,
                     Some("succeeded") => completed += 1,
@@ -333,6 +384,7 @@ fn run() -> Result<()> {
                 p["status"] == "succeeded" && p["response"].is_object(),
                 "unsupported irreversible receipt"
             );
+            receipt = Some((name, p.clone()));
             idempotency += 1;
         } else if name.ends_with("mcp/guarded-actions.json") {
             let p = private_payload(&value)?;
@@ -340,7 +392,9 @@ fn run() -> Result<()> {
                 p["version"] == 1 && p["confirmations"].is_array(),
                 "unsupported confirmation ledger"
             );
+            records.confirmations = p["confirmations"].clone();
         } else if name.ends_with("recovery.json") {
+            records.history = value.clone();
             ensure!(
                 value["serviceId"] == "protected-demo"
                     && value["events"].as_array().is_some_and(|v| !v.is_empty()),
@@ -348,6 +402,7 @@ fn run() -> Result<()> {
             );
             history = true;
         } else if name.ends_with("action-runs.json") {
+            records.runs = value.clone();
             ensure!(
                 value.as_array().is_some_and(|rows| rows.len() == 1
                     && rows[0]["serviceId"] == "protected-demo"
@@ -356,10 +411,28 @@ fn run() -> Result<()> {
             );
         }
     }
+    records.verify(audit.verify()?)?;
     ensure!(
         runtime && auth && store && history && active == 1 && completed == 1 && idempotency == 1,
         "incomplete protected inventory"
     );
+    let (name, value) = receipt.ok_or_else(|| anyhow::anyhow!("missing protected receipt"))?;
+    claims::validate(&claims, name, &value)?;
+    if args[2] == "lookup" {
+        let mut bytes = Vec::new();
+        std::io::stdin().take(8193).read_to_end(&mut bytes)?;
+        ensure!(bytes.len() <= 8192, "oversized lookup");
+        let query = lasso_state::decode_bounded_json(&bytes)?;
+        println!(
+            "{}",
+            json!({"state":claims::lookup(&claims,&query),"dispatch":false})
+        );
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(guard) = guard {
+        return snapshot::capture(&root, &args[2], entries, &original, &guard);
+    }
     println!(
         "{}",
         json!({"schemaVersion":"service-lasso.protected-preflight.v1","focused":true,"qualification":false,"memberCount":entries.len(),"activeClaims":active,"completedClaims":completed,"irreversibleReceipts":idempotency,"custody":"exclusive-native-lease","originals":"read-only-verified"})

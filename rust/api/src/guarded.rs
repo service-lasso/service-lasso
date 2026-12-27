@@ -302,7 +302,7 @@ impl Operations {
                     json!(digest(&json!([force, v["confirmation"]["phraseKey"]])));
             }
             if let Some(name) = step {
-                let Ok(binding) = rt.setup_binding(id, name) else {
+                let Ok(binding) = rt.mcp_setup_binding(id, name) else {
                     self.plans.remove(&plan_id);
                     return Ok(reject_tool("preflight_failed"));
                 };

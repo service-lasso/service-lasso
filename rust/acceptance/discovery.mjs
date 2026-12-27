@@ -1,3 +1,4 @@
+import {mcpInfo} from './mcp-info.mjs';
 // SPEC-2283 P1-P4. Partial public discovery evidence, never full auth parity.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
@@ -82,6 +83,7 @@ try{
     assert.equal(result.status,401);assert.equal(result.body.error,'invalid_ingress');assert.equal((await request(native,'/api/services',null,'GET',headers)).status,401);
   });
   await check('foreign-origin-public-read-denied',async()=>assert.equal((await request(native,'/api/runtime/security',null,'GET',{origin:'https://foreign.invalid'})).status,403));
+  await check('MCP HTTP discovery',()=>mcpInfo({root,bin,env,admin,observer,scoped,launch,request}));
 }catch{failures.push('fixture-startup-or-execution');}
 finally{
   for(const owner of owners.reverse())if(!await owner.close()){clean=false;failures.push('unconfirmed-shutdown');}

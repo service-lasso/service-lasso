@@ -73,25 +73,37 @@ pub(crate) fn bind_aliases(
         receipt.reused && receipt.selection.service_id == manifest["id"],
         "provider identity changed"
     );
-    for (key, command) in aliases(manifest)? {
-        let path = if command {
-            &receipt.command
+    let aliases = aliases(manifest)?;
+    let mut frame = BTreeMap::new();
+    for command in aliases.values() {
+        let (selector, path) = if *command {
+            ("SERVICE_ARTIFACT_COMMAND", &receipt.command)
         } else {
-            &receipt.root
+            ("SERVICE_ARTIFACT_ROOT", &receipt.root)
         };
         let value = path.to_str().context("non-Unicode provider path")?;
         ensure!(
             path.is_absolute() && !value.contains("${") && value.len() <= 32768,
             "invalid verified provider path"
         );
+        frame.insert(selector.to_owned(), value.to_owned());
+    }
+    let exports = crate::provider_exports::compile(manifest, &frame)?.into_values();
+    // Validate the complete destination before inserting any selected alias.
+    // A later collision must not leave a partially bound private frame.
+    for key in exports.keys() {
         ensure!(
             !environment
                 .keys()
-                .any(|existing| existing.eq_ignore_ascii_case(&key)),
+                .any(|existing| existing.eq_ignore_ascii_case(key)),
             "ambiguous provider alias"
         );
-        environment.insert(key, Value::String(value.to_owned()));
     }
+    environment.extend(
+        exports
+            .into_iter()
+            .map(|(key, value)| (key, Value::String(value))),
+    );
     Ok(())
 }
 
@@ -114,6 +126,70 @@ mod tests {
         }
         inventory.get_mut("@node").unwrap()["execservice"] = json!("@python");
         assert!(selected(&json!({"execservice":"@node"}), &inventory).is_err());
+    }
+
+    fn verified_fixture() -> (Value, lasso_catalog::Receipt, tempfile::TempDir) {
+        let root = tempfile::tempdir().unwrap();
+        let manifest = json!({"id":"@node","version":"1","role":"provider","globalenv":{
+            "NODE":"${SERVICE_ARTIFACT_COMMAND}","NODE_HOME":"${SERVICE_ARTIFACT_ROOT}"},
+            "artifact":{"kind":"archive","source":{"type":"github-release","repo":"example/runtime","tag":"v1"},
+            "platforms":{"default":{"command":"fixture","archiveType":"zip","assetName":"fixture.zip","sha256":"a".repeat(64)}}}});
+        let receipt = lasso_catalog::Receipt {
+            selection: lasso_catalog::resolve(&manifest, &lasso_catalog::Host::current()).unwrap(),
+            sha256: "a".repeat(64),
+            size: 1,
+            root: root.path().to_path_buf(),
+            command: root.path().join("fixture"),
+            args: vec![],
+            reused: true,
+            files: [("fixture".into(), "a".repeat(64))].into(),
+        };
+        (manifest, receipt, root)
+    }
+
+    #[test]
+    fn selected_binding_is_atomic_and_refuses_unverified_or_unsafe_frames() {
+        let (manifest, mut receipt, _root) = verified_fixture();
+        let initial = serde_json::Map::from_iter([("node_home".into(), json!("unchanged"))]);
+        let mut destination = initial.clone();
+        assert!(bind_aliases(&manifest, &receipt, &mut destination).is_err());
+        assert_eq!(destination, initial);
+        for fault in 0..5 {
+            let (_, valid, _root) = verified_fixture();
+            receipt = valid;
+            match fault {
+                0 => receipt.reused = false,
+                1 => receipt.selection.service_id = "@python".into(),
+                2 => receipt.command = "relative/fixture".into(),
+                3 => receipt.root = receipt.root.join("${UNRESOLVED}"),
+                _ => receipt.command = receipt.root.join("invalid\0fixture"),
+            }
+            let mut destination = serde_json::Map::from_iter([("EXPLICIT".into(), json!("kept"))]);
+            let before = destination.clone();
+            assert!(bind_aliases(&manifest, &receipt, &mut destination).is_err());
+            assert_eq!(destination, before);
+        }
+    }
+
+    #[test]
+    fn selected_aliases_only_use_receipt_paths_and_preserve_explicit_destination() {
+        let (manifest, receipt, _root) = verified_fixture();
+        let mut destination = serde_json::Map::from_iter([("EXPLICIT".into(), json!("kept"))]);
+        bind_aliases(&manifest, &receipt, &mut destination).unwrap();
+        assert_eq!(destination["NODE"], receipt.command.to_str().unwrap());
+        assert_eq!(destination["NODE_HOME"], receipt.root.to_str().unwrap());
+        assert_eq!(destination["EXPLICIT"], "kept");
+        assert_eq!(destination.len(), 3);
+        let mut changed = manifest.clone();
+        changed["globalenv"]["PATH"] = json!("${SERVICE_ARTIFACT_ROOT}");
+        let before = destination.clone();
+        assert!(bind_aliases(&changed, &receipt, &mut destination).is_err());
+        assert_eq!(destination, before);
+        let mut changed = manifest;
+        changed["broker"] = json!({});
+        let mut empty = serde_json::Map::new();
+        assert!(bind_aliases(&changed, &receipt, &mut empty).is_err());
+        assert!(empty.is_empty());
     }
 
     #[test]

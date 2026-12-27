@@ -1,0 +1,52 @@
+{
+  "scope": "generated Linux dormant argv/renderer only",
+  "receipt": {
+    "classification": "generated-linux-diagnostics-invocation",
+    "sourceRevision": "9b16808d12e7500811f16482392a2bc0ef90fae6",
+    "compared": 36,
+    "jsonResponses": 18,
+    "textResponses": 18,
+    "parseRefusals": 12,
+    "adapterOnlyRefusals": 1,
+    "observationRefusals": 20,
+    "validReferenceOutputQuotaRefusals": 1,
+    "brokenOutputRefused": true,
+    "invalidUtf8ArgvRefused": true,
+    "pins": {
+      "native": "d812d37353b9e01f6121dda9df8c5c03b37bc5393af4d65ee607d1ed66c4c18c",
+      "cli": "9962e99a0dd0976e49a59978179515aadf5c7ddc751195e926ec9608809c4bda",
+      "referenceLock": "6ea5923c281245b9ac7f0c07bf87bb766ac1e8a2fadb66457f22d7706fe39b77"
+    },
+    "referenceSourceSha256": {
+      "src/cli.ts": "120afd9693b5655b39ad8892d901800436ba07fa2b3c09e9328375fa3783d737",
+      "src/runtime/cli/diagnostics.ts": "1dec64f869be0fe29aa4191449b1eb7f9cb16ba05659b212c43522d859b29be6",
+      "src/runtime/diagnostics/bundle.ts": "278d6829c1e91cd086cef54a2390f00b17e4fd3f0272f59a5f7deb99b11e84b3",
+      "src/runtime/config.ts": "6cdcfc11eaa72e9958a4562fbc4db98f9642eb941075cd6569686b3c3e6fdae0",
+      "src/contracts/service-root.ts": "a71dc85a1203330c956311d9c60b866a6094e10f9a414e65795d3185a71d80b8"
+    },
+    "requestsSha256": "28cd8cdbbb6db0d58260a828ba01c7d58d274cda2edf278a697452ed4c50a430",
+    "nodeVersion": "v22.23.2",
+    "host": {
+      "platform": "linux",
+      "arch": "x64"
+    },
+    "nativeGeneratedStateUnchanged": true,
+    "metadataOnly": true,
+    "liveSourceCaptured": false,
+    "apiCalled": false,
+    "installedRouting": false,
+    "releaseAuthority": false,
+    "qualified": false
+  },
+  "sourceReview": "parent bounded source PASS 9b16808d vs c23dd8af",
+  "coreTests": 20,
+  "strictCoreAllTargets": "passed",
+  "fmt": "passed",
+  "remaining": [
+    "complete approved live observations",
+    "trusted same-workspace canonical API source",
+    "installed command routing",
+    "other host execution",
+    "required hosted checks and normal dependency landing"
+  ]
+}

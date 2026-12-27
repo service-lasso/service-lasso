@@ -217,3 +217,76 @@ async fn real_pipe() {
     let (_, r) = tokio::join!(server, c.status());
     assert_eq!(r.unwrap(), good());
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn inventory_reads_one_fixed_route_and_returns_no_peer_extras() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let target = resolve(Options {
+        manifest_port: Some(listener.local_addr().unwrap().port()),
+        ..Default::default()
+    })
+    .unwrap();
+    let c = client(target, Auth::TokenHeader);
+    let server = async {
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut raw = vec![];
+        while !raw.ends_with(b"\r\n\r\n") {
+            assert!(raw.len() < 8192);
+            raw.push(conn.read_u8().await.unwrap());
+        }
+        let request = String::from_utf8(raw).unwrap().to_ascii_lowercase();
+        assert!(request.starts_with("get /v1/management/secrets http/1.1\r\n"));
+        assert!(request.contains(&format!("\r\nx-secretsbroker-token: {TOKEN}\r\n")));
+        let body = r#"{"outcome":"ready","results":[{"ref":"api/db","sourceId":"management:edit","state":"present","value":"PRIVATE","owner":"PRIVATE"}],"extra":"PRIVATE"}"#;
+        conn.write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+    };
+    let (result, ()) = tokio::join!(c.inventory(), server);
+    let rows = result.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].provider, "management:edit");
+    assert!(!format!("{rows:?}").contains("PRIVATE"));
+}
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn owned_unix_connection_checks_peer_before_sending() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owned.sock");
+    let listener = tokio::net::UnixListener::bind(&path).unwrap();
+    let make = |pid| {
+        client(
+            resolve(Options {
+                socket: path.to_str(),
+                ..Default::default()
+            })
+            .unwrap(),
+            Auth::Bearer,
+        )
+        .require_unix_pid(pid)
+    };
+    assert!(make(0).is_err());
+    let other = make(std::process::id() + 1).unwrap();
+    let (empty, result) = tokio::join!(
+        async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut byte = [0; 1];
+            socket.read(&mut byte).await.unwrap()
+        },
+        other.status()
+    );
+    assert_eq!(empty, 0);
+    assert!(matches!(result, Err(Error::Unavailable)));
+    let owned = make(std::process::id()).unwrap();
+    let (_, result) = tokio::join!(
+        async { peer(listener.accept().await.unwrap().0, true, &frame(BODY)).await },
+        owned.status()
+    );
+    assert_eq!(result.unwrap(), good());
+}
