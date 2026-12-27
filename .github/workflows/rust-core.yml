@@ -53,6 +53,7 @@ on:
       - rust/acceptance/release-names.mjs
       - rust/acceptance/release-report.mjs
       - rust/acceptance/release-command.mjs
+      - rust/acceptance/release-reader.mjs
       - rust/acceptance/release-observations.mjs
       - .github/workflows/rust-core.yml
   push:
@@ -110,6 +111,7 @@ jobs:
           node rust/acceptance/release-command.mjs "rust/core/target/debug/examples/release_command$suffix" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           if [ "$RUNNER_OS" = Linux ]; then
             node rust/acceptance/release-observations.mjs "rust/core/target/debug/examples/release_observations" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
+            node rust/acceptance/release-reader.mjs "rust/core/target/debug/examples/release_reader" "$GITHUB_WORKSPACE/dist/runtime/release/manifest-verification.js" "$GITHUB_WORKSPACE/dist/cli.js" "$GITHUB_WORKSPACE/services"
           fi
           node rust/acceptance/manifest-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"
           node rust/acceptance/artifact-normalization.mjs "rust/core/target/debug/examples/manifest_normalization$suffix" "$GITHUB_WORKSPACE/dist/runtime/discovery/validateManifest.js"

@@ -410,6 +410,34 @@ mod tests {
         }
     }
     #[test]
+    fn raw_manifest_text_remains_bound_through_later_processing() {
+        for mode in 0..3 {
+            let root = root();
+            let path = root.path().join("source.json");
+            std::fs::write(&path, br#"{"id":"original"}"#).unwrap();
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let mut reader = Reader::open(root.path()).unwrap();
+            assert_eq!(
+                reader.text("source.json", 4 * 1024 * 1024).unwrap(),
+                Some(r#"{"id":"original"}"#)
+            );
+            reader.verify().unwrap();
+            match mode {
+                0 => std::fs::write(&path, br#"{"id":"modified"}"#).unwrap(),
+                1 => {
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o640)).unwrap()
+                }
+                _ => {
+                    std::fs::rename(&path, root.path().join("retained-source")).unwrap();
+                    std::fs::write(&path, br#"{"id":"original"}"#).unwrap();
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+                        .unwrap();
+                }
+            }
+            assert!(reader.verify().is_err());
+        }
+    }
+    #[test]
     fn absence_and_nonportable_names_never_yield_verified_facts() {
         let root = root();
         let mut reader = Reader::open(root.path()).unwrap();

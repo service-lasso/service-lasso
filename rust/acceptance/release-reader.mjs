@@ -107,6 +107,7 @@ try{
  for(const [kind,label,change]of checks){
   const f=await prepare({});await change(f);const before=await snapshot(f.directory);
   if(kind==='safety'||kind==='qualification'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert.equal(previous.ok,true,label);}
+  if(kind==='invalid'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert(previous.findings.some(x=>x.code==='invalid-service-manifest'),label);}
   const actual=run(f.request);assert.notEqual(actual.status,0,label);assert.equal(actual.stdout,'',label);
   assert.deepEqual(await snapshot(f.directory),before,label);counts[kind]++;
  }

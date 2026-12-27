@@ -21,9 +21,12 @@ fn main() -> anyhow::Result<()> {
     }
     let mut bytes = Vec::new();
     std::io::stdin()
-        .take(65536 + 4096 + 1)
+        .take(4 * 1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= 65536 + 4096, "release reader request limit");
+    ensure!(
+        bytes.len() <= 4 * 1024 * 1024,
+        "release reader request limit"
+    );
     let request: Request = serde_json::from_value(lasso_state::decode_bounded_json(&bytes)?)?;
     let options = lasso_native::release_command::parse(&request.argv)?;
     for value in [options.manifest_path, options.assets_root] {
