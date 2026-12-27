@@ -22,7 +22,16 @@ def decode(raw):
     return json.loads(raw, object_pairs_hook=unique)
 
 
-def verify(row, host, pins=None):
+def controller(sources, pins):
+    recipe["check_sources"](sources)
+    if pins is None:
+        return None
+    sys.path.insert(0, str(sources / "core/rust/acceptance"))
+    import installed_controller
+    return installed_controller.validate, installed_controller.identities(decode(pins))
+
+
+def verify(row, host, pins, proof):
     expected = dict(qualified=False, target=host, sources=recipe["REVISIONS"],
                     scope="installed-operator-routing", installs=2, helpChecks=2,
                     versionChecks=4, refusals=6)
@@ -43,14 +52,18 @@ def verify(row, host, pins=None):
                 "routed archives differ")
         require({"before-" + k: v["revision"] for k, v in inputs["releases"]["prior"].items()}
                 == recipe["PREVIOUS"], "prior revisions")
+        validate, actual = proof
+        require(set(result) == {"qualified", "scope", "pinSetSha256", "hashes", "receipts"}
+                and result["hashes"] == actual, "unexpected installed identities")
+        validate(inputs, actual, result["receipts"])
         recipe["verify_pair"](current, result)
         expected["linuxJourneys"] = dict(controls=37, previous=recipe["PREVIOUS"], installed=result)
     require(json.dumps(row, sort_keys=True) == json.dumps(expected, sort_keys=True),
             "wrong host or scope")
 
 
-def controls(row, host, pins):
-    verify(row, host, pins)
+def controls(row, host, pins, proof):
+    verify(row, host, pins, proof)
     changes = [
         lambda r: r.update(qualified=0),
         lambda r: r.update(target="other"),
@@ -61,6 +74,9 @@ def controls(row, host, pins):
     if pins is not None:
         changes.extend([
             lambda r: r.pop("linuxJourneys"),
+            lambda r: r["linuxJourneys"]["installed"]["receipts"]["catalog"].update(target="other"),
+            lambda r: r["linuxJourneys"]["installed"]["receipts"]["cancellation"]["runs"][0].update(executePosts=2),
+            lambda r: r["linuxJourneys"]["installed"]["hashes"].update(extra="0" * 64),
             lambda r: r["linuxJourneys"].update(controls=26),
             lambda r: r["hashes"].update(tui="0" * 64),
             lambda r: r["linuxJourneys"]["installed"].update(pinSetSha256="0" * 64),
@@ -71,7 +87,7 @@ def controls(row, host, pins):
         altered = deepcopy(row)
         change(altered)
         try:
-            verify(altered, host, pins)
+            verify(altered, host, pins, proof)
         except (ValueError, KeyError):
             continue
         raise ValueError("altered routing receipt accepted")
@@ -79,7 +95,7 @@ def controls(row, host, pins):
 
 
 if __name__ == "__main__":
-    require(len(sys.argv) == 4 and not sys.flags.optimize, "receipt, output, host required")
+    require(len(sys.argv) == 5 and not sys.flags.optimize, "receipt, output, host, sources required")
     receipt, output, target = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
     raw = receipt.read_bytes()
     bound = (output / "pins.json").read_bytes() if target.startswith("linux-") else None
@@ -92,7 +108,9 @@ if __name__ == "__main__":
         require(role in recipe["REVISIONS"], "unknown component")
         files = [p for p in (output / role).iterdir() if p.name.endswith((".zip", ".tar.gz"))]
         require(len(files) == 1 and recipe["pin"](files[0])["sha256"] == digest, "archive drift")
-    count = controls(row, target, bound)
+    sources = Path(sys.argv[4]).resolve(strict=True)
+    count = controls(row, target, bound, controller(sources, bound))
+    recipe["check_sources"](sources)
     require(receipt.read_bytes() == raw, "receipt changed")
     print(f"Checked host binding and {count} altered routing receipts")
 

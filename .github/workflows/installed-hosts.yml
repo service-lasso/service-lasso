@@ -86,7 +86,7 @@ jobs:
           interpreter=python
           if [[ "$RUNNER_OS" == Linux ]]; then interpreter=/usr/bin/python3; fi
           "$interpreter" -B recipe/scripts/installed-hosts.py sources "$RUNNER_TEMP/operators" "${{ matrix.target }}" > "$RUNNER_TEMP/operators.json"
-          "$interpreter" -B recipe/scripts/verify-installed-host.py "$RUNNER_TEMP/operators.json" "$RUNNER_TEMP/operators" "${{ matrix.target }}"
+          "$interpreter" -B recipe/scripts/verify-installed-host.py "$RUNNER_TEMP/operators.json" "$RUNNER_TEMP/operators" "${{ matrix.target }}" sources
       - name: Retain development evidence
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
