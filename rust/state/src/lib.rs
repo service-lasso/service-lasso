@@ -113,6 +113,11 @@ fn deserialize_reader_requirement<'de, D: serde::Deserializer<'de>>(
 }
 
 impl Snapshot {
+    /// Check native reader/version, document and byte limits without I/O or
+    /// granting workspace, selection or process authority.
+    pub fn validate(&self) -> Result<()> {
+        validate_snapshot(self)
+    }
     /// Compatibility admission only; this never grants a document or process effect.
     pub fn minimum_reader_version(&self) -> u32 {
         self.minimum_reader_version.unwrap_or(1)

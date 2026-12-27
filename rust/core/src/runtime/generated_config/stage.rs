@@ -354,6 +354,12 @@ impl Stage {
         }
         Ok(())
     }
+    pub(super) fn parent_identity(&self) -> Result<Identity> {
+        Identity::held(&self.parent)
+    }
+    pub(super) fn accepted_as(&self, target: &str) -> bool {
+        self.published && self.accepted && self.name == target
+    }
     pub(super) fn ambiguous(&self) -> bool {
         self.published && !self.accepted
     }
@@ -365,11 +371,20 @@ impl Stage {
         target: &str,
         after: impl FnOnce() -> Result<()>,
     ) -> Result<()> {
+        self.publish_checked(target, || Ok(()), after)
+    }
+    pub(super) fn publish_checked(
+        &mut self,
+        target: &str,
+        before: impl FnOnce() -> Result<()>,
+        after: impl FnOnce() -> Result<()>,
+    ) -> Result<()> {
         ensure!(!self.published, "generated publication already attempted");
         part(target)?;
         self.verify()?;
         let source = CString::new(self.name.as_str())?;
         let destination = CString::new(target)?;
+        before()?;
         ensure!(
             unsafe {
                 renameat2(

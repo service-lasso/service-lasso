@@ -1,0 +1,936 @@
+//! Test-only first-fresh-writer ledger; no normal Runtime entry or activation.
+use super::*;
+use chrono::Utc;
+use lasso_state::{Change, Workspace};
+use serde_json::Value;
+const DOCUMENT: &str = "generated-config-v1";
+const MARKER: &str = "generated_config_epoch";
+const LIMIT: usize = 65536;
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Claim {
+    pub(super) operation: String,
+    pub(super) actor: String,
+    pub(super) workspace: String,
+    pub(super) generation: u64,
+    pub(super) service: String,
+    pub(super) catalog: String,
+    pub(super) definition: String,
+    pub(super) expires_at: String,
+}
+impl Claim {
+    fn valid(&self) -> bool {
+        self.operation
+            .strip_prefix("generated-config-operation-")
+            .is_some_and(|id| {
+                id.len() == 32
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            })
+            && [
+                self.actor.as_str(),
+                &self.workspace,
+                &self.catalog,
+                &self.definition,
+            ]
+            .into_iter()
+            .all(hex)
+            && part(&self.service).is_ok()
+            && self.generation.checked_add(2).is_some()
+            && self.expires_at.len() == 24
+            && chrono::DateTime::parse_from_rfc3339(&self.expires_at).is_ok()
+    }
+    fn current(&self) -> bool {
+        chrono::DateTime::parse_from_rfc3339(&self.expires_at)
+            .is_ok_and(|expiry| expiry.with_timezone(&Utc) > Utc::now())
+    }
+}
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Phase {
+    Prepared,
+    Committed,
+    UnknownAfterCrash,
+}
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Record {
+    version: u8,
+    claim: Claim,
+    phase: Phase,
+    stage: String,
+    target: String,
+    parent: stage::Identity,
+    root: stage::Identity,
+    files: Vec<stage::FileFact>,
+    binding: String,
+    accepted_generation: Option<u64>,
+    capacity: String,
+}
+fn digest(value: &impl Serialize) -> Result<String> {
+    Ok(hash(&serde_json::to_vec(value)?))
+}
+impl Record {
+    fn commitment(&self) -> Result<String> {
+        digest(&(
+            "generated-config-first-writer-v1",
+            &self.claim,
+            &self.stage,
+            &self.target,
+            &self.parent,
+            &self.root,
+            &self.files,
+        ))
+    }
+    fn reserve(&mut self) -> Result<()> {
+        self.capacity.clear();
+        let mut future = self.clone();
+        future.phase = Phase::UnknownAfterCrash;
+        future.accepted_generation = None;
+        let unknown = serde_json::to_vec(&future)?.len();
+        future.phase = Phase::Committed;
+        future.accepted_generation = Some(u64::MAX);
+        let committed = serde_json::to_vec(&future)?.len();
+        let size = unknown
+            .max(committed)
+            .checked_add(512)
+            .context("writer reservation overflow")?
+            .div_ceil(1024)
+            * 1024;
+        ensure!(size <= LIMIT, "writer receipt capacity");
+        let current = serde_json::to_vec(self)?.len();
+        ensure!(current <= size, "writer receipt capacity");
+        self.capacity = "x".repeat(size - current);
+        Ok(())
+    }
+    fn valid(&self) -> Result<()> {
+        ensure!(
+            self.version == 1 && self.claim.valid() && self.parent.valid() && self.root.valid(),
+            "invalid writer binding"
+        );
+        ensure!(
+            self.stage
+                .strip_prefix("generated-stage-")
+                .is_some_and(|id| {
+                    id.len() == 32
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                }),
+            "invalid writer stage"
+        );
+        ensure!(
+            self.target
+                == format!(
+                    "generated-config-{}",
+                    &digest(&("generated-config-target-v1", &self.claim))?[..32]
+                ),
+            "invalid writer target"
+        );
+        ensure!(
+            self.files.len() <= 256
+                && self.files.iter().all(stage::FileFact::valid)
+                && self
+                    .files
+                    .windows(2)
+                    .all(|pair| pair[0].path < pair[1].path),
+            "invalid writer facts"
+        );
+        let total = self
+            .files
+            .iter()
+            .try_fold(0_u64, |total, file| total.checked_add(file.size))
+            .context("writer size overflow")?;
+        ensure!(
+            total <= 4 * 1024 * 1024 && self.binding == self.commitment()?,
+            "invalid writer commitment"
+        );
+        ensure!(
+            match self.phase {
+                Phase::Committed =>
+                    self.accepted_generation == self.claim.generation.checked_add(2),
+                Phase::Prepared | Phase::UnknownAfterCrash => self.accepted_generation.is_none(),
+            },
+            "invalid writer outcome"
+        );
+        let mut reserved = self.clone();
+        reserved.reserve()?;
+        ensure!(
+            reserved.capacity == self.capacity,
+            "invalid writer reservation"
+        );
+        Ok(())
+    }
+    fn same_stage(&self, stage: &mut stage::Stage, parent: &Path) -> Result<()> {
+        stage.verify()?;
+        ensure!(
+            stage.parent_identity()? == self.parent
+                && stage::Identity::held(&stage::absolute(parent)?)? == self.parent
+                && stage.identity == self.root,
+            "writer parent or root changed"
+        );
+        let mut files = stage.facts();
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        ensure!(files == self.files, "writer facts changed");
+        Ok(())
+    }
+}
+
+pub(super) fn load(workspace: &Workspace) -> Result<Option<Record>> {
+    let snapshot = workspace.snapshot()?;
+    let value = snapshot.documents.get(DOCUMENT);
+    let marker = snapshot.documents.get(KEY).and_then(|v| v.get(MARKER));
+    if value.is_none() && marker.is_none() {
+        ensure!(
+            snapshot.minimum_reader_version() < 3,
+            "missing writer reader link"
+        );
+        return Ok(None);
+    }
+    ensure!(
+        snapshot.minimum_reader_version() == 3 && marker == Some(&json!(1)),
+        "invalid writer reader link"
+    );
+    let record: Record = serde_json::from_value(value.context("missing writer ledger")?.clone())?;
+    record.valid()?;
+    ensure!(
+        record.claim.workspace == workspace.native_workspace_id()?
+            && snapshot.generation > record.claim.generation
+            && record
+                .accepted_generation
+                .is_none_or(|generation| generation <= snapshot.generation),
+        "writer workspace changed"
+    );
+    let paths = snapshot
+        .documents
+        .get(KEY)
+        .and_then(|v| v.get("data_paths"))
+        .and_then(Value::as_object)
+        .context("missing writer lifecycle")?;
+    match record.phase {
+        Phase::Committed => ensure!(
+            paths.get(&record.claim.service) == Some(&json!(record.target)),
+            "missing committed writer selection"
+        ),
+        Phase::Prepared | Phase::UnknownAfterCrash => ensure!(
+            !paths.contains_key(&record.claim.service),
+            "uncommitted writer selection"
+        ),
+    }
+    Ok(Some(record))
+}
+fn source_current(workspace: &Workspace, claim: &Claim) -> Result<()> {
+    let mut value = workspace.read(KEY)?.context("missing writer lifecycle")?;
+    if let Some(marker) = value.get(MARKER) {
+        ensure!(*marker == json!(1), "invalid writer marker");
+        value
+            .as_object_mut()
+            .context("invalid writer lifecycle")?
+            .remove(MARKER);
+    }
+    let saved: Saved = serde_json::from_value(value)?;
+    ensure!(
+        saved.desired.is_empty() && saved.owners.is_empty() && saved.pending.is_none(),
+        "writer target not quiescent"
+    );
+    let inventory = Inventory::load(&saved.root)?;
+    inventory.verify_lock()?;
+    let manifest = inventory
+        .services
+        .get(&claim.service)
+        .context("writer service missing")?;
+    ensure!(
+        inventory.root == saved.root
+            && inventory.digest == saved.digest
+            && claim.catalog == inventory.digest
+            && claim.definition == digest(&("generated-config-definition-v1", manifest))?,
+        "writer declaration changed"
+    );
+    Ok(())
+}
+
+fn lifecycle(workspace: &Workspace, service: &str) -> Result<Value> {
+    let value = workspace.read(KEY)?.context("missing writer lifecycle")?;
+    let paths = value
+        .get("data_paths")
+        .and_then(Value::as_object)
+        .context("missing writer data paths")?;
+    ensure!(
+        !paths.contains_key(service),
+        "fresh writer target already configured"
+    );
+    Ok(value)
+}
+fn capacity(workspace: &Workspace, record: &Record, saved: &Value) -> Result<()> {
+    let mut projected = serde_json::to_value(workspace.snapshot()?)?;
+    projected["minimumReaderVersion"] = json!(3);
+    projected["generation"] = json!(record.claim.generation + 2);
+    let mut terminal = record.clone();
+    terminal.phase = Phase::Committed;
+    terminal.accepted_generation = Some(record.claim.generation + 2);
+    terminal.reserve()?;
+    let mut saved = saved.clone();
+    saved[MARKER] = json!(1);
+    saved["data_paths"][&record.claim.service] = json!(record.target);
+    projected["documents"][KEY] = saved;
+    projected["documents"][DOCUMENT] = serde_json::to_value(terminal)?;
+    ensure!(
+        projected["documents"]
+            .as_object()
+            .context("invalid writer documents")?
+            .len()
+            <= 128,
+        "writer document capacity"
+    );
+    let projected: lasso_state::Snapshot = serde_json::from_value(projected)?;
+    projected.validate()?;
+    Ok(())
+}
+pub(super) fn prepare(
+    workspace: &mut Workspace,
+    claim: Claim,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<Record> {
+    prepare_observed(workspace, claim, stage, parent, authorize, |_| {})
+}
+fn prepare_observed(
+    workspace: &mut Workspace,
+    claim: Claim,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+    observe: impl FnMut(lasso_state::CommitPhase),
+) -> Result<Record> {
+    ensure!(
+        claim.valid()
+            && claim.workspace == workspace.native_workspace_id()?
+            && claim.generation == workspace.generation()?,
+        "stale writer claim"
+    );
+    ensure!(
+        load(workspace)?.is_none(),
+        "writer receipt already occupied"
+    );
+    let prior: Saved =
+        serde_json::from_value(workspace.read(KEY)?.context("missing writer lifecycle")?)?;
+    ensure!(
+        prior.desired.is_empty() && prior.owners.is_empty() && prior.pending.is_none(),
+        "writer target not quiescent"
+    );
+    stage.verify()?;
+    let mut files = stage.facts();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let target = format!(
+        "generated-config-{}",
+        &digest(&("generated-config-target-v1", &claim))?[..32]
+    );
+    let mut record = Record {
+        version: 1,
+        claim,
+        phase: Phase::Prepared,
+        stage: stage.name.clone(),
+        target,
+        parent: stage.parent_identity()?,
+        root: stage.identity.clone(),
+        files,
+        binding: String::new(),
+        accepted_generation: None,
+        capacity: String::new(),
+    };
+    record.binding = record.commitment()?;
+    record.reserve()?;
+    record.valid()?;
+    record.same_stage(stage, parent)?;
+    let mut saved = lifecycle(workspace, &record.claim.service)?;
+    ensure!(saved.get(MARKER).is_none(), "writer marker occupied");
+    capacity(workspace, &record, &saved)?;
+    saved[MARKER] = json!(1);
+    source_current(workspace, &record.claim)?;
+    authorize()?;
+    ensure!(record.claim.current(), "writer claim expired");
+    workspace.commit_observed_with_minimum_reader(
+        record.claim.generation,
+        vec![
+            Change::put(KEY, saved),
+            Change::put(DOCUMENT, serde_json::to_value(&record)?),
+        ],
+        3,
+        observe,
+    )?;
+    ensure!(
+        workspace.read(DOCUMENT)? == Some(serde_json::to_value(&record)?),
+        "writer intent uncommitted"
+    );
+    Ok(record)
+}
+pub(super) fn publish(
+    workspace: &Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    record.valid()?;
+    let durable = load(workspace)?.context("missing prepared writer")?;
+    ensure!(
+        record.phase == Phase::Prepared
+            && serde_json::to_value(&durable)? == serde_json::to_value(record)?
+            && workspace.generation()? == record.claim.generation + 1
+            && stage.name == record.stage,
+        "writer intent changed"
+    );
+    record.same_stage(stage, parent)?;
+    stage.publish_checked(
+        &record.target,
+        || {
+            ensure!(
+                workspace.generation()? == record.claim.generation + 1
+                    && stage::Identity::held(&stage::absolute(parent)?)? == record.parent,
+                "writer namespace changed"
+            );
+            source_current(workspace, &record.claim)?;
+            authorize()?;
+            ensure!(record.claim.current(), "writer claim expired");
+            Ok(())
+        },
+        || Ok(()),
+    )?;
+    record.same_stage(stage, parent)
+}
+
+pub(super) fn complete(
+    workspace: &mut Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<Record> {
+    complete_observed(workspace, record, stage, parent, authorize, |_| {})
+}
+fn complete_observed(
+    workspace: &mut Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+    observe: impl FnMut(lasso_state::CommitPhase),
+) -> Result<Record> {
+    record.valid()?;
+    let durable = load(workspace)?.context("missing prepared writer")?;
+    ensure!(
+        record.phase == Phase::Prepared
+            && serde_json::to_value(&durable)? == serde_json::to_value(record)?
+            && workspace.generation()? == record.claim.generation + 1,
+        "writer intent changed"
+    );
+    ensure!(
+        stage.accepted_as(&record.target),
+        "writer generation not accepted"
+    );
+    record.same_stage(stage, parent)?;
+    let mut saved = lifecycle(workspace, &record.claim.service)?;
+    capacity(workspace, record, &saved)?;
+    let mut committed = record.clone();
+    committed.phase = Phase::Committed;
+    committed.accepted_generation = Some(record.claim.generation + 2);
+    committed.reserve()?;
+    saved["data_paths"][&record.claim.service] = json!(record.target);
+    source_current(workspace, &record.claim)?;
+    authorize()?;
+    ensure!(record.claim.current(), "writer claim expired");
+    workspace.commit_observed_with_minimum_reader(
+        record.claim.generation + 1,
+        vec![
+            Change::put(KEY, saved),
+            Change::put(DOCUMENT, serde_json::to_value(&committed)?),
+        ],
+        3,
+        observe,
+    )?;
+    record.same_stage(stage, parent)?;
+    ensure!(
+        workspace.read(DOCUMENT)? == Some(serde_json::to_value(&committed)?),
+        "writer receipt uncommitted"
+    );
+    Ok(committed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    struct Root(Option<tempfile::TempDir>);
+    impl Root {
+        fn new() -> Self {
+            let root = tempfile::tempdir().unwrap();
+            fs::set_permissions(root.path(), fs::Permissions::from_mode(0o700)).unwrap();
+            Self(Some(root))
+        }
+        fn path(&self) -> &Path {
+            self.0.as_ref().unwrap().path()
+        }
+        fn evidence(&mut self, phase: &str) {
+            let root = self.0.take().unwrap().keep();
+            fs::write(
+                root.join("proof.json"),
+                serde_json::to_vec(&json!({"phase":phase,
+                "minimumReaderVersion":3,"runtimeAdoption":false,"freshWriterOnly":true}))
+                .unwrap(),
+            )
+            .unwrap();
+            eprintln!("Retained generated ledger proof {}", root.display());
+        }
+    }
+    impl Drop for Root {
+        fn drop(&mut self) {
+            if std::thread::panicking()
+                && let Some(root) = self.0.take()
+            {
+                eprintln!("Retained failed generated ledger {}", root.keep().display());
+            }
+        }
+    }
+    #[derive(PartialEq, Eq)]
+    struct Stamp {
+        identity: (u64, u64, u64, u32, u32),
+        mode: u32,
+        size: u64,
+        modified: (i64, i64),
+        changed: (i64, i64),
+        hash: String,
+    }
+    fn image(root: &Path) -> BTreeMap<PathBuf, Stamp> {
+        fn visit(root: &Path, path: &Path, out: &mut BTreeMap<PathBuf, Stamp>) {
+            let m = fs::symlink_metadata(path).unwrap();
+            assert!(!m.is_symlink());
+            out.insert(
+                path.strip_prefix(root).unwrap().to_owned(),
+                Stamp {
+                    identity: (m.dev(), m.ino(), m.nlink(), m.uid(), m.gid()),
+                    mode: m.mode(),
+                    size: m.len(),
+                    modified: (m.mtime(), m.mtime_nsec()),
+                    changed: (m.ctime(), m.ctime_nsec()),
+                    hash: if m.is_file() {
+                        hash(&fs::read(path).unwrap())
+                    } else {
+                        String::new()
+                    },
+                },
+            );
+            if m.is_dir() {
+                for entry in fs::read_dir(path).unwrap() {
+                    visit(root, &entry.unwrap().path(), out);
+                }
+            }
+        }
+        let mut out = BTreeMap::new();
+        visit(root, root, &mut out);
+        out
+    }
+    struct Fixture {
+        workspace: Workspace,
+        stage: stage::Stage,
+        work: PathBuf,
+        base: PathBuf,
+        root: Root,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let root = Root::new();
+            let work = root.path().join("work");
+            let base = work.join(".service-lasso/native-state/services/run/demo");
+            fs::create_dir(&work).unwrap();
+            fs::set_permissions(&work, fs::Permissions::from_mode(0o700)).unwrap();
+            let manifest = json!({"id":"demo","name":"Demo","ports":{"service":46217},
+                "config":{"files":[{"path":"settings/port","content":"${SERVICE_PORT}"},
+                    {"path":"settings/private","content":"ledger-private-content-canary"}]}});
+            let catalog = root.path().join("catalog");
+            fs::create_dir(&catalog).unwrap();
+            fs::create_dir(catalog.join("demo")).unwrap();
+            fs::write(
+                catalog.join("demo/service.json"),
+                serde_json::to_vec(&manifest).unwrap(),
+            )
+            .unwrap();
+            let inventory = Inventory::load(&catalog).unwrap();
+            let config = Config::parse(&inventory.services["demo"]).unwrap();
+            let mut workspace = Workspace::open(&work).unwrap();
+            let saved = Saved {
+                root: inventory.root,
+                digest: inventory.digest,
+                ..Default::default()
+            };
+            workspace
+                .commit(
+                    0,
+                    vec![Change::put(KEY, serde_json::to_value(saved).unwrap())],
+                )
+                .unwrap();
+            for dir in [
+                base.parent().unwrap().parent().unwrap(),
+                base.parent().unwrap(),
+                base.as_path(),
+            ] {
+                fs::create_dir(dir).unwrap();
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).unwrap();
+            }
+            let stage = stage::Stage::write(stage::absolute(&base).unwrap(), &config).unwrap();
+            Self {
+                workspace,
+                stage,
+                work,
+                base,
+                root,
+            }
+        }
+        fn claim(&self) -> Claim {
+            Claim {
+                operation: format!("generated-config-operation-{}", "a".repeat(32)),
+                actor: "b".repeat(64),
+                workspace: self.workspace.native_workspace_id().unwrap(),
+                generation: self.workspace.generation().unwrap(),
+                service: "demo".into(),
+                catalog: self.workspace.read(KEY).unwrap().unwrap()["digest"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                definition: digest(&(
+                    "generated-config-definition-v1",
+                    &Inventory::load(&self.root.path().join("catalog"))
+                        .unwrap()
+                        .services["demo"],
+                ))
+                .unwrap(),
+                expires_at: (Utc::now() + chrono::Duration::hours(1))
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+            }
+        }
+        fn prepared(&mut self) -> Record {
+            let claim = self.claim();
+            prepare(
+                &mut self.workspace,
+                claim,
+                &mut self.stage,
+                &self.base,
+                || Ok(()),
+            )
+            .unwrap()
+        }
+    }
+    #[test]
+    fn native_intent_and_first_receipt_are_atomic_without_normal_runtime_adoption() {
+        let mut f = Fixture::new();
+        let row = f.prepared();
+        assert_eq!(f.workspace.snapshot().unwrap().minimum_reader_version(), 3);
+        assert!(serde_json::from_value::<Saved>(f.workspace.read(KEY).unwrap().unwrap()).is_err());
+        assert!(
+            !serde_json::to_string(&row)
+                .unwrap()
+                .contains("ledger-private-content-canary")
+        );
+        assert!(complete(&mut f.workspace, &row, &mut f.stage, &f.base, || Ok(())).is_err());
+        publish(&f.workspace, &row, &mut f.stage, &f.base, || Ok(())).unwrap();
+        let committed = complete(&mut f.workspace, &row, &mut f.stage, &f.base, || Ok(())).unwrap();
+        assert!(committed.phase == Phase::Committed);
+        assert_eq!(
+            serde_json::to_vec(&committed).unwrap().len(),
+            serde_json::to_vec(&row).unwrap().len()
+        );
+        assert_eq!(
+            fs::read(f.base.join(&row.target).join("settings/port")).unwrap(),
+            b"46217"
+        );
+        assert!(complete(&mut f.workspace, &row, &mut f.stage, &f.base, || Ok(())).is_err());
+        let claim = f.claim();
+        assert!(
+            prepare(&mut f.workspace, claim, &mut f.stage, &f.base, || panic!(
+                "occupied receipt consumed authority"
+            ))
+            .is_err()
+        );
+        drop(f.workspace);
+        let reopened = Workspace::open_existing(&f.work).unwrap();
+        assert!(load(&reopened).unwrap().unwrap().phase == Phase::Committed);
+        assert!(serde_json::from_value::<Saved>(reopened.read(KEY).unwrap().unwrap()).is_err());
+        drop(reopened);
+        let before = image(f.root.path());
+        let refused = Runtime::open(
+            &f.work,
+            &f.root.path().join("catalog"),
+            &std::env::current_exe().unwrap(),
+        )
+        .err()
+        .expect("normal Runtime adopted a development writer marker");
+        assert!(format!("{refused:#}").contains(MARKER));
+        assert!(image(f.root.path()) == before);
+        f.root.evidence("committed");
+    }
+    #[test]
+    fn native_journal_interruption_reopens_prepared_without_selecting_or_replaying() {
+        let mut f = Fixture::new();
+        let claim = f.claim();
+        let failure = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = prepare_observed(
+                &mut f.workspace,
+                claim,
+                &mut f.stage,
+                &f.base,
+                || Ok(()),
+                |phase| {
+                    if phase == lasso_state::CommitPhase::Published {
+                        panic!("controlled durable intent interruption");
+                    }
+                },
+            );
+        }));
+        assert!(failure.is_err());
+        drop(f.workspace);
+        let reopened = Workspace::open_existing(&f.work).unwrap();
+        let row = load(&reopened).unwrap().unwrap();
+        assert!(row.phase == Phase::Prepared);
+        assert!(!f.base.join(&row.target).exists());
+        assert!(
+            reopened.read(KEY).unwrap().unwrap()["data_paths"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
+        f.root.evidence("prepared-recovered");
+    }
+    #[test]
+    fn authority_and_expiry_refusals_leave_no_native_intent_or_selection() {
+        for expire in [false, true] {
+            let mut f = Fixture::new();
+            let before = f.workspace.snapshot().unwrap();
+            let mut claim = f.claim();
+            if expire {
+                claim.expires_at = (Utc::now() - chrono::Duration::seconds(1))
+                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            }
+            assert!(
+                prepare(&mut f.workspace, claim, &mut f.stage, &f.base, || {
+                    if expire {
+                        Ok(())
+                    } else {
+                        bail!("controlled authority refusal")
+                    }
+                })
+                .is_err()
+            );
+            assert!(f.workspace.snapshot().unwrap() == before);
+            assert!(!f.stage.ambiguous());
+        }
+        let mut f = Fixture::new();
+        let row = f.prepared();
+        assert!(
+            publish(&f.workspace, &row, &mut f.stage, &f.base, || bail!(
+                "controlled late authority refusal"
+            ))
+            .is_err()
+        );
+        assert!(!f.base.join(&row.target).exists());
+        publish(&f.workspace, &row, &mut f.stage, &f.base, || Ok(())).unwrap();
+        assert!(
+            complete(&mut f.workspace, &row, &mut f.stage, &f.base, || bail!(
+                "controlled post-publication authority refusal"
+            ))
+            .is_err()
+        );
+        assert!(load(&f.workspace).unwrap().unwrap().phase == Phase::Prepared);
+        assert!(
+            f.workspace.read(KEY).unwrap().unwrap()["data_paths"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[test]
+    fn total_native_quota_is_reserved_before_intent_and_authority() {
+        let mut f = Fixture::new();
+        let overhead = serde_json::to_vec(&f.workspace.snapshot().unwrap())
+            .unwrap()
+            .len();
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(
+                    "other-owned-document",
+                    json!(
+                        (0..(lasso_state::MAX_NATIVE_BYTES - overhead - 512).div_ceil(4096))
+                            .map(|index| "x".repeat(4096.min(
+                                lasso_state::MAX_NATIVE_BYTES - overhead - 512 - index * 4096
+                            )))
+                            .collect::<Vec<_>>()
+                    ),
+                )],
+            )
+            .unwrap();
+        let before = f.workspace.snapshot().unwrap();
+        let claim = f.claim();
+        assert!(
+            prepare(&mut f.workspace, claim, &mut f.stage, &f.base, || panic!(
+                "quota refusal consumed authority"
+            ))
+            .is_err()
+        );
+        assert!(f.workspace.snapshot().unwrap() == before);
+    }
+    #[test]
+    fn changed_namespace_or_stored_facts_never_grant_selection() {
+        let mut f = Fixture::new();
+        let row = f.prepared();
+        let held = f.root.path().join("held-generations");
+        fs::rename(&f.base, &held).unwrap();
+        fs::create_dir(&f.base).unwrap();
+        fs::set_permissions(&f.base, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(
+            publish(&f.workspace, &row, &mut f.stage, &f.base, || panic!(
+                "changed namespace consumed authority"
+            ))
+            .is_err()
+        );
+        assert!(!held.join(&row.target).exists());
+        let mut value = serde_json::to_value(&row).unwrap();
+        value["files"][0]["sha256"] = json!("f".repeat(64));
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(DOCUMENT, value)],
+            )
+            .unwrap();
+        assert!(load(&f.workspace).is_err());
+        assert!(
+            f.workspace.read(KEY).unwrap().unwrap()["data_paths"]
+                .as_object()
+                .unwrap()
+                .is_empty()
+        );
+    }
+    #[test]
+    fn published_receipt_recovery_never_reexecutes_an_unknown_completion() {
+        let mut f = Fixture::new();
+        let row = f.prepared();
+        publish(&f.workspace, &row, &mut f.stage, &f.base, || Ok(())).unwrap();
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = complete_observed(
+                &mut f.workspace,
+                &row,
+                &mut f.stage,
+                &f.base,
+                || Ok(()),
+                |phase| {
+                    if phase == lasso_state::CommitPhase::Published {
+                        panic!("controlled receipt acknowledgement loss");
+                    }
+                },
+            );
+        }));
+        assert!(failed.is_err());
+        drop(f.workspace);
+        let mut reopened = Workspace::open_existing(&f.work).unwrap();
+        assert!(load(&reopened).unwrap().unwrap().phase == Phase::Committed);
+        assert!(
+            complete(&mut reopened, &row, &mut f.stage, &f.base, || panic!(
+                "unknown completion consumed authority"
+            ))
+            .is_err()
+        );
+        f.root.evidence("committed-recovered");
+    }
+    #[test]
+    fn uncommitted_native_journal_rolls_back_without_a_writer_receipt() {
+        let mut f = Fixture::new();
+        let claim = f.claim();
+        let before = f.workspace.snapshot().unwrap();
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = prepare_observed(
+                &mut f.workspace,
+                claim,
+                &mut f.stage,
+                &f.base,
+                || Ok(()),
+                |phase| {
+                    if phase == lasso_state::CommitPhase::JournalSynced {
+                        panic!("controlled uncommitted intent interruption");
+                    }
+                },
+            );
+        }));
+        assert!(failed.is_err());
+        drop(f.workspace);
+        let reopened = Workspace::open_existing(&f.work).unwrap();
+        assert!(load(&reopened).unwrap().is_none());
+        assert!(reopened.snapshot().unwrap() == before);
+        assert!(!f.stage.ambiguous());
+    }
+    #[test]
+    fn actual_expiry_crossing_before_intent_keeps_the_original_snapshot() {
+        let mut f = Fixture::new();
+        let before = f.workspace.snapshot().unwrap();
+        let mut claim = f.claim();
+        claim.expires_at = (Utc::now() + chrono::Duration::seconds(2))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        assert!(claim.current());
+        assert!(
+            prepare(&mut f.workspace, claim, &mut f.stage, &f.base, || {
+                std::thread::sleep(std::time::Duration::from_millis(2300));
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(f.workspace.snapshot().unwrap() == before);
+    }
+    #[test]
+    fn changed_files_links_workspace_and_padding_never_create_a_receipt() {
+        let mut f = Fixture::new();
+        let row = f.prepared();
+        let path = f.base.join(&row.stage).join("settings/port");
+        fs::write(&path, b"user edit").unwrap();
+        assert!(
+            publish(&f.workspace, &row, &mut f.stage, &f.base, || panic!(
+                "changed file consumed authority"
+            ))
+            .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), b"user edit");
+        assert!(!f.base.join(&row.target).exists());
+        let mut padded = serde_json::to_value(&row).unwrap();
+        padded["capacity"] = json!("x");
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(DOCUMENT, padded)],
+            )
+            .unwrap();
+        assert!(load(&f.workspace).is_err());
+        let mut other = Fixture::new();
+        let mut saved = f.workspace.read(KEY).unwrap().unwrap();
+        saved[MARKER] = json!(1);
+        other
+            .workspace
+            .commit_observed_with_minimum_reader(
+                other.workspace.generation().unwrap(),
+                vec![
+                    Change::put(KEY, saved),
+                    Change::put(DOCUMENT, serde_json::to_value(&row).unwrap()),
+                ],
+                3,
+                |_| {},
+            )
+            .unwrap();
+        assert!(load(&other.workspace).is_err());
+        let mut missing = f.workspace.read(KEY).unwrap().unwrap();
+        missing.as_object_mut().unwrap().remove(MARKER);
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(KEY, missing)],
+            )
+            .unwrap();
+        assert!(load(&f.workspace).is_err());
+    }
+}
