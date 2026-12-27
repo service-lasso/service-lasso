@@ -33,7 +33,7 @@ const cases=[{},{sha:other},{exists:false},{checksum:'none'},{checksum:'none',ex
  {checksum:'value'},{serviceJson:false},{version:null},{tag:null},{release:'invalid'},
  {release:'2025.1.1-1234567'},{release:'\ufeff2026.12.27-abcdef0\ufeff'},{release:'\u00852026.12.27-abcdef0\u0085'},
  {platforms:['win32-x64','linux-x64']},{url:'https://example.invalid/dir/payload.bin'},
- {url:'https://example.invalid/'},{artifact:false},{unused:'fifo'},{unused:'symlink'},{serviceJsonText:'not the source manifest'}];
+ {url:'https://example.invalid/'},{artifact:false},{unused:'fifo'},{unused:'symlink'},{serviceJsonText:'not the source manifest'},{normalized:true}];
 async function file(path,bytes){await writeFile(path,bytes,{mode:0o600});}
 async function snapshot(path){return await Promise.all((await readdir(path)).sort().map(async name=>{
  const p=join(path,name),m=await lstat(p);let body;
@@ -57,6 +57,11 @@ async function prepare(c){
   manifest.artifact.platforms[platform]=p;
  }
  if(c.artifact===false)delete manifest.artifact;
+ if(c.normalized){
+  manifest.id=' '+manifest.id+' ';manifest.name='\ufeff'+manifest.name+' ';manifest.description=' '+manifest.description+' ';
+  if(manifest.version)manifest.version='\ufeff'+manifest.version+' ';
+  manifest.artifact.source.repo=' '+manifest.artifact.source.repo+' ';manifest.artifact.source.tag=' '+manifest.artifact.source.tag+' ';
+ }
  const bytes=JSON.stringify(manifest);await file(manifestPath,bytes);
  if(c.serviceJson!==false)await file(join(assetsRoot,'service.json'),c.serviceJsonText??bytes);
  if(c.exists!==false)await file(join(assetsRoot,'payload.bin'),payload);
@@ -84,6 +89,17 @@ try{
    assert.equal(wrapper.rendered.commandExit,previous.status);assert.equal(wrapper.rendered.stdout,previous.stdout,JSON.stringify(c));cliComparisons++;
   }
   assert.deepEqual(await snapshot(f.directory),before);compared++;
+ }
+ let defaultRootComparisons=0;
+ {
+  const f=await prepare({}),before=await snapshot(f.directory);
+  for(const json of [false,true]){
+   const request={argv:['release','verify-manifest',f.manifestPath,...(json?['--json']:[])]};requestsHash.update(JSON.stringify(request)+'\n');
+   const actual=run(request);assert.equal(actual.status,0,actual.stderr);const wrapper=JSON.parse(actual.stdout);
+   const previous=spawnSync(process.execPath,[cli,...request.argv],{env:{PATH:'',HOME:f.directory,USERPROFILE:f.directory},cwd:f.directory,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+   assert.ifError(previous.error);assert.equal(previous.signal,null);assert.equal(wrapper.rendered.commandExit,previous.status);assert.equal(wrapper.rendered.stdout,previous.stdout);defaultRootComparisons++;
+  }
+  assert.deepEqual(await snapshot(f.directory),before);
  }
  const checks=[
   ['qualification','source-marker',async f=>rm(join(f.directory,marker))],
@@ -145,5 +161,5 @@ try{
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'generated-linux-raw-manifest-release-command',sourceRevision,compared,cliComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
+ passed=true;console.log(JSON.stringify({classification:'generated-linux-raw-manifest-release-command',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled raw release reader fixture',root);}
