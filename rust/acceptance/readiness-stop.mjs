@@ -21,7 +21,7 @@ async function vacant(port) {
   await once(listener, "close");
   return n;
 }
-async function trial(terminate, retrying, loseWorker = false, natural = false) {
+async function trial(terminate, retrying, loseWorker = false, natural = false, late = false) {
   const root = await mkdtemp(join(tmpdir(), "readiness-stop-"));
   const work = join(root, "workspace"),
     services = join(root, "services"),
@@ -43,14 +43,14 @@ async function trial(terminate, retrying, loseWorker = false, natural = false) {
       id: "demo",
       name: "Demo",
       executable: tool("process-fixture"),
-      args: ["stall-http", String(port), marker],
+      args: [late === "success" ? "trickle-http" : "stall-http", String(port), marker],
       ports: { service: port },
       healthchecks: [
         {
           type: "http",
           url: "http://127.0.0.1:${SERVICE_PORT}/health",
           timeout: retrying ? 200 : 5000,
-          start_period: 350,
+          start_period: late ? 6500 : 350,
           interval: 4000,
           retries: 2,
         },
@@ -69,11 +69,12 @@ async function trial(terminate, retrying, loseWorker = false, natural = false) {
     const { api, pid, epoch } = JSON.parse(line);
     assert.match(api, /^http:\/\/127\.0\.0\.1:\d+$/);
     let settled = false;
+    const began = performance.now();
     const pending = fetch(api + "/api/services/demo/start", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: '{"confirm":true}',
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(natural ? 22000 : 14000),
     })
       .then(
         async (r) => {
@@ -85,7 +86,7 @@ async function trial(terminate, retrying, loseWorker = false, natural = false) {
       .finally(() => {
         settled = true;
       });
-    const deadline = performance.now() + 8000;
+    const deadline = performance.now() + (late ? 11000 : 8000);
     while (
       performance.now() < deadline &&
       !(await readFile(marker, "utf8").catch(() => null))
@@ -101,6 +102,17 @@ async function trial(terminate, retrying, loseWorker = false, natural = false) {
     assert.equal((await health.json()).api.status, "up");
     const healthMs = Math.ceil(performance.now() - before);
     assert.equal(settled, false);
+    if (late) assert.ok(performance.now()-began >= 6400);
+    if (late === "success") {
+      assert.equal(await pending, 200);
+      const state=await fetch(api+"/api/services",{headers,signal:AbortSignal.timeout(2000)});
+      assert.equal((await state.json()).services[0].lifecycle.running,true);
+      child.stdin.end();
+      assert.deepEqual(await bounded(closed,10000,null),[0,null]);
+      await vacant(port);
+      ok=true;
+      return {late, healthMs, elapsedMs:Math.ceil(performance.now()-began)};
+    }
     if (loseWorker) {
       const recovered = bounded(once(lines, "line"), 5000, []);
       // Pin the kernel task before checking both its owner and executable.
@@ -141,14 +153,14 @@ signal.pidfd_send_signal(fd, signal.SIGKILL)
       child.stdin.end();
       assert.deepEqual(await bounded(closed, 10000, null), [0, null]);
       ok = true;
-      return { loseWorker, healthMs, recovered: next.epoch };
+      return { loseWorker, late, healthMs, recovered: next.epoch };
     }
     let stopSettled = false;
     const stop = fetch(api + "/api/services/demo/stop", {
       method: "POST",
       headers: { ...headers, "content-type": "application/json" },
       body: '{"confirm":true}',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(natural ? 22000 : 10000),
     })
       .then(
         (r) => r.status,
@@ -162,7 +174,7 @@ signal.pidfd_send_signal(fd, signal.SIGKILL)
     if (natural) {
       let laterSettled = false;
       const later = fetch(api + "/api/health", {
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(natural ? 22000 : 10000),
       })
         .then((r) => r.status)
         .finally(() => {
@@ -196,7 +208,7 @@ signal.pidfd_send_signal(fd, signal.SIGKILL)
     try {
       const res = await fetch((await reopened.ready) + "/api/services", {
         headers,
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(natural ? 22000 : 10000),
       });
       assert.equal(res.status, 200);
       const { services: rows } = await res.json();
@@ -207,7 +219,7 @@ signal.pidfd_send_signal(fd, signal.SIGKILL)
       assert.equal(await reopened.close(), true);
     }
     ok = true;
-    return { terminate, retrying, healthMs, ms: Math.ceil(ms) };
+    return { terminate, retrying, late, healthMs, ms: Math.ceil(ms) };
   } finally {
     lines.close();
     if (child.exitCode === null && child.signalCode === null) {
@@ -223,4 +235,7 @@ for (const retry of [true, false])
   for (const signal of [false, true]) cases.push(await trial(signal, retry));
 cases.push(await trial(false, false, true));
 cases.push(await trial(false, false, false, true));
+cases.push(await trial(false,false,false,false,"success"));
+cases.push(await trial(false,false,false,false,"shutdown"));
+cases.push(await trial(false,false,true,false,"worker-loss"));
 console.log(JSON.stringify({ cases, clean: true }));

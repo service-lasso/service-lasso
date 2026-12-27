@@ -248,7 +248,7 @@ impl Config {
         })
     }
     #[cfg(test)]
-    fn wait_ready(&self, running: impl FnMut() -> Result<bool>) -> Result<()> {
+    pub(super) fn wait_ready(&self, running: impl FnMut() -> Result<bool>) -> Result<()> {
         self.wait_owned(&mut Default::default(), running)
     }
     pub(crate) fn wait_owned(
