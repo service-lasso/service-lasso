@@ -40,6 +40,8 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 #2477 · SPEC-2477 A1–A2 · Automatic Rust client and previous-reader HTTP regression checks under #2379.
 #2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
+
+#2480 · SPEC-2480 L1–L2 · Current native service log reads, search and compatibility proofs.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
