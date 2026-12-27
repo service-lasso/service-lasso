@@ -1954,3 +1954,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 For #2646 verify full stopped lifecycle sequences spanning sealed events and the retained receipt window.
+
+- #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
