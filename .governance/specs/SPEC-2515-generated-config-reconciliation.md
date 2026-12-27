@@ -310,3 +310,26 @@ rollback requires its own fresh authority/expiry check and the exact durable
 post-exchange witness; capture its new stamps before recording rollback. Neither
 forward nor rollback grants launch or old-port restoration. Unsupported exchange
 must refuse with both prior and candidate unchanged and no copy/unlink fallback.
+
+G28. Enable only the one-file forward exchange after G27's exact durable intent.
+A private one-use permit retains the native lease and original/candidate context;
+it cannot be reconstructed from read-only inspection. Bind the relative name and
+both original file identities to held directory handles. Revalidate links,
+source, names, bytes/stamps, callback authority and expiry before native
+renameat2 EXCHANGE. Keep both original file handles throughout. Capture and
+verify their new roles, sync both inodes/directories and validate both complete
+held trees before returning a witness. A successful syscall alone never produces
+a committed configuration receipt. Quarantine both stage owners on any
+unconfirmed post-syscall result, including unwinding. No copy/unlink fallback.
+
+Persist the exact post-exchange witness under the same lease before offering a
+separate final receipt commit. Record the observed native generation explicitly;
+older prepared records remain read-only and cannot mint permits. Final receipt
+commit requires fresh source, physical identity, authority and expiry. Native
+write/acknowledgement failure must not return success on same-owner retry.
+Unsupported syscall errors refuse; unknown results are explicitly uncertain,
+never replayed or implicitly rolled back. Preserve both inodes and failed roots.
+Prove native forward exchange, original inode retention, once-only attempt,
+unsupported controlled fault and late denials. Actual kill immediately before
+and after the syscall remains mandatory; rollback stays a separate next increment.
+No normal reader, API, process launch or live-root authority is added.
