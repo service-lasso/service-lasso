@@ -95,3 +95,24 @@ that closing streams is itself the cause. Exact closed log:
 /tmp/sl-2463-job-160663929259.log. Coordinator retains2453's separate client
 assertion correction/rerun; no duplicate job retry is submitted by this owner.
 The passing12-observation diagnostic does not resolve this historical failure.
+
+## D4 · Exact API caller diagnostic cohort
+
+PR2532 source37a810ab Windows job160871922700 (run52029392816) failed
+initial API start in the restart-containment fixture before installing its
+restart failure hook:409 rather than200,30.75s,51attempts/50retries,
+descendant_command_partial_copy. The terminal attempt had a spawned helper but
+no observed exit/stdio/result; the historical retry does not justify attaching
+a stale per-attempt receipt. Closed original log:/tmp/sl-2532-windows-tree.raw.
+The independent Linux provider tests passed; no provider execution was involved.
+
+Extend the existing twelve generated direct-start observations with a separate
+six-start actual HTTP API cohort matching that failing caller's installed/configured
+fixture and ordinary confirmed start request. Use the same original enrollment
+hook and unchanged native query probe, requiring a positive root observation on
+each successful start. Preserve the original full process-ownership restart
+containment test and all deadlines/assertions. The cohort is diagnostic only:
+no restart hook injection, custody grant, retry of a failed iteration, helper
+source change or claimed production repair. Stop the actual API and all managed
+owners before deleting a successful fixture; retain failed fixtures and their
+closed observations. Observer-before-guard timing remains explicit.
