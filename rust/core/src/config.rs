@@ -67,20 +67,7 @@ pub enum Health {
     File(PathBuf, String),
 }
 impl Health {
-    pub fn check_until(&self, end: Instant) -> bool {
-        self.test(
-            end.min(Instant::now() + Duration::from_millis(400)),
-            &mut None,
-            None,
-        )
-        .is_ok()
-    }
-    fn test(
-        &self,
-        end: Instant,
-        observed: &mut Option<(u16, u16)>,
-        mut owner: Option<&mut dyn FnMut() -> bool>,
-    ) -> Result<()> {
+    fn begin(&self, end: Instant) -> Result<Option<ResponseHead>> {
         let request_end = end.min(Instant::now() + Duration::from_millis(400));
         let remaining = |until: Instant| {
             until
@@ -92,7 +79,7 @@ impl Health {
             Self::Variable(present) => {
                 remaining(request_end)?;
                 ensure!(*present, "variable unavailable");
-                return Ok(());
+                return Ok(None);
             }
             Self::File(root, name) => {
                 remaining(request_end)?;
@@ -101,7 +88,7 @@ impl Health {
                     "file unavailable"
                 );
                 remaining(request_end)?;
-                return Ok(());
+                return Ok(None);
             }
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
@@ -116,47 +103,65 @@ impl Health {
                 ensure!(n > 0, "short health request");
                 pending = &pending[n..];
             }
-            let mut buf = [0u8; 13];
-            let mut offset = 0;
-            // Poll on the supervisor thread. A slow response must not conceal
-            // a dead child or reset the attempt budget on each partial read.
-            if owner.is_some() {
-                conn.set_nonblocking(true)?;
-            }
-            let mut next_check = Instant::now();
-            while offset < buf.len() {
-                if let Some(running) = &mut owner {
-                    remaining(end)?;
-                    if Instant::now() >= next_check {
-                        ensure!(running(), "lost startup ownership");
-                        next_check = Instant::now() + Duration::from_millis(50);
-                    }
-                } else {
-                    conn.set_read_timeout(Some(remaining(end)?))?;
-                }
-                match conn.read(&mut buf[offset..]) {
-                    Ok(0) => bail!("short health response"),
-                    Ok(n) => offset += n,
-                    Err(e) if owner.is_some() && e.kind() == std::io::ErrorKind::WouldBlock => {
-                        std::thread::sleep(remaining(end)?.min(Duration::from_millis(10)));
-                    }
-                    Err(e) => return Err(e.into()),
-                }
-            }
-            remaining(end)?;
-            ensure!(
-                (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
-                    && matches!(buf[12], b' ' | b'\r')
-                    && buf[9..12].iter().all(u8::is_ascii_digit),
-                "unexpected HTTP response"
-            );
-            let actual = std::str::from_utf8(&buf[9..12])?.parse::<u16>()?;
-            if (200..=599).contains(&actual) && !(300..400).contains(&actual) {
-                *observed = Some((*status, actual));
-            }
-            ensure!(actual == *status, "unexpected HTTP response");
+            return Ok(Some(ResponseHead {
+                conn,
+                status: *status,
+                buf: [0; 13],
+                offset: 0,
+                end,
+            }));
+        }
+        Ok(None)
+    }
+    fn test(&self, end: Instant, observed: &mut Option<(u16, u16)>) -> Result<()> {
+        if let Some(mut response) = self.begin(end)? {
+            while !response.advance(observed, false)? {}
         }
         Ok(())
+    }
+}
+
+struct ResponseHead {
+    conn: TcpStream,
+    status: u16,
+    buf: [u8; 13],
+    offset: usize,
+    end: Instant,
+}
+
+impl ResponseHead {
+    // One read per turn. The owner retains the stream and its original deadline.
+    fn advance(&mut self, observed: &mut Option<(u16, u16)>, nonblocking: bool) -> Result<bool> {
+        let now = Instant::now();
+        ensure!(now < self.end, "health deadline");
+        if !nonblocking {
+            self.conn.set_read_timeout(Some(self.end - now))?;
+        }
+        match self.conn.read(&mut self.buf[self.offset..]) {
+            Ok(0) => bail!("short health response"),
+            Ok(n) => self.offset += n,
+            Err(e) if nonblocking && e.kind() == std::io::ErrorKind::WouldBlock => {
+                return Ok(false);
+            }
+            Err(e) => return Err(e.into()),
+        }
+        ensure!(Instant::now() < self.end, "health deadline");
+        if self.offset < self.buf.len() {
+            return Ok(false);
+        }
+        let buf = &self.buf;
+        ensure!(
+            (&buf[..9] == b"HTTP/1.1 " || &buf[..9] == b"HTTP/1.0 ")
+                && matches!(buf[12], b' ' | b'\r')
+                && buf[9..12].iter().all(u8::is_ascii_digit),
+            "unexpected HTTP response"
+        );
+        let actual = std::str::from_utf8(&buf[9..12])?.parse::<u16>()?;
+        if (200..=599).contains(&actual) && !(300..400).contains(&actual) {
+            *observed = Some((self.status, actual));
+        }
+        ensure!(actual == self.status, "unexpected HTTP response");
+        Ok(true)
     }
 }
 pub struct Config {
@@ -517,7 +522,9 @@ mod tests {
             panic!("probe never connected");
         });
         let before = Instant::now();
-        let healthy = check.check_until(before + Duration::from_millis(80));
+        let healthy = check
+            .test(before + Duration::from_millis(80), &mut None)
+            .is_ok();
         let elapsed = before.elapsed();
         peer.join().unwrap();
         assert!(!healthy);

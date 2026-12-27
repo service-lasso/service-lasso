@@ -46,6 +46,21 @@ def exact_case(crate, suite, name, *, ignored=False):
     return {"suite": suite, "test": name}
 
 
+def readiness_turns():
+    prefix = "config::readiness::tests::"
+    names = ["owner_can_cancel_a_partial_response_without_a_detached_reader",
+             "long_startup_yields_to_owner_between_probes"]
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", "rust/core/Cargo.toml",
+         "--lib", prefix, "--", "--format", "pretty", "--color", "never"],
+        cwd=ROOT, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)),
+        check=True, timeout=120, text=True, stdout=subprocess.PIPE)
+    for name in names:
+        if result.stdout.splitlines().count(f"test {prefix}{name} ... ok") != 1:
+            raise RuntimeError("readiness owner receipt missing")
+    return {"tests": names}
+
+
 def hook_phases():
     name = "runtime::hooks::tests::paired_hooks"
     result = subprocess.run(
@@ -333,6 +348,7 @@ def main():
         check("inbox-counts", lambda: command(
             "node", core_tests / "inbox-counts.mjs", BIN / "examples" / ("inbox-counts" + EXE)))
         check("provider-aliases", lambda: command("node", core_tests / "provider-aliases.mjs"))
+        check("readiness-turns", readiness_turns)
         check("runtime-readiness", lambda: command("node", core_tests / "readiness.mjs", runtime))
         if sys.platform == "linux":
             check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN, *cache_args))

@@ -137,28 +137,75 @@ impl Check {
             timeout: Duration::from_millis(timeout),
         })
     }
-    fn probe(&self, end: Instant, running: &mut dyn FnMut() -> Result<bool>) -> Result<bool> {
-        let end = end.min(Instant::now() + self.timeout);
-        let Some(probe) = &self.probe else {
-            return Ok(true);
-        };
-        if !matches!(probe, Health::Http(..)) {
-            return Ok(probe.check_until(end));
+}
+/// The caller owns the stream. Cancelling drops the pending response immediately.
+struct Readiness<'a> {
+    checks: &'a [Check],
+    attempts: u64,
+    wake: Instant,
+    end: Instant,
+    pending: Option<ResponseHead>,
+}
+impl<'a> Readiness<'a> {
+    fn new(checks: &'a [Check], end: Instant) -> Self {
+        Self {
+            checks,
+            attempts: 0,
+            wake: Instant::now() + checks.first().map_or(Duration::ZERO, |c| c.delay),
+            end,
+            pending: None,
         }
-        // Ownership errors are fatal even on optional or retryable probes.
-        let mut owner = Ok(true);
-        let healthy = probe
-            .test(
-                end,
-                &mut None,
-                Some(&mut || {
-                    owner = running();
-                    matches!(owner, Ok(true))
-                }),
-            )
-            .is_ok();
-        ensure!(owner?, "early service exit");
-        Ok(healthy)
+    }
+    fn advance(&mut self, running: &mut dyn FnMut() -> Result<bool>) -> Result<Option<Duration>> {
+        ensure!(running()?, "early service exit");
+        let now = Instant::now();
+        ensure!(now < self.end, "health deadline");
+        let Some(check) = self.checks.first() else {
+            return Ok(None);
+        };
+        if self.wake > now {
+            return Ok(Some(
+                (self.wake.min(self.end) - now).min(Duration::from_millis(50)),
+            ));
+        }
+        let healthy = if let Some(mut response) = self.pending.take() {
+            match response.advance(&mut None, true) {
+                Ok(false) => {
+                    let delay = response
+                        .end
+                        .saturating_duration_since(Instant::now())
+                        .min(Duration::from_millis(10));
+                    self.pending = Some(response);
+                    return Ok(Some(delay));
+                }
+                Ok(true) => true,
+                Err(_) => false,
+            }
+        } else {
+            self.attempts += 1;
+            let deadline = self.end.min(now + check.timeout);
+            match check.probe.as_ref().map_or(Ok(None), |p| p.begin(deadline)) {
+                Ok(Some(response)) if response.conn.set_nonblocking(true).is_ok() => {
+                    self.pending = Some(response);
+                    return Ok(Some(Duration::ZERO));
+                }
+                Ok(None) => true,
+                _ => false,
+            }
+        };
+        let delay = if healthy || !check.required {
+            self.checks = &self.checks[1..];
+            self.attempts = 0;
+            self.checks.first().map_or(Duration::ZERO, |c| c.delay)
+        } else {
+            ensure!(
+                self.attempts < check.attempts,
+                "required health check failed"
+            );
+            check.interval
+        };
+        self.wake = Instant::now() + delay;
+        Ok(Some(Duration::ZERO))
     }
 }
 impl Config {
@@ -172,37 +219,19 @@ impl Config {
                     p.test(
                         Instant::now() + c.timeout.min(Duration::from_millis(400)),
                         observed,
-                        None,
                     )
                     .is_ok()
                 })
         })
     }
     pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {
-        let end = Instant::now() + Duration::from_secs(6);
-        let wait = |delay: Duration, running: &mut dyn FnMut() -> Result<bool>| -> Result<()> {
-            let until = Instant::now() + delay;
-            loop {
-                ensure!(running()?, "early service exit");
-                let now = Instant::now();
-                ensure!(now < end, "health deadline");
-                if now >= until {
-                    return Ok(());
-                }
-                std::thread::sleep((until.min(end) - now).min(Duration::from_millis(50)));
-            }
-        };
-        for check in &self.checks {
-            wait(check.delay, &mut running)?;
-            for attempt in 1..=check.attempts {
-                if check.probe(end, &mut running)? || !check.required {
-                    break;
-                }
-                ensure!(attempt < check.attempts, "required health check failed");
-                wait(check.interval, &mut running)?;
+        let mut readiness = Readiness::new(&self.checks, Instant::now() + Duration::from_secs(6));
+        while let Some(delay) = readiness.advance(&mut running)? {
+            if !delay.is_zero() {
+                std::thread::sleep(delay)
             }
         }
-        wait(Duration::ZERO, &mut running)
+        Ok(())
     }
 }
 
@@ -210,6 +239,59 @@ impl Config {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn owner_can_cancel_a_partial_response_without_a_detached_reader() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let http = Health::Http(listener.local_addr().unwrap(), "/".into(), 200);
+        let checks = [Check::parse(&json!({"timeout":5000}), Some(http)).unwrap()];
+        let mut owner = Readiness::new(&checks, Instant::now() + Duration::from_secs(6));
+        assert!(owner.advance(&mut || Ok(true)).unwrap().is_some());
+        let (mut peer, _) = listener.accept().unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            peer.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
+            assert!(request.len() < 1024);
+        }
+        peer.write_all(b"HTTP/1.1 ").unwrap();
+        let until = Instant::now() + Duration::from_secs(2);
+        while owner.pending.as_ref().unwrap().offset < 9 {
+            assert!(Instant::now() < until);
+            assert!(owner.advance(&mut || Ok(true)).unwrap().is_some());
+        }
+        assert!(owner.advance(&mut || Ok(false)).is_err());
+        drop(owner);
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
+    }
+
+    #[test]
+    fn long_startup_yields_to_owner_between_probes() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let http = Health::Http(listener.local_addr().unwrap(), "/".into(), 200);
+        let checks = [Check::parse(&json!({"timeout":10000}), Some(http)).unwrap()];
+        let start = Instant::now();
+        let mut owner = Readiness::new(&checks, start + Duration::from_secs(12));
+        assert!(owner.advance(&mut || Ok(true)).unwrap().is_some());
+        let (mut peer, _) = listener.accept().unwrap();
+        let mut turns = 0;
+        let mut sent = false;
+        loop {
+            if !sent && start.elapsed() >= Duration::from_millis(6150) {
+                peer.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+                sent = true;
+            }
+            let Some(delay) = owner.advance(&mut || Ok(true)).unwrap() else {
+                break;
+            };
+            assert!(delay <= Duration::from_millis(50));
+            turns += 1;
+            std::thread::sleep(delay);
+        }
+        assert!(sent && turns > 10);
+    }
 
     #[test]
     fn slow_optional_http_cannot_mask_lost_ownership() {
@@ -252,11 +334,18 @@ mod tests {
         let http = Health::Http(listener.local_addr().unwrap(), "/".into(), 200);
         let check = Check::parse(&json!({"timeout":5000}), Some(http)).unwrap();
         let start = Instant::now();
-        assert!(
-            !check
-                .probe(start + Duration::from_millis(175), &mut || Ok(true))
-                .unwrap()
-        );
+        let checks = [check];
+        let mut owner = Readiness::new(&checks, start + Duration::from_millis(175));
+        loop {
+            match owner.advance(&mut || Ok(true)) {
+                Ok(Some(delay)) => std::thread::sleep(delay),
+                Err(e) => {
+                    assert_eq!(e.to_string(), "health deadline");
+                    break;
+                }
+                Ok(None) => panic!("late response accepted"),
+            }
+        }
         assert!(start.elapsed() < Duration::from_secs(2));
     }
 
