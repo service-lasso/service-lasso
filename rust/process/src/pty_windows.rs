@@ -386,3 +386,329 @@ mod input_tests {
         Ok(())
     }
 }
+
+fn wide(value: &std::ffi::OsStr) -> io::Result<Vec<u16>> {
+    use std::os::windows::ffi::OsStrExt;
+    let mut value: Vec<_> = value.encode_wide().collect();
+    if value.contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "NUL in process declaration",
+        ));
+    }
+    value.push(0);
+    Ok(value)
+}
+
+// Standard Windows argv quoting. The explicit application path is passed
+// separately to CreateProcessW; no shell or executable search participates.
+fn quote(value: &std::ffi::OsStr, output: &mut Vec<u16>) -> io::Result<()> {
+    let value = wide(value)?;
+    output.push(b'"' as u16);
+    let mut slashes = 0;
+    for &unit in &value[..value.len() - 1] {
+        if unit == b'\\' as u16 {
+            slashes += 1;
+            continue;
+        }
+        let count = if unit == b'"' as u16 {
+            slashes * 2 + 1
+        } else {
+            slashes
+        };
+        output.extend(std::iter::repeat_n(b'\\' as u16, count));
+        output.push(unit);
+        slashes = 0;
+    }
+    output.extend(std::iter::repeat_n(b'\\' as u16, slashes * 2));
+    output.push(b'"' as u16);
+    Ok(())
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CompareStringOrdinal(
+        a: *const u16,
+        a_len: i32,
+        b: *const u16,
+        b_len: i32,
+        ignore_case: i32,
+    ) -> i32;
+}
+
+fn environment(values: &std::collections::BTreeMap<String, String>) -> io::Result<PrivateWide> {
+    let mut entries = Vec::new();
+    for (key, value) in values {
+        if key.is_empty() || key.contains('=') {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid process environment key",
+            ));
+        }
+        let key = wide(std::ffi::OsStr::new(key))?;
+        let value = wide(std::ffi::OsStr::new(value))?;
+        if key.len() > 32767 || value.len() > 32767 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "oversized process environment",
+            ));
+        }
+        entries.push((key, value));
+    }
+    // Windows requires case-insensitive Unicode ordering. Detect ambiguous keys
+    // using that same OS comparison rather than Rust Unicode case conversion.
+    let compare = |a: &[u16], b: &[u16]| unsafe {
+        CompareStringOrdinal(
+            a.as_ptr(),
+            (a.len() - 1) as i32,
+            b.as_ptr(),
+            (b.len() - 1) as i32,
+            1,
+        )
+    };
+    let mut failed = false;
+    entries.sort_by(|a, b| match compare(&a.0, &b.0) {
+        1 => std::cmp::Ordering::Less,
+        2 => std::cmp::Ordering::Equal,
+        3 => std::cmp::Ordering::Greater,
+        _ => {
+            failed = true;
+            std::cmp::Ordering::Equal
+        }
+    });
+    if failed
+        || entries
+            .windows(2)
+            .any(|pair| compare(&pair[0].0, &pair[1].0) != 1)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "ambiguous process environment",
+        ));
+    }
+    let mut block = PrivateWide(Vec::new());
+    for (key, value) in entries {
+        if block.0.len() + key.len() + value.len() + 1 > 32767 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "oversized process environment",
+            ));
+        }
+        block.0.extend_from_slice(&key[..key.len() - 1]);
+        block.0.push(b'=' as u16);
+        block.0.extend(value);
+    }
+    block.0.push(0);
+    if block.0.len() == 1 {
+        block.0.push(0);
+    }
+    Ok(block)
+}
+
+struct PrivateWide(Vec<u16>);
+impl Drop for PrivateWide {
+    fn drop(&mut self) {
+        self.0.fill(0);
+    }
+}
+
+struct Attributes {
+    storage: Vec<usize>,
+    initialized: bool,
+}
+impl Attributes {
+    fn new(console: &PseudoConsole) -> io::Result<Self> {
+        use windows_sys::Win32::System::Threading::*;
+        let mut bytes = 0;
+        unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut bytes) };
+        if bytes == 0 || bytes > 65536 {
+            return Err(io::Error::other("invalid process attribute capacity"));
+        }
+        let mut value = Self {
+            storage: vec![0; bytes.div_ceil(size_of::<usize>())],
+            initialized: false,
+        };
+        if unsafe { InitializeProcThreadAttributeList(value.raw(), 1, 0, &mut bytes) } == 0 {
+            // An uninitialized list must not be passed to Delete.
+            return Err(io::Error::last_os_error());
+        }
+        value.initialized = true;
+        if unsafe {
+            UpdateProcThreadAttribute(
+                value.raw(),
+                0,
+                PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
+                console.handle as *const c_void,
+                size_of::<Console>(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(value)
+    }
+    fn raw(&mut self) -> windows_sys::Win32::System::Threading::LPPROC_THREAD_ATTRIBUTE_LIST {
+        self.storage.as_mut_ptr().cast()
+    }
+}
+impl Drop for Attributes {
+    fn drop(&mut self) {
+        if self.initialized {
+            unsafe {
+                windows_sys::Win32::System::Threading::DeleteProcThreadAttributeList(self.raw())
+            };
+        }
+    }
+}
+
+/// Original child objects and the same Job used by ordinary managed processes.
+/// Dormant until the custodian's terminal ownership protocol is composed.
+pub(crate) struct NativeProcess {
+    process: std::os::windows::io::OwnedHandle,
+    thread: std::os::windows::io::OwnedHandle,
+    job: super::OwnedJob,
+    assigned: bool,
+    finished: bool,
+}
+
+impl NativeProcess {
+    pub(crate) fn spawn(
+        spec: &lasso_process::LaunchSpec,
+        console: &PseudoConsole,
+    ) -> io::Result<Self> {
+        use std::os::windows::io::FromRawHandle;
+        use windows_sys::Win32::System::Threading::*;
+        if !spec.program.is_absolute() || !spec.cwd.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "nonabsolute terminal process declaration",
+            ));
+        }
+        let program = wide(spec.program.as_os_str())?;
+        let cwd = wide(spec.cwd.as_os_str())?;
+        let mut command = PrivateWide(Vec::new());
+        quote(spec.program.as_os_str(), &mut command.0)?;
+        for argument in &spec.args {
+            command.0.push(b' ' as u16);
+            quote(std::ffi::OsStr::new(argument), &mut command.0)?;
+            if command.0.len() >= 32767 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "oversized terminal command",
+                ));
+            }
+        }
+        command.0.push(0);
+        if command.0.len() > 32767 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "oversized terminal command",
+            ));
+        }
+        let environment = environment(&spec.env)?;
+        let job = super::OwnedJob::create()?;
+        let mut attributes = Attributes::new(console)?;
+        let mut startup = STARTUPINFOEXW::default();
+        startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+        startup.lpAttributeList = attributes.raw();
+        let mut original = PROCESS_INFORMATION::default();
+        if unsafe {
+            CreateProcessW(
+                program.as_ptr(),
+                command.0.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
+                environment.0.as_ptr().cast(),
+                cwd.as_ptr(),
+                &startup.StartupInfo,
+                &mut original,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        let mut child = Self {
+            process: unsafe {
+                std::os::windows::io::OwnedHandle::from_raw_handle(original.hProcess)
+            },
+            thread: unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(original.hThread) },
+            job,
+            assigned: false,
+            finished: false,
+        };
+        child.job.assign(child.process.as_raw_handle())?;
+        child.assigned = true;
+        if unsafe { ResumeThread(child.thread.as_raw_handle()) } != 1 {
+            return Err(io::Error::other("resume original terminal process failed"));
+        }
+        Ok(child)
+    }
+
+    pub(crate) fn stop(&mut self) -> io::Result<()> {
+        use windows_sys::Win32::System::Threading::*;
+        if self.finished {
+            return Ok(());
+        }
+        if self.assigned {
+            self.job.terminate()?;
+        } else if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if unsafe { WaitForSingleObject(self.process.as_raw_handle(), u32::MAX) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        self.job.wait_empty()?;
+        self.finished = true;
+        Ok(())
+    }
+}
+impl Drop for NativeProcess {
+    fn drop(&mut self) {
+        let _ = self.stop();
+    }
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::*;
+    use std::{collections::BTreeMap, ffi::OsStr};
+
+    #[test]
+    fn argv_quoting_preserves_empty_quotes_and_trailing_backslashes() -> io::Result<()> {
+        for (input, expected) in [
+            ("", "\"\""),
+            ("two words", "\"two words\""),
+            ("a\"b", "\"a\\\"b\""),
+            ("a\\", "\"a\\\\\""),
+        ] {
+            let mut output = Vec::new();
+            quote(OsStr::new(input), &mut output)?;
+            assert_eq!(String::from_utf16(&output).unwrap(), expected);
+        }
+        assert!(quote(OsStr::new("a\0b"), &mut Vec::new()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn environment_is_explicit_sorted_and_rejects_windows_key_aliases() -> io::Result<()> {
+        assert_eq!(environment(&BTreeMap::new())?.0, [0, 0]);
+        let values = BTreeMap::from([("z".into(), "last".into()), ("A".into(), "first".into())]);
+        assert_eq!(
+            String::from_utf16(&environment(&values)?.0).unwrap(),
+            "A=first\0z=last\0\0"
+        );
+        for values in [
+            BTreeMap::from([("PATH".into(), "a".into()), ("path".into(), "b".into())]),
+            BTreeMap::from([("".into(), "a".into())]),
+            BTreeMap::from([("A=B".into(), "a".into())]),
+            BTreeMap::from([("A".into(), "a\0b".into())]),
+        ] {
+            assert!(environment(&values).is_err());
+        }
+        Ok(())
+    }
+}
