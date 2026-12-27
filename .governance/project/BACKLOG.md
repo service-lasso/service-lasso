@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2597 under #2272 covers read-only health history custody in SPEC-2597 S1-S2.
+
 Development #2596 under #2272 covers bounded health regression summaries in SPEC-2596 R1-R2.
 
 Development #2593 under #2268 covers enrolled startup health in SPEC-2593 B1-B2.
