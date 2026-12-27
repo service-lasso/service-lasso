@@ -1,0 +1,22 @@
+// Unchanged reference server in a marked generated workspace; owns its children.
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {readFile,mkdir} from 'node:fs/promises';
+import {join,dirname,isAbsolute} from 'node:path';
+import {createApiServer,waitForApiServerInitialization} from '../../dist/server/index.js';
+import {writeRuntimeStartupSettings} from '../../dist/runtime/startup/settings.js';
+import {stopAllManagedProcesses} from '../../dist/runtime/execution/supervisor.js';
+import {resetLifecycleState} from '../../dist/runtime/lifecycle/store.js';
+const [workspaceRoot,servicesRoot]=process.argv.slice(2);
+assert.ok(isAbsolute(workspaceRoot)&&isAbsolute(servicesRoot));
+assert.equal(await readFile(join(dirname(workspaceRoot),'FLEET-REFERENCE'),'utf8'),'generated-fleet-reference-v1\n');
+await mkdir(workspaceRoot,{mode:0o700,recursive:true});
+await writeRuntimeStartupSettings(workspaceRoot,{autostart:false});
+const server=createApiServer({workspaceRoot,servicesRoot,host:'127.0.0.1',port:0,autostart:false,monitor:false,updateScheduler:false});
+await waitForApiServerInitialization(server);
+server.listen(0,'127.0.0.1');await once(server,'listening');
+console.log(JSON.stringify({api:`http://127.0.0.1:${server.address().port}`}));
+process.stdin.resume();await once(process.stdin,'end');
+await stopAllManagedProcesses();
+server.closeAllConnections();await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+resetLifecycleState();

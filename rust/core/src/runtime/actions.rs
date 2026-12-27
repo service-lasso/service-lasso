@@ -3,6 +3,17 @@ use super::*;
 use crate::action_payload;
 use std::io::Read;
 
+/// This checks declaration compatibility only. The gateway still has to
+/// authenticate the owner and authorize each invocation independently.
+pub fn supported_run_permissions(declared: Option<&V>) -> bool {
+    declared.is_none_or(|value| {
+        value.as_array().is_some_and(|grants| {
+            grants.is_empty()
+                || matches!(grants.as_slice(), [grant] if grant == "service.action.run")
+        })
+    })
+}
+
 /// Selected by authenticated orchestration, never from caller source metadata.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CommandOrigin {
@@ -93,12 +104,10 @@ impl Runtime {
             action.get("requiresConfirmation") != Some(&json!(true)) || confirmed,
             "confirmation required"
         );
-        if let Some(permissions) = action.get("permissions") {
-            ensure!(
-                permissions.as_array().is_some_and(Vec::is_empty),
-                "unsupported action permissions"
-            );
-        }
+        ensure!(
+            supported_run_permissions(action.get("permissions")),
+            "unsupported action permissions"
+        );
         match action
             .get("requiredState")
             .and_then(V::as_str)
