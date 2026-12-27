@@ -365,3 +365,18 @@ lease assume one cooperative writer; Linux path EXCHANGE cannot atomically lock
 out an uncooperative same-uid process modifying directories after validation.
 Observed drift refuses; this proof does not grant concurrency with arbitrary
 writers or claim an atomic filesystem-wide snapshot.
+
+G30. Register an independent Linux x64 qualification workflow for the reviewed
+test-only foundation. Build all candidate companions, State fixtures and the
+exact Core library test executable in an isolated target before any invocation.
+Build the unchanged previous State reader from fixed public source
+39d56b0ce69d55f990f21c55b897b2e1a456c723 in a separate checkout and target;
+never borrow a shared or mutable prebuilt binary. Select the test executable
+from Cargo's current compiler-artifact JSON, not a stale glob, and bind the
+observed candidate/previous executable digests for each child controller.
+Run State fence tests, the generated focused tests and all actual prior-reader,
+fresh-writer, forward and inverse interruption controllers. Upload bounded
+receipts/logs and preserve generated failed/uncertain roots as private development
+evidence under the existing host's retention policy. Success remains scoped
+Linux test-only evidence with qualified=false and no activation/adoption; no
+public release, general migration, new reader ceiling or launcher authority.
