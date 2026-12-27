@@ -1,0 +1,62 @@
+{
+  "discovery": {
+    "suite": "public-discovery",
+    "ok": true,
+    "qualified": false,
+    "passed": [
+      "capability-contract-and-public-catalog",
+      "security-alias anonymous",
+      "security-alias admin",
+      "security-alias observer",
+      "MCP-only identity LASSO_MCP_READ_TOKEN",
+      "MCP-only identity LASSO_MCP_AUDIT_TOKEN",
+      "MCP-only identity LASSO_MCP_LOG_TOKEN",
+      "MCP-only identity LASSO_MCP_LIFECYCLE_TOKEN",
+      "MCP-only identity LASSO_MCP_CONFIG_TOKEN",
+      "MCP-only identity LASSO_MCP_RUNTIME_TOKEN",
+      "MCP-only identity LASSO_MCP_UPDATE_TOKEN",
+      "ambiguous-identity-before-public-projection",
+      "reference-admin-auth-wrapper",
+      "public-read-grants-no-mutation",
+      "unavailable-provisioning GET",
+      "unavailable-provisioning POST",
+      "provider-header-spoof-grants-no-identity",
+      "foreign-origin-public-read-denied",
+      "MCP HTTP discovery"
+    ],
+    "failures": [],
+    "outsideNativeProof": [
+      "trusted-ingress-provider-login",
+      "broker-first-run-provisioning-acknowledgement"
+    ]
+  },
+  "config": {
+    "suite": "configuration-editor",
+    "ok": true,
+    "qualified": false,
+    "fixtureDisposition": "removed",
+    "passed": [
+      "default-refuses-writable-catalog",
+      "foreign-owner-cannot-adopt-catalog",
+      "read-contract-and-byte-hash",
+      "read-and-write-permissions",
+      "required-cas-and-key",
+      "actual-normalized-save-and-durable-backup",
+      "revision-hash-identity-and-secret-refusals",
+      "same-cas-race-admits-one-write",
+      "restart-replays-original-receipt-without-writing"
+    ],
+    "failures": [],
+    "outsideNativeProof": [
+      "legacy-unconditional-save-clients",
+      "general-launch-and-broker-declaration-editing",
+      "live-catalog-adoption"
+    ]
+  },
+  "diagnostics-bundle": {
+    "ok": true,
+    "observations": 2,
+    "reopened": true,
+    "refusals": 9
+  }
+}
