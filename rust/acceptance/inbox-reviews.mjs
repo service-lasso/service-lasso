@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { fixture } from "./http-fixtures.mjs";
 import { projectInbox } from "../../dist/server/operator-v2-projections.js";
+import {listOperatorInboxItems,toServiceAdminInboxView} from "../../dist/runtime/operator/inbox.js";
 const bin = process.argv[2];
 assert.ok(isAbsolute(bin));
 const root = await mkdtemp(join(tmpdir(), "lasso-inbox-review-")),
@@ -66,6 +67,42 @@ async function call(
   const value = JSON.parse(text);
   return value.data ?? value;
 }
+async function aliases(hiddenCount,readCount) {
+  const adminPath="/api/inbox", operator="/api/operator/inbox";
+  const visible=(await call(operator)).inbox.items;
+  const hidden=(await call(operator+"?filter=hidden")).inbox.items;
+  const all=[...visible,...hidden].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+  assert.equal(all.length,4);
+  assert.equal(hidden.length,hiddenCount);
+  assert.equal(new Set(all.map(v=>v.id)).size,4);
+  assert.equal(all.filter(v=>v.state==="read").length,readCount);
+  for(const item of all){
+    assert.equal(item.type,"service");
+    assert.equal(item.severity,"error");
+    assert.equal(item.source,"service");
+    assert.equal(item.relatedTarget.serviceId,"demo");
+    assert.equal(item.action,null);
+    assert.equal(item.details,null);
+    assert.equal(item.readAt!==null,item.state==="read");
+    assert.equal(item.hiddenAt!==null,item.visibility==="hidden");
+    assert.ok(Date.parse(item.updatedAt)>=Date.parse(item.createdAt));
+  }
+  const state={items:all,updatedAt:all[0].updatedAt};
+  for(const spec of [
+    {},{filter:"unread"},{filter:"hidden"},{filter:"errors"},{filter:"workflow"},
+    {filter:"service",limit:2,cursor:"1"},{type:"error"},{visibility:"hidden"},
+    {severity:"error",state:"read"},{source:"service",limit:300},{source:"broker"},
+  ]){
+    const suffix="?"+new URLSearchParams(spec);
+    assert.deepEqual((await call(operator+suffix,200,undefined,observer)).inbox,listOperatorInboxItems(state,spec));
+    assert.deepEqual((await call(adminPath+suffix)).inbox,toServiceAdminInboxView(state,spec));
+  }
+  for(const route of [adminPath,operator]){
+    await call(route,401,undefined,randomBytes(32).toString("hex"));
+    await call(route+"?filter=misspelled",400);
+    await call(route+"?limit=0",400);
+  }
+}
 try {
   await mkdir(join(services, "demo"), { recursive: true });
   await writeFile(
@@ -98,6 +135,7 @@ try {
     );
   const first = await call(path + query);
   assert.equal(first.rows.length, 2);
+  await aliases(0,0);
   assert.ok(first.nextCursor);
   const continuation = path + query + "&cursor=" + first.nextCursor;
   await call(continuation, 409, undefined, observer);
@@ -172,6 +210,7 @@ try {
   });
   assert.equal(hidden.visibility, "hidden");
   assert.equal((await call(counts)).inbox.counts.hidden, 1);
+  await aliases(1,1);
   const before = await call(path + "?filter=hidden");
   assert.equal(before.rows[0].status, "read");
   await child.close();
@@ -185,6 +224,7 @@ try {
   await call(route, 409, show);
   const after = await call(path + "?filter=hidden");
   assert.deepEqual(after.rows, before.rows);
+  await aliases(1,1);
   assert.equal(
     (
       await call(route, 200, {
@@ -195,6 +235,7 @@ try {
     "visible",
   );
   assert.equal((await call(counts)).inbox.counts.hidden, 0);
+  await aliases(0,1);
   await child.close();
   child = null;
   await checkHistory(bin,work,true);
@@ -208,6 +249,7 @@ console.log(
   JSON.stringify({
     ok: true,
     failedEffects: 4,
+    pairedAliasViews: 88,
     filters: 8,
     read: true,
     hidden: true,

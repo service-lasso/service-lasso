@@ -1121,7 +1121,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     });
     if call.method == "GET" && call.target.split('?').next() == Some("/api/operator/v2/health-check-samples") {
         // Reading history cannot trigger the list projection or a fresh probe.
-    } else if log_endpoint.is_some() {
+    } else if log_endpoint.is_some() || lasso_api::inbox_alias::claimed(&call.target) {
         // Only authorize the route here. Select private capture after the reply.
     } else if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
         || lasso_api::runtime_control::route(&call.method, &call.target)
@@ -1369,6 +1369,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         {
             json!({"actionId":"service_remove_retain_data"})
         } else if lasso_api::service_meta::operator_target(&call.target).is_some()
+            || lasso_api::inbox_alias::claimed(&call.target)
             || lasso_api::inbox_http::target(&call.target)
         {
             V::Null
@@ -2336,6 +2337,8 @@ fn actor(
                                 Err(_) => (503, json!({"error":"source_unavailable"})),
                             }
                         }
+                    } else if lasso_api::inbox_alias::claimed(&q.target) {
+                        inbox_pages::compatibility(&rt, &q, &d)
                     } else if lasso_api::inbox_http::target(&q.target) {
                         if lasso_api::inbox_http::allowed(&q)
                             && d.status == 200

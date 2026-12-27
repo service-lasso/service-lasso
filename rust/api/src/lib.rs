@@ -247,6 +247,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if inbox_alias::claimed(&self.target) {
+            return Ok(if self.method == "GET" && matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"inboxAlias":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if inbox_http::target(&self.target) {
             return Ok(if inbox_http::allowed(self) {
                 self.response(200, json!({"inboxReview":self.method}))

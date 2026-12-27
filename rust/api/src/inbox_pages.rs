@@ -307,3 +307,27 @@ fn expiry_and_owner_rotation_revoke_projection() {
     pages.expire(1, tick + Duration::from_secs(60));
     assert!(pages.cache.is_empty());
 }
+
+pub(super) fn compatibility(rt: &Runtime, q: &Query, d: &lasso_api::Decision) -> Reply {
+    if q.method != "GET"
+        || !matches!(q.role, Role::Admin | Role::Observer)
+        || d.status != 200
+        || d.effect.is_some()
+        || d.result != json!({"inboxAlias":true})
+    {
+        return deny(403, "permission_denied");
+    }
+    let selection = match lasso_api::inbox_alias::select(&q.target) {
+        Ok(value) => value,
+        Err(code) => return deny(400, code),
+    };
+    let Ok((items, updated)) = rt.inbox_compatibility() else {
+        return unavailable();
+    };
+    let result = selection.project(&items, &updated);
+    if serde_json::to_vec(&result).is_ok_and(|bytes| bytes.len() <= 256 * 1024) {
+        (200, result)
+    } else {
+        unavailable()
+    }
+}

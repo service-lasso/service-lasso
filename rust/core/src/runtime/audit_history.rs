@@ -316,3 +316,35 @@ fn lifecycle_shape_rejects_unexpected_material() {
     saved["metadata"]["input"] = json!("private");
     assert!(validate_lifecycle_events(&[saved], 2).is_err());
 }
+
+/// Public lifecycle history omits private Inbox row identifiers. Once a
+/// review is outside the recent receipts, its row cannot be reconstructed.
+fn review_window(events: &[V], retained: usize) -> Result<()> {
+    let older = events
+        .len()
+        .checked_sub(retained)
+        .context("missing audit evidence")?;
+    ensure!(
+        !events[..older].iter().any(|event| matches!(
+            event["action"].as_str(),
+            Some("operator.inbox.mark_read" | "operator.inbox.set_visibility")
+        )),
+        "review receipt no longer retained"
+    );
+    Ok(())
+}
+impl Runtime {
+    pub(super) fn verify_inbox_reviews(&self) -> Result<()> {
+        let (_, events) = self.saved.history.verified(&self.workspace)?;
+        review_window(&events, self.saved.audit.len())?;
+        verify_recent(&self.saved.audit, events, self.revision, false)
+    }
+}
+#[test]
+fn missing_review_window_never_guesses_unhidden_time() {
+    let closed = json!({"action":"operator.inbox.set_visibility"});
+    let other = json!({"action":"stop"});
+    assert!(review_window(&[closed.clone(), other.clone()], 1).is_err());
+    assert!(review_window(&[other, closed], 1).is_ok());
+    assert!(review_window(&[], 1).is_err());
+}
