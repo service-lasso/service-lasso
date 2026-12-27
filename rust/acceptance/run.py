@@ -353,6 +353,7 @@ def main():
             "node", core_tests / "inbox-counts.mjs", BIN / "examples" / ("inbox-counts" + EXE)))
         check("provider-aliases", lambda: command("node", core_tests / "provider-aliases.mjs"))
         check("readiness-turns", readiness_turns)
+        check("udp-readiness",lambda: command("node",core_tests / "udp-readiness.mjs",runtime))
         check("runtime-readiness", lambda: command("node", core_tests / "readiness.mjs", runtime))
         if sys.platform == "linux":
             check("broker-bootstrap", lambda: command("node", HERE / "broker-bootstrap.mjs", BIN, *cache_args))

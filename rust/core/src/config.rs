@@ -40,6 +40,7 @@ fn local(addr: &str) -> Result<SocketAddr> {
     );
     Ok(address)
 }
+mod datagram;
 mod readiness;
 use readiness::Check;
 const MAX_CHECKS: usize = 16;
@@ -63,11 +64,12 @@ pub fn fixed_http_profile(m: &Value) -> bool {
 pub enum Health {
     Variable(bool),
     Tcp(SocketAddr),
+    Udp(SocketAddr, Vec<u8>, Vec<u8>),
     Http(SocketAddr, String, u16),
     File(PathBuf, String),
 }
 impl Health {
-    fn begin(&self, end: Instant) -> Result<Option<ResponseHead>> {
+    fn begin(&self, end: Instant) -> Result<Option<Pending>> {
         let request_end = end.min(Instant::now() + Duration::from_millis(400));
         let remaining = |until: Instant| {
             until
@@ -90,6 +92,11 @@ impl Health {
                 remaining(request_end)?;
                 return Ok(None);
             }
+            Self::Udp(a, send, expected) => {
+                return Ok(Some(Pending::Udp(datagram::Reply::begin(
+                    *a, send, expected, end,
+                )?)));
+            }
             Self::Tcp(a) | Self::Http(a, ..) => a,
         };
         let mut conn = TcpStream::connect_timeout(addr, remaining(request_end)?)?;
@@ -103,13 +110,13 @@ impl Health {
                 ensure!(n > 0, "short health request");
                 pending = &pending[n..];
             }
-            return Ok(Some(ResponseHead {
+            return Ok(Some(Pending::Http(ResponseHead {
                 conn,
                 status: *status,
                 buf: [0; 13],
                 offset: 0,
                 end,
-            }));
+            })));
         }
         Ok(None)
     }
@@ -118,6 +125,31 @@ impl Health {
             while !response.advance(observed, false)? {}
         }
         Ok(())
+    }
+}
+
+enum Pending {
+    Http(ResponseHead),
+    Udp(datagram::Reply),
+}
+impl Pending {
+    fn end(&self) -> Instant {
+        match self {
+            Self::Http(h) => h.end,
+            Self::Udp(u) => u.end,
+        }
+    }
+    fn nonblocking(&self) -> std::io::Result<()> {
+        match self {
+            Self::Http(h) => h.conn.set_nonblocking(true),
+            Self::Udp(_) => Ok(()),
+        }
+    }
+    fn advance(&mut self, observed: &mut Option<(u16, u16)>, nonblocking: bool) -> Result<bool> {
+        match self {
+            Self::Http(h) => h.advance(observed, nonblocking),
+            Self::Udp(u) => u.advance(nonblocking),
+        }
     }
 }
 
@@ -287,6 +319,7 @@ impl Config {
                         };
                         Some(Health::Http(addr, format!("/{path}"), status as u16))
                     }
+                    Some("udp") => Some(datagram::parse(check, v)?),
                     Some("tcp") => {
                         let port = expand(
                             &check["port"]

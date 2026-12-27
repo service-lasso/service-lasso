@@ -101,6 +101,28 @@ fn main() {
             println!("child:{}", child.id());
             sleep();
         }
+        Some("udp-health") => {
+            let port = args[2].parse::<u16>().unwrap();
+            let listener = std::net::UdpSocket::bind(("127.0.0.1", port)).unwrap();
+            let mut buf = [0; 64];
+            let mut first = true;
+            loop {
+                let (n, peer) = listener.recv_from(&mut buf).unwrap();
+                if &buf[..n] != b"ping" || !peer.ip().is_loopback() {
+                    continue;
+                }
+                let answer = match args[3].as_str() {
+                    "silent" => continue,
+                    "wrong" => b"no".as_slice(),
+                    "retry" if first => b"no",
+                    "long" => &[b'x'; 1025],
+                    "match" | "retry" => b"pong",
+                    _ => panic!("unexpected fixture mode"),
+                };
+                first = false;
+                listener.send_to(answer, peer).unwrap();
+            }
+        }
         Some("diagnostic-http" | "delayed-http" | "exit-http" | "trickle-http" | "stall-http") => {
             let mut delayed = args[1] == "delayed-http";
             let port = args[2].parse::<u16>().unwrap();

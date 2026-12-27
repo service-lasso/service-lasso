@@ -96,6 +96,7 @@ impl Check {
         let allowed: &[&str] = match probe {
             None => &[],
             Some(Health::Variable(_)) => &["variable"],
+            Some(Health::Udp(..)) => &["host", "port", "address", "send", "expect"],
             Some(Health::Tcp(_)) => &["port", "host"],
             Some(Health::File(..)) => &["file"],
             Some(Health::Http(..)) => &["url", "expected_status"],
@@ -144,7 +145,7 @@ struct Readiness<'a> {
     attempts: u64,
     wake: Instant,
     end: Instant,
-    pending: Option<ResponseHead>,
+    pending: Option<Pending>,
 }
 impl<'a> Readiness<'a> {
     fn new(checks: &'a [Check], end: Instant) -> Self {
@@ -172,7 +173,7 @@ impl<'a> Readiness<'a> {
             match response.advance(&mut None, true) {
                 Ok(false) => {
                     let delay = response
-                        .end
+                        .end()
                         .saturating_duration_since(Instant::now())
                         .min(Duration::from_millis(10));
                     self.pending = Some(response);
@@ -185,7 +186,7 @@ impl<'a> Readiness<'a> {
             self.attempts += 1;
             let deadline = self.end.min(now + check.timeout);
             match check.probe.as_ref().map_or(Ok(None), |p| p.begin(deadline)) {
-                Ok(Some(response)) if response.conn.set_nonblocking(true).is_ok() => {
+                Ok(Some(response)) if response.nonblocking().is_ok() => {
                     self.pending = Some(response);
                     return Ok(Some(Duration::ZERO));
                 }
@@ -209,6 +210,18 @@ impl<'a> Readiness<'a> {
     }
 }
 impl Config {
+    pub(crate) fn reserve_udp(&self) -> Result<Vec<std::net::UdpSocket>> {
+        let mut held = Vec::new();
+        let mut seen = BTreeSet::new();
+        for c in &self.checks {
+            if let Some(Health::Udp(addr, ..)) = &c.probe
+                && seen.insert(*addr)
+            {
+                held.push(std::net::UdpSocket::bind(addr)?);
+            }
+        }
+        Ok(held)
+    }
     pub(crate) fn healthy(&self) -> bool {
         self.observe_health(&mut None)
     }
@@ -258,7 +271,7 @@ mod tests {
         }
         peer.write_all(b"HTTP/1.1 ").unwrap();
         let until = Instant::now() + Duration::from_secs(2);
-        while owner.pending.as_ref().unwrap().offset < 9 {
+        while !matches!(owner.pending.as_ref(),Some(Pending::Http(h)) if h.offset>=9) {
             assert!(Instant::now() < until);
             assert!(owner.advance(&mut || Ok(true)).unwrap().is_some());
         }

@@ -1244,6 +1244,7 @@ impl Runtime {
         } else {
             validate_service_policy(&self.inventory.services[id])?;
         }
+        let datagrams = cfg.reserve_udp()?;
         let held = crate::endpoints::reserve(&self.inventory.services[id], &cfg.ports)?;
         let selected = held
             .iter()
@@ -1297,6 +1298,7 @@ impl Runtime {
         if let Some(admission) = admission {
             self.verify_restart_launch(id, admission, Some(&cfg))?;
         }
+        drop(datagrams);
         drop(held);
         let started = Instant::now();
         #[cfg(target_os = "linux")]
