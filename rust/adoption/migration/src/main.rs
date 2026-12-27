@@ -283,7 +283,8 @@ fn run() -> Result<()> {
         }
         "export-runtime" => {
             ensure!(
-                args.len() == 4 || (args.len() == 5 && pause == Some("HistoryStaged")),
+                args.len() == 4
+                    || (args.len() == 5 && matches!(pause, Some("HistoryStaged" | "HistoryCheck"))),
                 "expected generation required"
             );
             runtime_return::export(&root, &target, args[3].parse()?, pause)?;

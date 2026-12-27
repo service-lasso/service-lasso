@@ -286,6 +286,29 @@ try{
     await killAt('export-runtime',revision,'HistoryStaged');
     await absent();assert.deepEqual(run('inspect'),accepted);
     const staged=await readFile(stage);
+    const writer=spawn(binary,[root,'export-runtime',revision,'HistoryCheck'],
+      {env:baseEnv,stdio:['pipe','pipe','pipe'],timeout:20000,killSignal:'SIGKILL'});
+    const closed=once(writer,'close');
+    const lines=createInterface({input:writer.stdout});
+    let errors='';
+    writer.stderr.on('data',data=>errors+=data);
+    writer.stdin.on('error',()=>{});
+    try{
+      const [line]=await once(lines,'line',{signal:AbortSignal.timeout(10000)});
+      assert.equal(line,'PAUSED HistoryCheck');
+      await writeFile(declaration,JSON.stringify({...JSON.parse(manifest),name:'Drift during export'}));
+      writer.stdin.end(Buffer.from([1]));
+      const [status]=await closed;
+      assert.equal(status,1,'changed source must prevent publication');
+      assert.match(errors,/foreign catalog/);
+      await absent();
+      assert.deepEqual(await readFile(stage),staged);
+    }finally{
+      if(writer.exitCode===null&&writer.signalCode===null)writer.kill('SIGKILL');
+      await closed;lines.close();
+      await writeFile(declaration,manifest);
+    }
+    assert.deepEqual(run('inspect'),accepted);
     const changed=Buffer.from(staged);changed[0]^=1;
     await writeFile(stage,changed);refused();await absent();assert.deepEqual(await readFile(stage),changed);
     await writeFile(stage,staged);

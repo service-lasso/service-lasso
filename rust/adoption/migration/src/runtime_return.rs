@@ -64,17 +64,31 @@ pub(super) fn export(
     let snapshot = target.snapshot()?;
     ensure!(snapshot.generation == expected, "stale history generation");
     lasso_native::runtime::inspect_stopped_accounting(&snapshot)?;
-    let catalog = Inventory::load(&root.join("catalog"))?;
-    catalog.verify_lock()?;
     let life = &snapshot.documents["lifecycle-v1"];
-    ensure!(
-        catalog.services.len() == 1
-            && catalog.services.contains_key(ID)
-            && life["root"] == json!(catalog.root)
-            && life["digest"] == catalog.digest,
-        "foreign catalog"
-    );
-    lasso_native::runtime::verify_complete_history(target, &snapshot)?;
+    let lock = root.join("catalog/service-lasso.lock.json");
+    let lock_bytes = || -> Result<Option<Vec<u8>>> {
+        match fs::symlink_metadata(&lock) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e.into()),
+            Ok(_) => Ok(Some(read(&lock)?)),
+        }
+    };
+    let admitted_lock = lock_bytes()?;
+    let verify_sources = || -> Result<()> {
+        ensure!(target.snapshot()? == snapshot, "history changed");
+        lasso_native::runtime::verify_complete_history(target, &snapshot)?;
+        let catalog = Inventory::load(&root.join("catalog"))?;
+        ensure!(
+            catalog.services.len() == 1
+                && catalog.services.contains_key(ID)
+                && life["root"] == json!(catalog.root)
+                && life["digest"] == catalog.digest
+                && lock_bytes()? == admitted_lock,
+            "foreign catalog"
+        );
+        catalog.verify_lock()
+    };
+    verify_sources()?;
     let bytes = serde_json::to_vec(&actions(life, expected)?)?;
     let previous = root.join("previous-reader");
     safe(&previous, true)?;
@@ -116,10 +130,17 @@ pub(super) fn export(
         dir
     };
     phase(pause, "HistoryStaged");
+    if pause == Some("HistoryCheck") {
+        println!("PAUSED HistoryCheck");
+        std::io::stdout().flush()?;
+        let mut resume = [0u8; 1];
+        std::io::stdin().read_exact(&mut resume)?;
+        ensure!(resume == [1], "invalid rehearsal signal");
+    }
+    verify_sources()?;
     safe(&previous, true)?;
     safe(&state, true)?;
     verify_member(&stage, &mut held, &bytes)?;
-    ensure!(target.snapshot()? == snapshot, "history changed");
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::fs::MetadataExt;
@@ -134,11 +155,8 @@ pub(super) fn export(
     }
     #[cfg(not(target_os = "linux"))]
     publish_history(&stage, &output)?;
+    verify_sources()?;
     verify_member(&output, &mut held, &bytes)?;
-    ensure!(
-        target.snapshot()? == snapshot,
-        "runtime export not confirmed"
-    );
     Ok(())
 }
 
