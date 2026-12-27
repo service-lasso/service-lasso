@@ -15,12 +15,13 @@ struct Held {
     bytes: Vec<u8>,
 }
 impl Held {
-    fn open(dir: &Dir, name: &str, limit: usize) -> Result<Self> {
+    fn open(dir: &Dir, name: &str, limit: usize, budget: &mut usize) -> Result<Self> {
         let mut file = io::open(dir, name, false)?;
         let size = file.metadata()?.len();
         if size > limit as u64 {
             return Err(Error::Oversized);
         }
+        *budget = budget.checked_sub(size as usize).ok_or(Error::Oversized)?;
         let mut bytes = Vec::new();
         (&mut file).take(size + 1).read_to_end(&mut bytes)?;
         if size != bytes.len() as u64 {
@@ -47,6 +48,17 @@ impl RuntimeLogs {
     /// Capture a finite set of names, including absence. Refuse the entire
     /// observation if any present stream is unsafe.
     pub fn capture(path: &Path, id: &str, expected: &Value) -> Result<Self> {
+        let mut budget = crate::MAX_BYTES + 3 * LIMIT;
+        Self::capture_bounded(path, id, expected, &mut budget)
+    }
+
+    /// Charge bytes before reading, including rejected observations.
+    pub fn capture_bounded(
+        path: &Path,
+        id: &str,
+        expected: &Value,
+        budget: &mut usize,
+    ) -> Result<Self> {
         if id.len() > 128
             || !io::safe_name(id.strip_prefix('@').unwrap_or(id))
             || expected["id"].as_str() != Some(id)
@@ -57,13 +69,13 @@ impl RuntimeLogs {
         let service = io::child(&root, id, false)?;
         let logs = io::child(&service, "logs", false)?;
         let runtime = io::child(&logs, "runtime", false)?;
-        let manifest = Held::open(&service, "service.json", crate::MAX_BYTES)?;
+        let manifest = Held::open(&service, "service.json", crate::MAX_BYTES, budget)?;
         if decode_bounded_json(&manifest.bytes)? != *expected {
             return Err(Error::Corrupt);
         }
         let mut streams = [None, None, None];
         for (slot, name) in streams.iter_mut().zip(FILES) {
-            match Held::open(&runtime, name, LIMIT) {
+            match Held::open(&runtime, name, LIMIT, budget) {
                 Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => (),
                 Ok(held) => {
                     std::str::from_utf8(&held.bytes).map_err(|_| Error::Corrupt)?;
@@ -87,10 +99,18 @@ impl RuntimeLogs {
     /// Return service, stdout and stderr in canonical order only after a
     /// fresh traversal verifies both manifest and source continuity.
     pub fn verified(&self) -> Result<[Option<&str>; 3]> {
-        let next = Self::capture(
+        let mut budget = self.manifest.bytes.len()
+            + self
+                .streams
+                .iter()
+                .flatten()
+                .map(|v| v.bytes.len())
+                .sum::<usize>();
+        let next = Self::capture_bounded(
             &self.path,
             &self.id,
             &decode_bounded_json(&self.manifest.bytes)?,
+            &mut budget,
         )?;
         for (old, new) in self.dirs.iter().zip(&next.dirs) {
             if !io::same(&old.dir_metadata()?, &new.dir_metadata()?) {
@@ -150,6 +170,12 @@ mod tests {
         let file = dir.join("service.log");
         let held = capture(&root).unwrap();
         assert_eq!(held.verified().unwrap(), [Some("one\ntwo"), None, None]);
+        let mut budget = held.manifest.bytes.len() + 6;
+        assert!(
+            RuntimeLogs::capture_bounded(root.path(), "@demo", &json!({"id":"@demo"}), &mut budget)
+                .is_err()
+        );
+        assert_eq!(budget, 6);
         let stdout = dir.join("stdout.log");
         put(&stdout, b"new");
         assert!(held.verified().is_err());
