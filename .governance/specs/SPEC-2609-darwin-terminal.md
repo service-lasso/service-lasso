@@ -60,3 +60,7 @@ must stop/drain both members before a clean helper exit. A controlled helper
 unwind must also drain the group while returning failure, distinct from ordinary
 success. This is owner EOF/unwind proof, not an assertion that an uncatchable
 custodian kill can be cleaned by destructor code or proof of HTTP integration.
+D3 review correction: a failed stdin read is never EOF. The controlled unwind
+requires its exact control byte and a fixed generated marker written by an
+unwinding guard after Tree cleanup; unrelated nonzero exits cannot satisfy it.
+Original helper/session/leaf kernel exit checks remain mandatory independently.

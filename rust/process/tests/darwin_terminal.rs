@@ -472,6 +472,32 @@ fn child_host() {
         unsafe { libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) },
         0
     );
+    struct ExpectedUnwind {
+        root: PathBuf,
+        expected: bool,
+    }
+    impl Drop for ExpectedUnwind {
+        fn drop(&mut self) {
+            if self.expected && std::thread::panicking() {
+                use std::os::unix::fs::OpenOptionsExt;
+                let mut marker = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(self.root.join("expected-owner-unwind"))
+                    .unwrap();
+                marker
+                    .write_all(b"darwin2609-expected-owner-unwind\n")
+                    .unwrap();
+                marker.sync_all().unwrap();
+            }
+        }
+    }
+    // Declared before Tree: witness is written only after its unwind cleanup.
+    let mut expected_unwind = ExpectedUnwind {
+        root: root.clone(),
+        expected: false,
+    };
     let (mut tree, mut pty) = Pty::spawn(&spec(&root, true), 24, 80).unwrap();
     let mut bytes = vec![];
     wait_text(&pty, &mut bytes, b"native-size=24x80");
@@ -485,8 +511,15 @@ fn child_host() {
     println!("owner-ready={},{}", tree.child().id(), leaf);
     std::io::stdout().flush().unwrap();
     let mut signal = [0];
-    let read = std::io::stdin().read(&mut signal).unwrap_or(0);
-    assert!(read == 0, "controlled owner unwind");
+    match std::io::stdin().read(&mut signal) {
+        Ok(0) => {}
+        Ok(1) if signal[0] == b'u' => {
+            expected_unwind.expected = true;
+            panic!("controlled owner unwind");
+        }
+        Ok(_) => panic!("unexpected owner control byte"),
+        Err(_) => panic!("owner control read unconfirmed"),
+    }
     tree.stop().unwrap();
     pty.finish_capture(Duration::from_secs(5)).unwrap();
 }
@@ -525,7 +558,7 @@ impl Drop for HelperOwner {
 #[test]
 fn original_owner_pipe_eof_and_unwind_drain_observed_session_and_leaf() {
     use std::os::unix::process::CommandExt;
-    for unwind in [false, true] {
+    for case in ["eof", "unwind", "unrelated"] {
         let root = generated();
         let child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "child_host", "--nocapture", "--test-threads=1"])
@@ -578,17 +611,26 @@ fn original_owner_pipe_eof_and_unwind_drain_observed_session_and_leaf() {
         };
         let leader = Witness::hold(ids.0, pid, ids.0);
         let leaf = Witness::hold(ids.1, ids.0, ids.0);
-        if unwind {
+        if case != "eof" {
             owner
                 .0
                 .stdin
                 .as_mut()
                 .unwrap()
-                .write_all(b"unwind")
+                .write_all(if case == "unwind" { b"u" } else { b"!" })
                 .unwrap();
         }
         let status = owner.wait();
-        assert_eq!(status.success(), !unwind);
+        assert_eq!(status.success(), case == "eof");
+        let witness = root.join("expected-owner-unwind");
+        if case == "unwind" {
+            assert_eq!(
+                std::fs::read(witness).unwrap(),
+                b"darwin2609-expected-owner-unwind\n"
+            );
+        } else {
+            assert!(!witness.exists());
+        }
         host.exited();
         leader.exited();
         leaf.exited();
