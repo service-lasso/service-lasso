@@ -47,6 +47,7 @@ const KEY: &str = "lifecycle-v1";
 struct Saved {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     login_audit: Option<login::Journal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     queue: Option<queue::Queue>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

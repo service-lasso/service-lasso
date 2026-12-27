@@ -147,3 +147,22 @@ fn rejects_invalid_journal_before_reuse() {
     j.blocks[0][0] = lasso_audit::plan_append("", extra).unwrap().line.unwrap();
     assert!(j.validate().is_err());
 }
+
+#[test]
+fn optional_journals_preserve_the_previous_empty_encoding() {
+    for has_login in [false, true] {
+        for has_queue in [false, true] {
+            let saved = Saved {
+                login_audit: has_login.then(Journal::default),
+                queue: has_queue.then(queue::Queue::default),
+                ..Saved::default()
+            };
+            let encoded = serde_json::to_value(&saved).unwrap();
+            assert_eq!(encoded.get("login_audit").is_some(), has_login);
+            assert_eq!(encoded.get("queue").is_some(), has_queue);
+            let decoded: Saved = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded.login_audit.is_some(), has_login);
+            assert_eq!(decoded.queue.is_some(), has_queue);
+        }
+    }
+}
