@@ -2361,3 +2361,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2626 · SPEC-2626 L1–L3 · Verify previous runtime log inputs for stopped diagnostic reads.
 - #2629 · SPEC-2629 H1–H3 · Feed Dashboard from existing owned HTTP observations.
 - #2630 · SPEC-2630 Q1–Q2 · Require pinned real Dashboard history and certificate client journeys.
+- #2632 · SPEC-2632 I1–I3 · Restore operator and Admin Inbox read aliases from committed facts.

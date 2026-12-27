@@ -25,6 +25,7 @@ pub mod direct;
 pub mod discovery;
 pub mod doctor;
 pub mod fleet;
+pub mod inbox_alias;
 mod history;
 mod http;
 pub mod inbox_http;

@@ -2094,3 +2094,4 @@ For #2624 keep generated provider setup evidence distinct from cross-host readin
 Under #2626 keep stopped diagnostic log provenance explicit and separate from live native streams.
 For #2629 use bounded launch-specific HTTP check history for Dashboard without adding traffic.
 Under #2630 verify Dashboard HTTP and certificate observations through actual pinned Rust client readers.
+For #2632 preserve operator and Admin Inbox read contracts without widening review authority.
