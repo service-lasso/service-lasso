@@ -5,6 +5,7 @@ pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub mod startup_budget;
 pub mod terminal;
 
 mod releases;
