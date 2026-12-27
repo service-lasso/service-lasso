@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+- #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
