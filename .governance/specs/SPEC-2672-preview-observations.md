@@ -59,3 +59,14 @@ Sign and immediately push, obtain distinct exact review, run applicable tests an
 normal dependency-aware develop delivery, then postmerge/closure. Production
 source activation, complete canonical metadata, API/installed routing and owner-held
 writer/output/adoption decisions remain separately gated and explicitly open.
+
+## O2 checkpoint · Private generated source
+The Linux test-only prototype retains the original directories, manifest, explicit
+canonical runtime-state v1 document and all three present current log files. It
+rechecks named and held identities, bytes, modes and pending sibling inventory
+before returning only presence booleans and complete nonblank line counts. Tests
+cover missing observations, pending records, command null/string distinction,
+log changes and chmod-only drift. State library tests and strict all-target
+Clippy pass locally. Generated public-reference differential proof, broader
+negative controls and host qualification remain outstanding; no production
+constructor, API, launcher or command routing is enabled by this checkpoint.
