@@ -7,8 +7,10 @@ import {resolve,dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-assert(['linux','darwin'].includes(process.platform));assert.equal(process.argv.length,6);
-const [native,reference,cli,catalog]=process.argv.slice(2).map(p=>resolve(p));
+assert(['linux','darwin'].includes(process.platform));
+const launcher=process.argv[6]==='--launcher';assert.equal(process.argv.length,launcher?7:6);
+const unavailable=launcher?'native command unavailable\n':'generated release verification unavailable\n';
+const [native,reference,cli,catalog]=process.argv.slice(2,6).map(p=>resolve(p));
 const {verifyReleaseManifest}=await import(pathToFileURL(reference));
 const normalizer=resolve(dirname(reference),'../discovery/validateManifest.js');
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -123,7 +125,7 @@ try{
   const f=await prepare({});await change(f);const before=await snapshot(f.directory);
   if(kind==='safety'||kind==='qualification'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert.equal(previous.ok,true,label);}
   if(kind==='invalid'){const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});assert(previous.findings.some(x=>x.code==='invalid-service-manifest'),label);}
-  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,'generated release verification unavailable\n',label);
+  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,unavailable,label);
   assert.deepEqual(await snapshot(f.directory),before,label);counts[kind]++;
  }
  let nested=0;for(let i=0;i<33;i++)nested=[nested];
@@ -149,16 +151,16 @@ try{
   const f=await prepare({artifact:false});await file(f.manifestPath,raw);const before=await snapshot(f.directory);
   const previous=await verifyReleaseManifest({manifestPath:f.manifestPath,assetsRoot:f.assetsRoot});
   assert(!previous.findings.some(row=>row.code==='invalid-service-manifest'),label);
-  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,'generated release verification unavailable\n',label);
+  const actual=run(f.request);assert.equal(actual.status,2,label);assert.equal(actual.stdout,'',label);assert.equal(actual.stderr,unavailable,label);
   assert.deepEqual(await snapshot(f.directory),before,label);
  }
  const f=await prepare({}),before=await snapshot(f.directory);
  const badArgv=[[],['release'],['release','other',f.manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...f.request.argv,'--unknown'],[...f.request.argv,'--assets-root'],[...f.request.argv,'extra'],[...f.request.argv,'--assets-root',''],[...f.request.argv,'--json=true'],[...f.request.argv,'--'],[...f.request.argv,...Array(65).fill('--json')],[...f.request.argv,'x'.repeat(4097)],['release','verify-manifest',f.manifestPath,...Array(25).fill(['--services-root','x'.repeat(4096)]).flat()]];
- for(const argv of badArgv){const result=run({argv});assert.equal(result.status,2);assert.equal(result.stdout,'');assert.equal(result.stderr,'generated release verification unavailable\n');}
+ for(const argv of badArgv.filter(argv=>!launcher||argv.length)){const result=run({argv});assert.equal(result.status,2);assert.equal(result.stdout,'');assert.equal(result.stderr,unavailable);}
  const python=`import os,subprocess,json,sys
-native=sys.argv[1];argv=json.loads(sys.argv[2]);mode=sys.argv[3]
+native=sys.argv[1];argv=json.loads(sys.argv[2]);mode=sys.argv[3];launcher=sys.argv[4]=='launcher'
 if mode=='invalid-utf8':
- p=subprocess.run([os.fsencode(native),bytes([255])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={'PATH':''},timeout=15)
+ p=subprocess.run([os.fsencode(native),*([b'release'] if launcher else []),bytes([255])],stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={'PATH':''},timeout=15)
  out=p.stdout.decode()
 else:
  r,w=os.pipe();os.close(r)
@@ -167,9 +169,9 @@ else:
  out=''
 print(json.dumps({'exit':p.returncode,'stdout':out,'stderr':p.stderr.decode()}))`;
  for(const mode of ['broken-output','invalid-utf8']){
-  const helper=spawnSync('/usr/bin/python3',['-B','-c',python,native,JSON.stringify(f.request.argv),mode],{env:{PATH:''},encoding:'utf8',timeout:30000,maxBuffer:65536});
+  const helper=spawnSync('/usr/bin/python3',['-B','-c',python,native,JSON.stringify(f.request.argv),mode,launcher?'launcher':'example'],{env:{PATH:''},encoding:'utf8',timeout:30000,maxBuffer:65536});
   assert.ifError(helper.error);assert.equal(helper.signal,null);assert.equal(helper.status,0,helper.stderr);
-  assert.deepEqual(JSON.parse(helper.stdout),{exit:2,stdout:'',stderr:'generated release verification unavailable\n'});
+  assert.deepEqual(JSON.parse(helper.stdout),{exit:2,stdout:'',stderr:unavailable});
  }
  const relative={argv:['release','verify-manifest','source.json','--assets-root',f.assetsRoot,'--json']};
  const previousRelative=spawnSync(process.execPath,[cli,...relative.argv],{env:{PATH:'',HOME:f.directory,USERPROFILE:f.directory},cwd:f.directory,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
@@ -179,5 +181,5 @@ print(json.dumps({'exit':p.returncode,'stdout':out,'stderr':p.stderr.decode()}))
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'generated-unix-actual-release-process',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,argvRefusals:badArgv.length,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,nativePathSafetyDifferences:1,actualNativeProcessExit:true,pins,sourcePins,nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,generatedOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
+ passed=true;console.log(JSON.stringify({classification:'generated-unix-actual-release-process',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,argvRefusals:badArgv.length,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,nativePathSafetyDifferences:1,actualNativeProcessExit:true,pins,sourcePins,nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,generatedOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,canonicalLauncherRouting:launcher,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release process fixture',root);}

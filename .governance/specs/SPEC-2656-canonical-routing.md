@@ -71,3 +71,10 @@ dispatch precedes runtime/client lookup; readiness and diagnostics remain unavai
 without an admitted observation capability. Seven focused source/output tests pass.
 This is not installed archive or required-custody composition qualification; those C5
 proofs remain outstanding. Full offline metadata resolved all five affected consumers.
+
+Actual process comparison identified and corrected template failure exit mapping:
+canonical parse/source refusals return 1, output delivery/flush failures return 2.
+Release keeps its qualified refusal exit 2. The existing release process driver
+now has an explicit launcher mode with the launcher static error and recognized
+release UTF-8 argv case; default example behavior is unchanged. Empty launcher
+argv remains the existing runtime path, outside the release adapter contract.

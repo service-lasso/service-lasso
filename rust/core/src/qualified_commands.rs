@@ -18,14 +18,37 @@ pub fn recognizes(first: &str) -> bool {
 
 /// Write only static, non-source error text. No fallback or partial success report.
 pub fn unavailable() -> u8 {
+    rejected(2)
+}
+fn rejected(code: u8) -> u8 {
     let _ = std::io::stderr().write_all(b"native command unavailable\n");
-    2
+    code
+}
+#[derive(Debug)]
+struct OutputFailure;
+impl std::fmt::Display for OutputFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("output unavailable")
+    }
+}
+impl std::error::Error for OutputFailure {}
+fn emit(stdout: &mut impl Write, bytes: &[u8]) -> anyhow::Result<()> {
+    stdout
+        .write_all(bytes)
+        .and_then(|()| stdout.flush())
+        .map_err(|_| OutputFailure.into())
 }
 
 /// Execute under the caller's retained build/runtime custody guard, if required.
 pub fn run(args: &[String]) -> u8 {
     match execute(args, &mut std::io::stdout().lock()) {
         Ok(code) => code,
+        Err(error)
+            if args.first().is_some_and(|s| s == "template")
+                && error.downcast_ref::<OutputFailure>().is_none() =>
+        {
+            rejected(1)
+        }
         Err(_) => unavailable(),
     }
 }
@@ -44,8 +67,7 @@ fn execute(args: &[String], stdout: &mut impl Write) -> anyhow::Result<u8> {
         Some("release") => {
             let held = release::capture(args)?;
             held.verify()?;
-            stdout.write_all(held.rendered.stdout.as_bytes())?;
-            stdout.flush()?;
+            emit(stdout, held.rendered.stdout.as_bytes())?;
             Ok(held.rendered.command_exit)
         }
         #[cfg(target_os = "linux")]
@@ -78,8 +100,7 @@ fn execute(args: &[String], stdout: &mut impl Write) -> anyhow::Result<u8> {
             let rendered = command.render(manifests(&current), manifests(&target))?;
             current.verify()?;
             target.verify()?;
-            stdout.write_all(rendered.stdout.as_bytes())?;
-            stdout.flush()?;
+            emit(stdout, rendered.stdout.as_bytes())?;
             Ok(rendered.exit_code)
         }
         // No trusted live readiness/diagnostic observation capability is admitted here.
