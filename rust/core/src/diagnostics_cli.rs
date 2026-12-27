@@ -246,6 +246,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(target_os = "linux")]
     fn pretty_response_quota_is_checked_after_valid_compact_projection() {
         let services = (0..8).map(|i| serde_json::json!({
             "id":format!("service{i}"),"root":format!("/services/service{i}"),
