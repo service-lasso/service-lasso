@@ -366,6 +366,7 @@ def main():
                 check("broker-event-pages", lambda: command("node", "rust/api/tests/events.mjs", BIN))
         if not live_continuity:
             check("mcp-http-continuity", lambda: command("node", HERE / "http-continuity.mjs", BIN))
+        check("mcp-provider-edges", lambda: command("node", "rust/api/tests/provider-edges.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("supervised-http", lambda: command(sys.executable, "-B", "rust/api/tests/supervised_http.py", BIN))
         check("command-terminal", lambda: command(sys.executable, "-B", "rust/api/tests/commands.py", BIN))
