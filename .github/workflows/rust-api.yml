@@ -131,6 +131,7 @@ jobs:
           node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/provider-edges.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
