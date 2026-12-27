@@ -2415,3 +2415,4 @@ Development #2667 under #2466 covers canonical diagnostics preview invocation/re
 - #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
 
 - [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G30; dependency #2440/#2507, no implicit rewrite or launch authority.
+- #2675 · SPEC-2675 H1–H2 · Exercise installed discovery, configuration, diagnostics and HTTP continuity against one verified extraction.
