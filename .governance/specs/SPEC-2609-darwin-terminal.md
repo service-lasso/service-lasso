@@ -51,3 +51,12 @@ backpressure/partial write and verify once-only input quarantine. Test failure
 injection is compiled only in the dormant qualification binary. These controls
 must run natively before any admission; they cannot replace owner EOF/loss or
 integrated HTTP/TUI gates.
+
+### D3 owner-pipe qualification
+Run the dormant PTY under a separate generated helper using the unchanged Tree.
+Hold kernel exit observations for that original helper, its session leader and
+leaf, after checking image/birth/ancestry. Closing the actual parent control pipe
+must stop/drain both members before a clean helper exit. A controlled helper
+unwind must also drain the group while returning failure, distinct from ordinary
+success. This is owner EOF/unwind proof, not an assertion that an uncatchable
+custodian kill can be cleaned by destructor code or proof of HTTP integration.

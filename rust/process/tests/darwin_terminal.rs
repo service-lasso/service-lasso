@@ -12,7 +12,7 @@ use lasso_process::LaunchSpec;
 use std::{
     collections::BTreeMap,
     fs::File,
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     os::fd::{AsRawFd, FromRawFd},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -446,4 +446,152 @@ fn actual_backpressure_quarantines_input_after_one_native_uncertain_write() {
     pty.finish_capture(Duration::from_secs(5)).unwrap();
     drop(pty);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+unsafe extern "C" fn helper_interrupt_input(_: libc::c_int) {
+    // Qualification helper only. close is async-signal-safe; the original Tree
+    // stays live until the helper returns/unwinds through its owned scope.
+    unsafe {
+        libc::close(0);
+    }
+}
+#[test]
+fn child_host() {
+    if std::env::var("D2609_ROLE").as_deref() != Ok("host") {
+        return;
+    }
+    let root = PathBuf::from(std::env::var_os("D2609_ROOT").unwrap());
+    assert_eq!(
+        std::fs::read(root.join("generated-terminal")).unwrap(),
+        b"darwin2609-private-fixture\n"
+    );
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = helper_interrupt_input as *const () as usize;
+    assert_eq!(unsafe { libc::sigemptyset(&mut action.sa_mask) }, 0);
+    assert_eq!(
+        unsafe { libc::sigaction(libc::SIGTERM, &action, std::ptr::null_mut()) },
+        0
+    );
+    let (mut tree, mut pty) = Pty::spawn(&spec(&root, true), 24, 80).unwrap();
+    let mut bytes = vec![];
+    wait_text(&pty, &mut bytes, b"native-size=24x80");
+    let text = std::str::from_utf8(&bytes).unwrap();
+    let leaf: u32 = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("leaf="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    println!("owner-ready={},{}", tree.child().id(), leaf);
+    std::io::stdout().flush().unwrap();
+    let mut signal = [0];
+    let read = std::io::stdin().read(&mut signal).unwrap_or(0);
+    assert!(read == 0, "controlled owner unwind");
+    tree.stop().unwrap();
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+}
+struct HelperOwner(std::process::Child);
+impl HelperOwner {
+    fn wait(&mut self) -> std::process::ExitStatus {
+        self.0.stdin.take();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            if let Some(status) = self.0.try_wait().unwrap() {
+                return status;
+            }
+            assert!(Instant::now() < deadline, "original helper did not drain");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+impl Drop for HelperOwner {
+    fn drop(&mut self) {
+        self.0.stdin.take();
+        // No numerical signal after Child has reaped the original process.
+        if matches!(self.0.try_wait(), Ok(None)) {
+            unsafe {
+                libc::kill(self.0.id() as i32, libc::SIGTERM);
+            }
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while matches!(self.0.try_wait(), Ok(None)) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            eprintln!("Original Darwin helper cleanup unconfirmed; retain generated fixture");
+        }
+    }
+}
+#[test]
+fn original_owner_pipe_eof_and_unwind_drain_observed_session_and_leaf() {
+    use std::os::unix::process::CommandExt;
+    for unwind in [false, true] {
+        let root = generated();
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "child_host", "--nocapture", "--test-threads=1"])
+            .env_clear()
+            .env("PATH", "")
+            .env("HOME", &root)
+            .env("D2609_ROOT", &root)
+            .env("D2609_ROLE", "host")
+            .process_group(0)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut owner = HelperOwner(child);
+        let pid = owner.0.id();
+        let host = Witness::hold(pid, std::process::id(), pid);
+        let output = owner.0.stdout.take().unwrap();
+        let fd = output.as_raw_fd();
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        assert!(flags >= 0);
+        assert_eq!(
+            unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) },
+            0
+        );
+        let mut output = BufReader::new(output);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut text = String::new();
+        let ids = loop {
+            match output.read_line(&mut text) {
+                Ok(0) => panic!("owner ended before readiness"),
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                Err(e) => panic!("owned readiness failed: {e}"),
+            }
+            assert!(text.len() < 8192);
+            if let Some(line) = text
+                .split("owner-ready=")
+                .nth(1)
+                .and_then(|s| s.split_once('\n').map(|(line, _)| line))
+            {
+                if let Some((a, b)) = line.trim().split_once(',') {
+                    if let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) {
+                        break (a, b);
+                    }
+                }
+            }
+            assert!(Instant::now() < deadline, "owner readiness deadline");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        let leader = Witness::hold(ids.0, pid, ids.0);
+        let leaf = Witness::hold(ids.1, ids.0, ids.0);
+        if unwind {
+            owner
+                .0
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(b"unwind")
+                .unwrap();
+        }
+        let status = owner.wait();
+        assert_eq!(status.success(), !unwind);
+        host.exited();
+        leader.exited();
+        leaf.exited();
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }
