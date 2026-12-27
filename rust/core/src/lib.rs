@@ -1,6 +1,8 @@
 pub mod action_payload;
 pub mod commandline;
 mod config;
+pub mod diagnostics_cli;
+pub mod diagnostics_preview;
 pub mod driver;
 pub mod endpoints;
 mod history;
