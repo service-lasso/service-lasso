@@ -16,6 +16,11 @@ pub fn verified_stopped_actions(
         saved.phase == "stopped"
             && raw.get("pending").is_some_and(V::is_null)
             && saved.desired.is_empty()
+            && saved.suspended.is_empty()
+            && saved
+                .receipts
+                .values()
+                .all(|receipt| receipt.outcome.is_some())
             && raw["owners"] == json!({})
             && saved.launches.len() == 1,
         "unsettled lifecycle"
@@ -137,5 +142,82 @@ mod tests {
             changed[0][key] = value;
             assert!(project("demo", 131, 65, &recent, changed).is_err(), "{key}");
         }
+    }
+    #[test]
+    fn stopped_projection_refuses_unresolved_operations_and_suspension() -> Result<()> {
+        use crate::runtime::Receipt;
+        for count in [2_u64, 130] {
+            let root = tempfile::tempdir()?;
+            let path = root.path().join("private");
+            drop(lasso_state::create_private_workspace(&path)?);
+            let mut workspace = Workspace::open(&path)?;
+            let mut life = Saved {
+                phase: "stopped".into(),
+                root: root.path().join("catalog"),
+                digest: "a".repeat(64),
+                ..Saved::default()
+            };
+            let save = |workspace: &mut Workspace, saved: &Saved| -> Result<()> {
+                workspace.commit(
+                    workspace.generation()?,
+                    vec![Change::put(KEY, serde_json::to_value(saved)?)],
+                )?;
+                Ok(())
+            };
+            save(&mut workspace, &life)?;
+            for n in 1..=count {
+                let action = if n % 2 == 1 { "start" } else { "stop" };
+                let row = json!({"revision":n,"ok":true,"at":"2026-12-27T00:00:00.000Z",
+                    "serviceId":"demo","action":action,"key":format!("operation-{n}")});
+                life.history.append(&workspace, &row)?;
+                life.audit.push_back(row);
+                if life.audit.len() > 128 {
+                    life.audit.pop_front();
+                }
+                life.launches.insert("demo".into(), n.div_ceil(2));
+                save(&mut workspace, &life)?;
+            }
+            let check = |workspace: &Workspace, accepted: bool| -> Result<()> {
+                let before = workspace.snapshot()?;
+                let result = verified_stopped_actions(workspace, &before, "demo");
+                assert!(workspace.snapshot()? == before);
+                if accepted {
+                    assert_eq!(result?, ["start", "stop"].repeat(count as usize / 2));
+                } else {
+                    assert!(
+                        result.is_err(),
+                        "unresolved service exported at {count} actions"
+                    );
+                }
+                Ok(())
+            };
+            check(&workspace, true)?;
+            life.receipts.insert(
+                format!("operation-{count}"),
+                Receipt {
+                    service: "demo".into(),
+                    action: "stop".into(),
+                    digest: life.digest.clone(),
+                    outcome: None,
+                },
+            );
+            save(&mut workspace, &life)?;
+            check(&workspace, false)?;
+            life.receipts
+                .get_mut(&format!("operation-{count}"))
+                .unwrap()
+                .outcome =
+                Some(json!({"installed":true,"configured":true,"running":false}).to_string());
+            save(&mut workspace, &life)?;
+            check(&workspace, true)?;
+            life.receipts.clear();
+            life.suspended.insert("demo".into());
+            save(&mut workspace, &life)?;
+            check(&workspace, false)?;
+            life.suspended.clear();
+            save(&mut workspace, &life)?;
+            check(&workspace, true)?;
+        }
+        Ok(())
     }
 }

@@ -2411,3 +2411,5 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2616 · SPEC-2616 P1–P2 · Local Rust diagnostics preview projection and paired CLI checks.
 
 Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.
+
+- #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.

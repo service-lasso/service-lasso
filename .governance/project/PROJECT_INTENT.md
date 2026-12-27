@@ -2149,3 +2149,5 @@ For #2647 verify both prior audit chains as part of generated protected handover
 #2616 under #2379 covers local diagnostics preview and formatting under SPEC-2616 P1–P2.
 
 Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.
+
+- #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
