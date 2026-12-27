@@ -97,3 +97,29 @@ actual Linux/Windows jobs before host claims; no network/publication or full
 verification-report/main/installed routing follows from this packet.
 
 R1-C generated proof records twenty-five admitted name comparisons, two canonical-normalizer refusals, two explicit native size differences and one closed-input refusal. The existing checksum basename logic is factored without changing semantics and both prior fragment drivers rerun. The URL parser version is read from the locked graph; only the direct Core dependency edges change in existing consuming locks, with no package-version or persisted decoder-feature change.
+
+## R1-D · Supplied-observation valid-manifest report projection
+
+Compose the reviewed fragments into a canonical report for explicit
+reference-normalized valid-manifest metadata and supplied asset observations.
+The qualification fixture wraps it with `projectionOnly: true`; a report's
+`ok/status` describes those observations only, never native manifest validation,
+filesystem verification, release trust, execution/installation or publication.
+No invalid-manifest diagnostic is synthesized from caller claims.
+
+Require bounded closed frames, unique ordered platform observations matching the
+supplied metadata, explicit normalized absolute report path strings and consistent
+existence/digest facts. These strings are report fields, not paths to open or
+selection authority. Preserve missing artifact/name/service.json branches,
+version findings, per-platform/finding order, release version fallback and exact
+summary/service fields. Keep unsupported input/refusal and quota boundaries
+explicit. No native path resolver or reader is introduced.
+
+Compare actual unchanged verifier and canonical JSON CLI over generated valid
+manifests/assets, with reference normalization clearly recorded as preparation.
+Cover full compatible/blocked reports, absent artifact, missing asset name,
+multiple platforms, version errors, missing service.json and checksum selection
+variants. All bytes/metadata remain unchanged; pin source/reference/native inputs.
+Require native Linux/Windows execution separately and retain prior finite limits.
+Native invalid-manifest reading, live filesystem admission, argv/text/exit mapping,
+main/installed routing and release authority remain open under #2466.
