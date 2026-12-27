@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2590 under #2587 covers actor shutdown during readiness in SPEC-2590 S1-S2.
+
 Development #2587 under #2268 covers resumable readiness in SPEC-2587 R1-R2.
 
 Development #2584 under #2248 covers lifecycle audit HTTP reads in SPEC-2584 A1-A2.
