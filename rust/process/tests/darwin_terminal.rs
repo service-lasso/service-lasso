@@ -637,3 +637,60 @@ fn original_owner_pipe_eof_and_unwind_drain_observed_session_and_leaf() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn child_failed_spawn() {
+    if std::env::var("D2609_ROLE").as_deref() != Ok("failed-spawn") {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let root = PathBuf::from(std::env::var_os("D2609_ROOT").unwrap());
+    assert_eq!(
+        std::fs::read(root.join("generated-terminal")).unwrap(),
+        b"darwin2609-private-fixture\n"
+    );
+    let program = root.join("not-executable");
+    std::fs::write(&program, b"generated non executable fixture\n").unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let mut launch = spec(&root, false);
+    launch.program = program;
+    launch.validate().unwrap();
+    let descriptors = || std::fs::read_dir("/dev/fd").unwrap().count();
+    let before = descriptors();
+    for _ in 0..32 {
+        let error = match Pty::spawn(&launch, 24, 80) {
+            Err(error) => error,
+            Ok(_) => panic!("non executable program launched"),
+        };
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            descriptors(),
+            before,
+            "failed spawn leaked original PTY descriptors"
+        );
+    }
+}
+#[test]
+fn actual_failed_exec_releases_all_original_pty_descriptors() {
+    let root = generated();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "child_failed_spawn",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env_clear()
+        .env("PATH", "")
+        .env("HOME", &root)
+        .env("D2609_ROOT", &root)
+        .env("D2609_ROLE", "failed-spawn")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "owned failed-spawn descriptor control failed"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
