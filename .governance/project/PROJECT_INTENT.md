@@ -36,6 +36,10 @@ Require a private verified protected rollback copy before any return decision un
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+
+
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
@@ -1900,6 +1904,8 @@ Development #2038 limits the native first-custody and hard-crash qualification s
 
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
 with an explicitly passed, metadata-only staging credential.
+
+Development #2411 / SPEC-2411 F1-F3 binds scalar configuration previews to the private writable editor, exact actor, catalog revision and verified publication.
 
 Development #2070 / AC-7G.2070 requires explicit confirmation for v1 install,
 config and start, preserving canonical Admin and v2 guarded operation contracts.

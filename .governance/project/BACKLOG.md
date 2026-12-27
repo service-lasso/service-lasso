@@ -26,6 +26,10 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
 
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+
+
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
 - #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
@@ -2215,6 +2219,7 @@ Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and au
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
+#2411 / SPEC-2411 F1-F3 / #2270. Native scalar configuration forms, guarded patches, restart replay and client evidence.
 
 Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
