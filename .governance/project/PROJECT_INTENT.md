@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+Prove configuration return to the previous reader without importing process ownership (#2478).
