@@ -53,11 +53,7 @@ fn view(run: &Run) -> V {
 }
 fn check_tree(plan: &PlannedAction, service: &V) -> lasso_workflows::Result<()> {
     let action = &service["manifest"]["actions"][&plan.action_id];
-    if action["permissions"]
-        .as_array()
-        .is_some_and(|p| !p.is_empty())
-        || (action.get("permissions").is_some() && !action["permissions"].is_array())
-    {
+    if !lasso_native::runtime::supported_run_permissions(action.get("permissions")) {
         return Err(denied("unsupported_permission"));
     }
     if action["manualOnly"] == true && service["source"] != "manual" {
