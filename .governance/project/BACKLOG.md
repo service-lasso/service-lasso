@@ -2218,4 +2218,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 
-- #2618 · SPEC-2618 D1–D2 · Validate OpenObserve metadata before stopped transfer.
+- #2618 · SPEC-2618 D1–D3 · Validate OpenObserve metadata before stopped transfer.
