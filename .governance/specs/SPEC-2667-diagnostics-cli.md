@@ -60,3 +60,13 @@ Sign and immediately push changes, obtain distinct exact-head review, run requir
 checks and normal dependency-aware develop integration, then verify postmerge and
 close the issue/worktree with retained evidence disposition. Parent #2466 remains
 open for source, full CLI, installed/default and host acceptance not covered here.
+
+## Preparation checkpoint
+
+The dormant invocation adapter and Linux example reuse #2616 metadata projection,
+parse preview/dry-run, bind optional scope and explicit/environment/default root
+facts without ambient capture, and bound the actual selected response before
+stdout. Four focused tests pass, including a compact valid projection whose
+pretty response exceeds the output limit. The actual public CLI driver is staged;
+its process comparisons remain pending at this checkpoint. No API or launcher
+route is wired, and existing native-current observations remain insufficient.
