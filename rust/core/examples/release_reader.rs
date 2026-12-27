@@ -1,8 +1,8 @@
-//! Generated Linux raw-manifest release composition only; no installed authority.
-#[cfg(target_os = "linux")]
+//! Generated Linux/macOS raw-manifest release composition only; no installed authority.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "release_reader/qualification.rs"]
 mod qualification;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> anyhow::Result<()> {
     use anyhow::ensure;
     use std::io::Read;
@@ -32,7 +32,7 @@ fn main() -> anyhow::Result<()> {
     println!("{response}");
     Ok(())
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() -> anyhow::Result<()> {
-    anyhow::bail!("Linux qualification only")
+    anyhow::bail!("Linux/macOS qualification only")
 }

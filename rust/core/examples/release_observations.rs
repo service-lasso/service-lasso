@@ -1,8 +1,8 @@
-//! Generated Linux held asset observations only; reference-normalized manifest required.
-#[cfg(target_os = "linux")]
+//! Generated Linux/macOS held asset observations only; reference-normalized manifest required.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "release_observations/reader.rs"]
 mod reader;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run() -> anyhow::Result<()> {
     use std::io::Read;
     #[derive(serde::Deserialize)]
@@ -84,11 +84,11 @@ fn run() -> anyhow::Result<()> {
     println!("{response}");
     Ok(())
 }
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn main() -> anyhow::Result<()> {
     run()
 }
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn main() -> anyhow::Result<()> {
-    anyhow::bail!("Linux qualification only")
+    anyhow::bail!("Linux/macOS qualification only")
 }

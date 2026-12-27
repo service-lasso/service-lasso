@@ -1,8 +1,8 @@
-//! Actual process interface for marked generated Linux roots only; never installed.
-#[cfg(target_os = "linux")]
+//! Actual process interface for marked generated Linux/macOS roots only; never installed.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "release_reader/qualification.rs"]
 mod qualification;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn run() -> anyhow::Result<u8> {
     use anyhow::ensure;
     use std::io::Write;
@@ -26,7 +26,7 @@ fn run() -> anyhow::Result<u8> {
 }
 fn main() -> std::process::ExitCode {
     use std::io::Write;
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     if let Ok(exit) = run() {
         return std::process::ExitCode::from(exit);
     }

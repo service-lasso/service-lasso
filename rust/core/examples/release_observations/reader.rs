@@ -360,7 +360,7 @@ mod tests {
     }
     fn root() -> Fixture {
         let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("assets");
+        let path = directory.path().canonicalize().unwrap().join("assets");
         std::fs::create_dir(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::write(path.join(MARKER), b"generated-release-observations-v1\n").unwrap();

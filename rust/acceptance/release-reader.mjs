@@ -7,7 +7,7 @@ import {resolve,dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
-assert.equal(process.platform,'linux');assert.equal(process.argv.length,6);
+assert(['linux','darwin'].includes(process.platform));assert.equal(process.argv.length,6);
 const [native,reference,cli,catalog]=process.argv.slice(2).map(p=>resolve(p));
 const {verifyReleaseManifest}=await import(pathToFileURL(reference));
 const normalizer=resolve(dirname(reference),'../discovery/validateManifest.js');
@@ -161,5 +161,5 @@ try{
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'generated-linux-raw-manifest-release-command',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
+ passed=true;console.log(JSON.stringify({classification:'generated-unix-raw-manifest-release-command',sourceRevision,compared,cliComparisons,defaultRootComparisons,refusals:counts,normalizerSafetyRefusals:rawLimits.length,closedRefusals:3,pins,sourcePins,nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},requestsSha256:requestsHash.digest('hex'),generatedStateUnchanged:true,projectionOnly:true,referenceNormalizationPreparation:false,generatedRawManifestReader:true,productionReader:false,releaseAuthority:false,installedRouting:false,remaining:['known normalizer safety refusals','Windows/macOS reader','invalid-manifest structured output','full CLI global grammar','installed routing and release authority']}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled raw release reader fixture',root);}
