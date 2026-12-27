@@ -1954,3 +1954,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 
 For #2647 verify both prior audit chains as part of generated protected handover.
+
+- #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
