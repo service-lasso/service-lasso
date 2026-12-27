@@ -43,7 +43,7 @@ async function snapshot(path){return await Promise.all((await readdir(path)).sor
  const file=join(path,name),m=await lstat(file);assert(!m.isSymbolicLink());return [name,m.dev,m.ino,m.mode,m.size,m.mtimeMs,m.ctimeMs,m.isDirectory()?await snapshot(file):hash(await readFile(file))];
 }));}
 function run(frame){const p=spawnSync(native,[],{input:JSON.stringify(frame),env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:4*1024*1024});assert(!p.error);assert.equal(p.signal,null);return p;}
-let passed=false,compared=0,cliComparisons=0,sample;
+let passed=false,compared=0,cliComparisons=0,grammarComparisons=0,sample,lastFrame;
 try{
  for(const c of cases){
   for(const name of await readdir(assetsRoot))await rm(join(assetsRoot,name));
@@ -76,6 +76,7 @@ try{
    manifest:{id:admitted.id,version:admitted.version??null,artifact:artifact?{sourceRepo:artifact.source.repo,tag:artifact.source.tag??null,platforms}:null},observations};
   const argv=['release','verify-manifest',manifestPath,'--assets-root',assetsRoot];
   if(c.release!==undefined)argv.push('--release-version',c.release);
+  lastFrame=structuredClone(frame);
   for(const json of [false,true]){
    const words=[...argv,...(json?['--json']:[])];
    const request={argv:words,frame};framesHash.update(JSON.stringify(request)+'\n');
@@ -88,6 +89,18 @@ try{
   assert.deepEqual(await snapshot(root),before);compared++;
   if(sample===undefined)sample=structuredClone(frame);
  }
+ const grammarCases=[
+  {frame:sample,argv:['release','verify-manifest',manifestPath,'--assets-root','ignored','--assets-root',assetsRoot,'--json','--json']},
+  {frame:sample,argv:['release','verify-manifest',manifestPath,'--services-root','--json','--workspace-root','--assets-root','--assets-root',assetsRoot]},
+  {frame:{...sample,releaseVersion:'--json'},argv:['release','verify-manifest',manifestPath,'--release-version','ignored','--release-version','--json','--assets-root',assetsRoot]},
+  ...[false,true].map(json=>({frame:{...lastFrame,assetsRoot:manifestDirectory,serviceJsonExists:true},argv:['release','verify-manifest',manifestPath,...(json?['--json']:[])]})),
+ ];
+ for(const request of grammarCases){
+  framesHash.update(JSON.stringify(request)+'\n');const actual=run(request);assert.equal(actual.status,0,actual.stderr);
+  const previous=spawnSync(process.execPath,[cli,...request.argv],{env:{PATH:'',HOME:root,USERPROFILE:root},cwd:root,encoding:'utf8',timeout:30000,maxBuffer:4*1024*1024});
+  assert(!previous.error);assert.equal(previous.signal,null);const wrapper=JSON.parse(actual.stdout);
+  assert.equal(wrapper.rendered.stdout,previous.stdout);assert.equal(wrapper.rendered.commandExit,previous.status);grammarComparisons++;
+ }
  const beforeNegative=await snapshot(root);
  let negative=0;
  const words=['release','verify-manifest',manifestPath,'--assets-root',assetsRoot];
@@ -95,5 +108,5 @@ try{
  for(const argv of invalid){const r=run({argv,frame:sample});assert.notEqual(r.status,0);assert.equal(r.stdout,'');negative++;}
  assert.deepEqual(await snapshot(root),beforeNegative);
  passed=true;
- console.log(JSON.stringify({compared,cliComparisons,negative,sourceRevision,pins,sourcePins,framesSha256:framesHash.digest('hex'),projectionOnly:true,nativeManifestReader:false,nativeAssetReader:false,installedRouting:false,releaseAuthority:false}));
+ console.log(JSON.stringify({compared,cliComparisons,grammarComparisons,negative,sourceRevision,pins,sourcePins,framesSha256:framesHash.digest('hex'),projectionOnly:true,nativeManifestReader:false,nativeAssetReader:false,installedRouting:false,releaseAuthority:false}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release command fixture',root);}
