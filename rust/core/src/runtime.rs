@@ -1155,7 +1155,7 @@ impl Runtime {
         let cwd = self.run_path(id);
         match fs::symlink_metadata(&cwd) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let mut builder = tempfile::Builder::new();
+                let builder = &mut tempfile::Builder::new();
                 #[cfg(unix)]
                 if id == "@localcert" {
                     use std::os::unix::fs::PermissionsExt;
