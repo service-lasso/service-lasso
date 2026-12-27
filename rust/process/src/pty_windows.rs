@@ -515,20 +515,22 @@ impl Drop for PrivateWide {
 struct Attributes {
     storage: Vec<usize>,
     initialized: bool,
+    jobs: Box<[Handle; 1]>,
 }
 impl Attributes {
-    fn new(console: &PseudoConsole) -> io::Result<Self> {
+    fn new(console: &PseudoConsole, job: &super::OwnedJob) -> io::Result<Self> {
         use windows_sys::Win32::System::Threading::*;
         let mut bytes = 0;
-        unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &mut bytes) };
+        unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 2, 0, &mut bytes) };
         if bytes == 0 || bytes > 65536 {
             return Err(io::Error::other("invalid process attribute capacity"));
         }
         let mut value = Self {
             storage: vec![0; bytes.div_ceil(size_of::<usize>())],
             initialized: false,
+            jobs: Box::new([job.raw()]),
         };
-        if unsafe { InitializeProcThreadAttributeList(value.raw(), 1, 0, &mut bytes) } == 0 {
+        if unsafe { InitializeProcThreadAttributeList(value.raw(), 2, 0, &mut bytes) } == 0 {
             // An uninitialized list must not be passed to Delete.
             return Err(io::Error::last_os_error());
         }
@@ -540,6 +542,23 @@ impl Attributes {
                 PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
                 console.handle as *const c_void,
                 size_of::<Console>(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        // Keep the referenced job-handle array live through CreateProcessW and
+        // attribute-list deletion. The OS assigns this exact held Job at birth.
+        let jobs = value.jobs.as_ptr().cast();
+        if unsafe {
+            UpdateProcThreadAttribute(
+                value.raw(),
+                0,
+                PROC_THREAD_ATTRIBUTE_JOB_LIST as usize,
+                jobs,
+                size_of::<Handle>(),
                 std::ptr::null_mut(),
                 std::ptr::null(),
             )
@@ -563,14 +582,67 @@ impl Drop for Attributes {
     }
 }
 
-/// Original child objects and the same Job used by ordinary managed processes.
-/// Dormant until the custodian's terminal ownership protocol is composed.
-pub(crate) struct NativeProcess {
+static NATIVE_SLOT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static QUARANTINE: std::sync::Mutex<Vec<ProcessState>> = std::sync::Mutex::new(Vec::new());
+
+struct NativeSlot;
+impl NativeSlot {
+    fn acquire() -> io::Result<Self> {
+        use std::sync::atomic::Ordering;
+        NATIVE_SLOT
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .map_err(|_| io::Error::other("terminal process owner busy or quarantined"))?;
+        Ok(Self)
+    }
+}
+impl Drop for NativeSlot {
+    fn drop(&mut self) {
+        NATIVE_SLOT.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+struct ProcessState {
     process: std::os::windows::io::OwnedHandle,
     thread: std::os::windows::io::OwnedHandle,
     job: super::OwnedJob,
     assigned: bool,
     finished: bool,
+    _slot: NativeSlot,
+    #[cfg(test)]
+    fail_unassigned_termination: bool,
+}
+impl ProcessState {
+    fn stop(&mut self) -> io::Result<()> {
+        use windows_sys::Win32::System::Threading::*;
+        if self.finished {
+            return Ok(());
+        }
+        self.job.terminate()?;
+        if !self.assigned {
+            // A positively exited original unassigned process needs no further
+            // termination. A failed termination never releases its handles.
+            let observed = unsafe { WaitForSingleObject(self.process.as_raw_handle(), 0) };
+            #[cfg(test)]
+            if observed != 0 && self.fail_unassigned_termination {
+                return Err(io::Error::other("controlled original termination refusal"));
+            }
+            if observed != 0 && unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        if unsafe { WaitForSingleObject(self.process.as_raw_handle(), u32::MAX) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        self.job.wait_empty()?;
+        self.finished = true;
+        Ok(())
+    }
+}
+
+/// Original child objects and the same Job used by ordinary managed processes.
+/// Dormant until the custodian's terminal ownership protocol is composed.
+pub(crate) struct NativeProcess {
+    state: Option<ProcessState>,
 }
 
 impl NativeProcess {
@@ -580,12 +652,7 @@ impl NativeProcess {
     ) -> io::Result<Self> {
         use std::os::windows::io::FromRawHandle;
         use windows_sys::Win32::System::Threading::*;
-        if !spec.program.is_absolute() || !spec.cwd.is_absolute() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "nonabsolute terminal process declaration",
-            ));
-        }
+        spec.validate()?;
         let program = wide(spec.program.as_os_str())?;
         let cwd = wide(spec.cwd.as_os_str())?;
         let mut command = PrivateWide(Vec::new());
@@ -608,8 +675,9 @@ impl NativeProcess {
             ));
         }
         let environment = environment(&spec.env)?;
+        let slot = NativeSlot::acquire()?;
         let job = super::OwnedJob::create()?;
-        let mut attributes = Attributes::new(console)?;
+        let mut attributes = Attributes::new(console, &job)?;
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         startup.lpAttributeList = attributes.raw();
@@ -632,43 +700,72 @@ impl NativeProcess {
             return Err(io::Error::last_os_error());
         }
         let mut child = Self {
-            process: unsafe {
-                std::os::windows::io::OwnedHandle::from_raw_handle(original.hProcess)
-            },
-            thread: unsafe { std::os::windows::io::OwnedHandle::from_raw_handle(original.hThread) },
-            job,
-            assigned: false,
-            finished: false,
+            state: Some(ProcessState {
+                process: unsafe {
+                    std::os::windows::io::OwnedHandle::from_raw_handle(original.hProcess)
+                },
+                thread: unsafe {
+                    std::os::windows::io::OwnedHandle::from_raw_handle(original.hThread)
+                },
+                job,
+                assigned: false,
+                finished: false,
+                _slot: slot,
+                #[cfg(test)]
+                fail_unassigned_termination: false,
+            }),
         };
-        child.job.assign(child.process.as_raw_handle())?;
-        child.assigned = true;
-        if unsafe { ResumeThread(child.thread.as_raw_handle()) } != 1 {
+        let state = child.state.as_mut().unwrap();
+        let mut member = 0;
+        if unsafe {
+            windows_sys::Win32::System::JobObjects::IsProcessInJob(
+                state.process.as_raw_handle(),
+                state.job.raw(),
+                &mut member,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        if member == 0 {
+            return Err(io::Error::other("terminal process not in original Job"));
+        }
+        state.assigned = true;
+        if unsafe { ResumeThread(state.thread.as_raw_handle()) } != 1 {
             return Err(io::Error::other("resume original terminal process failed"));
         }
         Ok(child)
     }
 
     pub(crate) fn stop(&mut self) -> io::Result<()> {
-        use windows_sys::Win32::System::Threading::*;
-        if self.finished {
-            return Ok(());
+        self.state.as_mut().unwrap().stop()
+    }
+
+    /// Only retained original objects can be retried. No PID or external handle
+    /// can enter this roster; the admission slot remains held until cleanup.
+    pub(crate) fn retry_quarantined() -> io::Result<()> {
+        let mut retained = QUARANTINE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(state) = retained.first_mut() {
+            state.stop()?;
         }
-        if self.assigned {
-            self.job.terminate()?;
-        } else if unsafe { TerminateProcess(self.process.as_raw_handle(), 1) } == 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if unsafe { WaitForSingleObject(self.process.as_raw_handle(), u32::MAX) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        self.job.wait_empty()?;
-        self.finished = true;
+        retained.clear();
         Ok(())
     }
 }
 impl Drop for NativeProcess {
     fn drop(&mut self) {
-        let _ = self.stop();
+        if let Some(mut state) = self.state.take() {
+            if state.stop().is_err() {
+                // At most one state can exist: its NativeSlot stays owned here.
+                // Keep process, thread and Job handles through unconfirmed cleanup.
+                QUARANTINE
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(state);
+            }
+        }
     }
 }
 
@@ -709,6 +806,130 @@ mod launch_tests {
         ] {
             assert!(environment(&values).is_err());
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+    use std::os::windows::io::{FromRawHandle, OwnedHandle};
+    use windows_sys::Win32::System::Threading::*;
+
+    // A real original process stays suspended throughout this generated control.
+    // It never executes the test runner or inherits the parent's handles/env.
+    fn suspended_original(fail_termination: bool) -> io::Result<NativeProcess> {
+        let slot = NativeSlot::acquire()?;
+        let job = super::super::OwnedJob::create()?;
+        let executable = std::env::current_exe()?;
+        let program = wide(executable.as_os_str())?;
+        let mut command = PrivateWide(Vec::new());
+        quote(executable.as_os_str(), &mut command.0)?;
+        command.0.push(0);
+        let empty_environment = [0_u16, 0];
+        let startup = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            ..Default::default()
+        };
+        let mut original = PROCESS_INFORMATION::default();
+        if unsafe {
+            CreateProcessW(
+                program.as_ptr(),
+                command.0.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                CREATE_SUSPENDED | CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+                empty_environment.as_ptr().cast(),
+                std::ptr::null(),
+                &startup,
+                &mut original,
+            )
+        } == 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(NativeProcess {
+            state: Some(ProcessState {
+                process: unsafe { OwnedHandle::from_raw_handle(original.hProcess) },
+                thread: unsafe { OwnedHandle::from_raw_handle(original.hThread) },
+                job,
+                assigned: false, // controlled assignment refusal: no resume occurs
+                finished: false,
+                _slot: slot,
+                fail_unassigned_termination: fail_termination,
+            }),
+        })
+    }
+
+    struct Cleanup;
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            for retained in QUARANTINE
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .iter_mut()
+            {
+                retained.fail_unassigned_termination = false;
+            }
+            let _ = NativeProcess::retry_quarantined();
+        }
+    }
+
+    #[test]
+    fn refused_assignment_retains_unknown_cleanup_and_accepts_only_positive_original_exit(
+    ) -> io::Result<()> {
+        let _cleanup = Cleanup;
+        // Ordinary refusal cleanup proves original exit, with no quarantine.
+        let child = suspended_original(false)?;
+        let original = child.state.as_ref().unwrap().process.try_clone()?;
+        drop(child);
+        assert_eq!(
+            unsafe { WaitForSingleObject(original.as_raw_handle(), 0) },
+            0
+        );
+        assert!(QUARANTINE.lock().unwrap().is_empty());
+
+        // Controlled termination failure retains both original handles and the
+        // admission slot. No PID is used to retry or recover this child.
+        let child = suspended_original(true)?;
+        let original = child.state.as_ref().unwrap().process.try_clone()?;
+        drop(child);
+        assert_eq!(
+            unsafe { WaitForSingleObject(original.as_raw_handle(), 0) },
+            258
+        );
+        assert!(NativeSlot::acquire().is_err());
+        assert!(NativeProcess::retry_quarantined().is_err());
+        {
+            let mut retained = QUARANTINE.lock().unwrap();
+            assert_eq!(retained.len(), 1);
+            assert!(!retained[0].assigned);
+            retained[0].fail_unassigned_termination = false;
+        }
+        NativeProcess::retry_quarantined()?;
+        assert_eq!(
+            unsafe { WaitForSingleObject(original.as_raw_handle(), 0) },
+            0
+        );
+        assert!(QUARANTINE.lock().unwrap().is_empty());
+
+        // A separately observed positive exit needs no termination attempt,
+        // even when the controlled termination fault remains enabled.
+        let child = suspended_original(true)?;
+        let state = child.state.as_ref().unwrap();
+        assert_ne!(
+            unsafe { TerminateProcess(state.process.as_raw_handle(), 1) },
+            0
+        );
+        assert_eq!(
+            unsafe { WaitForSingleObject(state.process.as_raw_handle(), 5000) },
+            0
+        );
+        drop(child);
+        assert!(QUARANTINE.lock().unwrap().is_empty());
+        let slot = NativeSlot::acquire()?;
+        drop(slot);
         Ok(())
     }
 }

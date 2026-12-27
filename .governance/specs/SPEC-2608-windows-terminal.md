@@ -4,8 +4,11 @@
 Implement a dormant Windows ConPTY backend in rust/process/src/pty_windows.rs.
 Own the original pseudoconsole and synchronous input/output pipe handles; do not
 attach to an arbitrary process or adopt a PID. Reuse the existing unnamed,
-kill-on-close Job Object boundary. Create the native process suspended, assign
-it to that job before resuming its original thread, and retain original handles.
+kill-on-close Job Object boundary. Create the native process suspended with JOB_LIST assigning that same held
+Job at creation, verify exact Job membership before resuming its original
+thread, and retain original handles. Never fall back to an unowned launch.
+Retain all original objects and block further admission on unconfirmed cleanup;
+only a positive original exit plus empty Job may release that quarantine.
 Keep the ordinary std::Child launch path unchanged. Shared custody, custodian,
 protocol and Cargo changes require coordination with the integration owner.
 SourceBinding is separately owned by #2610 and remains a prerequisite.
