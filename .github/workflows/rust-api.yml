@@ -131,7 +131,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/restart-doctor-target
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
       CARGO_INCREMENTAL: '0'
@@ -142,6 +141,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Select isolated restart target
+        run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/restart-doctor-target" >> "$GITHUB_ENV"
       - name: Build isolated restart candidate and actual reference
         run: |
           npm ci
