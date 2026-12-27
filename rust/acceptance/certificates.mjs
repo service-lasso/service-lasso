@@ -15,6 +15,7 @@ const unavailable=kind=>({kind,status:'unavailable',days:null,algorithm:null});
 for(const installed of [false,true]){
   const root=await mkdtemp(join(tmpdir(),'cert-inventory-'));
   const owners=[];
+  let passed=false;
   const token=()=>randomBytes(32).toString('hex');
   const admin=token(),observer=token();
   const launch=(cmd,args,env)=>{
@@ -49,7 +50,7 @@ for(const installed of [false,true]){
     await compare(installed?[unavailable('leaf'),unavailable('authority')]:[]);
     for(const origin of [api,ref])await call(origin,admin,'?path=ignored',400);
     await call(api,token(),'',401);
-    if(!installed)continue;
+    if(!installed){passed=true;continue;}
     const leaf=join(data,'mkcert.pem'),ca=join(data,'rootCA.pem');
     for(const [file,days,algo] of [[leaf,14,['rsa:2048']],[ca,90,['ec','-pkeyopt','ec_paramgen_curve:prime256v1']]]){
       execFileSync('openssl',['req','-new','-x509','-nodes','-newkey',...algo,'-subj','/CN=fixture.invalid','-days',String(days),'-keyout',join(home,days+'.key'),'-out',file],{stdio:'ignore',timeout:15000,env:{HOME:home,PATH:process.env.PATH}});
@@ -76,10 +77,15 @@ for(const installed of [false,true]){
       await unlink(leaf);
     }
     assert.deepEqual(await readFile(external),bytes);
+    passed=true;
   }finally{
-    const clean=await Promise.all(owners.reverse().map(owner=>owner.close()));
-    assert.ok(clean.every(Boolean),'unconfirmed fixture shutdown');
-    await rm(root,{recursive:true,force:true});
+    const results=await Promise.allSettled(owners.reverse().map(async owner=>owner.close()));
+    const clean=results.every(r=>r.status==='fulfilled'&&r.value===true);
+    if(passed&&clean)await rm(root,{recursive:true,force:true});
+    else{
+      console.error('Retained generated certificate fixture',root,{clean});
+      if(passed)throw Error('unconfirmed fixture shutdown');
+    }
   }
 }
 console.log('certificate inventory, reference and Rust TUI client passed');
