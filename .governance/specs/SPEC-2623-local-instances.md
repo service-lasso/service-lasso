@@ -72,3 +72,17 @@ only in its subshell. Keep Cargo output outside the checkout, preserve clean
 source checks, and upload the bounded JSON receipt with missing files treated as
 a failure. This gate proves generated pure projection only, not a host registry
 reader, native route, installed TUI or selection. Keep the issue open.
+
+### P2-A - Dormant terminal-record normalization
+
+Before held filesystem integration, accept a bounded supplied raw registry only
+in an isolated qualification example. Match canonical required-field filtering,
+heartbeat fallback and terminal phase/stopped classification; terminal records
+need no workspace/process inspection. Refuse the entire projection if any valid
+nonterminal record needs unavailable ownership observations. Never trust stored
+active status, infer unknown, follow registry workspace paths, or read account
+home in this example. Compare against the unchanged canonical registry reader
+using a private explicit generated reference file; the reference-only existing
+path override is not a native runtime input. Keep readerAuthority=false and all
+production/global-reader/HTTP/selection claims false. Missing or unsupported
+formats and finite limits remain explicit. This is not live host source capture.
