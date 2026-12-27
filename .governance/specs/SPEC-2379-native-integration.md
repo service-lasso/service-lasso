@@ -64,3 +64,10 @@ For #2618 require a named, non-ignored Rust integration success for damaged
 metadata, incomplete WAL and refused native return before any all-scope
 qualification on Linux. Keep the separate installed OpenObserve transfer and
 previous-reader trial. A zero-test filtered run cannot count.
+
+## I6 · Installed certificate visibility
+For #2622 compare observer-visible Infrastructure rows with both generated
+certificates after authorized setup and again across a gateway restart.
+Require exact algorithm, remaining days and status, unchanged provider
+files, and a strict positive controller receipt. This is read-only proof
+under the existing generated local store test, with no host trust change.
