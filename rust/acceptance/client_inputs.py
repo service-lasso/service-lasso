@@ -61,9 +61,13 @@ def build(root, directory, revision):
 def run_consumers(check, root, binary, *, dashboard=False):
     """Keep source probes separate from installed-client proof and host gates."""
     import tempfile
+    import shutil
 
     here = Path(root) / "rust/acceptance"
-    with tempfile.TemporaryDirectory(prefix="native-consumers-") as work:
+    work = tempfile.mkdtemp(prefix="native-consumers-")
+    completed = set()
+    clean = False
+    try:
         for revision, suites in [
             (TUI, ("fleet", "doctor-http", "operator-network", "operator-catalog",
                    "operator-registration", "operator-updates", "operator-broker") + (dashboard_inputs.SUITES if dashboard else ())),
@@ -83,7 +87,9 @@ def run_consumers(check, root, binary, *, dashboard=False):
                 if suite in dashboard_inputs.SUITES:
                     if digest(probe) != identity["sha256"]:
                         raise ValueError("consumer changed before proof")
-                    return dashboard_inputs.exercise(suite, root, binary, work, revision)
+                    evidence = dashboard_inputs.exercise(suite, root, binary, work, revision)
+                    completed.add(suite)
+                    return evidence
                 env = dict(os.environ)
                 args = ["node", here / (suite + ".mjs"), binary]
                 if revision == TUI:
@@ -103,3 +109,9 @@ def run_consumers(check, root, binary, *, dashboard=False):
 
             for suite in suites:
                 check("fleet-http-client" if suite == "fleet" else suite + "-pinned", lambda name=suite: exercise(name))
+        clean = completed == set(dashboard_inputs.SUITES)
+    finally:
+        if clean or not dashboard:
+            shutil.rmtree(work)
+        else:
+            print("Retained generated dashboard build at", work, file=sys.stderr)

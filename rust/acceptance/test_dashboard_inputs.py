@@ -17,7 +17,12 @@ class Dashboard(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 fn()
             seen.append(name)
-        client_inputs.run_consumers(check, Path.cwd(), Path("/unused"), dashboard=True)
+        with tempfile.TemporaryDirectory() as temp:
+            failed = Path(temp) / "failed"
+            failed.mkdir()
+            with patch("tempfile.mkdtemp", return_value=str(failed)):
+                client_inputs.run_consumers(check, Path.cwd(), Path("/unused"), dashboard=True)
+            self.assertTrue(failed.is_dir())
         self.assertEqual(len(seen), 10)
         for name in ("certificates-pinned", "http-history-pinned"):
             self.assertEqual(seen.count(name), 1)
@@ -56,3 +61,26 @@ class Dashboard(unittest.TestCase):
             inputs["driver"].unlink()
             with self.assertRaises(ValueError):
                 trial()
+
+    def test_failed_or_interrupted_client_preserves_extraction(self):
+        for failure in [ValueError, KeyboardInterrupt, None]:
+            with tempfile.TemporaryDirectory() as temp:
+                work = Path(temp) / "work"
+                work.mkdir()
+                probe = work / "generated"
+                probe.write_bytes(b"held")
+                def check(name, fn):
+                    if name == "certificates-pinned" and failure is not None:
+                        with self.assertRaises(failure):
+                            fn()
+                    elif name in ("certificates-pinned", "http-history-pinned"):
+                        fn()
+                def exercise(suite, *args):
+                    if suite == "certificates" and failure is not None:
+                        raise failure()
+                    return {}
+                with patch("tempfile.mkdtemp", return_value=str(work)), \
+                        patch("client_inputs.build", return_value=(probe, {"sha256":client_inputs.digest(probe)})), \
+                        patch("dashboard_inputs.exercise", side_effect=exercise):
+                    client_inputs.run_consumers(check, Path.cwd(), Path("/unused"), dashboard=True)
+                self.assertEqual(probe.exists(), failure is not None)
