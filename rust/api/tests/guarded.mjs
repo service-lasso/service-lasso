@@ -1,3 +1,4 @@
+import { setupStatus } from "./setup-status.mjs";
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -172,8 +173,26 @@ async function session(run, identity = operator) {
     }
   }
 }
+function checkPhrase(data, action) {
+  assert.equal(data.confirmation.required, true);
+  assert.deepEqual(data.preflight.effects, [action]);
+  const prefix = "confirm " + action.replaceAll("_", "-") + " ";
+  const phrase = data.confirmation.confirmationPhrase;
+  assert.equal(phrase.length, prefix.length + 32);
+  assert.ok(phrase.startsWith(prefix));
+  assert.match(phrase.slice(prefix.length), /^[0-9a-f]{32}$/);
+}
 async function plan(call, action, ttl = 30, serviceId = "demo", extra = {}) {
   const data = await call(action, { serviceId, confirmationTtlSeconds: ttl, ...extra });
+  checkPhrase(data, {
+    install_service: "service_install",
+    configure_service: "service_configure",
+    start_service: "service_start",
+    stop_service: "service_stop",
+    restart_service: "service_restart",
+    download_update: "update_download",
+    install_update: "update_install",
+  }[action]);
   assert.equal(data.status, "preflight");
   assert.equal(data.confirmation.status, "pending");
   assert.equal(data.safety.mutating, false);
@@ -436,6 +455,7 @@ try {
     await updates("download_update", pinned, true);
     const check = await updates("check_updates", pinned);
     assert.equal(check.confirmation.status, "not_required");
+    assert.equal(check.confirmation.confirmationPhrase, undefined);
     const checkArgs = { ...pinned, execute: true, idempotencyKey: key() };
     privateInputs.push(checkArgs.idempotencyKey);
     await completed(updates, "check_updates", checkArgs);
@@ -459,6 +479,10 @@ try {
     await completed(updates, "download_update", download);
     assert.equal((await state()).downloadedCandidate.tag, "v2");
     applyUpdate = await plan(updates, "install_update", 30, "pinned", { force: true });
+    await updates("install_update", {
+      ...applyUpdate,
+      confirmationPhrase: applyUpdate.confirmationPhrase.replace("update-install", "service-update_install"),
+    }, true);
     await updates("install_update", { ...applyUpdate, force: false }, true);
     assert.equal(
       (await updates("install_update", applyUpdate)).status,
@@ -480,6 +504,7 @@ try {
   });
   async function runtimePlan(call, name, extra = {}, targets = ["demo"]) {
     const preview = await call(name, extra);
+    checkPhrase(preview, name === "reload_runtime" ? "runtime_reload" : "runtime_" + name);
     assert.equal(preview.status, "preflight");
     assert.deepEqual(preview.preflight.targets, targets);
     const args = {
@@ -582,12 +607,13 @@ try {
     }),
   );
   const step = { serviceId: "setup", stepId: "finish" };
-  let invoke;
+  let invoke, setupReceipt;
   await session(async ({ op, maint }) => {
     await assert.rejects(op("run_setup_step", step), { code: -32602 });
     await maint("run_setup_step", { ...step, stepId: "missing" }, true);
     await maint("run_setup_step", { ...step, args: ["other"] }, true);
     const preview = await maint("run_setup_step", step);
+    checkPhrase(preview, "setup_step_run");
     assert.equal(preview.status, "preflight");
     invoke = {
       ...step,
@@ -599,9 +625,13 @@ try {
     privateInputs.push(invoke.confirmationPhrase, invoke.idempotencyKey);
     await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
     assert.equal((await maint("run_setup_step", invoke)).status, "succeeded");
+    setupReceipt = await setupStatus(maint, op, "setup");
   });
-  await session(async ({ maint }) => {
+  await session(async ({ maint, op }) => {
+    await setupStatus(maint, op, "setup", setupReceipt);
     assert.equal((await maint("run_setup_step", invoke)).status, "replayed");
+    await setupStatus(maint, op, "setup", setupReceipt);
+    witnessed.add("setup-status-replay");
     await maint("run_setup_step", { ...invoke, stepId: "prepare" }, true);
   });
   const outputs = (
@@ -632,4 +662,5 @@ assert.deepEqual(operationCases, [
   "cancel-download",
   "install-replay",
   "owner-loss",
+  "setup-status-replay",
 ]);

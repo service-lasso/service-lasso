@@ -22,6 +22,9 @@ fn segment(raw: &str) -> Option<String> {
 }
 
 pub(super) fn read(q: &Query, path: &str) -> Option<Decision> {
+    if path == "/api/diagnostics/dependencies" {
+        return Some(readiness(q));
+    }
     let target = if path == "/api/dependencies" {
         None
     } else {
@@ -119,4 +122,160 @@ fn excessive_reverse_paths_return_a_bounded_error() {
     assert_eq!(d.status, 413);
     assert_eq!(d.result["code"], "dependency_path_limit");
     assert!(d.effect.is_none());
+}
+
+/// Use the same dependency decisions as MCP, then reconstruct only the public
+/// REST fields. The policy worker cannot probe ports or read service files.
+fn readiness(q: &Query) -> Decision {
+    if !matches!(q.role, super::Role::Admin | super::Role::Observer) {
+        return q.reject(403, "permission_denied");
+    }
+    let mut projected = json!({});
+    super::dependencies::project(q, None, &mut projected);
+    let by_id = q
+        .services
+        .iter()
+        .filter_map(|s| Some((s["id"].as_str()?, s)))
+        .collect::<BTreeMap<_, _>>();
+    let mut rows = Vec::new();
+    for row in projected["services"].as_array().into_iter().flatten() {
+        let Some(s) = row["serviceId"].as_str().and_then(|id| by_id.get(id)) else {
+            return q.reject(503, "source_unavailable");
+        };
+        let state = &s["lifecycle"];
+        let running = state["running"] == true;
+        let ready = state["installed"] == true && state["configured"] == true;
+        let health = match s["diagnosticProfile"].as_str() {
+            Some("provider") => json!({"type":"provider","healthy":ready,"detail":if ready {
+                "Provider is installed/configured and does not require a managed daemon process."
+            } else {"Provider is not installed/configured yet."}}),
+            Some("process") => {
+                let detail = if running {
+                    state["pid"].as_u64().map_or_else(
+                        || "Service is marked running.".into(),
+                        |pid| format!("Service is running with pid {pid}."),
+                    )
+                } else {
+                    "Service is not running.".to_owned()
+                };
+                if let Some(checks) = s["processChecks"].as_array() {
+                    let failed = checks
+                        .iter()
+                        .filter(|c| {
+                            c["required"] == true && (!running || c["actual"] != c["expected"])
+                        })
+                        .filter_map(|c| c["id"].as_str())
+                        .collect::<Vec<_>>();
+                    let summary = if failed.is_empty() {
+                        "All required healthchecks passed.".to_owned()
+                    } else {
+                        format!("Required healthcheck(s) failed: {}.", failed.join(", "))
+                    };
+                    let rows = checks
+                        .iter()
+                        .map(|c| {
+                            if let (Some(actual), Some(expected)) =
+                                (c["actual"].as_u64(), c["expected"].as_u64())
+                            {
+                                let passed = actual == expected;
+                                let message = if passed {
+                                    format!("HTTP healthcheck returned expected status {expected}.")
+                                } else {
+                                    format!(
+                                        "HTTP healthcheck returned {actual}, expected {expected}."
+                                    )
+                                };
+                                return json!({"id":c["id"],"type":"http","required":true,
+                                    "healthy":passed,"attempts":1,"detail":message});
+                            }
+                            json!({"id":c["id"],"type":"process",
+                        "required":c["required"],"healthy":running,"attempts":1,"detail":detail})
+                        })
+                        .collect::<Vec<_>>();
+                    json!({"type":"aggregate","healthy":failed.is_empty(),"detail":summary,"checks":rows})
+                } else {
+                    json!({"type":"process","healthy":running,"detail":detail})
+                }
+            }
+            _ => return q.reject(503, "diagnostic_profile_unavailable"),
+        };
+        let deps = row["dependencies"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|dep| {
+                let id = dep["serviceId"].as_str().unwrap_or_default();
+                let name = by_id.get(id).and_then(|v| v["name"].as_str()).unwrap_or(id);
+                json!({
+                    "id":id, "name":name, "ready":dep["ready"],
+                    "readiness":dep["readiness"], "blockingReason":dep["blockingReason"]
+                })
+            })
+            .collect::<Vec<_>>();
+        let mut reverse = row["dependents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(V::as_str)
+            .collect::<Vec<_>>();
+        reverse.sort_by(|a, b| locale(a, b));
+        let endpoints=s["ports"].as_object().into_iter().flat_map(|ports|ports.iter())
+            .map(|(label,port)|json!({"label":label,"url":format!("tcp://127.0.0.1:{port}/"),"port":port}))
+            .collect::<Vec<_>>();
+        rows.push(json!({"id":s["id"],"name":s["name"],"enabled":s["enabled"],
+            "installed":state["installed"],"configured":state["configured"],"running":running,
+            "readiness":row["readiness"],"blockingReason":row["blockingReason"],
+            "blockers":row["blockers"],"nextAction":row["nextAction"],
+            "dependencies":deps,"dependents":reverse,"ports":s["ports"],"endpoints":endpoints,"health":health}));
+    }
+    rows.sort_by(|a, b| {
+        locale(
+            a["id"].as_str().unwrap_or_default(),
+            b["id"].as_str().unwrap_or_default(),
+        )
+    });
+    q.response(
+        200,
+        json!({"diagnostics":{"summary":projected["summary"],"services":rows}}),
+    )
+}
+
+#[test]
+fn dependency_diagnostics_preserve_parent_blockers_and_refuse_unavailable_facts() {
+    let service = |id: &str, enabled: bool, deps: Vec<&str>| {
+        json!({
+            "id":id,"name":id,"enabled":enabled,"dependencies":deps,"ports":{},
+            "diagnosticProfile":"process","lifecycle":{"installed":true,"configured":true,"running":false}
+        })
+    };
+    let mut q = Query {
+        epoch: 1,
+        revision: 1,
+        request_id: "ready".into(),
+        role: super::Role::Observer,
+        method: "GET".into(),
+        target: "/api/diagnostics/dependencies".into(),
+        body: V::Null,
+        digest: String::new(),
+        binding: String::new(),
+        audit: vec![],
+        services: vec![service("z", false, vec![]), service("a", true, vec!["z"])],
+    };
+    let d = q.decide().unwrap();
+    assert_eq!(d.status, 200);
+    assert!(d.effect.is_none());
+    let diag = &d.result["diagnostics"];
+    assert_eq!(diag["summary"]["disabledServices"], 1);
+    assert_eq!(
+        diag["services"][0]["blockingReason"],
+        "dependency_not_ready"
+    );
+    assert_eq!(
+        diag["services"][0]["dependencies"][0]["readiness"],
+        "disabled"
+    );
+    q.services[0]["diagnosticProfile"] = V::Null;
+    assert_eq!(q.decide().unwrap().status, 503);
+    q.role = super::Role::AuditReader;
+    assert_eq!(readiness(&q).status, 403);
 }

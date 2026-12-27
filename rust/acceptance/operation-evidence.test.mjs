@@ -11,9 +11,9 @@ test('only unambiguous named Rust passes count', () => {
   }
 });
 test('missing, duplicate and unsupported SDK receipts fail closed', () => {
-  const all = ['owner-loss', 'cancel-check', 'cancel-download', 'install-replay'];
+  const all = ['owner-loss', 'cancel-check', 'cancel-download', 'install-replay', 'setup-status-replay'];
   assert.deepEqual(observedSdkCases(all), [...all].sort());
-  for (const cases of [undefined, {}, [], all.slice(1), [...all, all[0]], [...all.slice(1), 'unknown']]) {
+  for (const cases of [undefined, {}, [], all.slice(0,-1), all.slice(1), [...all, all[0]], [...all.slice(1), 'unknown']]) {
     assert.throws(() => observedSdkCases(cases));
   }
 });

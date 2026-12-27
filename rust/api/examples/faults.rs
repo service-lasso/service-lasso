@@ -12,6 +12,21 @@ fn main() -> anyhow::Result<()> {
     while let Ok(frame) = read_frame(&mut input) {
         let q: Query = serde_json::from_slice(&frame)?;
         let mut answer = q.decide()?;
+        // Only the disposable acceptance copy is named held-health-worker. The
+        // controller owns its private directory and arms exactly one reply.
+        if q.target == "/api/health" {
+            let exe = std::env::current_exe()?;
+            let arm = exe.with_file_name("health.armed");
+            if exe.file_name() == Some(std::ffi::OsStr::new("held-health-worker")) && arm.is_file()
+            {
+                std::fs::File::create_new(exe.with_file_name("health.waiting"))?;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                while arm.try_exists()? {
+                    anyhow::ensure!(std::time::Instant::now() < deadline, "fixture not released");
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+            }
+        }
         match q.target.as_str() {
             "/api/health?fault=disconnect" if epoch == 1 => std::process::exit(9),
             "/api/services/demo/restart" if epoch == 2 => std::process::exit(9),
