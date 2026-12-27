@@ -349,21 +349,29 @@ impl Reader {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
-    fn root() -> tempfile::TempDir {
-        let root = tempfile::tempdir().unwrap();
-        std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-        std::fs::write(
-            root.path().join(MARKER),
-            b"generated-release-observations-v1\n",
-        )
-        .unwrap();
-        std::fs::set_permissions(
-            root.path().join(MARKER),
-            std::fs::Permissions::from_mode(0o600),
-        )
-        .unwrap();
-        root
+    struct Fixture {
+        _directory: tempfile::TempDir,
+        path: PathBuf,
     }
+    impl Fixture {
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+    fn root() -> Fixture {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("assets");
+        std::fs::create_dir(&path).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(path.join(MARKER), b"generated-release-observations-v1\n").unwrap();
+        std::fs::set_permissions(path.join(MARKER), std::fs::Permissions::from_mode(0o600))
+            .unwrap();
+        Fixture {
+            _directory: directory,
+            path,
+        }
+    }
+
     fn payload(root: &Path) {
         std::fs::write(root.join("payload.zip"), b"original").unwrap();
         std::fs::set_permissions(
@@ -393,11 +401,9 @@ mod tests {
                     payload(root.path());
                 }
                 _ => {
-                    let holder = tempfile::tempdir().unwrap();
-                    let moved = holder.path().join("original");
+                    let moved = root._directory.path().join("original");
                     std::fs::rename(root.path(), &moved).unwrap();
                     std::fs::create_dir(root.path()).unwrap();
-                    std::fs::remove_dir_all(&moved).unwrap();
                 }
             }
             assert!(reader.verify().is_err());
