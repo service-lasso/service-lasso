@@ -23,9 +23,9 @@ async function request(api,path,identity,method='GET',headers={}){
 try{
   const catalog=join(root,'catalog');
   for(const name of ['catalog','native','reference','home'])await mkdir(join(root,name),{mode:0o700});
-  for(const id of ['demo','@demo']){
+  for(const id of ['demo','@demo','@java','echo-service']){
     await mkdir(join(catalog,id));
-    await writeFile(join(catalog,id,'service.json'),JSON.stringify({id,name:id,description:'Disposable public discovery fixture',role:id.startsWith('@')?'provider':'service',enabled:id==='demo',executable:join(bin,'lasso-process-fixture'),args:['sleep']}));
+    await writeFile(join(catalog,id,'service.json'),JSON.stringify({id,name:id,description:'Disposable public discovery fixture',role:id.startsWith('@')?'provider':'service',enabled:id==='demo'||id==='echo-service',executable:join(bin,'lasso-process-fixture'),args:['sleep']}));
   }
   const env={...Object.fromEntries(['SystemRoot','WINDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),PATH:'',HOME:join(root,'home'),USERPROFILE:join(root,'home'),SERVICE_LASSO_WORKSPACE_ROOT:join(root,'reference')};
   native=await launch(join(bin,'lasso-gateway'),[join(root,'native'),catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{...env,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,...scoped});
@@ -34,8 +34,12 @@ try{
     const [a,b]=await Promise.all([request(native,'/api/runtime/capabilities?unused=1'),request(reference,'/api/runtime/capabilities',admin)]);
     assert.equal(a.status,200);assert.equal(b.status,200);
     assert.equal(a.body.capabilities.api.contractVersion,b.body.capabilities.api.contractVersion);
-    assert.deepEqual(a.body.capabilities.baseline.serviceRoles,b.body.capabilities.baseline.serviceRoles);
-    assert.equal(a.body.capabilities.baseline.discoveredServiceCount,2);
+    const baseline = a.body.capabilities.baseline;
+    assert.deepEqual(baseline, b.body.capabilities.baseline);
+    assert.equal(baseline.discoveredServiceCount, 4);
+    assert.equal(baseline.defaultServiceIds.length, 12);
+    assert.deepEqual(baseline.serviceRoles.filter(row => row.defaultBaseline).map(row => [row.id, row.enabled]),
+      [['@java', false], ['echo-service', true]]);
     assert.equal(a.body.capabilities.api.endpointGroups.find(group=>group.id==='operator-mcp').mutating,true);
     assert.deepEqual(Object.keys(a.body.capabilities.features).sort(),Object.keys(b.body.capabilities.features).sort());
     for(const name of ['providerConnections','workflowFacade','updates','recovery','serviceFiles','lanBinding'])assert.equal(a.body.capabilities.features[name],false);
