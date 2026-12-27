@@ -244,6 +244,7 @@ impl Runtime {
         name: &str,
         binding: &str,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(revision == self.revision, "stale setup request");
         let (tasks, actual) = self.prepare_setup(id, name)?;
         ensure!(binding == actual, "setup definition changed");
