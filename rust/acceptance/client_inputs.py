@@ -1,4 +1,5 @@
 """Build acceptance-only Rust consumers from immutable source, outside the checkout."""
+import dashboard_inputs
 import hashlib
 import os
 from pathlib import Path
@@ -57,7 +58,7 @@ def build(root, directory, revision):
         raise ValueError("missing pinned binary")
     return binary, {"revision": revision, "sha256": digest(binary)}
 
-def run_consumers(check, root, binary):
+def run_consumers(check, root, binary, *, dashboard=False):
     """Keep source probes separate from installed-client proof and host gates."""
     import tempfile
 
@@ -65,7 +66,7 @@ def run_consumers(check, root, binary):
     with tempfile.TemporaryDirectory(prefix="native-consumers-") as work:
         for revision, suites in [
             (TUI, ("fleet", "doctor-http", "operator-network", "operator-catalog",
-                   "operator-registration", "operator-updates", "operator-broker")),
+                   "operator-registration", "operator-updates", "operator-broker") + (dashboard_inputs.SUITES if dashboard else ())),
             (READER, ("selected-actions",)),
         ]:
             try:
@@ -79,6 +80,10 @@ def run_consumers(check, root, binary):
                 continue
 
             def exercise(suite):
+                if suite in dashboard_inputs.SUITES:
+                    if digest(probe) != identity["sha256"]:
+                        raise ValueError("consumer changed before proof")
+                    return dashboard_inputs.exercise(suite, root, binary, work, revision)
                 env = dict(os.environ)
                 args = ["node", here / (suite + ".mjs"), binary]
                 if revision == TUI:
