@@ -1,5 +1,7 @@
 //! Core-owned bounded Broker operations. No URL, arbitrary method, filesystem reader or proxy.
+mod events;
 mod lifecycle;
+pub use events::EventPage;
 mod materialize;
 mod telemetry;
 pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
@@ -187,7 +189,7 @@ impl Client {
     }
     async fn connect(
         &self,
-        operation: lifecycle::Operation,
+        operation: lifecycle::Operation<'_>,
         payload: Vec<u8>,
     ) -> Result<serde_json::Value, Error> {
         match &self.target.0 {
@@ -240,7 +242,7 @@ impl Client {
     async fn exchange<T: AsyncRead + AsyncWrite + Unpin>(
         &self,
         io: T,
-        operation: lifecycle::Operation,
+        operation: lifecycle::Operation<'_>,
         payload: Vec<u8>,
     ) -> Result<serde_json::Value, Error> {
         let (mut sender, connection) = http1::Builder::new()

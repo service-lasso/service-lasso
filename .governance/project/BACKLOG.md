@@ -74,6 +74,10 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
 - #2197 · SPEC-2194 R3 · Real terminal reconnection and freshness proof.
 
+
+Development #2497 under #2274 covers bounded Broker event read continuity in SPEC-2497 E1-E2.
+
+
 - #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
 - #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
