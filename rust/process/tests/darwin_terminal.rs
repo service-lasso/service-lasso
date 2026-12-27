@@ -1,0 +1,346 @@
+#![cfg(target_os = "macos")]
+// Include the real existing group owner unchanged; the new backend is dormant.
+#[allow(dead_code)]
+mod custody {
+    include!("../src/custody.rs");
+    pub mod darwin {
+        include!("../src/pty_darwin.rs");
+    }
+}
+use custody::darwin::{elapsed_clock, Pty};
+use lasso_process::LaunchSpec;
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::Write,
+    os::fd::{AsRawFd, FromRawFd},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+fn generated() -> PathBuf {
+    let path = tempfile::Builder::new()
+        .prefix("darwin2609-")
+        .tempdir()
+        .unwrap()
+        .keep();
+    let path = path.canonicalize().unwrap();
+    std::fs::write(
+        path.join("generated-terminal"),
+        b"darwin2609-private-fixture\n",
+    )
+    .unwrap();
+    path
+}
+fn spec(root: &Path, tree: bool) -> LaunchSpec {
+    LaunchSpec {
+        program: std::env::current_exe().unwrap().canonicalize().unwrap(),
+        lease_path: None,
+        args: vec![
+            "--exact".into(),
+            "child_terminal".into(),
+            "--nocapture".into(),
+            "--test-threads=1".into(),
+        ],
+        cwd: root.into(),
+        env: BTreeMap::from([
+            ("PATH".into(), "".into()),
+            ("HOME".into(), root.display().to_string()),
+            ("D2609_ROOT".into(), root.display().to_string()),
+            ("D2609_ROLE".into(), "terminal".into()),
+            ("D2609_TREE".into(), if tree { "1" } else { "0" }.into()),
+        ]),
+        ports: vec![],
+        health: None,
+        log_capacity: 65536,
+        startup_timeout_ms: 5000,
+    }
+}
+fn wait_text(pty: &Pty, bytes: &mut Vec<u8>, expected: &[u8]) {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let (next, dropped, _) = pty.read().unwrap();
+        assert_eq!(dropped, 0);
+        bytes.extend(next);
+        assert!(bytes.len() <= 262144);
+        if bytes.windows(expected.len()).any(|w| w == expected) {
+            return;
+        }
+        assert!(Instant::now() < until, "Darwin private marker deadline");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+fn info(pid: u32) -> libc::proc_bsdinfo {
+    let mut value: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&value) as i32;
+    assert_eq!(
+        unsafe {
+            libc::proc_pidinfo(
+                pid as i32,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                (&mut value as *mut libc::proc_bsdinfo).cast(),
+                size,
+            )
+        },
+        size
+    );
+    assert_eq!(value.pbi_pid, pid);
+    assert_eq!(value.pbi_uid, unsafe { libc::geteuid() });
+    value
+}
+struct Witness {
+    queue: File,
+    pid: u32,
+}
+impl Witness {
+    fn hold(pid: u32, parent: u32, group: u32) -> Self {
+        let before = info(pid);
+        assert_eq!(before.pbi_ppid, parent);
+        assert_eq!(before.pbi_pgid, group);
+        let mut path = [0u8; 4096];
+        let n =
+            unsafe { libc::proc_pidpath(pid as i32, path.as_mut_ptr().cast(), path.len() as u32) };
+        assert!(n > 0);
+        let nul = path.iter().position(|b| *b == 0).unwrap();
+        assert_eq!(
+            Path::new(std::str::from_utf8(&path[..nul]).unwrap())
+                .canonicalize()
+                .unwrap(),
+            std::env::current_exe().unwrap().canonicalize().unwrap()
+        );
+        let descriptor = unsafe { libc::kqueue() };
+        assert!(descriptor >= 0);
+        let queue = unsafe { File::from_raw_fd(descriptor) };
+        assert_eq!(
+            unsafe { libc::fcntl(descriptor, libc::F_SETFD, libc::FD_CLOEXEC) },
+            0
+        );
+        let event = libc::kevent {
+            ident: pid as libc::uintptr_t,
+            filter: libc::EVFILT_PROC,
+            flags: libc::EV_ADD | libc::EV_ONESHOT,
+            fflags: libc::NOTE_EXIT,
+            data: 0,
+            udata: std::ptr::null_mut(),
+        };
+        assert_eq!(
+            unsafe {
+                libc::kevent(
+                    queue.as_raw_fd(),
+                    &event,
+                    1,
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null(),
+                )
+            },
+            0
+        );
+        let after = info(pid);
+        assert_eq!(
+            (
+                before.pbi_ppid,
+                before.pbi_pgid,
+                before.pbi_start_tvsec,
+                before.pbi_start_tvusec
+            ),
+            (
+                after.pbi_ppid,
+                after.pbi_pgid,
+                after.pbi_start_tvsec,
+                after.pbi_start_tvusec
+            )
+        );
+        Self { queue, pid }
+    }
+    fn exited(self) {
+        let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+        let timeout = libc::timespec {
+            tv_sec: 5,
+            tv_nsec: 0,
+        };
+        assert_eq!(
+            unsafe {
+                libc::kevent(
+                    self.queue.as_raw_fd(),
+                    std::ptr::null(),
+                    0,
+                    &mut event,
+                    1,
+                    &timeout,
+                )
+            },
+            1
+        );
+        let (ident, filter) = (event.ident, event.filter);
+        assert_eq!(ident, self.pid as libc::uintptr_t);
+        assert_eq!(filter, libc::EVFILT_PROC);
+        assert_eq!(event.flags & libc::EV_ERROR, 0);
+        assert_ne!(event.fflags & libc::NOTE_EXIT, 0);
+    }
+}
+#[test]
+fn child_terminal() {
+    if std::env::var("D2609_ROLE").as_deref() != Ok("terminal") {
+        return;
+    }
+    let root = PathBuf::from(std::env::var_os("D2609_ROOT").unwrap());
+    assert_eq!(
+        std::fs::read(root.join("generated-terminal")).unwrap(),
+        b"darwin2609-private-fixture\n"
+    );
+    use std::io::IsTerminal;
+    assert!(
+        std::io::stdin().is_terminal()
+            && std::io::stdout().is_terminal()
+            && std::io::stderr().is_terminal()
+    );
+    assert_eq!(unsafe { libc::tcgetpgrp(0) }, std::process::id() as i32);
+    if std::env::var("D2609_TREE").as_deref() == Ok("1") {
+        let mut leaf = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "child_leaf", "--nocapture", "--test-threads=1"])
+            .env("D2609_ROLE", "leaf")
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        println!("leaf={}", leaf.id());
+        // The existing Tree, not this fixture, owns group teardown.
+        std::thread::spawn(move || {
+            let _ = leaf.wait();
+        });
+    }
+    loop {
+        let mut size: libc::winsize = unsafe { std::mem::zeroed() };
+        assert_eq!(unsafe { libc::ioctl(0, libc::TIOCGWINSZ, &mut size) }, 0);
+        println!("native-size={}x{}", size.ws_row, size.ws_col);
+        std::io::stdout().flush().unwrap();
+        let mut line = String::new();
+        if std::io::stdin().read_line(&mut line).unwrap() == 0 {
+            return;
+        }
+        if line == "finish\n" {
+            println!("darwin-final-tail");
+            return;
+        }
+        println!("accepted={}", line.trim_end());
+    }
+}
+#[test]
+fn child_leaf() {
+    if std::env::var("D2609_ROLE").as_deref() != Ok("leaf") {
+        return;
+    }
+    loop {
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+#[test]
+fn actual_darwin_io_resize_eof_and_joined_capture() {
+    let root = generated();
+    let spec = spec(&root, false);
+    assert!(Pty::spawn(&spec, 0, 80).is_err());
+    let (mut tree, mut pty) = Pty::spawn(&spec, 24, 80).unwrap();
+    let leader = Witness::hold(tree.child().id(), std::process::id(), tree.child().id());
+    let mut bytes = vec![];
+    wait_text(&pty, &mut bytes, b"native-size=24x80");
+    assert!(pty.input(&[]).is_err());
+    assert!(pty.input(&vec![b'x'; 4097]).is_err());
+    assert!(pty.input_v2(&vec![b'x'; 48001]).is_err());
+    pty.resize(31, 99).unwrap();
+    pty.input_v2(b"darwin-witness\n").unwrap();
+    wait_text(&pty, &mut bytes, b"accepted=darwin-witness");
+    wait_text(&pty, &mut bytes, b"native-size=31x99");
+    pty.input(b"finish\n").unwrap();
+    wait_text(&pty, &mut bytes, b"darwin-final-tail");
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+    assert!(pty.read().unwrap().2);
+    leader.exited();
+    tree.stop().unwrap();
+    tree.stop().unwrap();
+    drop(pty);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn exited_leader_does_not_release_live_group_or_claim_eof() {
+    let root = generated();
+    let (mut tree, mut pty) = Pty::spawn(&spec(&root, true), 24, 80).unwrap();
+    let pid = tree.child().id();
+    let leader = Witness::hold(pid, std::process::id(), pid);
+    let mut bytes = vec![];
+    wait_text(&pty, &mut bytes, b"native-size=24x80");
+    let text = std::str::from_utf8(&bytes).unwrap();
+    let leaf: u32 = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("leaf="))
+        .unwrap()
+        .parse()
+        .unwrap();
+    let descendant = Witness::hold(leaf, pid, pid);
+    pty.input(b"finish\n").unwrap();
+    wait_text(&pty, &mut bytes, b"darwin-final-tail");
+    leader.exited();
+    assert!(pty.finish_capture(Duration::from_millis(100)).is_err());
+    tree.stop().unwrap();
+    descendant.exited();
+    pty.finish_capture(Duration::from_secs(5)).unwrap();
+    drop(pty);
+    std::fs::remove_dir_all(root).unwrap();
+}
+#[test]
+fn child_clock() {
+    if std::env::var("D2609_ROLE").as_deref() != Ok("clock") {
+        return;
+    }
+    let before = elapsed_clock().unwrap();
+    assert_eq!(unsafe { libc::raise(libc::SIGSTOP) }, 0);
+    assert!(elapsed_clock().unwrap().checked_sub(before).unwrap() >= Duration::from_millis(350));
+}
+#[test]
+fn continuous_clock_passes_real_process_suspend_without_wall_clock() {
+    let root = generated();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "child_clock", "--nocapture", "--test-threads=1"])
+        .env_clear()
+        .env("PATH", "")
+        .env("HOME", &root)
+        .env("D2609_ROLE", "clock")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    struct StopGuard(std::process::Child);
+    impl Drop for StopGuard {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut child = StopGuard(child);
+    let mut status = 0;
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        let observed = unsafe {
+            libc::waitpid(
+                child.0.id() as i32,
+                &mut status,
+                libc::WUNTRACED | libc::WNOHANG,
+            )
+        };
+        assert!(observed >= 0);
+        if observed != 0 {
+            assert!(libc::WIFSTOPPED(status));
+            break;
+        }
+        assert!(Instant::now() < until, "clock child did not stop");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let before = elapsed_clock().unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(elapsed_clock().unwrap().checked_sub(before).unwrap() >= Duration::from_millis(350));
+    assert_eq!(unsafe { libc::kill(child.0.id() as i32, libc::SIGCONT) }, 0);
+    assert!(child.0.wait().unwrap().success());
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -1,0 +1,46 @@
+{
+  "scope": "dormant Darwin PTY backend and generated qualification preparation",
+  "base": "171d28a3ae40dc50c5fe721161ab960544432b59",
+  "sources": [
+    {
+      "path": "rust/process/src/pty_darwin.rs",
+      "sha256": "4bab0ac480970b1fe5a3fa4b4303bc17be6dbaebbb59d9345ef2c0bfb6226f2c"
+    },
+    {
+      "path": "rust/process/tests/darwin_terminal.rs",
+      "sha256": "09b921e0e0db09dbbd5cd9cc613517c15500eae10ee85d18a92e92baaf251536"
+    },
+    {
+      "path": ".github/workflows/rust-darwin-terminal.yml",
+      "sha256": "cbbd11d1d0240ba656a4e658b6c8c580b43407385c1fe3f006e301a1da5b208e"
+    }
+  ],
+  "localProof": [
+    "Unchanged Linux process baseline38tests passed",
+    "aarch64-apple-darwin all-target strict Clippy type-check passed; no native linking/execution",
+    "process and included-backend formatting/diff checks"
+  ],
+  "pending": [
+    "Actual Apple Silicon and Intel I/O/geometry/finalEOF tests",
+    "Actual kqueue-held leader/descendant drain after leader exit",
+    "Actual process SIGSTOP/CONT continuous clock test",
+    "Owner EOF/loss and partial-input/failure controls",
+    "Shared production gates and integrated HTTP/TUI host proof"
+  ],
+  "systemSleep": "Apple documented continuous clock semantics only; no actual machine-suspend experiment",
+  "logs": [
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-baseline.log",
+      "sha256": "d1d7c990c24f593c31e734e7cd78f93dc1483791bbd9cea77d1e7b1bd017c05c"
+    },
+    {
+      "path": "/home/maxbarrass/projects/service-lasso/_verification/core2609-darwin-clippy.log",
+      "sha256": "71444762a82ebc6e1e95ad94a21d18375bd2d5229aaa7b0538e0f1c0b30692a0"
+    }
+  ],
+  "productionAdmission": false,
+  "nativeMacExecution": false,
+  "httpVerified": false,
+  "tuiVerified": false,
+  "qualified": false
+}
