@@ -32,3 +32,9 @@ its generated fixture. Report only the requested action and a known launcher
 phase from bounded stderr, including on early exit. Refuse ambiguous, unknown
 or incomplete lines and do not log raw child streams or lifecycle documents.
 Do not change the passing recovery stream, retry policy or success criteria.
+
+## M6 · Physical generated gateway roots
+The macOS gateway integration test must select its fresh directory beneath
+the physical existing temporary parent. This mirrors launcher tests after
+host failure 160866752776. Keep all production path rules and user paths
+unchanged. Retain the four real owner startup and shutdown cases.
