@@ -191,17 +191,29 @@ fn root(
     path(value, cwd)
 }
 fn id(value: &str) -> bool {
-    value.len() <= 128 && {
-        let stem = value.strip_prefix('@').unwrap_or(value);
-        stem.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-            && stem
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
+    let stem = value.strip_prefix('@').unwrap_or(value);
+    if value.len() > 128
+        || value.ends_with('.')
+        || !stem
+            .as_bytes()
+            .first()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        || !stem
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
+    {
+        return false;
     }
+    let first = stem.split('.').next().unwrap().to_ascii_uppercase();
+    !matches!(first.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        && !(first.len() == 4
+            && (first.starts_with("COM") || first.starts_with("LPT"))
+            && matches!(first.as_bytes()[3], b'1'..=b'9'))
 }
+
 fn sorted(values: impl Iterator<Item = String>) -> Vec<String> {
-    // Node22 reference collation facts for this closed lowercase ASCII identifier subset.
-    const ORDER: &[u8] = b"_-@0123456789abcdefghijklmnopqrstuvwxyz";
+    // Node22 reference collation facts for the closed portable ASCII identifier alphabet.
+    const ORDER: &[u8] = b"_-.@0123456789abcdefghijklmnopqrstuvwxyz";
     let rank = |byte: u8| {
         ORDER
             .iter()
@@ -209,7 +221,17 @@ fn sorted(values: impl Iterator<Item = String>) -> Vec<String> {
             .expect("validated identifier")
     };
     let mut values = values.collect::<Vec<_>>();
-    values.sort_by(|a, b| a.bytes().map(rank).cmp(b.bytes().map(rank)));
+    values.sort_by(|a, b| {
+        let primary = a
+            .bytes()
+            .map(|b| rank(b.to_ascii_lowercase()))
+            .cmp(b.bytes().map(|b| rank(b.to_ascii_lowercase())));
+        primary.then_with(|| {
+            a.bytes()
+                .map(|b| b.is_ascii_uppercase())
+                .cmp(b.bytes().map(|b| b.is_ascii_uppercase()))
+        })
+    });
     values
 }
 fn git(git: Git) -> Result<Value> {
@@ -596,6 +618,25 @@ mod tests {
             let mut input = frame(json!([]));
             input["generatedAt"] = json!(clock);
             assert!(report(input).is_err());
+        }
+    }
+}
+
+#[cfg(test)]
+mod collation_tests {
+    #[test]
+    fn ascii_primary_weights_precede_whole_identifier_case_tiebreak() {
+        let actual = super::sorted(
+            ["aB", "Ab", "a-b", "A-b", "@1", "1a", "a.b", "a_b", "ab"]
+                .into_iter()
+                .map(String::from),
+        );
+        assert_eq!(
+            actual,
+            ["@1", "1a", "a_b", "a-b", "A-b", "a.b", "ab", "aB", "Ab"]
+        );
+        for bad in ["CON", "@com1.bin", "a.", "a/b", "é", ""] {
+            assert!(!super::id(bad));
         }
     }
 }
