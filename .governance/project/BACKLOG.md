@@ -2217,3 +2217,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2656 · SPEC-2656 C1–C5 · Real native release/template launcher routing and installed proof, with existing closed capabilities and no fallback/adoption.

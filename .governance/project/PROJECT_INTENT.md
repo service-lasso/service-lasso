@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+Development #2656 · SPEC-2656 C1–C5 routes qualified canonical read-only commands through the real native launcher and exact installed archive proof; source/custody and #2465/#2623 holds remain intact.
