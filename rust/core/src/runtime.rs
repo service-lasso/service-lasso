@@ -8,6 +8,7 @@ mod setup;
 pub mod terminal;
 
 mod releases;
+pub mod update_hooks;
 mod update_policy;
 use crate::{
     config::Config,
