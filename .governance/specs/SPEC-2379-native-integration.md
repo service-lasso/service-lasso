@@ -58,3 +58,9 @@ development receipt, checked permissions, certificate and key linkage,
 pinned service tool and zero repeat effects. Reject missing, partial,
 changed or substituted evidence. Keep the store migration proof separate.
 This does not grant service, UI or MCP execution rights or close #2261.
+
+## I5 · Stopped OpenObserve integrity
+For #2618 require a named, non-ignored Rust integration success for damaged
+metadata, incomplete WAL and refused native return before any all-scope
+qualification on Linux. Keep the separate installed OpenObserve transfer and
+previous-reader trial. A zero-test filtered run cannot count.
