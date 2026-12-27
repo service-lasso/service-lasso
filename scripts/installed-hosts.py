@@ -15,7 +15,7 @@ PREVIOUS = {
 }
 
 REVISIONS = {
-    "core": "c734281d0d65b667428314a85e2346e41c7a5bf5",
+    "core": "a00252df7caa4813aff8685ccea3ab93de361ce1",
     "cli": "d0837fbeb16937f30cf5c91d7b7fbc34755a592a",
     "tui": "089ac0d404996d6eaed11bb9e2ef6a5a9b661e72",
 }
@@ -146,7 +146,7 @@ def transport_journeys(core, output, host, pair):
     receipt.write_text(run(core, sys.executable, "-B", "rust/acceptance/installed_transports.py", pins))
     checks = run(core, sys.executable, "-B", "rust/acceptance/installed_transport_refusals.py", pins, receipt)
     require(checks.splitlines() == ["PASS: 34 altered installed SDK receipts refused",
-                                    "PASS: 28 altered transport receipts refused"], "transport controls")
+                                    "PASS: 65 altered transport receipts refused"], "transport controls")
     require(pins.read_bytes() == expected and receipt.stat().st_size <= 65536, "transport inputs")
     report = json.loads(receipt.read_bytes())
     require(report["scope"] == host + "-installed-transports" and report["qualified"] is False,
@@ -194,7 +194,7 @@ def linux_journeys(sources, output, host, packages):
     for item in [*prior.values(), *packages.values(), *fixtures.values()]:
         require(pin(Path(item["path"]))["sha256"] == item["sha256"], "post-trial artifact drift")
     check_sources(sources)
-    return dict(controls=37, previous=PREVIOUS, installed=report, transports=transports, transportControls=62)
+    return dict(controls=37, previous=PREVIOUS, installed=report, transports=transports, transportControls=99)
 
 
 def verify_pair(packages, report):
