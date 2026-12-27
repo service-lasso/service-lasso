@@ -1951,3 +1951,5 @@ Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 #2466 R1-C prepares canonical asset-name selection from supplied metadata only. Existing URL parsing is not transport, artifact acquisition or release authority; native filesystem and manifest-reader admission remain separate.
 
 #2466 R1-D composes dormant release report metadata/observation projections only, keeping native readers, invalid-manifest decisions, CLI routing and release authority separate.
+
+#2466 R1-E independently qualifies bounded held Linux asset observations in generated private roots; manifest validation, production release trust, archive execution and installed command admission remain separate.

@@ -127,3 +127,39 @@ main/installed routing and release authority remain open under #2466.
 R1-D requires each observation to name the exact metadata-selected asset (or explicit absence for missing-name branches); mismatched/swapped observations and duplicate/missing platforms refuse before output. An artifact must contain a nonempty bounded platform list. These are consistency checks on supplied facts, not physical custody or source-validation authority.
 
 R1-D generated evidence compares twenty-three complete valid-manifest reports against both the unchanged verifier and actual canonical JSON CLI, plus ten explicit frame-consistency/limit refusals. Exact native/compiled/reference pins, normalized source/lock text and aggregate supplied-frame hash are recorded with a clean source revision. The native fixture still returns projectionOnly and always treats its successful projection as computation, not canonical CLI exit mapping, filesystem qualification or release authority.
+
+## R1-E · Generated Linux held asset observations
+
+A separate Linux qualification executable may derive asset observations from a
+new private marked root, then feed the reviewed report projector. Manifest
+metadata is still explicitly reference-normalized preparation; the native
+executable never reads/validates the manifest named by the report field. It
+never fetches a URL, executes/extracts an archive, selects a release, updates a
+workspace or grants trust. The marker confines qualification, not release
+admission. Keep `projectionOnly` and native-manifest/installed/trust limits.
+
+Hold the physical owned 0700 root and each selected regular, single-link owned
+0600 file with no-follow/nonblocking descriptors. Bind names, held identities,
+mode/size/mtime/ctime before/after bounded reads and again before output; retain
+all handles through report emission. Recheck observed absence and root identity;
+refuse aliases, substitution, mode drift, unsupported components and uncertain
+reads. This is cooperative read custody, not an atomic guarantee against an
+arbitrary same-UID or privileged namespace editor.
+
+Allow only portable single-component selected asset/checksum names. Hash assets
+by bounded streaming (128 MiB each, 512 MiB unique total, at most 128 selected
+names); checksum text is strict UTF-8, at most 4 MiB per file and 4 MiB aggregate
+in the supplied report frame. Observe only checksum candidates actually reached
+by canonical precedence, with direct hashes avoiding unused files. Unselected
+extra files are ignored; no recursive inventory or removal. Bound every request
+and response to 4 MiB. Root/marker and all existing observations must verify before
+success; no partial report on refusal.
+
+Compare real generated regular files with the unchanged verifier and canonical
+JSON CLI. Include valid/missing/mismatch/default/named/multiple-platform cases,
+unused unsafe files, marker/alias/hardlink/FIFO/permissions/path/UTF-8 refusals,
+held content/name/root drift, and unchanged bytes/metadata. Run no canonical FIFO
+read that could block. Explicitly retain native safety differences. Linux host
+proof is required; Windows/macOS asset reading and actual installed routing remain
+open. A target-scoped Linux dev dependency supplies existing libc descriptor
+flags only; no product file reader or production trust policy is added.
