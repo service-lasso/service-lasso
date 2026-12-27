@@ -46,21 +46,25 @@ pub fn checksum_entry(content: &str, asset: &str) -> Result<Option<String>> {
             continue;
         }
         let name = name.trim_matches(whitespace);
-        let separator = |c: char| c == '/' || cfg!(windows) && c == '\\';
-        let name = name.trim_end_matches(separator);
-        let name = if cfg!(windows)
-            && name.as_bytes().get(1) == Some(&b':')
-            && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
-        {
-            &name[2..]
-        } else {
-            name
-        };
-        if name.rsplit(separator).next().unwrap_or("") == asset {
+        if host_basename(name) == asset {
             return Ok(Some(digest));
         }
     }
     Ok(None)
+}
+// Lexical metadata basename only. Never resolves or opens a path.
+pub(crate) fn host_basename(name: &str) -> &str {
+    let separator = |c: char| c == '/' || cfg!(windows) && c == '\\';
+    let name = name.trim_end_matches(separator);
+    let name = if cfg!(windows)
+        && name.as_bytes().get(1) == Some(&b':')
+        && name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+    {
+        &name[2..]
+    } else {
+        name
+    };
+    name.rsplit(separator).next().unwrap_or("")
 }
 /// The source label follows the canonical checksum.value truthiness, even if its
 /// malformed value caused the actual checksum bytes to fall back to sha256.
