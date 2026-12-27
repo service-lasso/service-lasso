@@ -369,7 +369,7 @@ async fn operator_no_store(
     next: axum::middleware::Next,
 ) -> Response {
     let operator = request.uri().path().starts_with("/api/operator/v2/")
-        || matches!(request.uri().path(), "/api/mcp/info" | "/api/audit");
+        || matches!(request.uri().path(), "/api/mcp/info" | "/api/audit" | "/api/runtime/settings/startup");
     let terminal = lasso_api::terminal_http::claimed(&request.uri().to_string());
     let mut response = next.run(request).await;
     if terminal {
@@ -1868,6 +1868,23 @@ fn actor(
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
+        if call.target.split('?').next() == Some("/api/runtime/settings/startup") {
+            let reply = if call.stdio || !matches!(call.role, Role::Admin | Role::Observer) {
+                (403, json!({"error":"permission_denied"}))
+            } else if call.method != "GET" {
+                (405, json!({"error":"method_not_allowed"}))
+            } else {
+                match rt.observed_autostart() {
+                    Ok(enabled) => (
+                        200,
+                        json!({"startup":{"schema":"service-lasso.runtime-startup-settings.v1","autostart":enabled}}),
+                    ),
+                    Err(_) => (503, json!({"error":"source_unavailable"})),
+                }
+            };
+            let _ = call.reply.send(reply);
             continue;
         }
         if call.target.split('?').next() == Some("/api/audit") {

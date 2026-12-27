@@ -93,6 +93,15 @@ fn exercise(near_limit: bool) {
             503,
         );
     }
+    let settings = "/api/runtime/settings/startup";
+    request(settings, "unknown", "", "", 401);
+    for role in [ADMIN, OBSERVER] {
+        assert_eq!(
+            request(settings, role, "", "", 200),
+            json!({"startup":{"schema":"service-lasso.runtime-startup-settings.v1","autostart":false}})
+        );
+    }
+    request(settings, ADMIN, "", r#"{"autostart":true}"#, 405);
     let start = "/api/services/demo/start";
     let confirm = r#"{"confirm":true}"#;
     request(start, "unknown", "", confirm, 401);
@@ -446,6 +455,12 @@ fn send(host: &str, path: &str, token: &str, extra: &str, body: &str, status: u1
     write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{auth}{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
     let mut out = String::new();
     socket.read_to_string(&mut out).unwrap();
+    if path == "/api/runtime/settings/startup" && status == 200 {
+        assert!(
+            out.to_ascii_lowercase()
+                .contains("\r\ncache-control: no-store\r\n")
+        );
+    }
     for hidden in [ADMIN, OBSERVER, "do-not-project-this"] {
         assert!(!out.contains(hidden));
     }
