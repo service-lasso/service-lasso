@@ -57,6 +57,8 @@ enum Phase {
 #[serde(deny_unknown_fields)]
 pub(super) struct Record {
     version: u8,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    selection: Option<Vec<std::net::SocketAddr>>,
     claim: Claim,
     phase: Phase,
     stage: String,
@@ -73,7 +75,7 @@ fn digest(value: &impl Serialize) -> Result<String> {
 }
 impl Record {
     fn commitment(&self) -> Result<String> {
-        digest(&(
+        let original = digest(&(
             "generated-config-first-writer-v1",
             &self.claim,
             &self.stage,
@@ -81,7 +83,13 @@ impl Record {
             &self.parent,
             &self.root,
             &self.files,
-        ))
+        ))?;
+        match &self.selection {
+            None => Ok(original),
+            Some(addresses) => {
+                digest(&("generated-config-selected-writer-v2", original, addresses))
+            }
+        }
     }
     fn reserve(&mut self) -> Result<()> {
         self.capacity.clear();
@@ -106,9 +114,24 @@ impl Record {
     }
     fn valid(&self) -> Result<()> {
         ensure!(
-            self.version == 1 && self.claim.valid() && self.parent.valid() && self.root.valid(),
+            matches!(
+                (self.version, self.selection.is_some()),
+                (1, false) | (2, true)
+            ) && self.claim.valid()
+                && self.parent.valid()
+                && self.root.valid(),
             "invalid writer binding"
         );
+        if let Some(addresses) = &self.selection {
+            ensure!(
+                addresses.len() <= 256
+                    && addresses
+                        .iter()
+                        .all(|a| a.ip() == std::net::Ipv4Addr::LOCALHOST && a.port() > 0)
+                    && addresses.iter().collect::<BTreeSet<_>>().len() == addresses.len(),
+                "invalid selected addresses"
+            );
+        }
         ensure!(
             self.stage
                 .strip_prefix("generated-stage-")
@@ -161,6 +184,40 @@ impl Record {
             "invalid writer reservation"
         );
         Ok(())
+    }
+    fn source(
+        &self,
+        workspace: &Workspace,
+        parent: &Path,
+        selected: Option<&selected::Selected>,
+    ) -> Result<()> {
+        let manifest = source_current(workspace, &self.claim)?;
+        match (&self.selection, selected) {
+            (None, None) => Ok(()),
+            (Some(addresses), Some(held)) => {
+                ensure!(addresses == held.addresses(), "writer reservation changed");
+                held.verify(&manifest, &parent.join(&self.target))?;
+                let expected: Vec<_> = held
+                    .config()
+                    .generated_files()
+                    .map(|(p, bytes)| {
+                        (
+                            p.to_str().map(str::to_owned),
+                            bytes.len() as u64,
+                            hash(bytes.as_bytes()),
+                        )
+                    })
+                    .collect();
+                let actual: Vec<_> = self
+                    .files
+                    .iter()
+                    .map(|f| (Some(f.path.clone()), f.size, f.sha256.clone()))
+                    .collect();
+                ensure!(expected == actual, "selected writer rendering changed");
+                Ok(())
+            }
+            _ => bail!("original selected writer reservation required"),
+        }
     }
     fn same_stage(&self, stage: &mut stage::Stage, parent: &Path) -> Result<()> {
         stage.verify()?;
@@ -220,7 +277,7 @@ pub(super) fn load(workspace: &Workspace) -> Result<Option<Record>> {
     }
     Ok(Some(record))
 }
-fn source_current(workspace: &Workspace, claim: &Claim) -> Result<()> {
+fn source_current(workspace: &Workspace, claim: &Claim) -> Result<Value> {
     let mut value = workspace.read(KEY)?.context("missing writer lifecycle")?;
     if let Some(marker) = value.get(MARKER) {
         ensure!(*marker == json!(1), "invalid writer marker");
@@ -247,7 +304,7 @@ fn source_current(workspace: &Workspace, claim: &Claim) -> Result<()> {
             && claim.definition == digest(&("generated-config-definition-v1", manifest))?,
         "writer declaration changed"
     );
-    Ok(())
+    Ok(manifest.clone())
 }
 
 fn lifecycle(workspace: &Workspace, service: &str) -> Result<Value> {
@@ -304,6 +361,35 @@ fn prepare_observed(
     authorize: impl FnOnce() -> Result<()>,
     observe: impl FnMut(lasso_state::CommitPhase),
 ) -> Result<Record> {
+    prepare_inner(workspace, claim, stage, parent, authorize, observe, None)
+}
+pub(super) fn prepare_selected(
+    workspace: &mut Workspace,
+    claim: Claim,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    selected: &selected::Selected,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<Record> {
+    prepare_inner(
+        workspace,
+        claim,
+        stage,
+        parent,
+        authorize,
+        |_| {},
+        Some(selected),
+    )
+}
+fn prepare_inner(
+    workspace: &mut Workspace,
+    claim: Claim,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+    observe: impl FnMut(lasso_state::CommitPhase),
+    selected: Option<&selected::Selected>,
+) -> Result<Record> {
     ensure!(
         claim.valid()
             && claim.workspace == workspace.native_workspace_id()?
@@ -328,7 +414,8 @@ fn prepare_observed(
         &digest(&("generated-config-target-v1", &claim))?[..32]
     );
     let mut record = Record {
-        version: 1,
+        version: if selected.is_some() { 2 } else { 1 },
+        selection: selected.map(|s| s.addresses().to_vec()),
         claim,
         phase: Phase::Prepared,
         stage: stage.name.clone(),
@@ -348,7 +435,7 @@ fn prepare_observed(
     ensure!(saved.get(MARKER).is_none(), "writer marker occupied");
     capacity(workspace, &record, &saved)?;
     saved[MARKER] = json!(1);
-    source_current(workspace, &record.claim)?;
+    record.source(workspace, parent, selected)?;
     authorize()?;
     ensure!(record.claim.current(), "writer claim expired");
     workspace.commit_observed_with_minimum_reader(
@@ -373,6 +460,26 @@ pub(super) fn publish(
     parent: &Path,
     authorize: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
+    publish_inner(workspace, record, stage, parent, authorize, None)
+}
+pub(super) fn publish_selected(
+    workspace: &Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    selected: &selected::Selected,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    publish_inner(workspace, record, stage, parent, authorize, Some(selected))
+}
+fn publish_inner(
+    workspace: &Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+    selected: Option<&selected::Selected>,
+) -> Result<()> {
     record.valid()?;
     let durable = load(workspace)?.context("missing prepared writer")?;
     ensure!(
@@ -391,7 +498,7 @@ pub(super) fn publish(
                     && stage::Identity::held(&stage::absolute(parent)?)? == record.parent,
                 "writer namespace changed"
             );
-            source_current(workspace, &record.claim)?;
+            record.source(workspace, parent, selected)?;
             authorize()?;
             ensure!(record.claim.current(), "writer claim expired");
             Ok(())
@@ -418,6 +525,35 @@ fn complete_observed(
     authorize: impl FnOnce() -> Result<()>,
     observe: impl FnMut(lasso_state::CommitPhase),
 ) -> Result<Record> {
+    complete_inner(workspace, record, stage, parent, authorize, observe, None)
+}
+pub(super) fn complete_selected(
+    workspace: &mut Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    selected: &selected::Selected,
+    authorize: impl FnOnce() -> Result<()>,
+) -> Result<Record> {
+    complete_inner(
+        workspace,
+        record,
+        stage,
+        parent,
+        authorize,
+        |_| {},
+        Some(selected),
+    )
+}
+fn complete_inner(
+    workspace: &mut Workspace,
+    record: &Record,
+    stage: &mut stage::Stage,
+    parent: &Path,
+    authorize: impl FnOnce() -> Result<()>,
+    observe: impl FnMut(lasso_state::CommitPhase),
+    selected: Option<&selected::Selected>,
+) -> Result<Record> {
     record.valid()?;
     let durable = load(workspace)?.context("missing prepared writer")?;
     ensure!(
@@ -438,7 +574,7 @@ fn complete_observed(
     committed.accepted_generation = Some(record.claim.generation + 2);
     committed.reserve()?;
     saved["data_paths"][&record.claim.service] = json!(record.target);
-    source_current(workspace, &record.claim)?;
+    record.source(workspace, parent, selected)?;
     authorize()?;
     ensure!(record.claim.current(), "writer claim expired");
     workspace.commit_observed_with_minimum_reader(
@@ -621,6 +757,110 @@ mod tests {
             )
             .unwrap()
         }
+    }
+    #[test]
+    fn original_selected_reservation_binds_the_durable_writer_and_unselected_helpers_refuse() {
+        use std::net::TcpListener;
+        let mut f = Fixture::new();
+        let (preferred, next) = (0..128)
+            .find_map(|_| {
+                let preferred = TcpListener::bind(("127.0.0.1", 0)).ok()?;
+                let port = preferred.local_addr().ok()?.port();
+                let next = TcpListener::bind(("127.0.0.1", port.checked_add(1)?)).ok()?;
+                Some((preferred, next))
+            })
+            .expect("private adjacent endpoint trial ports");
+        let port = preferred.local_addr().unwrap().port();
+        let manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/port","content":"${endpoint.web.port}"},{"path":"settings/root","content":"${SERVICE_ROOT}"}]}});
+        let mut saved = f.workspace.read(KEY).unwrap().unwrap();
+        let catalog = PathBuf::from(saved["root"].as_str().unwrap());
+        fs::write(
+            catalog.join("demo/service.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let inventory = Inventory::load(&catalog).unwrap();
+        saved["digest"] = json!(inventory.digest);
+        f.workspace
+            .commit(
+                f.workspace.generation().unwrap(),
+                vec![Change::put(KEY, saved)],
+            )
+            .unwrap();
+        let claim = f.claim();
+        let target = format!(
+            "generated-config-{}",
+            &digest(&("generated-config-target-v1", &claim)).unwrap()[..32]
+        );
+        drop(next);
+        let selected = selected::Selected::reserve(&manifest, &f.base.join(&target)).unwrap();
+        assert_eq!(selected.addresses()[0].port(), port + 1);
+        f.stage =
+            stage::Stage::write(stage::absolute(&f.base).unwrap(), selected.config()).unwrap();
+        let record = prepare_selected(
+            &mut f.workspace,
+            claim,
+            &mut f.stage,
+            &f.base,
+            &selected,
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(record.version, 2);
+        assert_eq!(record.selection.as_deref(), Some(selected.addresses()));
+        let before = image(&f.work);
+        assert!(publish(&f.workspace, &record, &mut f.stage, &f.base, || Ok(())).is_err());
+        assert!(before == image(&f.work));
+        assert!(!f.base.join(&target).exists());
+        let wrong =
+            selected::Selected::reserve(&json!({"id":"demo"}), &f.base.join(&target)).unwrap();
+        assert!(
+            publish_selected(&f.workspace, &record, &mut f.stage, &f.base, &wrong, || Ok(
+                ()
+            ))
+            .is_err()
+        );
+        assert!(before == image(&f.work));
+        publish_selected(
+            &f.workspace,
+            &record,
+            &mut f.stage,
+            &f.base,
+            &selected,
+            || Ok(()),
+        )
+        .unwrap();
+        let before = image(&f.work);
+        assert!(complete(&mut f.workspace, &record, &mut f.stage, &f.base, || Ok(())).is_err());
+        assert!(before == image(&f.work));
+        let receipt = complete_selected(
+            &mut f.workspace,
+            &record,
+            &mut f.stage,
+            &f.base,
+            &selected,
+            || Ok(()),
+        )
+        .unwrap();
+        assert_eq!(receipt.selection.as_deref(), Some(selected.addresses()));
+        assert_eq!(
+            load(&f.workspace).unwrap().unwrap().selection,
+            receipt.selection
+        );
+        assert_eq!(
+            fs::read_to_string(f.base.join(&target).join("settings/port")).unwrap(),
+            (port + 1).to_string()
+        );
+        assert_eq!(
+            fs::read_to_string(f.base.join(&target).join("settings/root")).unwrap(),
+            f.base.join(&target).to_str().unwrap()
+        );
+        assert!(TcpListener::bind(selected.addresses()[0]).is_err());
+        let mut altered = record.clone();
+        altered.selection.as_mut().unwrap()[0].set_port(port);
+        assert!(altered.valid().is_err());
+        drop(selected);
+        drop(preferred);
     }
     #[test]
     fn native_intent_and_first_receipt_are_atomic_without_normal_runtime_adoption() {

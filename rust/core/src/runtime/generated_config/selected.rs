@@ -57,6 +57,9 @@ impl Selected {
         );
         Ok(())
     }
+    pub(super) fn addresses(&self) -> &[SocketAddr] {
+        &self.addresses
+    }
     pub(super) fn config(&self) -> &Config {
         &self.config
     }
