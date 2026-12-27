@@ -12,6 +12,7 @@ commands and clock. Preserve required-provider and present-provider distinctions
 disabled warnings, blockers and warning ordering, baseline versus overall status,
 nextAction precedence, and private observation/output limits. Missing real source
 or Git observations are unavailable, not fabricated absent/clean/ready facts.
+This initial dormant qualification executable is Linux-only; other hosts refuse.
 Only finite validated ID/collation and timestamp/path subsets may be admitted;
 record valid-reference safety differences explicitly. No filesystem/process/Git
 capture, service effects, Config/Runtime writes, install, production selection,
@@ -22,7 +23,8 @@ readiness authority or default transition in this primitive.
 Implement an isolated adapter for exact `readiness gate` invocation grammar,
 --services-root, --workspace-root and --json semantics, duplicates, separate
 option-looking values and malformed options against unchanged src/cli.ts.
-Resolve only from supplied bounded path/default/cwd observations; absent real
+Resolve only from supplied bounded option/environment/packaged-default/cwd
+observations, keeping absent versus blank override precedence exact; absent real
 resolution remains unavailable. Preserve JSON/text field and line order and
 success versus blocked process exit mapping. Serialize the entire bounded result
 before stdout. Static unavailable errors must not echo paths, inputs or secrets.

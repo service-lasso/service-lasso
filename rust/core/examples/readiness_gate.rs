@@ -1,8 +1,11 @@
 //! Qualification-only canonical argv. Facts arrive on stdin, never ambient sources.
+#[cfg(target_os = "linux")]
 #[path = "../src/readiness_adapter.rs"]
 mod readiness_adapter;
+#[cfg(target_os = "linux")]
 use std::io::{Read, Write};
-fn main() -> std::process::ExitCode {
+#[cfg(target_os = "linux")]
+fn run() -> std::process::ExitCode {
     let words = std::env::args().skip(1).collect::<Vec<_>>();
     let Ok(args) = readiness_adapter::parse(&words) else {
         eprintln!("readiness options invalid");
@@ -41,5 +44,17 @@ fn main() -> std::process::ExitCode {
             eprintln!("readiness observations unavailable");
             std::process::ExitCode::from(2)
         }
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "linux")]
+    {
+        run()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        eprintln!("readiness observations unavailable");
+        std::process::ExitCode::from(2)
     }
 }
