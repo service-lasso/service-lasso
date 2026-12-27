@@ -33,6 +33,8 @@ mod operator_host;
 mod os_identity;
 #[path = "../resource_samples.rs"]
 mod resource_samples;
+#[path = "../http_history.rs"]
+mod http_history;
 #[path = "../restart_doctor_operations.rs"]
 mod restart_doctor_operations;
 #[path = "../routes.rs"]
@@ -1117,7 +1119,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     let log_endpoint = lasso_api::current_logs::endpoint(&call.target).or_else(|| {
         (call.target.split('?').next() == Some(lasso_api::BUNDLE)).then_some(lasso_api::BUNDLE)
     });
-    if log_endpoint.is_some() {
+    if call.method == "GET" && call.target.split('?').next() == Some("/api/operator/v2/health-check-samples") {
+        // Reading history cannot trigger the list projection or a fresh probe.
+    } else if log_endpoint.is_some() {
         // Only authorize the route here. Select private capture after the reply.
     } else if (call.method == "GET" && call.target.split('?').next() == Some("/api/health"))
         || lasso_api::runtime_control::route(&call.method, &call.target)
@@ -2380,6 +2384,10 @@ fn actor(
                         == Some("/api/operator/v2/resource-samples")
                     {
                         resource_samples::read(&mut rt, &q, &d)
+                    } else if q.target.split('?').next()
+                        == Some("/api/operator/v2/health-check-samples")
+                    {
+                        http_history::read(&rt, &q, &d)
                     } else if lasso_api::event_page::route(&q.target) {
                         if !lasso_api::event_page::allowed(q.role)
                             || q.method != "GET"

@@ -223,18 +223,28 @@ impl Config {
         Ok(held)
     }
     pub(crate) fn healthy(&self) -> bool {
-        self.observe_health(&mut None)
+        self.observe_health(&mut None, None)
     }
-    pub(crate) fn observe_health(&self, observed: &mut Option<(u16, u16)>) -> bool {
+    pub(crate) fn observe_health(
+        &self,
+        observed: &mut Option<(u16, u16)>,
+        mut history: Option<&mut crate::runtime::http_history::History>,
+    ) -> bool {
+        let mut first = true;
         self.checks.iter().all(|c| {
-            !c.required
-                || c.probe.as_ref().is_none_or(|p| {
-                    p.test(
-                        Instant::now() + c.timeout.min(Duration::from_millis(400)),
-                        observed,
-                    )
+            let primary = matches!(c.probe, Some(Health::Http(..))) && std::mem::take(&mut first);
+            if !c.required {
+                return true;
+            }
+            let start = Instant::now();
+            let passed = c.probe.as_ref().is_none_or(|p| {
+                p.test(start + c.timeout.min(Duration::from_millis(400)), observed)
                     .is_ok()
-                })
+            });
+            if primary && let Some(recorder) = history.as_deref_mut() {
+                recorder.record(chrono::Utc::now(), passed, start.elapsed());
+            }
+            passed
         })
     }
     pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {

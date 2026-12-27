@@ -2092,3 +2092,4 @@ Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound t
 #2622 under #2379 covers read-only operator certificate inventory under SPEC-2622 C1–C3.
 For #2624 keep generated provider setup evidence distinct from cross-host readiness and release authority.
 Under #2626 keep stopped diagnostic log provenance explicit and separate from live native streams.
+For #2629 use bounded launch-specific HTTP check history for Dashboard without adding traffic.

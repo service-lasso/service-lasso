@@ -2359,3 +2359,4 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 - #2379 I6 / #2622 · Require installed and restarted certificate readback in the generated controller.
 - #2624 · SPEC-2624 P1–P2 · Count only verified integrated provider setup proof under #2379.
 - #2626 · SPEC-2626 L1–L3 · Verify previous runtime log inputs for stopped diagnostic reads.
+- #2629 · SPEC-2629 H1–H3 · Feed Dashboard from existing owned HTTP observations.

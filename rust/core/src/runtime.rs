@@ -10,6 +10,7 @@ mod managed_update;
 pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 pub use managed_update::ManagedUpdateOptions;
 mod actions;
+pub(crate) mod http_history;
 pub mod commands;
 mod service_reload;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
@@ -135,6 +136,7 @@ struct Running {
     config: Config,
     failures: u64,
     probe_at: Instant,
+    http_history: http_history::History,
 }
 pub type ManagedBroker = (BrokerProbe, broker_consumer::BrokerConnector);
 type AttachBroker<'a> = dyn FnMut(&mut Workspace) -> Result<ManagedBroker> + 'a;
@@ -1383,6 +1385,7 @@ impl Runtime {
                 config: cfg,
                 since: started,
                 failures: 0,
+                http_history: Default::default(),
                 probe_at: Instant::now()
                     + Duration::from_secs(
                         self.inventory.services[id]["monitoring"]["startupGraceSeconds"]
@@ -1578,7 +1581,7 @@ impl Runtime {
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.observe_health(observed),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.observe_health(observed, Some(&mut r.http_history)),"exitCode":s.exit_code}),
         )
     }
     /// Reserve a request before process effects. A lost response never grants
@@ -1838,7 +1841,7 @@ impl Runtime {
                     }
                     r.probe_at = Instant::now()
                         + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
-                    if r.config.healthy() {
+                    if r.config.observe_health(&mut None, Some(&mut r.http_history)) {
                         r.failures = 0;
                         continue;
                     }

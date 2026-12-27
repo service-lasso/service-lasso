@@ -306,6 +306,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if path == "/api/operator/v2/health-check-samples" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"httpHistory":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if let Some(response) = observability::read(self, path) {
             return Ok(response);
         }
