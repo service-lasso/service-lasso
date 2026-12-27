@@ -58,6 +58,9 @@ Bound current-run log search to verified process capture and authenticated discl
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
 
+- **#2443 · Operator confirmation**
+Match public preview phrases and effect descriptions to the admitted action under SPEC-2443 P1–P2.
+
 Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
 
 
@@ -1976,3 +1979,4 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
+- #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
