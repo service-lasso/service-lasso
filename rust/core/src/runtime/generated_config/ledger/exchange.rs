@@ -524,6 +524,10 @@ impl Permit<'_> {
     pub(in crate::runtime::generated_config) fn authorize(&mut self) -> Result<()> {
         linked(self.workspace, &self.prior, &self.intent)?;
         (self.authorize)()?;
+        self.expiry()
+    }
+    pub(in crate::runtime::generated_config) fn expiry(&self) -> Result<()> {
+        linked(self.workspace, &self.prior, &self.intent)?;
         ensure!(self.intent.claim.current(), "exchange claim expired");
         Ok(())
     }
@@ -677,6 +681,8 @@ impl Prepared {
             // Metadata reservation/encoding cannot extend the effect authority window.
             self.verify()?;
             authorize()?;
+            // The final authority callback may have delayed or changed a leaf.
+            self.verify()?;
             ensure!(self.intent.claim.current(), "exchange claim expired");
         }
         self.poisoned = true;

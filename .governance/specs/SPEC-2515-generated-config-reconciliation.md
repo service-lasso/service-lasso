@@ -355,3 +355,13 @@ only a durable exact phase and corresponding physical witnesses. Kill original
 children immediately on both sides of inverse EXCHANGE and after its receipt;
 prove unknown inverse state refuses without writes. Multi-file replacement,
 normal readers/runtime activation, recovery and adoption remain open.
+
+G28 review correction: the final successful authority callback can wait or change
+a file. Revalidate held physical/name facts and exact native links after its final
+return, then check expiry without another callback before EXCHANGE or receipt
+publication. Deterministic controls mutate and replace the selected leaf during
+that final callback for both effects. The private 0700 generated trial and native
+lease assume one cooperative writer; Linux path EXCHANGE cannot atomically lock
+out an uncooperative same-uid process modifying directories after validation.
+Observed drift refuses; this proof does not grant concurrency with arbitrary
+writers or claim an atomic filesystem-wide snapshot.

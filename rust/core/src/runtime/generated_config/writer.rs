@@ -750,6 +750,74 @@ mod tests {
         assert!(image(&work) == before);
     }
     #[test]
+    fn final_successful_callback_mutation_cannot_exchange_or_commit() {
+        // Mutate at the final callback itself, after all earlier physical checks.
+        for receipt in [false, true] {
+            for replace in [false, true] {
+                let root = Root::new();
+                let (mut committed, work, parent, expected) = committed_trial(root.path());
+                let claim = exchange_claim(&mut committed, expected);
+                let mut prepared =
+                    ledger::exchange::Prepared::prepare(committed, claim, || Ok(())).unwrap();
+                if receipt {
+                    prepared.exchange(|| Ok(()), |_| {}).unwrap();
+                }
+                let initial = prepared.snapshot().unwrap();
+                let target = initial.documents[KEY]["data_paths"]["demo"]
+                    .as_str()
+                    .unwrap();
+                let candidate =
+                    initial.documents["generated-config-exchange-v1"]["candidate"]["name"]
+                        .as_str()
+                        .unwrap();
+                let path = parent.join(target).join("settings/port");
+                let backup = parent.join(candidate).join("settings/port");
+                let original = fs::metadata(&path).unwrap().ino();
+                let other = image(&backup);
+                let mut calls = 0;
+                let mut authority = || {
+                    calls += 1;
+                    if calls == if receipt { 1 } else { 2 } {
+                        if replace {
+                            fs::rename(&path, path.with_extension("retained")).unwrap();
+                        }
+                        fs::write(&path, b"changed at final successful callback").unwrap();
+                    }
+                    Ok(())
+                };
+                let result = if receipt {
+                    prepared.commit(&mut authority)
+                } else {
+                    prepared.exchange(&mut authority, |_| {})
+                };
+                assert!(result.is_err());
+                assert_eq!(calls, if receipt { 1 } else { 2 });
+                assert!(image(&backup) == other);
+                if !replace {
+                    assert_eq!(fs::metadata(&path).unwrap().ino(), original);
+                }
+                assert_eq!(
+                    fs::read(&path).unwrap(),
+                    b"changed at final successful callback"
+                );
+                if receipt {
+                    assert!(prepared.snapshot().unwrap() == initial);
+                } else {
+                    assert_eq!(
+                        prepared.snapshot().unwrap().documents["generated-config-exchange-v1"]["phase"],
+                        "refused"
+                    );
+                    assert!(prepared.exchange(|| Ok(()), |_| {}).is_err());
+                }
+                let before = image(&work);
+                drop(prepared);
+                let workspace = Workspace::open_existing_development_reconciliation(&work).unwrap();
+                assert!(ledger::exchange::inspect(&workspace, &parent).is_err());
+                assert!(image(&work) == before);
+            }
+        }
+    }
+    #[test]
     fn unsupported_exchange_and_late_authority_refuse_without_moving_files() {
         for unsupported in [false, true] {
             let root = Root::new();

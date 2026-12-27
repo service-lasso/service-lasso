@@ -605,8 +605,11 @@ pub(super) fn swap_file(
         let leaf = CString::new(leaf)?;
         let old_before = old.files[oi].0.clone();
         let new_before = candidate.files[ni].0.clone();
-        // The final authority/expiry observation follows all potentially expensive reads.
+        // A callback may itself wait or observe user code. Revalidate the complete held
+        // context after its final return, then check expiry without another callback.
         permit.authorize()?;
+        permit.check(old, candidate)?;
+        permit.expiry()?;
         old.quarantined = true;
         candidate.quarantined = true;
         let changed = if unsupported {
