@@ -256,3 +256,32 @@ overflowing number, object/array/depth/string/byte quotas and six regexp
 resource quotas. No matching occurs. The first finite raw-file run produced
 twenty-six cases / fifty-two exact text/JSON/exit comparisons; these are
 generated Linux results, not complete declaration or installed admission.
+
+
+## R1-H - Generated Linux process argv/stdout/exit qualification
+
+An explicitly named generated qualification executable may accept real OS argv
+and emit the same canonical text/JSON bytes with actual exit 0 for verified or
+1 for blocked admitted reports. It reuses R1-G capture and R1-F parsing/rendering;
+no second manifest parser, source admission, release authority or installed
+command route. Preserve both marked private roots, held originals and all
+existing safety refusals. Bound OS arguments while collecting, before reads.
+
+Extract only the existing generated capture into an example-private holder that
+owns both readers and the rendered result. It exposes verification and borrowed
+output; neither Debug/Serialize nor persisted adoption authority. Retain the
+holder through stdout write_all and flush, then return an ExitCode normally.
+Do not use process::exit to skip normal teardown. Unsupported/missing/invalid or
+uncertain capture returns static refusal stderr and exit 2 without report stdout;
+this differs explicitly from the canonical invalid-manifest structured report.
+Transport write failure may follow partial bytes and must remain failure, not a
+claim of atomic output or successful verification.
+
+Keep the R1-G closed-stdin wrapper behavior unchanged through the same held
+capture. Actual differential proof must invoke the generated native binary with
+PATH empty, compare real process stdout/exit to the unchanged canonical CLI on
+admitted text/JSON and default-root cases, and retain all fourteen normalizer
+safety envelopes and file/grammar refusal controls. Recheck immutable source and
+binary pins, before/after generated file state, old wrapper and old pure adapter.
+Linux generated execution only: Windows/macOS, installed main/help/global grammar,
+invalid-manifest output, release trust and full manifest adoption remain open.

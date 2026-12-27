@@ -2235,3 +2235,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2466 → SPEC-2466 T2: dormant template argv/output adapter and generated Linux CLI composition of reviewed T1/N3-D; no production route or discovery admission.
 
 - #2466 R1-G: generated Linux raw-manifest release composition; SPEC-2466-release-projection R1-G; finite held-read proof only, no full/installed/adoption authority.
+
+- #2466 R1-H: generated actual OS argv/stdout/exit qualification over retained R1-G capture; SPEC-2466-release-projection R1-H, no installed/adoption authority.
