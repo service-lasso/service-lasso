@@ -2159,6 +2159,8 @@ Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5�
 
 - #2171 · SPEC-2171 sections 1–3 · Installed Rust selection, proof and immutable provider admission.
 
+Core #2321 maps SPEC-2321 sections 1–3 to the protected Broker telemetry read and automated Admin proof under #2248.
+
 ## Catalog-only operator distribution (#2177 / #2178)
 
 Core #2405 maps SPEC-2405 sections 1–3 to native operator launch and verified reuse under #2383 and #2379.
