@@ -6,6 +6,7 @@ pub use config::{fixed_http_profile, process_health_profile};
 pub mod diagnostics;
 pub mod driver;
 pub mod endpoints;
+pub mod health_regression;
 mod history;
 pub mod isolation;
 pub mod manifest;

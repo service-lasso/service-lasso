@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2596 under #2272 covers bounded health regression summaries in SPEC-2596 R1-R2.
+
 Development #2593 under #2268 covers enrolled startup health in SPEC-2593 B1-B2.
 
 Development #2591 under #2587 covers health during interactive readiness in SPEC-2591 H1-H2.
