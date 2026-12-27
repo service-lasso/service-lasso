@@ -2102,3 +2102,4 @@ For #2641 bind the existing native hook preflight to ordered update success and 
 For #2644 expose the effective catalog-bound startup policy to authenticated API readers.
 For #2646 verify full stopped lifecycle sequences spanning sealed events and the retained receipt window.
 For #2647 verify both prior audit chains as part of generated protected handover.
+- #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).

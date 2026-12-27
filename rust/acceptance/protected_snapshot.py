@@ -20,6 +20,7 @@ CHECKS = ['real protected runtime writer/reader',
  'closed protected schemas and original byte hashes, read-only native preflight',
  'native replay binds unique claims and receipts, denies conflicts and never dispatches',
  'prior and native readers reject re-inventoried runtime and service audit mutations',
+ 'canonical acknowledged profile, nine changed projections and four unsettled siblings',
  'every required protected member omission refuses, including effects and both receipt/history '
  'families',
  'native OS lease contention and reopen after abrupt owner death',

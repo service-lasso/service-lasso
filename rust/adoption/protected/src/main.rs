@@ -3,6 +3,7 @@ mod claims;
 #[cfg(target_os = "linux")]
 mod snapshot;
 mod prior_audit;
+mod prior_profile;
 use anyhow::{Result, bail, ensure};
 use lasso_state::Workspace;
 use serde_json::{Value, json};
@@ -358,16 +359,7 @@ fn run() -> Result<()> {
             );
             store = true;
         } else if name.ends_with("local-operator-auth.json") {
-            ensure!(
-                value["version"] == 1 && value["credentialsAcknowledged"] == true,
-                "unsupported local auth state"
-            );
-            for key in ["tokenSalt", "tokenHash", "passwordSalt", "passwordHash"] {
-                ensure!(
-                    value[key].as_str().is_some_and(|s| s.len() >= 16),
-                    "invalid local auth hash"
-                );
-            }
+            prior_profile::check(&root, &value)?;
             auth = true;
         } else if name.ends_with("mcp/operations.json") {
             let p = private_payload(&value)?;
