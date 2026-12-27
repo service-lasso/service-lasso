@@ -324,3 +324,13 @@ revision tree to equal the reviewed/tested aggregate tree. Do not claim individu
 commit ancestry survives squash. Verify postmerge results and record each
 superseded PR/worktree/evidence disposition only after that landing proof. Keep #2466 open for unsupported/full/installed/adoption requirements;
 keep launcher #2456 and held writer/output decisions separate.
+
+### Hosted macOS unit fixture correction
+
+Native macOS ARM job 160917472938 failed the two existing Inbox workspace unit
+fixtures before generated reader proofs: the OS temporary parent used a /var
+alias rejected by the unchanged strict production path policy. In cfg(test)
+only, canonicalize the existing macOS temporary parent before appending the new
+workspace child. Preserve other OS spellings and all production path/identity
+checks. Existing unit cases and the complete hosted reader gate must pass; the
+failed host.json-only artifact is not qualification or a complete receipt set.
