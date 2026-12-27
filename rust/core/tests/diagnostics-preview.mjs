@@ -71,7 +71,7 @@ function invoke(facts, refuse = false) {
   if (refuse) {
     assert.equal(r.status, 1);
     assert.equal(r.stdout, "");
-    return;
+    return r.stderr;
   }
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stderr, "");
@@ -117,6 +117,7 @@ function paired(selected) {
   assert.equal(actual.text, reference());
   return facts;
 }
+let complete = false;
 try {
   mkdirSync(servicesRoot);
   paired(null);
@@ -146,10 +147,24 @@ try {
   ]) {
     invoke({ ...facts, ...patch }, true);
   }
+  // Both the metadata and JSON projection fit. Only the final JSON + text
+  // envelope crosses the limit, so require the precise pre-write refusal.
+  const many = Array.from({ length: 5 }, (_, i) => ({
+    ...s,
+    id: "fixture" + i,
+    root: join(servicesRoot, "fixture" + i),
+    envKeys: Array.from({ length: 512 }, (_, j) => "A".repeat(220) + j),
+  }));
+  assert.match(
+    invoke({ ...facts, selected: null, services: many }, true),
+    /encoded preview exceeds limit/,
+  );
   assert.deepEqual(snapshot(), before);
   console.log(
-    "PASS four paired local CLI JSON and text previews, 17 refusals, unchanged fixture",
+    "PASS four paired local CLI JSON and text previews, 18 refusals, unchanged fixture",
   );
+  complete = true;
 } finally {
-  rmSync(root, { recursive: true, force: true });
+  if (complete) rmSync(root, { recursive: true, force: true });
+  else console.error("Retained failed preview trial", root);
 }
