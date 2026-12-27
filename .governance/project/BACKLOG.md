@@ -2217,3 +2217,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+- #2646 · SPEC-2646 R1–R3 · Rehearse prior-reader return beyond the recent receipt window.
+
+- #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
