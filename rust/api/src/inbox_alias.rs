@@ -40,8 +40,11 @@ pub struct Selection {
     limit: usize,
     offset: usize,
 }
+fn js_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
 fn numeric(s: &str) -> Option<f64> {
-    let s = s.trim();
+    let s = s.trim_matches(js_space);
     if s.is_empty() {
         return None;
     }
@@ -54,7 +57,13 @@ fn numeric(s: &str) -> Option<f64> {
         ("0B", 2),
     ] {
         if let Some(tail) = s.strip_prefix(prefix) {
-            return u64::from_str_radix(tail, base).ok().map(|n| n as f64);
+            if tail.is_empty() {
+                return None;
+            }
+            return tail.chars().try_fold(0.0_f64, |acc, digit| {
+                let next = acc * f64::from(base) + f64::from(digit.to_digit(base)?);
+                next.is_finite().then_some(next)
+            });
         }
     }
     s.parse::<f64>().ok().filter(|n| n.is_finite())
@@ -79,7 +88,7 @@ pub fn select(target: &str) -> Result<Selection, &'static str> {
     }
     let mut offset = 0usize;
     if let Some(cursor) = args.get("cursor") {
-        let raw = cursor.trim_start();
+        let raw = cursor.trim_start_matches(js_space);
         for digit in raw
             .strip_prefix('+')
             .unwrap_or(raw)
@@ -220,6 +229,25 @@ mod tests {
             view("limit=1&limit=0")["pagination"],
             json!({"limit":1,"total":2,"nextCursor":"1"})
         );
+        for input in [
+            "0x10000000000000000".into(),
+            format!("0b1{}", "0".repeat(64)),
+        ] {
+            assert_eq!(view(&format!("limit={input}"))["pagination"]["limit"], 200);
+        }
+        for (raw, expected) in [
+            ("%EF%BB%BF1", 1),
+            ("%C2%851", 50),
+            ("0x%2B1", 50),
+            ("0x", 50),
+        ] {
+            assert_eq!(
+                view(&format!("limit={raw}"))["pagination"]["limit"],
+                expected
+            );
+        }
+        assert_eq!(view("cursor=%EF%BB%BF1")["items"][0]["id"], "z");
+        assert_eq!(view("cursor=%C2%851")["items"][0]["id"], "x");
         assert_eq!(view("limit=0x100&cursor=1tail")["items"][0]["id"], "z");
         assert_eq!(view("cursor=999999999999999999999999")["items"], json!([]));
         assert_eq!(view("type=update&severity=error")["items"], json!([]));
