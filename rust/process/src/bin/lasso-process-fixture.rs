@@ -101,7 +101,7 @@ fn main() {
             println!("child:{}", child.id());
             sleep();
         }
-        Some("diagnostic-http" | "delayed-http" | "exit-http" | "trickle-http") => {
+        Some("diagnostic-http" | "delayed-http" | "exit-http" | "trickle-http" | "stall-http") => {
             let mut delayed = args[1] == "delayed-http";
             let port = args[2].parse::<u16>().unwrap();
             let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
@@ -112,8 +112,15 @@ fn main() {
                     .read(&mut buf)
                     .is_ok_and(|n| buf[..n].starts_with(b"GET /health "))
                 {
-                    if matches!(args[1].as_str(), "exit-http" | "trickle-http") {
+                    if matches!(
+                        args[1].as_str(),
+                        "exit-http" | "trickle-http" | "stall-http"
+                    ) {
                         std::fs::write(&args[3], b"requested").unwrap();
+                        if args[1] == "stall-http" {
+                            stream.write_all(b"HTTP/1.1 ").unwrap();
+                            sleep();
+                        }
                         for byte in b"HTTP/1.1 200 OK\r\n" {
                             if stream.write_all(&[*byte]).is_err() {
                                 break;

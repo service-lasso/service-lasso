@@ -1496,6 +1496,7 @@ fn actor(
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity<'_>,
 ) -> Result<()> {
+    rt.watch_owner_stop(stop)?;
     let OwnerIdentity {
         public,
         doctor_auth,
@@ -1545,7 +1546,7 @@ fn actor(
             operations.shutdown_selected(&mut rt)?;
             return Err(error.into());
         }
-        if stop.try_recv().is_ok() {
+        if rt.owner_stopping() {
             restart_doctors.shutdown(&mut rt, engine.epoch, &restart_auth)?;
             doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             operations.shutdown_selected(&mut rt)?;

@@ -169,6 +169,8 @@ pub struct Runtime {
     setup_task: Option<setup::SelectedSetup>,
     blocked: bool,
     observer: fn(&str),
+    owner_stop: Option<std::sync::mpsc::Receiver<()>>,
+    stopping: bool,
     // Retain catalog custody until all live service handles have been dropped.
     editor: Option<editor::Editor>,
 }
@@ -526,6 +528,8 @@ impl Runtime {
             setup_task: None,
             blocked: false,
             observer: |_| {},
+            owner_stop: None,
+            stopping: false,
         };
         if runtime.saved.digest != runtime.inventory.digest {
             runtime.saved.installed.retain(|id, _| {
@@ -582,6 +586,26 @@ impl Runtime {
         }
         Ok((runtime, readers))
     }
+    /// Only the actor that owns this runtime can install its stop receiver.
+    pub fn watch_owner_stop(&mut self, stop: std::sync::mpsc::Receiver<()>) -> Result<()> {
+        ensure!(self.owner_stop.is_none(), "owner already attached");
+        self.owner_stop = Some(stop);
+        Ok(())
+    }
+
+    /// Keep a stop observed by a nested readiness turn visible to actor teardown.
+    pub fn owner_stopping(&mut self) -> bool {
+        if !self.stopping
+            && self
+                .owner_stop
+                .as_ref()
+                .is_some_and(|rx| rx.try_recv().is_ok())
+        {
+            self.stopping = true;
+        }
+        self.stopping
+    }
+
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {
         self.observer = observer;
@@ -1170,6 +1194,7 @@ impl Runtime {
         prepared: bool,
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
     ) -> Result<()> {
+        ensure!(!self.owner_stopping(), "owner stopping");
         ensure!(
             !prepared || admission.is_none(),
             "prepared Doctor admission prohibited"
@@ -1269,7 +1294,10 @@ impl Runtime {
                 .launched(id, pid, &accounting::now())?;
         }
         self.persist("ownership_persisted", Some(id))?;
-        if let Err(e) = cfg.wait_ready(|| Ok(process.status()?.running)) {
+        if let Err(e) = cfg.wait_ready(|| {
+            ensure!(!self.owner_stopping(), "owner stopping");
+            Ok(process.status()?.running)
+        }) {
             if tracked {
                 self.metrics
                     .as_mut()
