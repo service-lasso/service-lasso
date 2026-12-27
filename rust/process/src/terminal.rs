@@ -38,6 +38,10 @@ impl OwnedTerminal {
         }
         Ok(Self(service))
     }
+    /// Ordinary status excludes the private screen stream.
+    pub fn status(&mut self) -> io::Result<super::Snapshot> {
+        self.0.status()
+    }
     pub fn read(&mut self) -> io::Result<Screen> {
         let snapshot = self.0.request(Request::Screen)?;
         Ok(Screen {
