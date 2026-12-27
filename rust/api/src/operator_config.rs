@@ -46,7 +46,7 @@ impl Operations {
             _ => false,
         };
         if !patch {
-            return self.handle(rt, q, id, action);
+            return self.http_handle(rt, q, id, action, actor);
         }
         let mut scoped = q.clone();
         scoped.binding = format!(
