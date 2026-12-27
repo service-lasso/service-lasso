@@ -32,6 +32,13 @@ class TaskSnapshots(unittest.TestCase):
                 children(42)
             self.assertEqual(read.call_count, 5)
 
+    def test_persistent_membership_churn_never_returns_partial_set(self):
+        samples = [[self.leader], [self.leader, self.peer]] * 5
+        with patch.object(Path, "iterdir", side_effect=samples), \
+             patch.object(Path, "read_text", return_value="71 "):
+            with self.assertRaisesRegex(ValueError, "unstable task"):
+                children(42)
+
     def test_missing_owner_never_looks_childless(self):
         with patch.object(Path, "iterdir", side_effect=FileNotFoundError()):
             with self.assertRaises(FileNotFoundError):
