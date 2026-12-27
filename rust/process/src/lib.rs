@@ -77,6 +77,21 @@ pub struct Reply {
     pub snapshot: Option<Snapshot>,
     pub error: Option<String>,
 }
+fn teardown_phase(error: &io::Error) -> Option<&'static str> {
+    match error.to_string().as_str() {
+        "process tree teardown unconfirmed" => Some("process-tree"),
+        "custody marker truncation unconfirmed" => Some("marker-truncate"),
+        "custody marker sync unconfirmed" => Some("marker-sync"),
+        "capture closure unconfirmed" => Some("capture-eof"),
+        "stdout EOF unconfirmed" => Some("stdout-eof"),
+        "stderr EOF unconfirmed" => Some("stderr-eof"),
+        "stdout EOF acknowledgment missing" => Some("stdout-eof-channel"),
+        "stderr EOF acknowledgment missing" => Some("stderr-eof-channel"),
+        "stdout EOF deadline" => Some("stdout-eof-timeout"),
+        "stderr EOF deadline" => Some("stderr-eof-timeout"),
+        _ => None,
+    }
+}
 pub fn failure(s: impl Into<String>) -> io::Error {
     io::Error::other(s.into())
 }
@@ -262,11 +277,18 @@ impl OwnedService {
             .collect::<io::Result<_>>()?;
         let deadline =
             deadline.min(Instant::now() + Duration::from_millis(spec.startup_timeout_ms));
-        let mut child = Command::new(custodian)
+        let mut command = Command::new(custodian);
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()?;
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // Gateway console events must not bypass the private Stop/EOF protocol.
+            command.creation_flags(0x00000200); // CREATE_NEW_PROCESS_GROUP
+        }
+        let mut child = command.spawn()?;
         let input = child.stdin.take();
         let stdout = child
             .stdout
@@ -418,7 +440,14 @@ impl OwnedService {
                 } else {
                     {
                         self.poisoned = true;
-                        Err(failure("custodian did not exit successfully"))
+                        Err(failure(
+                            match result.as_ref().err().and_then(teardown_phase) {
+                                Some(phase) => {
+                                    format!("custodian did not exit successfully ({phase})")
+                                }
+                                None => "custodian did not exit successfully".into(),
+                            },
+                        ))
                     }
                 };
             }
@@ -471,4 +500,24 @@ pub fn probe(health: &TcpHealth, timeout: Duration) -> io::Result<()> {
         return Err(failure("health identity mismatch"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod teardown_phase_privacy_tests {
+    use super::*;
+    #[test]
+    fn unknown_or_suffixed_private_errors_are_not_reported() {
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline")),
+            Some("stdout-eof-timeout")
+        );
+        assert_eq!(
+            teardown_phase(&failure("PRIVATE-CANARY/path and service output")),
+            None
+        );
+        assert_eq!(
+            teardown_phase(&failure("stdout EOF deadline PRIVATE-CANARY")),
+            None
+        );
+    }
 }

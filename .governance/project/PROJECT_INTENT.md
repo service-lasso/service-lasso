@@ -19,6 +19,8 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
+Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.
 
 Development #2371 · SPEC-2371 U1–U2. Project actual installation and passive update observations into operator inventory and detail.
@@ -1942,6 +1944,9 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
+
+Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
+Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
 
 #2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
 recovery reads for TUI #374; #2416 separately owns doctor execution.

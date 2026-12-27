@@ -34,7 +34,8 @@ pub fn project(
     if diagnostics {
         let mut dependency = json!({"safety":{}});
         dependencies::project(q, one, &mut dependency);
-        result["runtime"] = json!({"version":env!("CARGO_PKG_VERSION"),"serviceCount":rows.len()});
+        result["runtime"] =
+            json!({"version":env!("SERVICE_LASSO_BUILD_VERSION"),"serviceCount":rows.len()});
         result["dependencies"] = dependency["summary"].take();
         result["secretReferences"] = totals;
         result["redaction"] = json!({"value":"[REDACTED]","rules":[
