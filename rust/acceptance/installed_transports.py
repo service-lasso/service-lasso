@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sys
 
+from installed_linux import native
 from installed_sdk import HERE, decode, read, require, run, same, validate
 
 
@@ -12,7 +13,7 @@ def verify_all(receipt, identity, reference):
     rest = decode(read(HERE / "installed_rest.json", 65536))
     rest["referenceDigest"] = identity["reference"]
     observed = {key: sorted(reference[key]) for key in ("tools", "resources", "templates")}
-    expected = dict(scope="linux-x64-installed-transports", qualified=False,
+    expected = dict(scope=f"{native().target}-installed-transports", qualified=False,
                     sdk=receipt["sdk"], rest=rest,
                     viewer=dict(ok=True, launches=3, viewer=True, simultaneousReplayDenied=True,
                                 expiredDenied=True, disabledByDefault=True),
@@ -22,7 +23,7 @@ def verify_all(receipt, identity, reference):
 
 
 def journeys(sdk, observe, identity, reference):
-    receipt = dict(scope="linux-x64-installed-transports", qualified=False, sdk=sdk,
+    receipt = dict(scope=f"{native().target}-installed-transports", qualified=False, sdk=sdk,
                    rest=observe("http.mjs", "--focused"), viewer=observe("ingress.mjs"),
                    stdio=observe("../api/tests/stdio.mjs", "--installed-observations"))
     verify_all(receipt, identity, reference)

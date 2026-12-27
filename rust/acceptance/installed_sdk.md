@@ -1,4 +1,4 @@
-# Packaged HTTP MCP checks on Linux x64
+# Packaged HTTP MCP checks on native Linux x64 and ARM64
 
 Use the normal reference build and SDK dependencies in this checkout.
 Use trusted development inputs only. The pin file contains a `pair`

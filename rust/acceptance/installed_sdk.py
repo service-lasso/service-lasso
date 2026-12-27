@@ -1,13 +1,13 @@
-"""Run real SDK clients against verified development archive members on Linux x64."""
+"""Run real SDK clients against verified development archive members on native Linux."""
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
 import sys
 import tempfile
 
+from installed_linux import native
 from installed_rust import COMPONENTS, LIMIT, decode, digest, read, require, same, verify
 
 HERE = Path(__file__).resolve().parent
@@ -38,20 +38,19 @@ DENIALS = {
 
 
 def inputs(pins):
-    require(sys.platform == "linux" and platform.machine() == "x86_64", "host")
+    host = native()
     require(pins.keys() == {"pair", "helpers"} and pins["helpers"].keys() == HELPERS, "inputs")
     files = verify(pins["pair"])
     images = {name: files[name] for name in COMPONENTS}
     for name, pin in pins["helpers"].items():
         require(pin.keys() == {"path", "sha256"}, "helper fields")
         data = read(Path(pin["path"]), LIMIT)
-        require(data[:6] == b"\x7fELF\x02\x01" and data[18:20] == b"\x3e\x00"
-                and digest(data) == pin["sha256"], "helper identity")
+        require(host.image(data) and digest(data) == pin["sha256"], "helper identity")
         images[name] = data
     hashes = {k: digest(v) for k, v in images.items()}
     require(len(set(hashes.values())) == len(images), "duplicate executable")
     reference = read(HERE / "reference.json", 2**20)
-    identity = dict(scope="linux-x64-installed-sdk", qualified=False,
+    identity = dict(scope=f"{host.target}-installed-sdk", qualified=False,
                     archives={k: v["sha256"] for k, v in pins["pair"].items()},
                     components={k: hashes[k] for k in COMPONENTS},
                     helpers={k: hashes[k] for k in HELPERS}, reference=digest(reference))
