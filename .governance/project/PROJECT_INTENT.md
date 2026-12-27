@@ -1952,3 +1952,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+#2623 restores bounded local-instance metadata for the actual Rust TUI through the existing registry contract; pure projection precedes verified reader and coordinated route wiring, with no connection or authority changes.
