@@ -276,3 +276,37 @@ and all cwd/data/.state paths. Multi-file exchange remains explicitly open.
 Implement its durable intent/capacity and read-only state checks before enabling
 the single relative EXCHANGE and guarded inverse rollback. Preserve G25 kill
 seams and unsupported-syscall refusal obligations for that actual operation.
+
+G27. Add private one-file reconciliation intent before exposing EXCHANGE. Consume
+the G26 committed owner under its retained native lease. Require the immutable
+prior version3 receipt, unchanged source/definition, stopped ownership, identical
+generated path set and exactly one different generated file outside data/.state.
+Bind a distinct exchange-operation namespace, actor, workspace, current generation,
+prior receipt digest, service/catalog/definition, expiry and expected ordered
+selected addresses. Reserve the candidate using the existing allocator and refuse
+a different actual selection before staging or intent. Compile the candidate for
+the unchanged accepted cwd. Keep its new private stage and original generation
+handles; the only new sibling is the bound candidate stage.
+
+Persist generated-config-exchange-v1 plus a closed generated_config_exchange_epoch
+link in the raw lifecycle document atomically before any accepted bytes move.
+The original fresh receipt remains byte-immutable. Reserve the largest terminal
+record, including both post-exchange file witnesses and current binding, under
+the 65,536-byte document and total native workspace quota before intent. New
+read-only verification checks exact links, source, stopped state, both original
+root/directory/file sets, candidate rendering and the two known generation names
+without reserving ports, writing or inferring a completed exchange. Older private
+inspection cannot ignore the unknown exchange link. Normal State ceiling2 and
+production native schemas remain unchanged.
+
+The next effect increment requires a non-forgeable private permit produced only
+from the exact committed intent. Recheck source, generation, recorded names,
+original file identities, authority and expiry immediately before the one
+relative EXCHANGE. A syscall success is not a durable current receipt: capture
+and verify both original inodes in their new roles, then persist post-exchange
+witnesses. Missing witnesses, including crash after syscall or failed witness
+persistence, remain refused/uncertain and never infer rollback. Explicit inverse
+rollback requires its own fresh authority/expiry check and the exact durable
+post-exchange witness; capture its new stamps before recording rollback. Neither
+forward nor rollback grants launch or old-port restoration. Unsupported exchange
+must refuse with both prior and candidate unchanged and no copy/unlink fallback.
