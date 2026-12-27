@@ -1,5 +1,98 @@
 # Backlog
 
+Development #2590 under #2587 covers actor shutdown during readiness in SPEC-2590 S1-S2.
+
+Development #2587 under #2268 covers resumable readiness in SPEC-2587 R1-R2.
+
+Development #2584 under #2248 covers lifecycle audit HTTP reads in SPEC-2584 A1-A2.
+
+Development #2582 under #2454 covers prepared supervisor startup in SPEC-2582 C1-C2.
+
+Development #2581 under #2249 covers HTTP MCP discovery in SPEC-2581 M1-M2.
+
+Development #2580 under #2248 covers local login responses in SPEC-2580 A1-A2.
+
+Development #2578 under #2287 covers atomic history publication in SPEC-2578 R1-R2.
+
+Development #2579 under #2245 and #2283 covers browser evidence in SPEC-2579 B1-B2.
+
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
+
+Development #2573 under #2287 covers verified stopped history return in SPEC-2573 H1-H2.
+
+Development #2572 under #2268 covers HTTP startup response timing in SPEC-2572 G1-G2.
+
+Development #2570 under #2261 covers guarded local certificate setup in SPEC-2570 G1-G3.
+
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
+Development #2564 under #2384 covers installed Linux architecture in SPEC-2564 L1-L2.
+
+Development #2558 under #2384 covers native launcher qualification in SPEC-2558 M1-M2.
+Development #2563 under #2384 covers installed automation in SPEC-2563 J1-J2.
+
+Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+
+Development #2559 under #2269 covers managed login admission in SPEC-2559 F1-F2.
+
+Development #2557 under #2269 covers managed discovery in SPEC-2557 S1-S2.
+
+Development #2555 under #2285 covers Echo listener readiness in SPEC-2555 R1-R2.
+Development #2552 under #2268 covers owned hook phases in SPEC-2552 H1-H2.
+Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
+Development #2550 under #2272 covers diagnostic metadata comparison in SPEC-2550 B1-B2.
+Development #2548 under #2287 covers stopped action return in SPEC-2548 L1-L2.
+
+Development #2547 under #2268 covers terminal and policy evidence in SPEC-2547 A1-A2.
+Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+Development #2544 under #2268 covers native isolation policy in SPEC-2544 I1-I2.
+
+Development #2542 under #2384 covers installed TUI recovery in SPEC-2542 C1-C2.
+
+Development #2540 under #2272 covers supervised diagnostics bundles in SPEC-2540 C1-C2.
+
+Development #2534 under #2379 covers managed HTTP health diagnostics in SPEC-2534 C1-C2.
+
+Development #2536 under #2379 covers offline history validation in SPEC-2536 C1-C2.
+
+Development #2535 under #2379 covers stopped metrics and queue validation in SPEC-2535 C1-C2.
+
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
+
+Development #2530 under #2379 covers stopped enrollment evidence in SPEC-2530 B1-B2.
+
+Development #2527 under #2379 covers cold acceptance order in SPEC-2527 C1-C2.
+
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
+
+Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
+
+Development #2528 under #2379 covers offline release settlement in SPEC-2528 U1-U2.
+
+Development #2526 under #2379 covers offline Doctor settlement in SPEC-2526 D1-D2.
+
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
+
+Development #2521 under #2379 covers Broker test cache in SPEC-2521 A1-A2.
+
+Development #2269 under #2379 covers first-run parity in SPEC-2269 F1-F2.
+
+Development #2516 under #2379 covers client evidence in SPEC-2516 C1-C2.
+
+Development #2514 under #2379 covers supervised crash recovery in SPEC-2514 R1-R3.
+
+Development #2513 under #2379 covers returning Core packages in SPEC-2513 L1-L2.
+
+Development #2517 under #2379 covers prepared checkout in SPEC-2517 P1-P3.
+
+Development #2454 under #2379 covers explicit baseline bootstrap in SPEC-2454 B1-B3.
+
+Development #2519 under #2379 covers snapshot decoding in SPEC-2519 S1-S2.
+
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
 
@@ -2175,6 +2268,7 @@ Development: SPEC-2177 AC-2177-1..5 maps #2177 to metadata-only ordinary npm, bo
 Core #2424 maps SPEC-2424 M1-M2 to narrow metadata authority during native client qualification.
 
 #2334 · SPEC-2334 §§1–3 · Validate catalog runtime aliases and bind them to verified provider receipts under #2267.
+- [ ] #2267 / SPEC-2267 G3-G5: private export compiler, selected-alias binding and generated HTTP/CLI proof; general environments and released provider/server adoption remain unqualified.
 
 Core #2406 maps SPEC-2406 sections 1–3 to isolated archive catalog verification.
 
@@ -2206,3 +2300,24 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
+
+#2379 · Cross-component qualification and delivery across five Rust products. SPEC-2379 I1–I4.
+
+Development #2509 under #2272 covers dependency readiness in SPEC-2509 D1-D2.
+
+Development #2510 under #2270 covers history reader compatibility in SPEC-2510 H1-H2.
+- #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
+
+#2513 SPEC-2513 L3 covers MCP mode and protected profile continuity in the launcher.
+
+#2512 SPEC-2512 P1-P2 covers ordered process checks and provider readiness.
+
+- #2440 · SPEC-2440 RD1–RD5 / SR1–SR6 · Exact restart grant, minimum reader and offline/range proof; no implicit generated rewrite, cross-target effects or live adoption.
+
+- #2467 · SPEC-2467-combined-v6 C1–C3 · Exact lifetime/reader archive composition and qualification for #2379; keep production, host and adoption gates distinct.
+
+Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
+
+- #2571 → SPEC-2571 S1–S3: red baseline, real Configuration install and fixed localcert chain, denied effects, certificate readback and postrestart replay; depends #2570/#2379.
+
+- [ ] #2551 — native terminal operator HTTP; SPEC-2551 T1–T14; dependency a39e181a, actual PTY/reference/client proof and protected delivery required.

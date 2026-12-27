@@ -135,3 +135,21 @@ private staging and verifies bytes, ownership, links and modes. A changed
 authority blocks rollback. The old provider then issues new leaves using
 the returned authority. These generated fixtures do not enroll a machine
 or migrate any user trust store.
+For #2339 on Linux, build the Core, process and migration binaries in a common
+target directory. Run `python3 -B rust/adoption/migration/echo_terminal.py "$CARGO_TARGET_DIR/debug"`.
+It uses a disposable private terminal and the pinned catalog executable. Only
+the stopped SQLite event store crosses the boundary. The original observation
+file remains retired. Rollback requires the previous executable to read the
+appended history from a separate returned copy.
+
+### Stopped action history (#2548, #2573)
+
+The generated refusal-only trial starts and stops a service, reopens the
+gateway, then starts, restarts and stops the service again. The native
+helper verifies the workspace lease, generation, catalog, stopped accounting
+and complete audit chain before writing a separate runtime file. The
+previous reader and parser must recover all five actions with no live
+PID or generation adoption. This partial file does not claim to reconstruct
+runtime timestamps, logs, data or installation settings. Reusing a destination,
+even with identical bytes, is refused. A failed write stays in the disposable
+trial. Full restoration must still refuse all unmapped native writes.

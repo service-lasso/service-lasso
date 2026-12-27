@@ -1,4 +1,5 @@
 // External test controller; accepts trusted binaries, never a source workspace.
+import {fixture} from '../../acceptance/http-fixtures.mjs';
 import assert from 'node:assert/strict';
 import {realpath,mkdtemp,mkdir,writeFile,readFile,rm,chmod,symlink,link,unlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -56,7 +57,7 @@ const report={schemaVersion:'service-lasso.migration-evidence.v1',host:process.p
   supportedSchemas:['.state/meta.json: favorite:boolean, dependencyGraphPosition:null|{x,y} bounded integers',
     'five reference lifecycle envelopes: validated read-only archive, no PID adoption'],
   remainingCases:['service databases and arbitrary service data','secrets and operator ledgers',
-    'native API metadata mutation parity','translation of arbitrary native lifecycle writes','live handover and release'],checks:[],binaries:{}};
+    'translation of arbitrary native lifecycle writes','live handover and release'],checks:[],binaries:{}};
 const binary=exe('lasso-migration-rehearsal');
 const nativeEnv={...baseEnv,SERVICE_LASSO_API_TOKEN:randomBytes(32).toString('hex'),LASSO_OBSERVER_TOKEN:randomBytes(32).toString('hex')};
 function run(command,expected=0,extra=[]){
@@ -104,8 +105,8 @@ async function gateway(reopened=false){
     const id='migration-demo', after={favorite:false,dependencyGraphPosition:{x:19,y:-31}};
     const before={favorite:true,dependencyGraphPosition:{x:87,y:-19}};
     const {createServicesMetaResponse,createServiceMetaResponse}=await import('../../../dist/server/routes/service-meta.js');
-    async function metaCall(method,token,status,body,key){
-      const url=api+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
+    async function metaCall(method,token,status,body,key,origin=api){
+      const url=origin+'/api/services/'+(method==='GET'?'meta':id.replaceAll('-', '%2D')+'/meta')+'?view=detail';
       const response=await fetch(url,{method,headers:{'content-type':'application/json',
         ...(token?{authorization:'Bearer '+token}:{}),...(key?{'idempotency-key':key}:{})},
         body:body&&JSON.stringify(body),signal:AbortSignal.timeout(8000)});
@@ -116,6 +117,34 @@ async function gateway(reopened=false){
     }
     const observer=nativeEnv.LASSO_OBSERVER_TOKEN,admin=nativeEnv.SERVICE_LASSO_API_TOKEN;
     const patch={...after,actor:'untrusted-actor',reason:'private-reason'};
+    if(!reopened) {
+      // The reference can mutate only its own generated catalog. It never opens
+      // either the accepted workspace or the return copy.
+      const catalog=join(root,'reference-meta'),folder=join(catalog,id);
+      const work=join(root,'reference-work');
+      await mkdir(folder,{recursive:true,mode:0o700});
+      await mkdir(work,{mode:0o700});
+      await writeFile(join(folder,'service.json'),await readFile(join(root,'catalog',id,'service.json')));
+      await writeServiceMeta(folder,before);
+      const reference=fixture(process.execPath,[fileURLToPath(new URL('../../acceptance/http-reference.mjs',import.meta.url)),work,catalog],
+        {...process.env,SERVICE_LASSO_WORKSPACE_ROOT:work,SERVICE_LASSO_LOCAL_ADMIN_TOKEN:admin,
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH:join(work,'instances.json'),
+          SERVICE_LASSO_HOST_PORT_REGISTRY_PATH:join(work,'ports.json')});
+      try{
+        const endpoint=await reference.ready;
+        const read=()=>metaCall('GET',admin,200,undefined,undefined,endpoint);
+        const initial=await read();
+        assert.deepEqual(initial,await metaCall('GET',observer,200));
+        await metaCall('PATCH',admin,400,{favorite:'yes'},undefined,endpoint);
+        await metaCall('PATCH',admin,400,{dependencyGraphPosition:{x:1}},undefined,endpoint);
+        assert.deepEqual(await read(),initial);
+        const valid=await metaCall('PATCH',admin,200,patch,'metadata-replay',endpoint);
+        assert.deepEqual(valid,createServiceMetaResponse(id,{id,...after}));
+        assert.deepEqual(await read(),createServicesMetaResponse([{id,...after}]));
+      }finally{assert.equal(await reference.close(),true);}
+      assert.deepEqual((await readServiceMetaRevision(folder)).meta,after);
+      report.checks.push('reference HTTP metadata patch and invalid fields compared against native API and persisted service state');
+    }
     await metaCall('GET',null,401);
     assert.deepEqual(await metaCall('GET',observer,200),createServicesMetaResponse([{id,...(reopened?after:before)}]));
     await metaCall('PATCH',observer,403,patch);
@@ -125,10 +154,11 @@ async function gateway(reopened=false){
     assert.deepEqual(await metaCall('PATCH',admin,200,patch,'metadata-replay'),createServiceMetaResponse(id,{id,...after}));
     await metaCall('PATCH',admin,409,{favorite:true},'metadata-replay');
     assert.deepEqual(await metaCall('GET',observer,200),{services:[{id,...after}]});
-    if(reopened)return;
-    for(const verb of ['start','stop']){
+    // Exercise a second complete cycle after the native owner reopens.
+    for(const verb of (reopened?['start','restart','stop']:['start','stop'])){
       const response=await fetch(api+'/api/services/migration-demo/'+verb,{method:'POST',headers:{'x-service-lasso-admin-token':nativeEnv.SERVICE_LASSO_API_TOKEN,'content-type':'application/json'},body:'{"confirm":true}',signal:AbortSignal.timeout(10000)});
       assert.equal(response.status,200,await response.text());
+      if(verb==='start')assert.match(run('export-runtime',1,['0']),/workspace lease is already held/);
     }
   }finally{
     child.stdin.end();const timer=setTimeout(()=>child.kill('SIGKILL'),10000);
@@ -235,6 +265,52 @@ try{
     const previous=join(root,'previous-reader');
     await mkdir(join(previous,'.state'),{recursive:true,mode:0o700});
     run('export-meta');
+    const {readStoredState}=await import('../../../dist/runtime/state/readState.js');
+    const {parseLifecycleState}=await import('../../../dist/runtime/state/rehydrate.js');
+    const output=join(previous,'.state/runtime.json');
+    const revision=String(accepted.generation);
+    assert.match(run('export-runtime',1,[String(accepted.generation-1)]),/stale history generation/);
+    await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const declaration=join(root,'catalog/migration-demo/service.json');
+    const manifest=await readFile(declaration);
+    try{
+      await writeFile(declaration,JSON.stringify({...JSON.parse(manifest),name:'Changed service'}));
+      assert.match(run('export-runtime',1,[revision]),/foreign catalog/);
+    }finally{await writeFile(declaration,manifest);}
+    await assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const stage=join(previous,'.state/runtime.history-pending');
+    const absent=()=>assert.rejects(readFile(output),e=>e.code==='ENOENT');
+    const refused=()=>run('export-runtime',1,[revision]);
+    await writeFile(stage,'{',{flag:'wx',mode:0o600});
+    refused();await absent();assert.equal(await readFile(stage,'utf8'),'{');await unlink(stage);
+    await killAt('export-runtime',revision,'HistoryStaged');
+    await absent();assert.deepEqual(run('inspect'),accepted);
+    const staged=await readFile(stage);
+    const changed=Buffer.from(staged);changed[0]^=1;
+    await writeFile(stage,changed);refused();await absent();assert.deepEqual(await readFile(stage),changed);
+    await writeFile(stage,staged);
+    await link(stage,stage+'.link');refused();await absent();await unlink(stage+'.link');
+    if(!windows){
+      await chmod(stage,0o644);refused();await absent();await chmod(stage,0o600);
+    }
+    await writeFile(output,'occupied',{flag:'wx',mode:0o600});
+    refused();assert.equal(await readFile(output,'utf8'),'occupied');
+    assert.deepEqual(await readFile(stage),staged);await unlink(output);
+    assert.deepEqual(run('export-runtime',0,[revision]),accepted);
+    await assert.rejects(readFile(stage),e=>e.code==='ENOENT');
+    assert.deepEqual(await readFile(output),staged);
+    const bytes=await readFile(output);
+    const stored=await readStoredState(previous);
+    assert.deepEqual(stored.runtime,{schemaVersion:'service-lasso.runtime-state.v1',running:false,
+      pid:null,generationId:null,lastAction:'stop',actionHistory:['start','stop','start','restart','stop']});
+    const old=parseLifecycleState({serviceRoot:previous,manifest:{id:'migration-demo'}},stored);
+    assert.equal(old.running,false);assert.equal(old.runtime.pid,null);
+    assert.equal(old.lastAction,'stop');assert.deepEqual(old.actionHistory,['start','stop','start','restart','stop']);
+    run('export-runtime',1,[revision]);
+    assert.deepEqual(await readFile(output),bytes);
+    assert.deepEqual(await readers(),before);
+    assert.deepEqual(run('inspect'),accepted);
+    report.checks.push('verified start-stop and start-restart-stop across native reopen read by previous lifecycle parser without owner adoption');
     const readback=await readServiceMetaRevision(previous);
     assert.deepEqual(readback.meta,{favorite:false,dependencyGraphPosition:{x:19,y:-31}});
     report.checks.push('native metadata authorization, patch, stale revision, key conflict, replay across restart and exported previous-reader copy');

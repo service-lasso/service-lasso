@@ -14,7 +14,8 @@ REQUIRED = {
                    "native_gateway_ownership_authorization_and_replay",
                    "retirement_rejects_ambiguous_effects_and_corrupt_committed_history",
                    "owner-loss", "cancel-check", "cancel-download", "install-replay"},
-    "scheduled-api": {"real-operator-effect-replay", "declared-schedule-effect-deduplication",
+    "scheduled-api": {"dagu-one-shot-replay", "dagu-reference-admission",
+                      "real-operator-effect-replay", "declared-schedule-effect-deduplication",
                       "gateway-restart-persists-family-and-occurrence",
                       "real-utc-recurrence-after-restart", "durable-cancellation-denials",
                       "dispatch-definition-revocation", "private-ledger-and-owned-teardown"},
@@ -37,6 +38,10 @@ REQUIRED = {
     "providers": {"not-ready", "unknown-provider", "consumer-argv", "environment-override",
                   "no-provider-daemon", "owned-stop", "no-path"},
 }
+LINKED_ACTIONS = {"direct-command-handler-recurrence", "denied-unbound-schedule-permission",
+                  "command-handler-private-reference-revocation", "external-command-handler-single-occurrence"}
+for suite in ("scheduled-api", "calendar-api"):
+    REQUIRED[suite].update(LINKED_ACTIONS)
 GAPS = {"operations": "remaining", "http": "outsideNativeProof", "scheduled-api": "unsupported",
         "calendar-api": "unsupported",
         "providers": "requiredRemainingIssues", "clients": "remaining"}
@@ -61,7 +66,7 @@ def require(condition):
 def client_proof(value):
     def digest(text):
         return isinstance(text, str) and re.fullmatch("[0-9a-f]{64}", text)
-    require(value["reconnected"] is True and value["cliReads"] == 6)
+    require(value["reconnected"] is True and type(value["cliReads"]) is int and value["cliReads"] == 6)
     for name in ("@cli", "@tui"):
         row = value["operators"][name]
         require(row["offline"] is True and digest(row["binarySha256"]) and digest(row["sha256"]))
@@ -70,7 +75,7 @@ def client_proof(value):
     require(digest(cold["sha256"]) and cold["sha256"] == warm["sha256"])
 
 
-def assess(name, raw, code, reference):
+def assess(name, raw, code, reference, *, continuity_ok=False, consumers=None):
     result = {"ok": False, "exitCode": code}
     if len(raw) > LIMIT:
         return dict(result, error="oversizedReceipt")
@@ -88,6 +93,8 @@ def assess(name, raw, code, reference):
                     blocked[key] = len(entries)
         if name == "clients":
             client_proof(value)
+            if consumers is not None:
+                consumers.reconcile(value, result, blocked)
             result.update(cliReads=6, reconnected=True)
         else:
             cases = value["cases" if name == "providers" else "passed"]
@@ -100,6 +107,18 @@ def assess(name, raw, code, reference):
         if name == "http":
             require(value["referenceDigest"] == hashlib.sha256(reference).hexdigest())
             require(isinstance(value["failures"], list) and isinstance(value["qualified"], bool))
+            gaps = value["outsideNativeProof"]
+            require(all(isinstance(gap, str) and gap.strip() for gap in gaps))
+            require(len(gaps) == len(set(gaps)))
+            # Reconcile only named gaps. Never override a failed process or upgrade
+            # the standalone suite's qualification flag.
+            if continuity_ok is True:
+                covered = {"subscription-streams", "reconnect-resumption"}.intersection(gaps)
+                result["continuityCases"] = len(covered)
+                if len(gaps) > len(covered):
+                    blocked["outsideNativeProof"] = len(gaps) - len(covered)
+                else:
+                    blocked.pop("outsideNativeProof", None)
         if name == "providers":
             require(isinstance(value["runtimes"], list))
             require(sorted(value["runtimes"]) == ["@java", "@node", "@python"])
@@ -157,6 +176,6 @@ def collect_receipt(argv, root, evaluate):
     return evaluate(bytes(raw), code)
 
 
-def execute(name, driver, binary, root):
-    return collect_receipt(["node", driver, binary], root, lambda raw, code: assess(
-        name, raw, code, (driver.parent / "reference.json").read_bytes()))
+def execute(name, driver, binary, root, *args, continuity_ok=False, consumers=None):
+    return collect_receipt(["node", driver, binary, *args], root, lambda raw, code: assess(
+        name, raw, code, (driver.parent / "reference.json").read_bytes(), continuity_ok=continuity_ok, consumers=consumers))

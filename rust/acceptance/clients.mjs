@@ -1,7 +1,7 @@
 // Disposable Linux catalog qualification. The runtime receives no Node search path.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {createReadStream} from 'node:fs';
 import {mkdtemp, realpath, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -43,10 +43,24 @@ try {
   assert.equal(echo.cold.reused,false);
   assert.equal(echo.warm.reused,true);
   assert.equal(echo.cold.sha256,echo.warm.sha256);
+  const focused=process.argv.includes('--linux-operators');
+  let channel;
+  if(!focused){
+    let python='python3';
+    if(spawnSync(python,['-c','import cryptography'],options).status!==0){
+      const env=join(root,'venv');
+      execFileSync(python,['-m','venv',env],options);
+      python=join(env,'bin/python');
+      execFileSync(python,['-m','pip','install','--only-binary=:all:','cryptography==46.0.5'],options);
+    }
+    const trial=execFileSync(python,['-B','rust/api/tests/update.py',bin,
+      operators['@cli'].command,operators['@tui'].command],options);
+    channel=JSON.parse(trial.trim().split('\n').pop());
+    for(const id of ['@cli','@tui'])assert.equal(channel.identities[id],operators[id].binarySha256);
+  }
   for(const row of Object.values(operators))delete row.command;
   await rm(root,{recursive:true});
-  const focused=process.argv.includes('--linux-operators');
-  console.log(JSON.stringify({suite:"clients",focused,ok:focused,operators,echo,cliReads:6,reconnected:true,
+  console.log(JSON.stringify({suite:"clients",channel,focused,ok:focused,operators,echo,cliReads:6,reconnected:true,
     remaining:['Admin','embedded','channel-upgrade','supported-host-matrix']}));
   if(!focused)process.exitCode=1;
 } catch(error) {

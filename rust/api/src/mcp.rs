@@ -92,7 +92,7 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         for row in &q.services {
             degraded |= row["failedLaunch"].as_bool().ok_or("source_unavailable")?;
         }
-        result["runtime"] = json!({"version":env!("CARGO_PKG_VERSION"),"serviceCount":q.services.len(),"status":if degraded{"degraded"}else{"ready"}});
+        result["runtime"] = json!({"version":env!("SERVICE_LASSO_BUILD_VERSION"),"serviceCount":q.services.len(),"status":if degraded{"degraded"}else{"ready"}});
         result["capabilities"] = json!({"services":true,"health":true,"routes":true,"dependencies":true,"redactedLogs":true,"durableAudit":true,"updates":true,"configDrift":true,"recovery":true,"guardedActions":false,"durableOperations":true});
         result["safety"]["omittedSensitiveFields"] = json!([
             "runtime paths",
@@ -255,6 +255,57 @@ fn resource(q: &Query, uri: &str) -> Result<V, &'static str> {
     };
     payload(q, name, &json!({"serviceId":id.replace("%40","@")}))
 }
+/// Describe the union of admitted HTTP profiles, never an authorization grant.
+pub fn http_info(profiles: &[super::Role], count: usize) -> V {
+    use super::Role;
+    let permits = |name: &str| {
+        profiles.iter().any(|role| match role {
+            Role::McpReader => TOOLS.contains(&name),
+            Role::LogReader => name == super::mcp_logs::TOOL,
+            Role::AuditReader => name == super::audit::TOOL,
+            _ => super::guarded_tool(*role, name),
+        })
+    };
+    let guarded = GUARDED
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|t| permits(t["name"].as_str().unwrap()));
+    let tools: Vec<_> = CONTRACT["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .chain(GUARDED.as_array().unwrap())
+        .filter(|t| permits(t["name"].as_str().unwrap()))
+        .collect();
+    let reads = profiles.contains(&Role::McpReader);
+    let init = &CONTRACT["init"];
+    json!({
+        "contractVersion":"service-lasso-mcp.v1",
+        "protocolVersion":init["protocolVersion"],
+        "supportedProtocolVersions":CONTRACT["versions"],
+        "sdk":{"packageName":"@modelcontextprotocol/sdk","version":"1.32.1",
+            "streamableHttp":"stateless","stdio":"opt-in thin active-runtime adapter"},
+        "serverInfo":{"name":init["serverInfo"]["name"],"version":env!("SERVICE_LASSO_BUILD_VERSION")},
+        "policy":{"operatingMode":if guarded{"guarded"}else{"read-only"},
+            "guardedToolsAvailable":guarded,"durableOperationsAvailable":!profiles.is_empty()},
+        "scope":{"mutatingOperations":if guarded{"guarded"}else{"omitted"},
+            "tools":if guarded{"read and guarded actions"}else{"read-only"},
+            "resources":"read-only","redaction":{"value":"[REDACTED]","rules":[
+                "raw manifest env/globalenv values are not returned",
+                "runtime log text is pattern-redacted before MCP responses",
+                "route URLs strip username, password, query string, and fragment",
+                "secret metadata returns refs, assignment, and rotation state only",
+                "guarded action output contains allowlisted targets, effects, status, and correlation metadata only",
+                "durable operation output contains allowlisted state, progress, targets, timestamps, and safe summaries only"
+            ]}},
+        "tools":tools,
+        "resources":if reads{supported("resources","uri",&RESOURCES)}else{json!([])},
+        "resourceTemplates":if reads{supported("templates","uriTemplate",&TEMPLATES)}else{json!([])},
+        "runtime":{"serviceCount":count},
+    })
+}
+
 pub fn respond(q: &Query) -> (u16, V) {
     let b = &q.body;
     let id = &b["id"];
