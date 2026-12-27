@@ -7,6 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixture} from './http-fixtures.mjs';
+import {fileURLToPath} from 'node:url';
 const bin=process.argv[2],nativeOnly=process.argv[3]==='--native-only';
 assert.ok(bin&&isAbsolute(bin)&&process.platform==='linux');
 const client=process.env.TERMINAL_RUST_CLIENT_PROBE,clientHash=process.env.TERMINAL_RUST_CLIENT_SHA256;
@@ -14,6 +15,8 @@ const clientSource='25e8c1592b3027cb07af6fc1150bfebc6fc4d7f3';
 const goClient=process.env.TERMINAL_GO_CLIENT_PROBE,goHash=process.env.TERMINAL_GO_CLIENT_SHA256;
 const goSource='c8009ca37ce4dd4e198c00b16d94e72eee4c6a1b';
 const catalogRequested=process.env.TERMINAL_CATALOG_ECHO==='1';
+const uiBundle=process.env.TERMINAL_CATALOG_UI_BUNDLE,uiBinary=process.env.TERMINAL_CATALOG_UI_TUI;
+assert.ok(!(uiBundle||uiBinary)||(catalogRequested&&isAbsolute(uiBundle??'')&&isAbsolute(uiBinary??'')));
 const echoPin='1ef3c0e61e7450d3eadfbbb62e87ecd50693b964b82e304fae014ce93425b078';
 assert.ok(nativeOnly||(client&&/^[a-f0-9]{64}$/.test(clientHash??'')&&process.env.TERMINAL_RUST_CLIENT_REVISION===clientSource
   &&goClient&&/^[a-f0-9]{64}$/.test(goHash??'')&&process.env.TERMINAL_GO_CLIENT_REVISION===goSource),'pinned actual consumers required');
@@ -219,13 +222,24 @@ try{
       assert.equal(run.status,0,'unchanged Go catalog client refused');const value=JSON.parse(await readFile(result,'utf8'));assert.equal(value.matchedOutput,true);assert.equal(value.uiVerified,false);clients.push(value);
     }
     const meta=await request(endpoint('echo-tui'));assert.equal(meta.rows,36);assert.equal(meta.cols,120);
+    let keyboard=null;
+    if(uiBundle){
+      assert.ok(Number.isSafeInteger(started.state.pid)&&started.state.pid>1);
+      const run=spawnSync('/usr/bin/python3',['-B',fileURLToPath(new URL('./terminal_catalog_ui.py',import.meta.url)),
+        '--bundle',uiBundle,'--binary',uiBinary,'--scratch',join(root,'catalog-ui'),'--pid',String(started.state.pid)],
+        {env:{PATH:'',TERMINAL_UI_TEST_ORIGIN:origin,TERMINAL_UI_TEST_ADMIN_TOKEN:admin},timeout:240000,maxBuffer:32768});
+      assert.equal(run.status,0,'pinned catalog keyboard child refused');keyboard=JSON.parse(String(run.stdout));
+      assert.equal(keyboard.qualified,false);assert.equal(keyboard.sameNativePidfdStayedLive,true);
+      const after=await request(endpoint('echo-tui'));assert.equal(after.sessionId,meta.sessionId);assert.equal(after.availability.available,true);
+      witnessed.add('pinned catalog Echo keyboard at80/120, same native session and held live native image');
+    }
     const directories=[join(work,'.service-lasso/native-state/services/run/echo-tui')];let database,visits=0;
     while(directories.length){const folder=directories.shift();for(const entry of await readdir(folder,{withFileTypes:true})){
       assert.ok(++visits<=4096&&!entry.isSymbolicLink());const path=join(folder,entry.name);if(entry.isDirectory())directories.push(path);else if(entry.name==='echo.sqlite'){assert.equal(database,undefined);database=path;}
     }}
     assert.ok(database&&(await readFile(database)).subarray(0,16).equals(Buffer.from('SQLite format 3\0')));
     const identity=await lstat(database);await lifecycle('echo-tui','restart');const retained=await lstat(database);assert.equal(retained.ino,identity.ino);assert.equal(retained.dev,identity.dev);
-    catalogReceipt={qualified:false,scope:'pinned-linux-x64-catalog-terminal',artifactSha256:echoPin,normalInstall:true,normalStart:true,coldWorkspace:true,clients,sqlitePreservedAcrossRestart:true,uiVerified:false};
+    catalogReceipt={qualified:false,scope:'pinned-linux-x64-catalog-terminal',artifactSha256:echoPin,normalInstall:true,normalStart:true,coldWorkspace:true,clients,keyboard,sqlitePreservedAcrossRestart:true,uiVerified:false};
     witnessed.add('normal pinned catalog Echo install/start, consuming clients and preserved SQLite across real restart');
   }
   stage='ordinary state privacy';const state=await readFile(join(work,'.service-lasso/native-state/state.json'),'utf8');

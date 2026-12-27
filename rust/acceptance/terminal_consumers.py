@@ -112,6 +112,7 @@ def execute(root, binary, directory, *, timed=False, catalog=False):
 def run(check, root, binary, *, timed=False):
     if not sys.platform.startswith("linux"):
         return
+    check("terminal-consumer-custody", lambda: subprocess.check_call([sys.executable, "-B", Path(root) / "rust/acceptance/test_terminal_consumers.py"], cwd=root, timeout=30))
     directory = Path(tempfile.mkdtemp(prefix="sl-terminal-consumers-"))
     directory.rmdir()
     check("terminal-http-pinned", lambda: execute(root, binary, directory, timed=timed))

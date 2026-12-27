@@ -277,3 +277,48 @@ generated Demo; it does not qualify catalog, expiry, gaps, final-tail or other h
 Undeclared terminal controls preserve the unchanged reference403 permission
 refusal; undeclared viewer operations remain422 unsupported. Native regression
 covers both classes without launching a child. Hosted gates remain pending.
+
+## T15 · Optional actual catalog keyboard child
+
+The generated catalog controller may invoke only the exact reviewed driver
+ca4e58ba and its three pinned helper files with immutable product TUI07e7505
+(dc343883). Use fixed Python arguments, private direct-admin environment, a new
+0700 marked scratch and exclusive child result. Reject pin mismatch before any
+process access or scratch allocation. Hold a pidfd and native image descriptor
+for the actual normally started Echo process throughout the child; require no
+exit and unchanged held/named image before accepting the child's receipt. The
+Core controller independently requires the same available native terminal session
+before/after, then performs its existing normal restart/SQLite preservation and
+owned shutdown. No PID-based signalling is added by the wrapper.
+
+Actual80x24/120x36 catalog keyboard proof passed native Echo cells, explicit input
+approval and geometry readback, disable/detach, unchanged session, TUI exit and
+host termios restoration. Child input-effect, Core custody, other-host and SSH
+fields stay false; the original controller's process/source proofs stay separate.
+The first driver wrongly assumed Echo was initially selected in a multi-service
+Stack; preserve failed root and capture. The reviewed three-assertion correction
+selects the exact echo-tui row before requiring its inspector and terminal heading.
+This optional local immutable-product hook is not an automatic hosted UI claim;
+the existing CI lane continues actual rebuilt SDK/catalog/expiry qualification.
+
+The optional UI wrapper now retains original driver/descendant pidfds through
+its deadline. Only that standalone Linux qualification process is a subreaper,
+so a hard-exited driver cannot hide a newly detached child. Observe validated
+ancestry/image/birth through the reviewed custody helper with typed confirmed-exit handling. On failure,
+freeze the original driver before a final capture and signal only held pidfds;
+require exit before closing handles. TERM/INT unwind through bounded cleanup,
+and startup signal masking closes the interval before original driver capture
+without changing the child's inherited signal mask. The outer Node240-second
+budget exceeds the180-second driver deadline plus explicit1/5/5-second cleanup
+budgets. Actual independent-session descendant trials cover deadline, SIGTERM
+unwind and hard driver exit; failed fixtures are retained. No product process,
+permission, host qualification or ordinary shutdown contract changes.
+
+A failed final recapture cannot skip original-roster teardown. Always attempt
+pidfd kill/drain for the already-held original handles; record capture uncertainty
+separately and never label the overall roster drained when recapture is unknown.
+An actual detached descendant control injects recapture failure after admission:
+original handles must exit, while overall drained remains false. The local
+custody helper now treats only a confirmed exited initial pidfd as OwnedExited
+and skips that dead candidate; live parent/image/birth checks are unchanged.
+The three frozen TUI driver dependencies remain unchanged.
