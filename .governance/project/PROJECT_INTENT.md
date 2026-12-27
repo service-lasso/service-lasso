@@ -2082,4 +2082,4 @@ Development #2551 · SPEC-2551 T1–T9 · Native actor/source/generation-bound t
 
 #2603 binds generated lifecycle return to the catalog and audit history through publication under SPEC-2603 H1–H2.
 
-#2614 extends #2379 with durable SDK setup status and replay evidence under SPEC-2614 S1–S2.
+#2614 extends #2379 with durable SDK setup status and replay evidence under SPEC-2614 S1–S3.
