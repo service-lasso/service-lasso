@@ -113,4 +113,3 @@ if __name__ == "__main__":
     recipe["check_sources"](sources)
     require(receipt.read_bytes() == raw, "receipt changed")
     print(f"Checked host binding and {count} altered routing receipts")
-
