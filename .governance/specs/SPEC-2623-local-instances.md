@@ -61,3 +61,14 @@ metadata with projectionOnly=true/effectsVerified=false. Do not modify the publi
 TUI probe, infer selection, use ambient connection defaults, or credit a build as
 actual HTTP/native registry qualification. Preserve source/binary pins for the
 later P3 route proof. Production and generated source capabilities stay separate.
+
+### P1-CI - Independent generated projection gate
+
+Use a dedicated Linux job for locked API example tests, strict example lint and
+the existing 44 canonical TypeScript comparisons, positive row cap, six explicit
+safety differences and six malformed frames. Build the canonical reference from
+an exact checkout archive in a private external directory; npm uses umask 022
+only in its subshell. Keep Cargo output outside the checkout, preserve clean
+source checks, and upload the bounded JSON receipt with missing files treated as
+a failure. This gate proves generated pure projection only, not a host registry
+reader, native route, installed TUI or selection. Keep the issue open.
