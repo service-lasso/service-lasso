@@ -42,3 +42,11 @@ must match all 19 focused cases and keep its eight explicit exclusions.
 The opt-in loopback viewer trial uses an ephemeral generated authority.
 It cannot establish production issuer deployment or other role support.
 All native executable and fixture bytes are rechecked at each boundary.
+
+The Linux transport command also runs discovery, configuration, diagnostics,
+current logs, resumed reads, MCP reconnection and three capacity trials on
+the same extraction. Each of the six continuity invocations must echo its
+own fresh challenge. Offline checks validate structure and uniqueness only.
+A receipt alone cannot establish freshness. Broker event pages require a
+separate fixture and remain outside this installed profile. These focused
+checks preserve all reported compatibility gaps.
