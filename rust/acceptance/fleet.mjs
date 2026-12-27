@@ -1,7 +1,7 @@
 // Actual native fleet HTTP, durable runtime operations and recovery metadata.
 import assert from 'node:assert/strict';
 import {execFileSync,spawnSync} from 'node:child_process';
-import {mkdtemp,mkdir,writeFile,rm,readFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,rm,readFile,copyFile} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomBytes,createHash} from 'node:crypto';
@@ -100,7 +100,7 @@ async function execute(plan){
   return {args,submission};
 }
 const env={PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer};
-async function open(){owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],env);origin=await owner.ready;}
+async function open(worker=join(bin,'lasso-api')){owner=fixture(join(bin,'lasso-gateway'),[work,catalog,join(bin,'lasso-process-custodian'),worker],env);origin=await owner.ready;}
 try{
   await writeFile(join(root,'UPDATE-HTTP-FIXTURE'),'generated-update-http-v1\n');
   execFileSync(join(bin,'examples/update-http-fixture'),[work],{stdio:'inherit'});
@@ -198,6 +198,26 @@ try{
   await request('/api/runtime/auth/logout',{},200,sessionOne);
   await request(sessionPath,undefined,401,sessionOne);
   witnessed.push('distinct authenticated sessions cannot execute or read peer grants; revoked session denied');
+  assert.equal(await owner.close(),true);owner=null;await open();
+  // Revoke the actual initiating session between policy evaluation and reply.
+  assert.equal(await owner.close(),true);owner=null;
+  const heldPolicy=join(root,'held-fleet-worker');
+  await copyFile(join(bin,'examples','faults'),heldPolicy);
+  await open(heldPolicy);
+  const retiringSession=(await request('/api/runtime/auth/local',{method:'token',token:admin},200,null)).session.token;
+  const beforeRevocation=await availability();
+  const revokePlan=await request('/api/operator/v2/runtime/preview',{actionId:'runtime_set_autostart',autostart:!beforeRevocation.startup.autostart,expectedRevision:beforeRevocation.runtimeRevision},200,retiringSession);
+  const inflight=request('/api/operator/v2/runtime/execute',execution(revokePlan),403,retiringSession).then(()=>true,()=>false);
+  const deadline=Date.now()+2000;
+  while(!await readFile(join(root,'fleet.waiting')).catch(()=>null)){
+    assert.ok(Date.now()<deadline,'worker must receive execution');
+    await new Promise(done=>setTimeout(done,5));
+  }
+  await request('/api/runtime/auth/logout',{},200,retiringSession);
+  await writeFile(join(root,'fleet.release'),'',{flag:'wx'});
+  assert.equal(await inflight,true,'retired session must be denied after policy');
+  assert.equal((await availability()).startup.autostart,beforeRevocation.startup.autostart);
+  witnessed.push('logout between Fleet decision and dispatch prevents effects');
   assert.equal(await owner.close(),true);owner=null;await open();
   const replay=await request('/api/operator/v2/runtime/execute',started.args);assert.deepEqual(replay,started.submission);
   assert.ok([...(await services()).values()].every(s=>s.lifecycle.running===false));
