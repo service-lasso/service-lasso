@@ -35,6 +35,7 @@ mod editor;
 mod metadata;
 mod queue;
 mod retention;
+pub mod review_audit;
 pub use editor::prepare_catalog;
 const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
