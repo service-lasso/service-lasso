@@ -2,10 +2,12 @@
 import json
 from pathlib import Path
 import secrets
+import select
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 from installed_linux import native
 from installed_recovery import Custody, children
@@ -38,7 +40,35 @@ def sources(root, repo, revision):
     return fixture
 
 
-def trial(root, home, tui, hashes, fixture, expected, custody):
+def observe_tree(gateway, worker, hashes, custody):
+    # Observe the original tree directly. The keyboard driver has independent
+    # handles, but may exit before it can report that the helpers stopped.
+    until = time.monotonic() + 25
+    while time.monotonic() < until:
+        parents = children(gateway) - {worker}
+        if parents:
+            parent, = parents
+            commands = children(parent)
+            if commands:
+                command, = commands
+                leaves = children(command)
+                if leaves:
+                    leaf, = leaves
+                    custody.hold(parent, "custodian", hashes["lasso-process-custodian"])
+                    custody.hold(command, "command", hashes["fixture"])
+                    custody.hold(leaf, "leaf", hashes["fixture"])
+                    require(parent in children(gateway) and command in children(parent)
+                            and leaf in children(command), "changed command ancestry")
+                    return
+        time.sleep(.01)
+    raise ValueError("unobserved command tree")
+
+
+class DriverInterrupted(Exception):
+    """Negative control only. Never interchangeable with a trial receipt."""
+
+
+def trial(root, home, tui, hashes, fixture, expected, custody, *, interrupt=False):
     home.mkdir(mode=0o700)
     work = home / "workspace"
     kind = expected["kind"]
@@ -70,9 +100,17 @@ def trial(root, home, tui, hashes, fixture, expected, custody):
         worker = first["pid"]
         require(worker in children(gateway), "worker ancestry")
         custody.hold(worker, "worker", hashes["lasso-api"])
+        def observe():
+            observe_tree(gateway, worker, hashes, custody)
+            if interrupt:
+                require(not select.select(list(custody.handles.values()), [], [], 0)[0],
+                        "workload already exited")
+                raise DriverInterrupted()
+
         result = keyboard(
             [sys.executable, "-E", "-B", "-s", root / "cancellation_core.py", tui],
             home=home, custody=custody, image=hashes["tui"],
+            observe=observe,
             env=dict(env, SELECTED_TEST_ORIGIN=api, SELECTED_TEST_ADMIN_TOKEN=admin,
                      SELECTED_TEST_SERVICE=name, SELECTED_TEST_MODE=kind, SELECTED_TEST_NAME="hold",
                      SELECTED_TEST_COLUMNS=str(expected["columns"]), SELECTED_TEST_ROWS=str(expected["rows"]),
@@ -114,6 +152,17 @@ def run(pins, repo):
         fixture = sources(root, repo, pins["tui"]["revision"])
         hashes = {name: digest(data) for name, data in payload.items()}
         hashes.update(tui=tui["sha256"], fixture=digest(read(fixture, LIMIT)))
+        # Interrupt the keyboard driver with both helpers still alive. Accept
+        # only the injected failure, after real launcher EOF and all seven exits.
+        with Custody() as custody:
+            try:
+                trial(root, root / "interrupted", Path(tui["path"]), hashes,
+                      fixture, next(cases()), custody, interrupt=True)
+            except DriverInterrupted:
+                require(set(custody.handles) == {"launcher", "gateway", "worker", "terminal",
+                                                 "custodian", "command", "leaf"}, "missing process")
+            else:
+                raise ValueError("driver interruption not exercised")
         results = []
         for index, expected in enumerate(cases()):
             with Custody() as custody:
@@ -127,6 +176,7 @@ def run(pins, repo):
         raise
     shutil.rmtree(root)
     return dict(qualified=False, scope=f"{native().target}-installed-cancellation", runs=results,
+                interruptedDriverExits=7,
                 coreArchive=pair["core"]["sha256"], cliArchive=pair["cli"]["sha256"],
                 tuiArchive=pins["tui"]["sha256"])
 

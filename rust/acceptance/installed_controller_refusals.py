@@ -22,6 +22,7 @@ def controls(pin_file, receipt_file):
     foreign = "linux-arm64" if native().arch == "x64" else "linux-x64"
     mutations = [
         lambda r: r.pop("cancellation"),
+        lambda r: r["cancellation"].update(interruptedDriverExits=4),
         lambda r: r["cancellation"].update(qualified=True),
         lambda r: r["cancellation"].update(cliArchive="wrong"),
         lambda r: r["cancellation"]["runs"].pop(),

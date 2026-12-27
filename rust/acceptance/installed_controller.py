@@ -89,7 +89,7 @@ def validate(pins, hashes, receipts):
               for kind in ("action", "setup") for cols, rows in ((80, 24), (120, 36))
               for lost in (False, True)]
     require(same(receipts["cancellation"], dict(qualified=False,
-                 scope=f"{native().target}-installed-cancellation", runs=trials,
+                 scope=f"{native().target}-installed-cancellation", runs=trials, interruptedDriverExits=7,
                  coreArchive=pair["core"]["sha256"], cliArchive=pair["cli"]["sha256"],
                  tuiArchive=tui["sha256"])), "installed cancellation")
 

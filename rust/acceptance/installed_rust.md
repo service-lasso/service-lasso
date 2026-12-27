@@ -145,3 +145,8 @@ distinct trials, including one execute, one cancel and two observed exits
 per trial. To isolate that journey, run the following command.
 
     python3 -B rust/acceptance/installed_cancellation.py "$PINS" "$TUI_REPOSITORY"
+
+Before those eight trials the controller interrupts the keyboard driver
+while the workload is live. Independent Linux process handles must confirm
+exit of the launcher, gateway, API worker, terminal, custodian, command and
+leaf after shutdown. A driver error alone cannot satisfy this control.
