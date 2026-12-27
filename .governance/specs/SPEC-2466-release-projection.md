@@ -213,3 +213,39 @@ JSON against actual canonical CLI stdout and exit status; five additional cases
 exercise last-value precedence, option-looking values, ignored runtime roots and
 default asset-directory binding. Invalid/binding/quota grammar controls emit no
 projection. Relative-path and full global grammar remain outside admission.
+
+
+## R1-G - Generated Linux raw-manifest release composition
+
+Compose the reviewed bounded declaration normalizer, held regular-file observer
+and dormant command renderer in a generated Linux executable only. The input is
+closed argv, with no supplied manifest, observations, rendered result or caller
+validity assertion. It must parse admitted argv before reads, bind normalized
+absolute paths, hold the physical manifest parent and selected file plus the
+asset root and all observed members until final response verification. Both
+roots require the exact existing qualification marker/private ownership and
+modes. A single root may supply both roles through separately retained readers.
+
+Read the manifest through no-follow/nonblocking regular single-link custody,
+strict bounded UTF-8 and the existing manifest-only number decoder. Run the
+reviewed composed declaration normalization before deriving release metadata;
+never call the unchanged reference parser to prepare native input. Preserve all
+existing reduced quotas and valid-reference safety refusals, duplicate and
+unrepresentable input refusal, and regexp validation without matching. No
+persisted decoder, Runtime/Inventory source admission or execution changes.
+
+Derive report facts exclusively from that held normalized manifest and observed
+files, then invoke the reviewed argv/frame binding and renderer. Bound the whole
+encoded output before stdout and recheck every reader after computation. No
+partial result on unsupported/missing/invalid/uncertain native input. The real
+canonical verifier may return structured invalid-manifest findings where the
+qualification executable refuses; report that difference explicitly rather than
+inventing canonical error output or claiming complete command parity.
+
+Generated actual CLI proof must cover JSON/text+exit on the finite admitted raw
+manifests, missing/checksum/version reports, malformed declarations, file and
+root alias/hardlink/FIFO/mode/substitution/size refusals, unchanged source state,
+and original held metadata through output. Record exact combined source, binary,
+reference pins and Linux host; preserve failed roots. No installed route, live
+catalog, release trust, writer/output-boundary change or full manifest admission
+is granted. Other hosts and comprehensive unsupported domains remain open.
