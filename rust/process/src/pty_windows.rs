@@ -46,7 +46,7 @@ impl Pipe {
         let mut read = std::ptr::null_mut();
         let mut write = std::ptr::null_mut();
         // CreatePipe with no OVERLAPPED mode produces synchronous endpoints.
-        if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 0) } == 0 {
+        if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 4096) } == 0 {
             return Err(io::Error::last_os_error());
         }
         // Successful CreatePipe transfers exactly these original handles.
@@ -190,6 +190,199 @@ mod tests {
         read.read_to_end(&mut bytes)?;
         assert_eq!(bytes, b"owned-pipe");
         assert_eq!(read.read(&mut [0])?, 0);
+        Ok(())
+    }
+}
+
+/// One private input attempt. Neither payload nor partial-delivery counts are a
+/// public receipt; any incomplete result must quarantine the controller.
+pub(crate) enum Delivery {
+    Complete,
+    Incomplete,
+    Uncertain,
+}
+
+struct PrivateBytes(Vec<u8>);
+impl Drop for PrivateBytes {
+    fn drop(&mut self) {
+        self.0.fill(0);
+    }
+}
+
+struct PendingWrite {
+    worker: std::thread::JoinHandle<()>,
+    reply: std::sync::mpsc::Receiver<bool>,
+    cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+/// Retains an uncertain original writer until it positively completes. It never
+/// closes an in-use file handle or admits a second input after uncertainty.
+pub(crate) struct InputWriter {
+    pipe: File,
+    pending: Option<PendingWrite>,
+    quarantined: bool,
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn CancelSynchronousIo(thread: Handle) -> i32;
+}
+
+impl InputWriter {
+    pub(crate) fn new(pipe: File) -> Self {
+        Self {
+            pipe,
+            pending: None,
+            quarantined: false,
+        }
+    }
+
+    pub(crate) fn input(&mut self, bytes: Vec<u8>) -> io::Result<Delivery> {
+        use std::{
+            io::Write,
+            sync::{
+                atomic::{AtomicBool, Ordering},
+                mpsc, Arc,
+            },
+            time::{Duration, Instant},
+        };
+        let bytes = PrivateBytes(bytes);
+        if self.quarantined || self.pending.is_some() {
+            return Err(io::Error::other("terminal input quarantined"));
+        }
+        if !(1..=48000).contains(&bytes.0.len()) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid terminal input size",
+            ));
+        }
+        let mut pipe = self.pipe.try_clone()?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let cancelled = Arc::clone(&cancel);
+        let (send, reply) = mpsc::sync_channel(1);
+        let worker = std::thread::Builder::new()
+            .name("terminal-input".into())
+            .spawn(move || {
+                let mut offset = 0;
+                while offset < bytes.0.len() && !cancelled.load(Ordering::Acquire) {
+                    match pipe.write(&bytes.0[offset..]) {
+                        Ok(0) => break,
+                        Ok(n) => offset += n,
+                        Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+                let _ = send.send(offset == bytes.0.len());
+            })?;
+        self.pending = Some(PendingWrite {
+            worker,
+            reply,
+            cancel,
+        });
+        let pending = self.pending.as_ref().unwrap();
+        match pending.reply.recv_timeout(Duration::from_millis(400)) {
+            Ok(complete) => return Ok(self.completed(complete)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                self.quarantined = true;
+                return Ok(Delivery::Uncertain);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        // Cancellation can race entry into WriteFile. Repeat against the same
+        // held original thread handle until an acknowledgement or the bounded
+        // cancellation budget, rather than assuming a cancellation call is EOF.
+        self.quarantined = true;
+        pending.cancel.store(true, Ordering::Release);
+        let deadline = Instant::now() + Duration::from_millis(400);
+        loop {
+            unsafe { CancelSynchronousIo(pending.worker.as_raw_handle()) };
+            match pending.reply.recv_timeout(Duration::from_millis(10)) {
+                Ok(complete) => return Ok(self.completed(complete)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(Delivery::Uncertain),
+                Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < deadline => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => return Ok(Delivery::Uncertain),
+            }
+        }
+    }
+
+    /// Called while the original Job is being drained. A false answer requires
+    /// retaining this owner; dropping a JoinHandle is not a writer-drain proof.
+    pub(crate) fn writer_finished(&mut self) -> bool {
+        let Some(pending) = self.pending.as_ref() else {
+            return true;
+        };
+        pending
+            .cancel
+            .store(true, std::sync::atomic::Ordering::Release);
+        unsafe { CancelSynchronousIo(pending.worker.as_raw_handle()) };
+        if !pending.worker.is_finished() {
+            return false;
+        }
+        let pending = self.pending.take().unwrap();
+        pending.worker.join().is_ok()
+    }
+
+    fn completed(&mut self, complete: bool) -> Delivery {
+        let pending = self.pending.take().unwrap();
+        if pending.worker.join().is_err() {
+            self.quarantined = true;
+            Delivery::Uncertain
+        } else if complete {
+            Delivery::Complete
+        } else {
+            self.quarantined = true;
+            Delivery::Incomplete
+        }
+    }
+}
+
+#[cfg(test)]
+mod input_tests {
+    use super::*;
+    use std::{
+        io::Read,
+        time::{Duration, Instant},
+    };
+
+    #[test]
+    fn one_input_attempt_delivers_exact_bytes_with_an_independent_reader() -> io::Result<()> {
+        let Pipe { mut read, write } = Pipe::create()?;
+        let expected = vec![b'x'; 48000];
+        let reader = std::thread::spawn(move || {
+            let mut bytes = vec![0; 48000];
+            read.read_exact(&mut bytes)?;
+            io::Result::Ok(bytes)
+        });
+        let mut writer = InputWriter::new(write);
+        assert!(matches!(
+            writer.input(expected.clone())?,
+            Delivery::Complete
+        ));
+        assert_eq!(reader.join().unwrap()?, expected);
+        assert!(writer.writer_finished());
+        assert!(writer.input(vec![0; 48001]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn backpressure_cancels_original_writer_and_refuses_any_second_input() -> io::Result<()> {
+        let Pipe { read, write } = Pipe::create()?;
+        let mut writer = InputWriter::new(write);
+        let started = Instant::now();
+        assert!(!matches!(
+            writer.input(vec![b'x'; 48000])?,
+            Delivery::Complete
+        ));
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(writer.input(vec![b'y']).is_err());
+        // Release this original peer, then require positive original-thread exit.
+        drop(read);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !writer.writer_finished() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(writer.input(vec![b'z']).is_err());
         Ok(())
     }
 }
