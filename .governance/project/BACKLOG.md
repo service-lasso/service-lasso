@@ -2223,3 +2223,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2466 R1-D: pure valid-reference-manifest report composition with projectionOnly fixture wrapper; supplied observations are not native file verification, source admission or release authority.
 
 - #2466 R1-E: generated Linux held asset-observation qualification over private marked regular files, reference-normalized manifest preparation only; no production reader, release admission, archive execution or installed routing.
+
+- #2466 R1-F: dormant canonical release argv/text/JSON/exit projection; SPEC-2466-release-projection R1-F, differential actual CLI proof required; no installed/reader/trust adoption.

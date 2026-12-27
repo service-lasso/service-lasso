@@ -167,3 +167,40 @@ open. A target-scoped Linux dev dependency supplies existing libc descriptor
 flags only; no product file reader or production trust policy is added.
 
 R1-E actual generated evidence compares twenty-six held-file reports with both the unchanged verifier and actual canonical JSON CLI. Four qualification prerequisites, eight deliberate native filesystem/text/quota safety differences, three native-only FIFO/directory/sparse-limit controls, and a closed caller-observation refusal produce no output and preserve bytes/metadata. Do not call the canonical selected-FIFO reader. Existing two held-drift tests cover file bytes/mode/name, root replacement and absence; private test parents retain old objects until fixture teardown. Receipts bind clean source, request frames and exact native/reference pins.
+
+
+## R1-F · Dormant canonical command rendering over supplied facts
+
+Prepare a pure `release verify-manifest` argv/render adapter without exposing it
+through the launcher, installed executable or ordinary main dispatcher. It may
+consume only the already-reviewed closed normalized report frame; it must not
+read the manifest, acquire facts, call an owner, fetch, extract, write or grant
+release authority. Successful projection remains distinct from genuine native
+manifest verification.
+
+Bound argv to 64 entries, each at most 4096 UTF-8 bytes and 64 KiB total. Admit
+only the explicit command/action, a nonempty non-option manifest argument,
+`--assets-root`, `--release-version`, `--json`, and existing irrelevant runtime
+root switches whose values the canonical parser accepts. Preserve separate
+option-looking values and last-value precedence. Refuse unknown, missing or
+extra operands before report/output. Do not add inline/sentinel/global-help
+semantics that have not been compared with the actual command. Such unsupported
+valid reference grammar must be recorded as native refusal, not silently altered.
+
+Require explicitly normalized absolute argv manifest/assets fields to match the
+supplied frame. No new path resolver or filesystem authority is inferred;
+relative/alias/parent spellings remain outside this bounded adapter. Effective
+release-version and JSON formatting must derive from argv rather than caller
+assertions. Render the canonical report as pretty JSON or the exact ordered text
+lines, with blocked reports mapping to command exit 1 and valid reports to 0.
+Bound the complete encoded fixture result including rendered stdout and newline
+before any output. The example carries `projectionOnly` and `nativeManifestReader:
+false`; its own protocol success is separate from the projected command exit.
+
+Differential proof must invoke the unchanged canonical CLI on real generated
+regular files, compare both JSON and text bytes and actual exit status, cover
+blocked/missing/checksum reports, duplicate flags and option-looking values, and
+prove invalid/unsupported requests emit no result. Preserve request/source/binary
+pins, before/after source state and all earlier reader/report limits. Windows and
+macOS rendering require host legs; no installed, complete manifest-reader or
+production release-verifier qualification follows from this dormant slice.
