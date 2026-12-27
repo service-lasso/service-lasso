@@ -97,6 +97,13 @@ async function aliases(hiddenCount,readCount) {
     assert.deepEqual((await call(operator+suffix,200,undefined,observer)).inbox,listOperatorInboxItems(state,spec));
     assert.deepEqual((await call(adminPath+suffix)).inbox,toServiceAdminInboxView(state,spec));
   }
+  for(const limit of ["0x10000000000000000","0b1"+"0".repeat(64),"\ufeff1","\u00851","0x+1","0x","0x1"+"0".repeat(256)]) {
+    const number=Number(limit);
+    const spec={limit:Number.isFinite(number)?Math.trunc(number):undefined};
+    const suffix="?"+new URLSearchParams({limit});
+    assert.deepEqual((await call(operator+suffix,200,undefined,observer)).inbox,listOperatorInboxItems(state,spec));
+    assert.deepEqual((await call(adminPath+suffix)).inbox,toServiceAdminInboxView(state,spec));
+  }
   for(const route of [adminPath,operator]){
     await call(route,401,undefined,randomBytes(32).toString("hex"));
     await call(route+"?filter=misspelled",400);
@@ -249,7 +256,7 @@ console.log(
   JSON.stringify({
     ok: true,
     failedEffects: 4,
-    pairedAliasViews: 88,
+    pairedAliasViews: 144,
     filters: 8,
     read: true,
     hidden: true,
