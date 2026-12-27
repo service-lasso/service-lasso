@@ -13,6 +13,7 @@ mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod operator_audit;
 pub mod queue_http;
 pub mod scheduled;
 pub mod service_config;
