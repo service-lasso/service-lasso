@@ -315,8 +315,12 @@ receipts, successful proof JSON and failure artifacts; no generic runner capture
 The aggregate candidate retains every earlier authored partial head, including
 reviewed merge-only refreshes, as ancestry. It may land once only after distinct
 final source/composition review and all applicable required/host gates. Do not
-close or rewrite existing partial PR heads while qualification proceeds. After
-actual aggregate landing, verify each partial head is reachable from the landed
-develop commit, verify postmerge results and record superseded PR/worktree/evidence
-disposition. Keep #2466 open for unsupported/full/installed/adoption requirements;
+close or rewrite existing partial PR heads while qualification proceeds. Before
+landing, verify all seventeen exact current partial heads are reachable from the
+reviewed aggregate and retain its signed head record plus a verified incremental
+Git bundle relative to develop. Preserve develop's required linear history: use
+normal eligible squash/rebase integration, then require the verified merged
+revision tree to equal the reviewed/tested aggregate tree. Do not claim individual
+commit ancestry survives squash. Verify postmerge results and record each
+superseded PR/worktree/evidence disposition only after that landing proof. Keep #2466 open for unsupported/full/installed/adoption requirements;
 keep launcher #2456 and held writer/output decisions separate.
