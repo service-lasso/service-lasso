@@ -1,10 +1,11 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
-pub use actions::{CommandInput, CommandOrigin};
+pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub mod terminal;
 
 mod releases;
 mod update_policy;
@@ -24,7 +25,6 @@ use serde_json::{Value as V, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    net::TcpListener,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
@@ -81,7 +81,7 @@ struct Receipt {
 }
 struct Running {
     since: Instant,
-    process: OwnedService,
+    process: terminal::Process,
     config: Config,
     failures: u64,
     probe_at: Instant,
@@ -539,6 +539,9 @@ impl Runtime {
         Ok((program, args))
     }
     fn config_for_run(&self, id: &str) -> Result<Config> {
+        self.config_for_ports(id, self.live.get(id).map(|run| run.config.ports.as_slice()))
+    }
+    fn config_for_ports(&self, id: &str, ports: Option<&[std::net::SocketAddr]>) -> Result<Config> {
         let key = self
             .saved
             .data_paths
@@ -573,6 +576,9 @@ impl Runtime {
                 environment.extend(values.as_object().context("invalid consumer env")?.clone());
             }
             manifest["env"] = V::Object(environment);
+        }
+        if let Some(ports) = ports {
+            crate::endpoints::project(&mut manifest, ports)?;
         }
         Config::with_root(&manifest, Some(&cwd))
     }
@@ -744,8 +750,17 @@ impl Runtime {
             return Ok(());
         }
         self.persist("preflight_reconciliation", Some(id))?;
-        let cfg = self.config_for_run(id)?;
+        let mut cfg = self.config_for_ports(id, None)?;
         validate_policy(&self.inventory.services[id])?;
+        let held = crate::endpoints::reserve(&self.inventory.services[id], &cfg.ports)?;
+        let selected = held
+            .iter()
+            .map(|socket| socket.local_addr())
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if selected != cfg.ports {
+            cfg = self.config_for_ports(id, Some(&selected))?;
+            ensure!(cfg.ports == selected, "endpoint reservation changed");
+        }
         let (program, args) = self.command(id)?;
         let args = if let Some(line) =
             crate::commandline::select(&self.inventory.services[id], crate::manifest::host().0)?
@@ -762,11 +777,6 @@ impl Runtime {
         } else {
             cfg.args(&args)?
         };
-        let held: Vec<_> = cfg
-            .ports
-            .iter()
-            .map(TcpListener::bind)
-            .collect::<std::io::Result<_>>()?;
         self.persist("allocation_reserved", Some(id))?;
         let cwd = self.materialize(id, &cfg)?;
         let service = self.base.join("run").join(id);
@@ -783,7 +793,8 @@ impl Runtime {
         };
         self.persist("configuration_materialized", Some(id))?;
         drop(held);
-        let mut process = OwnedService::start(&self.custodian, spec)?;
+        let mut process =
+            terminal::Process::start(&self.custodian, spec, &self.inventory.services[id])?;
         self.persist("process_spawned", Some(id))?;
         self.saved.owners.insert(id.into(), process.status()?.pid);
         self.persist("ownership_persisted", Some(id))?;
@@ -1268,6 +1279,7 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
     Ok(())
 }
 fn validate_policy(v: &V) -> Result<()> {
+    terminal::validate(v)?;
     crate::provider::aliases(v)?;
     for field in [
         "broker",
@@ -1279,7 +1291,6 @@ fn validate_policy(v: &V) -> Result<()> {
         "doctor",
         "setup",
         "outputvarregex",
-        "terminal",
         "stdin",
         "healthcheck",
     ] {
