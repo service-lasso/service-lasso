@@ -13,7 +13,7 @@ pub struct Rendered {
 pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<Rendered> {
     ensure!(
         argv.len() <= 64
-            && argv.iter().all(|a| a.len() <= 4096)
+            && argv.iter().all(|a| a.len() <= 4096 && !a.contains('\0'))
             && argv.iter().map(String::len).sum::<usize>() <= 65536,
         "release argv limit"
     );

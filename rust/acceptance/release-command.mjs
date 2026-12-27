@@ -104,7 +104,7 @@ try{
  const beforeNegative=await snapshot(root);
  let negative=0;
  const words=['release','verify-manifest',manifestPath,'--assets-root',assetsRoot];
- const invalid=[[],['release'],['release','other',manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...words,'--unknown'],[...words,'--assets-root'],[...words,'extra'],[...words,'--assets-root',''],[...words,'--release-version','other'],[...words,'--assets-root','elsewhere'],[...words,'--json=true'],[...words,'--'],[...words,...Array(65).fill('--json')],[...words,'x'.repeat(4097)]];
+ const invalid=[[],['release'],['release','other',manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...words,'--unknown'],[...words,'--assets-root'],[...words,'extra'],[...words,'--assets-root',''],[...words,'--release-version','other'],[...words,'--assets-root','elsewhere'],[...words,'--json=true'],[...words,'--'],[...words,...Array(65).fill('--json')],[...words,'x'.repeat(4097)],[...words,'--services-root','bad\u0000value']];
  for(const argv of invalid){const r=run({argv,frame:sample});assert.notEqual(r.status,0);assert.equal(r.stdout,'');negative++;}
  const boundary=structuredClone(sample);boundary.manifest.artifact.platforms=[];boundary.observations=[];
  for(let i=0;i<32;i++){
