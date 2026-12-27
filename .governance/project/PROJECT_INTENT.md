@@ -4,13 +4,24 @@ Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
+
+Preserve durable claim test evidence and deterministic teardown under #2486.
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
 Development #2363 · SPEC-2363 BI1–BI3 restores installed Broker inventory source identifiers with strict closed metadata, qualified-ID bounds and real provider read-only proof. No live runtime changes or release.
 
 
+Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
+enrollment and public setup readiness from protected identity/store evidence.
+Preserve default refusal, locked-store recovery, private credential custody and
+the outstanding native provisioning and packaged-client qualification gates.
+
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+Development #2429 / SPEC-2429 M1-M3 adds shared durable operator Graph preferences with service-scoped conditional revisions.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
+
+
+Development #2566 under #2261 covers isolated local certificate setup in SPEC-2566 P1-P2.
 
 
 Require unattended cross-feature client checks with pinned source and distinct installed evidence (#2477).
@@ -20,6 +31,8 @@ Development #2382 requires the same Rust supervisor and scoped operation ledger 
 Verify prior operator profile return against actual Broker authority under #2489.
 Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata source and truthful counts, preserving missing-source and foreign-state refusal.
 
+
+Require a private verified protected rollback copy before any return decision under #2485.
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
@@ -40,6 +53,8 @@ Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable na
 Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
+
+Bound current-run log search to verified process capture and authenticated disclosure (#2480).
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
@@ -51,6 +66,8 @@ Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1
 Preserve the trusted action actor across native scheduled and manual execution under SPEC-2441 P1–P2.
 Development #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1. Execute validated manifest-owned native command actions under existing custody and authorization.
 
+
+Native direct stdin remains opt-in and tied to owned process lifetime (#2476, SPEC-2476 D1–D2).
 Development #2364 / SPEC-2364 H1–H3 restores measured current operator inventory health with read-only probes and truthful missing-source states.
 
 Development #2337 binds declared Linux PTYs to native supervisor custody under SPEC-2337. Private attachment remains local to an owning runtime and launch.
@@ -1859,6 +1876,8 @@ Active SPEC-1923-SOURCE-API-LIFECYCLE / SOURCE-API-1..4 owns tests/operator-sour
 
 Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture controller/worker/private utility+constant PS helper, tests and dedicated hosted workflow. Current-owner+SYSTEM directory/file ACL readback before sensitive writes, literal selected Node/npm-cli build, truthful platform cleanup. Actual Windows CI and separate Linux lifecycle proof required; no runtime/native/release authority changes.
 
+Development #2422 / SPEC-2422 H1-H3 retains recurrence authority while bounding terminal history.
+
 Core #2001 / SPEC-2001 adds Linux same-OS-owner generation-bound local TUI sessions after actual secure setup and credential acknowledgement; explicit remote authentication and first-run gates remain authoritative.
 
 #1991 Development: SPEC-002 AC-4CG.1991 binds generation-owned Admin upstream to the matching current endpoint allocation and projects both API environment names at launch/restart. Remove fixed17883 manifest overrides; preserve unrelated callers and secure onboarding. Owned pinned Admin read-only identity/setup proof precedes integrated browser mutations.
@@ -1952,5 +1971,7 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+- #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
+
 
 Under #2626 keep stopped diagnostic log provenance explicit and separate from live native streams.
