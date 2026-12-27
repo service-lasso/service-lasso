@@ -46,7 +46,7 @@ try{
   for(const name of ['lasso-protected-handover-rehearsal','lasso-gateway','lasso-api','lasso-process-custodian','lasso-process-fixture'])report.binaries[name]=digest(await readFile(path.join(bin,name)));
   report.binaries.referenceBroker=digest(await readFile(peer));
   report.referenceNode={version:process.version,sha256:digest(await readFile(process.execPath))};
-  for(const module of ['runtime/security/private-json.js','runtime/broker/runtime.js','runtime/broker/ipc-transport.js','runtime/auth/local-auth-store.js','runtime/operator/mcp-operations.js','runtime/operator/mcp-guarded-actions.js','runtime/recovery/history.js','server/index.js'])report.referenceModules[module]=digest(await readFile(path.join(build,module)));
+  for(const module of ['runtime/security/private-json.js','runtime/broker/runtime.js','runtime/broker/ipc-transport.js','runtime/auth/local-auth-store.js','runtime/operator/mcp-operations.js','runtime/operator/mcp-guarded-actions.js','runtime/recovery/history.js','runtime/audit/store.js','server/index.js'])report.referenceModules[module]=digest(await readFile(path.join(build,module)));
 
   // This digest is the binary extracted from the separately verified exact release archive.
   assert.equal(report.binaries.referenceBroker,'555c23a6f0925e34351e797f414c3a58db67aaa889a4c7462de8b000dcd2bf9a');
@@ -65,6 +65,31 @@ try{
   const recheckClaims=await checkClaims({root,native,members,digest});
   report.checks.push('native replay binds unique claims and receipts, denies conflicts and never dispatches');
   const inventory=path.join(root,'INVENTORY.json'),inventoryBytes=await readFile(inventory);
+  const {readAuditEvents}=await import(pathToFileURL(path.join(build,'runtime/audit/store.js')).href);
+  for(const [prefix,input] of [
+    ['workspace/.service-lasso/audit/runtime/',{workspaceRoot:path.join(root,'workspace')}],
+    ['services/protected-demo/.state/audit/',{serviceRoots:[path.join(root,'services/protected-demo')]}],
+  ]){
+    const member=selected.find(name=>name.startsWith(prefix)&&name.endsWith('.jsonl'));
+    assert.ok(member);
+    const filename=path.join(root,member), original=await readFile(filename);
+    const lines=original.toString('utf8').split('\n');
+    lines[0]=JSON.stringify({...JSON.parse(lines[0]),summary:'Changed generated audit record'});
+    const changed=Buffer.from(lines.join('\n'));
+    assert.equal((await readAuditEvents(input)).chainStatus,'verified');
+    try{
+      await writeFile(filename,changed);
+      await writeFile(inventory,JSON.stringify({version:1,members:{...members,[member]:digest(changed)}}));
+      assert.equal((await readAuditEvents(input)).chainStatus,'broken');
+      native('preflight',1);
+    }finally{
+      await writeFile(filename,original);
+      await writeFile(inventory,inventoryBytes);
+    }
+    assert.equal((await readAuditEvents(input)).chainStatus,'verified');
+    native();
+  }
+  report.checks.push('prior and native readers reject re-inventoried runtime and service audit mutations');
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
   }finally{await writeFile(inventory,inventoryBytes);}
