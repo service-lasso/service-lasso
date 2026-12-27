@@ -88,3 +88,33 @@ actual writer must commit ordered path/hash/size and selected-address bindings.
 A pre-existing generation without that exact committed receipt remains refused;
 matching scanned bytes never infer ownership or admit adoption. Retain immutable
 prior commitments through reconciliation, crash recovery and guarded rollback.
+
+## Fresh-writer receipt stage
+
+G13. The first writer implementation is an explicit trusted Rust development
+entry, separate from ordinary configure/start and absent from HTTP/MCP. It may
+prepare only an unconfigured stopped target with no existing accepted generation;
+no scan may manufacture a receipt for an old tree. Bind the claim to actor,
+operation, service, catalog digest, workspace generation and expiry. Reserve the
+selected endpoint using the existing allocator, compile against that exact
+selection and keep the reservation through publication. No process is launched.
+
+G14. Write only a newly allocated private stage under the existing service run
+namespace. Record ordered relative path, byte count, content hash and physical
+stage/file identity from the actual writer; preserve existing Config limits
+(256 files,4 MiB aggregate,1 MiB per expanded value). Sync held files and checked
+directory ancestry before committing prepared intent. Adopt the minimum-reader3
+fence with the linked lifecycle marker and receipt document in the same native
+State transaction, before publishing accepted bytes. Terminal receipt capacity
+must already fit the bounded document and workspace quotas.
+
+G15. Publish the staged generation only into an absent accepted path with an
+exclusive relative rename; recheck authority, selection, source and physical
+identities immediately before and after. Sync the held parent, then atomically
+commit configured selection plus the completed writer receipt. An interrupted
+prepared receipt blocks ordinary recovery before any reconciliation, desired
+launch or unrelated write. Subsequent explicit recovery must establish exact
+writer identity and committed outcome; matching bytes alone never suffice.
+The later reconciliation stage retains immutable prior receipts and adds the
+separate prior/candidate rollback protocol. This first stage grants no old-tree
+adoption, automatic repair, endpoint-dependent rewrite or launch authority.
