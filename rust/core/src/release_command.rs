@@ -10,7 +10,13 @@ pub struct Rendered {
     pub command_exit: u8,
 }
 
-pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<Rendered> {
+pub struct Options<'a> {
+    pub manifest_path: &'a str,
+    pub assets_root: &'a str,
+    pub release_version: Option<&'a str>,
+    json: bool,
+}
+pub fn parse(argv: &[String]) -> Result<Options<'_>> {
     ensure!(
         argv.len() <= 64
             && argv.iter().all(|a| a.len() <= 4096 && !a.contains('\0'))
@@ -26,10 +32,6 @@ pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<R
         .get(2)
         .filter(|s| !s.is_empty() && !s.starts_with('-'))
         .ok_or_else(|| anyhow::anyhow!("manifest argument required"))?;
-    ensure!(
-        manifest == &frame.manifest_path,
-        "supplied manifest binding mismatch"
-    );
     let mut assets = None;
     let mut release = None;
     let mut json = false;
@@ -63,10 +65,20 @@ pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<R
         .parent()
         .and_then(|p| p.to_str())
         .ok_or_else(|| anyhow::anyhow!("normalized manifest required"))?;
+    Ok(Options {
+        manifest_path: manifest,
+        assets_root: assets.unwrap_or(default_assets),
+        release_version: release,
+        json,
+    })
+}
+pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<Rendered> {
+    let options = parse(argv)?;
     ensure!(
-        assets.unwrap_or(default_assets) == frame.assets_root
-            && release == frame.release_version.as_deref(),
-        "supplied option binding mismatch"
+        options.manifest_path == frame.manifest_path
+            && options.assets_root == frame.assets_root
+            && options.release_version == frame.release_version.as_deref(),
+        "supplied argv binding mismatch"
     );
     let mut report = super::release_report::project(frame)?;
     // The report projector preserves values; these two canonical CLI findings
@@ -85,7 +97,7 @@ pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<R
     let ok = report["ok"]
         .as_bool()
         .ok_or_else(|| anyhow::anyhow!("report outcome required"))?;
-    let stdout = if json {
+    let stdout = if options.json {
         {
             let mut command = serde_json::Map::new();
             command.insert("action".into(), Value::String("verify-manifest".into()));

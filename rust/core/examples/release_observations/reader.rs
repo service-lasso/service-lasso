@@ -168,7 +168,7 @@ impl Reader {
         );
         Ok(true)
     }
-    fn text(&mut self, key: &str, limit: usize) -> Result<Option<&str>> {
+    pub(super) fn text(&mut self, key: &str, limit: usize) -> Result<Option<&str>> {
         if !self.exists(key)? {
             return Ok(None);
         }
