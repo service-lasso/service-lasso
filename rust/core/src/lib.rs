@@ -5,5 +5,8 @@ pub mod driver;
 pub mod endpoints;
 mod history;
 pub mod manifest;
+pub mod manifest_normalization;
 mod provider;
 pub mod runtime;
+pub mod template;
+pub mod template_cli;
