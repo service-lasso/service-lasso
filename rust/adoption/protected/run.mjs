@@ -1,3 +1,4 @@
+import {challengeHistory} from "./continuity.mjs";
 // No source-workspace argument: generates every protected fixture itself.
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
@@ -85,6 +86,8 @@ try{
     native();
   }
   report.checks.push('prior and native readers reject re-inventoried runtime and service audit mutations');
+  await challengeHistory({root,members,digest,native,readAuditEvents,refuse:()=>native('preflight',1)});
+  report.checks.push('twelve inconsistent histories and an otherwise verified truncated operation chain refuse');
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
   }finally{await writeFile(inventory,inventoryBytes);}
