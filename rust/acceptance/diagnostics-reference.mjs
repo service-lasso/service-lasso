@@ -40,6 +40,15 @@ async function launch(native, unsafe = false) {
     client: ["demo"],
   })) {
     await mkdir(join(catalog, id));
+    if (!unsafe && id === "demo") {
+      const logs = join(catalog, id, "logs", "runtime");
+      await mkdir(logs, { recursive: true });
+      for (const stream of ["service", "stdout", "stderr"]) {
+        const lines = Array.from({ length: 47 }, (_, i) => stream + "-" + i);
+        await writeFile(join(logs, stream + ".log"),
+          lines.join("\r\n \n") + "\nBearer " + canary + "\n");
+      }
+    }
     if (!unsafe) {
       const statuses =
         id === "base"
@@ -168,6 +177,18 @@ try {
     assert.equal(a.runtime.serviceCount, suffix ? 1 : 4);
     assert.equal(a.runtime.serviceCount, b.runtime.serviceCount);
     assert.deepEqual(project(a), project(b));
+    const row = a.services.find((item) => item.serviceId === "demo");
+    if (suffix !== "?serviceId=base") {
+      const old = b.services.find((item) => item.serviceId === "demo");
+      assert.equal(row.logSource, "previous-runtime");
+      assert.deepEqual(row.logs, old.logs.map((item) => ({ ...item, path: null })));
+      assert.deepEqual(row.logs.map((item) => item.type), ["service","stdout","stderr"]);
+      for (const stream of row.logs) {
+        assert.equal(stream.totalLines, 48);
+        assert.equal(stream.lines.length, 40);
+        assert.equal(stream.lines.at(-1), "[REDACTED]");
+      }
+    }
     const safe = (v) =>
       JSON.parse(
         JSON.stringify(v, (k, x) =>
@@ -189,6 +210,24 @@ try {
   // The old owner maps unknown service errors to 500. Preserve the native 404.
   assert.equal((await get(native, "?serviceId=unknown"))[0], 404);
   assert.equal((await get(reference, "?serviceId=unknown"))[0], 500);
+  const stream = join(root, "native", "catalog", "demo", "logs", "runtime", "stdout.log");
+  const saved = await readFile(stream);
+  const stopped = async () => {
+    const [code, bundle] = await get(native, "?serviceId=demo");
+    assert.equal(code, 200);
+    return bundle.services[0].logs;
+  };
+  await unlink(stream);
+  assert.deepEqual((await stopped()).map((item) => item.type), ["service", "stderr"]);
+  await symlink("service.log", stream);
+  assert.equal(await stopped(), null);
+  await unlink(stream);
+  await writeFile(stream, Buffer.alloc(1048577));
+  assert.equal(await stopped(), null);
+  await writeFile(stream, "-----BEGIN PRIVATE KEY-----\n" + (canary + "\n").repeat(45) +
+    "-----END PRIVATE KEY-----\n");
+  assert.ok((await stopped())[1].lines.every((line) => line === "[REDACTED]"));
+  await writeFile(stream, saved);
   const file = join(root, "native", "catalog", "demo", ".state", "health.json");
   const prior = await readFile(file);
   async function unavailable() {
@@ -238,6 +277,8 @@ console.log(
   JSON.stringify({
     paired: 3,
     histories: 3,
+    previousRuntimeLogs: 2,
+    logControls: 4,
     invalidSources: 5,
     unknown: 2,
     observerDenied: true,

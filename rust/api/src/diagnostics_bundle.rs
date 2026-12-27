@@ -1,5 +1,7 @@
 //! Admin-only local projection. Worker authorizes an opaque route, never private output.
 use super::*;
+#[path = "diagnostics_bundle/stopped.rs"]
+mod stopped;
 use lasso_native::diagnostics::{excerpt, redact};
 use lasso_native::runtime::inbox::Fact;
 use lasso_process::output::Stream;
@@ -208,6 +210,7 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -
         serde_json::to_vec(&result)?.len() <= 256 * 1024,
         "bundle limit"
     );
+    let previous = stopped::capture(rt, &ids);
     let measured = histories(rt, &ids)
         .and_then(|(held, summary)| Some((held, with_history(&result, summary)?)));
     let correlation = format!(
@@ -218,7 +221,7 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -
     if let Some((held, candidate)) = measured
         && held.iter().all(|source| source.verified_bytes().is_ok())
     {
-        return Ok((200, candidate));
+        return Ok((200, stopped::apply(candidate, previous)?));
     }
-    Ok((200, result))
+    Ok((200, stopped::apply(result, previous)?))
 }
