@@ -196,7 +196,7 @@ impl Record {
             (Some(addresses), Some(held)) => {
                 ensure!(addresses == held.addresses(), "writer reservation changed");
                 held.verify(&manifest, &parent.join(&self.target))?;
-                let expected: Vec<_> = held
+                let mut expected: Vec<_> = held
                     .config()
                     .generated_files()
                     .map(|(p, bytes)| {
@@ -207,6 +207,7 @@ impl Record {
                         )
                     })
                     .collect();
+                expected.sort_by(|a, b| a.0.cmp(&b.0));
                 let actual: Vec<_> = self
                     .files
                     .iter()
@@ -767,7 +768,7 @@ mod tests {
             })
             .expect("private adjacent endpoint trial ports");
         let port = preferred.local_addr().unwrap().port();
-        let manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/port","content":"${endpoint.web.port}"},{"path":"settings/root","content":"${SERVICE_ROOT}"}]}});
+        let manifest = json!({"id":"demo","name":"Demo","endpoints":[{"id":"web","label":"Web","kind":"network","direction":"inbound","bind":"127.0.0.1","exposure":"local","transport":"tcp","protocol":"http","port":{"strategy":"preferred","default":port,"range":{"start":port,"end":port+1}}}],"config":{"files":[{"path":"settings/port","content":"${endpoint.web.port}"},{"path":"settings/root","content":"${SERVICE_ROOT}"},{"path":"a/b","content":"nested"},{"path":"a-c","content":"sibling"}]}});
         let mut saved = f.workspace.read(KEY).unwrap().unwrap();
         let catalog = PathBuf::from(saved["root"].as_str().unwrap());
         fs::write(
@@ -850,6 +851,14 @@ mod tests {
         assert_eq!(
             fs::read_to_string(f.base.join(&target).join("settings/root")).unwrap(),
             f.base.join(&target).to_str().unwrap()
+        );
+        assert_eq!(
+            fs::read(f.base.join(&target).join("a/b")).unwrap(),
+            b"nested"
+        );
+        assert_eq!(
+            fs::read(f.base.join(&target).join("a-c")).unwrap(),
+            b"sibling"
         );
         assert!(TcpListener::bind(selected.addresses()[0]).is_err());
         let mut altered = record.clone();
