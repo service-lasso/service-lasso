@@ -14,6 +14,7 @@ import {
   startService,
   stopService,
   cancelScheduledSupervisionRestart,
+  hasPendingSupervisionRestart,
 } from "../dist/runtime/lifecycle/actions.js";
 import {
   hasManagedProcess,
@@ -1343,10 +1344,17 @@ test("backoff records the next restart time before launching again", async () =>
     assert.equal(stored.runtime.metrics.launchCount, 1);
     assert.equal(stored.runtime.supervision.restartAttempts, 1);
     assert.ok(Date.parse(stored.runtime.supervision.nextRestartAt) > Date.parse(stored.runtime.supervision.lastRestartAttemptAt));
+    // Persisted "scheduled" precedes the finalizer's recovery-history write and
+    // timer registration. Wait for that boundary before cancelling its timer.
+    await waitForManagedProcessFinalization("backoff-service", Date.now() + FIXTURE_CLEANUP_TIMEOUT_MS);
     cancelScheduledSupervisionRestart("backoff-service");
+    assert.equal(hasPendingSupervisionRestart("backoff-service"), false);
   } finally {
     cancelScheduledSupervisionRestart("backoff-service");
     await stopManagedProcess("backoff-service", 100).catch(() => null);
+    await waitForManagedProcessFinalization("backoff-service", Date.now() + FIXTURE_CLEANUP_TIMEOUT_MS);
+    cancelScheduledSupervisionRestart("backoff-service");
+    assert.equal(hasPendingSupervisionRestart("backoff-service"), false);
     resetLifecycleState();
     await rm(tempRoot, { recursive: true, force: true });
   }
