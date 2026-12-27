@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
 
@@ -37,6 +37,10 @@ Preserve explicit public producer identities under SPEC-2459 P1–P2.
 Development #2309 / SPEC-2309 adds responsive owned one-shot terminal outcomes and cancellation after #2302, preserving private bounded output and definitive custody.
 
 Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated durable native workflow admission, declared scheduling, fixed lifecycle capabilities and isolated restart/denial evidence. No live migration or default switch.
+
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
 
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 

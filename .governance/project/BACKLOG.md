@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 - #2280 · SPEC-2280 RESP-1..4 / PROOF-1 · Native action-run request/response and unchanged client compatibility.
 
@@ -39,6 +39,10 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2207 · SPEC-2202 R5 · Client and authorization parity.
 #2382 · SPEC-2382 §§1–3 · Native MCP stdio and HTTP transport qualification under #2249 and #2379.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
+
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
 
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
