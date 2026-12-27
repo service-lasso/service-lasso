@@ -53,3 +53,5 @@ and two direct-checksum cases, plus four closed/bounded-input refusals. Native a
 compiled/reference source/lock pins, Node version and clean source revision are
 recorded; each canonical call preserves generated file bytes and metadata. Both
 Linux and Windows jobs are required before claiming host qualification.
+
+Reference source and lock text pins normalize checkout CRLF to LF. Native and compiled JavaScript pins bind exact host bytes; normalized text identity never implies cross-host binary identity. The receipt states the normalization explicitly.

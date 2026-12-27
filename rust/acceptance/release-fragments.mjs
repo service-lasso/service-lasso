@@ -85,5 +85,5 @@ try {
  }
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
- passed=true;console.log(JSON.stringify({classification:'pure-release-report-fragments',sourceRevision,identities,sourcePins,nodeVersion:process.version,metadata,entries,direct,negative,generatedStateUnchanged:true,nativeReader:false,releaseAuthority:false,installedRouting:false}));
+ passed=true;console.log(JSON.stringify({classification:'pure-release-report-fragments',sourceRevision,identities,sourcePins,canonicalTextPinNormalization:'CRLF-to-LF',nodeVersion:process.version,metadata,entries,direct,negative,generatedStateUnchanged:true,nativeReader:false,releaseAuthority:false,installedRouting:false}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release fragment fixture',root);}
