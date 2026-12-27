@@ -10,8 +10,8 @@ mod managed_update;
 pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 pub use managed_update::ManagedUpdateOptions;
 mod actions;
-pub(crate) mod http_history;
 pub mod commands;
+pub(crate) mod http_history;
 mod service_reload;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 pub use control::{
@@ -156,6 +156,12 @@ impl ReadinessTurn<'_> {
                 Ok(lasso_state::BrokerSetupState::Initialized)
             )
     }
+}
+
+#[derive(Default)]
+struct OwnerTurns<'a> {
+    poll: Option<&'a mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>>,
+    budget: startup_budget::Budget,
 }
 
 pub struct Runtime {
@@ -1218,13 +1224,13 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str, restart: bool) -> Result<()> {
-        self.launch_with_turn(id, restart, &mut |_| Ok(()))
+        self.launch_with_turn(id, restart, &mut OwnerTurns::default())
     }
     fn launch_with_turn(
         &mut self,
         id: &str,
         restart: bool,
-        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
+        turn: &mut OwnerTurns<'_>,
     ) -> Result<()> {
         self.broker_effect_allowed()?;
         let outcome = self.try_launch_with_turn(id, restart, false, None, turn);
@@ -1245,7 +1251,7 @@ impl Runtime {
         prepared: bool,
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
     ) -> Result<()> {
-        self.try_launch_with_turn(id, restart, prepared, admission, &mut |_| Ok(()))
+        self.try_launch_with_turn(id, restart, prepared, admission, &mut OwnerTurns::default())
     }
     fn try_launch_with_turn(
         &mut self,
@@ -1253,7 +1259,7 @@ impl Runtime {
         restart: bool,
         prepared: bool,
         admission: Option<&restart_doctor::LaunchAdmission<'_>>,
-        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
+        turn: &mut OwnerTurns<'_>,
     ) -> Result<()> {
         ensure!(!self.owner_stopping(), "owner stopping");
         ensure!(
@@ -1357,12 +1363,14 @@ impl Runtime {
                 .launched(id, pid, &accounting::now())?;
         }
         self.persist("ownership_persisted", Some(id))?;
-        if let Err(e) = cfg.wait_ready(|| {
+        if let Err(e) = cfg.wait_owned(&mut turn.budget, || {
             ensure!(!self.owner_stopping(), "owner stopping");
             if !process.status()?.running {
                 return Ok(false);
             }
-            turn(ReadinessTurn(self))?;
+            if let Some(poll) = &mut turn.poll {
+                poll(ReadinessTurn(self))?;
+            }
             ensure!(!self.owner_stopping(), "owner stopping");
             Ok(process.status()?.running)
         }) {
@@ -1399,13 +1407,9 @@ impl Runtime {
         Ok(())
     }
     fn start(&mut self, id: &str) -> Result<()> {
-        self.start_with_turn(id, &mut |_| Ok(()))
+        self.start_with_turn(id, &mut OwnerTurns::default())
     }
-    fn start_with_turn(
-        &mut self,
-        id: &str,
-        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
-    ) -> Result<()> {
+    fn start_with_turn(&mut self, id: &str, turn: &mut OwnerTurns<'_>) -> Result<()> {
         let outcome = self.start_plan(id, false, turn);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
@@ -1426,12 +1430,7 @@ impl Runtime {
         self.broker_preflight(&plan)?;
         Ok(plan)
     }
-    fn start_plan(
-        &mut self,
-        id: &str,
-        restart: bool,
-        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
-    ) -> Result<()> {
+    fn start_plan(&mut self, id: &str, restart: bool, turn: &mut OwnerTurns<'_>) -> Result<()> {
         let plan = self.preflight_start(id)?;
         let mut started = Vec::<String>::new();
         for key in plan {
@@ -1589,15 +1588,27 @@ impl Runtime {
     /// Reserve a request before process effects. A lost response never grants
     /// permission to repeat an ambiguous effect after recovery.
     pub fn execute_once(&mut self, request: Request, key: &str) -> Result<V> {
-        self.dispatch_interactive(request, Some(key), &mut |_| Ok(()))
+        self.dispatch_owned(request, Some(key), &mut OwnerTurns::default())
     }
     /// Yield a restricted view of owner state between launch probes. A failed turn
     /// aborts the launch through the existing rollback and receipt path.
     pub fn dispatch_interactive(
         &mut self,
-        mut request: Request,
+        request: Request,
         key: Option<&str>,
         turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
+    ) -> Result<V> {
+        let mut owner = OwnerTurns {
+            poll: Some(turn),
+            budget: startup_budget::Budget::interactive(),
+        };
+        self.dispatch_owned(request, key, &mut owner)
+    }
+    fn dispatch_owned(
+        &mut self,
+        mut request: Request,
+        key: Option<&str>,
+        turn: &mut OwnerTurns<'_>,
     ) -> Result<V> {
         let Some(key) = key else {
             return self.dispatch_with_turn(request, turn);
@@ -1746,13 +1757,9 @@ impl Runtime {
         &self.workspace_root
     }
     pub fn dispatch(&mut self, request: Request) -> Result<V> {
-        self.dispatch_with_turn(request, &mut |_| Ok(()))
+        self.dispatch_with_turn(request, &mut OwnerTurns::default())
     }
-    fn dispatch_with_turn(
-        &mut self,
-        request: Request,
-        turn: &mut dyn FnMut(ReadinessTurn<'_>) -> Result<()>,
-    ) -> Result<V> {
+    fn dispatch_with_turn(&mut self, request: Request, turn: &mut OwnerTurns<'_>) -> Result<V> {
         let id = request.service_id.as_deref().unwrap_or("");
         if request.action == "list" {
             let rows = self
@@ -1843,7 +1850,9 @@ impl Runtime {
                     }
                     r.probe_at = Instant::now()
                         + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
-                    if r.config.observe_health(&mut None, Some(&mut r.http_history)) {
+                    if r.config
+                        .observe_health(&mut None, Some(&mut r.http_history))
+                    {
                         r.failures = 0;
                         continue;
                     }

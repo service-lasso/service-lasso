@@ -247,13 +247,35 @@ impl Config {
             passed
         })
     }
-    pub(crate) fn wait_ready(&self, mut running: impl FnMut() -> Result<bool>) -> Result<()> {
-        let mut readiness = Readiness::new(&self.checks, Instant::now() + Duration::from_secs(6));
+    #[cfg(test)]
+    fn wait_ready(&self, running: impl FnMut() -> Result<bool>) -> Result<()> {
+        self.wait_owned(&mut Default::default(), running)
+    }
+    pub(crate) fn wait_owned(
+        &self,
+        budget: &mut crate::runtime::startup_budget::Budget,
+        mut running: impl FnMut() -> Result<bool>,
+    ) -> Result<()> {
+        let allowance = budget
+            .allowance(
+                self.checks
+                    .iter()
+                    .map(|c| crate::runtime::startup_budget::Timing {
+                        initial: c.delay,
+                        attempts: c.attempts,
+                        timeout: c.timeout,
+                        interval: c.interval,
+                    }),
+            )
+            .context("invalid readiness budget")?;
+        let start = Instant::now();
+        let mut readiness = Readiness::new(&self.checks, start + allowance);
         while let Some(delay) = readiness.advance(&mut running)? {
             if !delay.is_zero() {
                 std::thread::sleep(delay)
             }
         }
+        budget.charge(start.elapsed());
         Ok(())
     }
 }
