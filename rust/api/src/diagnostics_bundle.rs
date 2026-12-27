@@ -98,6 +98,48 @@ fn service(rt: &mut Runtime, id: &str, dependents: &[String]) -> Result<V> {
     )
 }
 
+// Keep every selected source alive through the final release check. A
+// partial scope would undercount affected services and hide failures.
+fn histories(rt: &Runtime, ids: &[String]) -> Option<(Vec<lasso_state::HealthSource>, V)> {
+    use lasso_native::health_regression;
+    if ids.is_empty() {
+        return None;
+    }
+    let mut held = Vec::new();
+    for id in ids {
+        held.push(
+            lasso_state::HealthSource::capture(
+                &rt.inventory.root,
+                id,
+                rt.inventory.services.get(id)?,
+            )
+            .ok()??,
+        );
+    }
+    let mut rows = Vec::new();
+    for (id, source) in ids.iter().zip(&held) {
+        rows.push(health_regression::service(id, source.verified_bytes().ok()?).ok()?);
+    }
+    let summary = health_regression::summarize(rows).ok()?;
+    Some((held, serde_json::to_value(summary).ok()?))
+}
+
+fn with_history(base: &V, summary: V) -> Option<V> {
+    let mut candidate = base.clone();
+    let rows = summary["services"].as_array()?;
+    for row in candidate["services"].as_array_mut()? {
+        row["healthRegression"] = rows
+            .iter()
+            .find(|s| s["serviceId"] == row["serviceId"])?
+            .clone();
+    }
+    candidate["healthRegression"] = summary;
+    candidate["unavailable"]
+        .as_array_mut()?
+        .retain(|v| v != "healthRegression");
+    (serde_json::to_vec(&candidate).ok()?.len() <= 256 * 1024).then_some(candidate)
+}
+
 pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -> Result<(u16, V)> {
     let expected = lasso_api::bundle_policy(q);
     ensure!(
@@ -147,10 +189,10 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -
     }
     let mut services = Vec::new();
     let mut size = 0;
-    for id in ids {
-        let mut dependents = reverse.remove(&id).unwrap_or_default();
+    for id in &ids {
+        let mut dependents = reverse.remove(id).unwrap_or_default();
         dependents.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        let row = service(rt, &id, &dependents)?;
+        let row = service(rt, id, &dependents)?;
         size += serde_json::to_vec(&row)?.len();
         if size > 240 * 1024 {
             return Ok((413, json!({"error":"projection_limit"})));
@@ -166,10 +208,17 @@ pub(super) fn respond(rt: &mut Runtime, q: &Query, d: &Decision, target: &str) -
         serde_json::to_vec(&result)?.len() <= 256 * 1024,
         "bundle limit"
     );
+    let measured = histories(rt, &ids)
+        .and_then(|(held, summary)| Some((held, with_history(&result, summary)?)));
     let correlation = format!(
         "{:x}",
         Sha256::digest(format!("diagnostics.completed:{}", q.request_id))
     );
     rt.observe_inbox_fact(q.revision, &correlation, Fact::DiagnosticsCompleted)?;
+    if let Some((held, candidate)) = measured
+        && held.iter().all(|source| source.verified_bytes().is_ok())
+    {
+        return Ok((200, candidate));
+    }
     Ok((200, result))
 }

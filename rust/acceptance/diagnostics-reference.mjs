@@ -2,10 +2,23 @@
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rm,
+  writeFile,
+  rename,
+  symlink,
+  unlink,
+  readFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, isAbsolute } from "node:path";
 import { fixture } from "./http-fixtures.mjs";
+import { writeServiceHealthHistory } from "../../dist/runtime/health/history.js";
+// Match owner-only catalog custody even on a group-writable developer umask.
+process.umask(0o077);
 const bin = process.argv[2];
 assert.ok(isAbsolute(bin));
 const root = await mkdtemp(join(tmpdir(), "lasso-paired-"));
@@ -27,6 +40,32 @@ async function launch(native, unsafe = false) {
     client: ["demo"],
   })) {
     await mkdir(join(catalog, id));
+    if (!unsafe) {
+      const statuses =
+        id === "base"
+          ? [false, true, false]
+          : id === "client"
+            ? []
+            : [true, false];
+      const instant = (n) =>
+        new Date(Date.UTC(2026, 0, 1, 0, 0, n)).toISOString();
+      await writeServiceHealthHistory(
+        { serviceRoot: join(catalog, id), manifest: { id } },
+        {
+          serviceId: id,
+          updatedAt: instant(4),
+          transitions: statuses.map((healthy, n) => ({
+            serviceId: id,
+            at: instant(n),
+            reason: healthy ? "healthcheck_passed" : "healthcheck_failed",
+            status: healthy ? "healthy" : "unhealthy",
+            checkType: "process",
+            observed: { type: "process", path: native ? canary : "ignored" },
+            detail: native ? canary : "ignored",
+          })),
+        },
+      );
+    }
     await writeFile(
       join(catalog, id, "service.json"),
       JSON.stringify({
@@ -129,11 +168,58 @@ try {
     assert.equal(a.runtime.serviceCount, suffix ? 1 : 4);
     assert.equal(a.runtime.serviceCount, b.runtime.serviceCount);
     assert.deepEqual(project(a), project(b));
+    const safe = (v) =>
+      JSON.parse(
+        JSON.stringify(v, (k, x) =>
+          k === "observed" || k === "detail" ? undefined : x,
+        ),
+      );
+    assert.ok(!a.unavailable.includes("healthRegression"));
+    assert.deepEqual(a.healthRegression, safe(b.healthRegression));
+    for (const row of a.services)
+      assert.deepEqual(
+        row.healthRegression,
+        safe(
+          b.services.find((x) => x.serviceId === row.serviceId)
+            .healthRegression,
+        ),
+      );
   }
   assert.equal((await get(native, "", observer))[0], 403);
   // The old owner maps unknown service errors to 500. Preserve the native 404.
   assert.equal((await get(native, "?serviceId=unknown"))[0], 404);
   assert.equal((await get(reference, "?serviceId=unknown"))[0], 500);
+  const file = join(root, "native", "catalog", "demo", ".state", "health.json");
+  const prior = await readFile(file);
+  async function unavailable() {
+    const [status, bundle] = await get(native, "");
+    assert.equal(status, 200);
+    assert.ok(bundle.unavailable.includes("healthRegression"));
+    assert.ok(!Object.hasOwn(bundle, "healthRegression"));
+    assert.ok(
+      bundle.services.every((row) => !Object.hasOwn(row, "healthRegression")),
+    );
+    const [selected, base] = await get(native, "?serviceId=base");
+    assert.equal(selected, 200);
+    assert.equal(base.healthRegression.serviceCount, 1);
+  }
+  await rename(file, file + ".held");
+  await unavailable();
+  await symlink(file + ".held", file);
+  await unavailable();
+  await unlink(file);
+  await writeFile(file, "{");
+  await unavailable();
+  await writeFile(
+    file,
+    JSON.stringify({ ...JSON.parse(prior), serviceId: "other" }),
+  );
+  await unavailable();
+  await writeFile(file, prior);
+  await chmod(file, 0o660);
+  await unavailable();
+  await chmod(file, 0o600);
+  assert.equal((await get(native, ""))[1].healthRegression.serviceCount, 4);
   native = await launch(true, true);
   const [status, filtered] = await get(native, "?serviceId=base");
   assert.equal(status, 200);
@@ -148,4 +234,12 @@ try {
   assert.ok(closed.every(Boolean));
   if (passed) await rm(root, { recursive: true, force: true });
 }
-console.log(JSON.stringify({ paired: 3, unknown: 2, observerDenied: true }));
+console.log(
+  JSON.stringify({
+    paired: 3,
+    histories: 3,
+    invalidSources: 5,
+    unknown: 2,
+    observerDenied: true,
+  }),
+);
