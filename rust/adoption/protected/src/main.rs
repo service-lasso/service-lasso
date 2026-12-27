@@ -1,10 +1,10 @@
 //! Generated-only protected preflight and private snapshot, never adoption authority.
 mod claims;
-#[cfg(target_os = "linux")]
-mod snapshot;
 mod continuity;
 mod prior_audit;
 mod prior_profile;
+#[cfg(target_os = "linux")]
+mod snapshot;
 use anyhow::{Result, bail, ensure};
 use lasso_state::Workspace;
 use serde_json::{Value, json};
