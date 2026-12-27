@@ -165,3 +165,20 @@ Prove native journal interruption/reopen, quota refusal before intent, tampered
 bindings, late authority refusal without selection, and actual previous-reader
 refusal. Keep G13–G15 Runtime/reader integration and prior/candidate reconciliation
 open; a first fresh receipt is not authority to rewrite an old generation.
+
+
+G19. Normal State open, bound open, inspection and recovery retain reader ceiling2.
+While retaining the existing lease, reject a head, accepted snapshot or either
+journal side requiring3 before accepting or removing any file. Preserve normal
+v1/v2 recovery and the uncommitted pre-journal candidate rule. No serialized
+schema or ordinary writer format changes. A dedicated, explicitly named trusted
+development-proof entry may admit3; a fresh leased workspace may enter that
+mode without releasing/reacquiring its lease. Only that entry can prepare or
+recover the trial fence. It grants no managed recovery, configuration adoption,
+ordinary Runtime availability, HTTP/MCP method or process effect.
+
+Update the standalone reconciliation reader fixture and test-only ledger to use
+the explicit development admission. Prove exact interrupted-journal byte identity
+on ordinary refusal, including missing linked markers, all publication phases,
+normal v2 recovery, retained lease contention and subsequent unrelated commits.
+Default committed inspection and settled-Doctor callers remain closed to3.
