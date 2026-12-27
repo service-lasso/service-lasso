@@ -2234,3 +2234,5 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
+
+- #2515 / SPEC-2515 G16-G17. Test private generated configuration staging and refusal on Linux x64 without activating Runtime writes.
