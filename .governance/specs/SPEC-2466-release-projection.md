@@ -72,3 +72,5 @@ direct checksum priority, absent payload, observed-byte mismatch, no checksum,
 multiple platform shapes and finding order. Preserve bytes/metadata before and
 after each actual call. No filesystem acquisition, authority, signature, archive
 inspection, installed route, publication or persisted schema is introduced.
+
+R1-B actual comparison covers twenty-four per-asset cases and nine explicit shape/consistency/quota refusals. Receipts bind the clean native source revision, exact host binaries and normalized canonical source/lock text. The output remains an asset/finding fragment; no complete report, URL naming or native file-reader admission is established. Linux and Windows CI remain required host evidence.
