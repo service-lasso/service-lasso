@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2596 under #2272 covers bounded health regression summaries in SPEC-2596 R1-R2.
+
 
 
 Development #2293 · SPEC-2293 C1–C2 adds supervised cancellation before dispatch for authenticated native MCP update checks and downloads under #2379.
