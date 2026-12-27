@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2609 · SPEC-2609 D1–D4. Qualify dormant Darwin PTY and suspend-aware lease clock under existing Unix custody; native Mac proof precedes terminal admission and HTTP/TUI adoption.
+Development #2609 · SPEC-2609 D1–D7. Qualify dormant Darwin PTY and suspend-aware lease clock under existing Unix custody; native Mac proof precedes terminal admission and HTTP/TUI adoption.
 
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 

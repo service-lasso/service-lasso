@@ -1,5 +1,5 @@
 #![cfg(target_os = "macos")]
-// Include the real existing group owner unchanged; the new backend is dormant.
+// Include the real group owner; the new backend and Darwin clearance stay dormant.
 #[allow(dead_code)]
 mod custody {
     include!("../src/custody.rs");
@@ -7,7 +7,10 @@ mod custody {
         include!("../src/pty_darwin.rs");
     }
 }
-use custody::darwin::{elapsed_clock, Pty};
+use custody::darwin::{
+    dead_original_alone_for_qualification, elapsed_clock,
+    foreign_original_refused_for_qualification, mismatched_identity_refused_for_qualification, Pty,
+};
 use lasso_process::LaunchSpec;
 use std::{
     collections::BTreeMap,
@@ -69,6 +72,30 @@ fn wait_text(pty: &Pty, bytes: &mut Vec<u8>, expected: &[u8]) {
         }
         assert!(Instant::now() < until, "Darwin private marker deadline");
         std::thread::sleep(Duration::from_millis(5));
+    }
+}
+fn leaf_id(text: &str) -> Option<u32> {
+    let tail = text.split_once("leaf=")?.1.lines().next()?.trim();
+    if tail.is_empty() || !tail.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    tail.parse::<u32>().ok().filter(|&pid| pid > 0)
+}
+#[test]
+fn owned_leaf_marker_allows_harness_prefix_but_not_malformed_pid() {
+    for text in [
+        "leaf=123\r\n",
+        "test child_terminal ... leaf=123\r\nnative-size=24x80\r\n",
+    ] {
+        assert_eq!(leaf_id(text), Some(123));
+    }
+    for text in [
+        "native-size=24x80",
+        "leaf=",
+        "leaf=0\n",
+        "leaf=123foreign\n",
+    ] {
+        assert_eq!(leaf_id(text), None);
     }
 }
 fn info(pid: u32) -> libc::proc_bsdinfo {
@@ -290,6 +317,7 @@ fn actual_darwin_io_resize_eof_and_joined_capture() {
     let leader = Witness::hold(tree.child().id(), std::process::id(), tree.child().id());
     let mut bytes = vec![];
     wait_text(&pty, &mut bytes, b"native-size=24x80");
+    assert!(!dead_original_alone_for_qualification(&tree));
     assert!(pty.input(&[]).is_err());
     assert!(pty.input(&vec![b'x'; 4097]).is_err());
     assert!(pty.input_v2(&vec![b'x'; 48001]).is_err());
@@ -302,6 +330,8 @@ fn actual_darwin_io_resize_eof_and_joined_capture() {
     pty.finish_capture(Duration::from_secs(5)).unwrap();
     assert!(pty.read().unwrap().2);
     leader.exited();
+    assert!(dead_original_alone_for_qualification(&tree));
+    assert!(mismatched_identity_refused_for_qualification(&tree));
     tree.stop().unwrap();
     tree.stop().unwrap();
     drop(pty);
@@ -316,21 +346,18 @@ fn exited_leader_does_not_release_live_group_or_claim_eof() {
     let mut bytes = vec![];
     wait_text(&pty, &mut bytes, b"native-size=24x80");
     let text = std::str::from_utf8(&bytes).unwrap();
-    let leaf: u32 = text
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("leaf="))
-        .unwrap()
-        .parse()
-        .unwrap();
+    let leaf = leaf_id(text).expect("owned leaf marker missing");
     wait_text(
         &pty,
         &mut bytes,
         format!("darwin-leaf-running={leaf}").as_bytes(),
     );
     let descendant = Witness::hold(leaf, pid, pid);
+    assert!(!dead_original_alone_for_qualification(&tree));
     pty.input(b"finish\n").unwrap();
     wait_text(&pty, &mut bytes, b"darwin-final-tail");
     leader.exited();
+    assert!(!dead_original_alone_for_qualification(&tree));
     assert!(pty.finish_capture(Duration::from_millis(100)).is_err());
     tree.stop().unwrap();
     descendant.exited();
@@ -530,12 +557,7 @@ fn child_host() {
     let mut bytes = vec![];
     wait_text(&pty, &mut bytes, b"native-size=24x80");
     let text = std::str::from_utf8(&bytes).unwrap();
-    let leaf: u32 = text
-        .lines()
-        .find_map(|l| l.trim().strip_prefix("leaf="))
-        .unwrap()
-        .parse()
-        .unwrap();
+    let leaf = leaf_id(text).expect("owned leaf marker missing");
     wait_text(
         &pty,
         &mut bytes,
@@ -767,4 +789,43 @@ fn empty_child_selection_or_unadmitted_role_cannot_publish_failed_exec_completio
         assert!(!root.join("failed-exec-complete").exists());
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[test]
+fn dead_original_clearance_never_uses_another_owned_session() {
+    let first_root = generated();
+    let second_root = generated();
+    let (mut first, mut first_pty) = Pty::spawn(&spec(&first_root, false), 24, 80).unwrap();
+    let (mut second, mut second_pty) = Pty::spawn(&spec(&second_root, false), 24, 80).unwrap();
+    let first_pid = first.child().id();
+    let second_pid = second.child().id();
+    let first_witness = Witness::hold(first_pid, std::process::id(), first_pid);
+    let second_witness = Witness::hold(second_pid, std::process::id(), second_pid);
+    let (mut first_bytes, mut second_bytes) = (vec![], vec![]);
+    wait_text(&first_pty, &mut first_bytes, b"native-size=24x80");
+    wait_text(&second_pty, &mut second_bytes, b"native-size=24x80");
+    assert!(!dead_original_alone_for_qualification(&first));
+    assert!(!dead_original_alone_for_qualification(&second));
+    first_pty.input(b"finish\n").unwrap();
+    second_pty.input(b"finish\n").unwrap();
+    wait_text(&first_pty, &mut first_bytes, b"darwin-final-tail");
+    wait_text(&second_pty, &mut second_bytes, b"darwin-final-tail");
+    first_pty.finish_capture(Duration::from_secs(5)).unwrap();
+    second_pty.finish_capture(Duration::from_secs(5)).unwrap();
+    first_witness.exited();
+    second_witness.exited();
+    assert!(dead_original_alone_for_qualification(&first));
+    assert!(dead_original_alone_for_qualification(&second));
+    assert!(foreign_original_refused_for_qualification(&first, &second));
+    assert!(foreign_original_refused_for_qualification(&second, &first));
+    assert!(mismatched_identity_refused_for_qualification(&first));
+    assert!(mismatched_identity_refused_for_qualification(&second));
+    first.stop().unwrap();
+    second.stop().unwrap();
+    first.stop().unwrap();
+    second.stop().unwrap();
+    drop(first_pty);
+    drop(second_pty);
+    std::fs::remove_dir_all(first_root).unwrap();
+    std::fs::remove_dir_all(second_root).unwrap();
 }

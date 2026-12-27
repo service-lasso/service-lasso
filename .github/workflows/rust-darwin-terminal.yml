@@ -34,7 +34,7 @@ jobs:
       - name: Check dormant backend formatting
         run: |
           cargo fmt --manifest-path rust/process/Cargo.toml --check
-          rustfmt --edition 2021 --check rust/process/src/pty_darwin.rs
+          rustfmt --edition 2021 --check rust/process/src/pty_darwin.rs rust/process/src/custody_darwin_dead.rs
       - name: Lint included actual backend and original owner
         run: cargo clippy --locked --manifest-path rust/process/Cargo.toml --all-targets -- -D warnings
       - name: Prove real generated Darwin I/O, geometry, group drain and process clock suspension

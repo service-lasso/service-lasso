@@ -1439,4 +1439,4 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - #1919 Hono audit findings cleared by PR #1932 (2026-11-19); issue left open pending traceability/check records.
 - Failing on the tip: Release Qualification (https://github.com/service-lasso/service-lasso/actions/runs/46203346369) and packaged Admin on macOS (https://github.com/service-lasso/service-lasso/actions/runs/46203346345). No release since `2026.11.4`.
 
-- #2609 / SPEC-2609 D1-D4: Darwin terminal backend migration active in isolated issue branch; production admission and HTTP/TUI host proof remain gated.
+- #2609 / SPEC-2609 D1-D7: Darwin terminal backend migration active in isolated issue branch; production admission and HTTP/TUI host proof remain gated.

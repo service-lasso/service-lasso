@@ -201,10 +201,13 @@ impl Pty {
                 Ok(())
             });
         }
+        let child = cmd.spawn()?;
+        let darwin_dead = super::darwin_dead::Identity::after_new_session(&child);
         let tree = Tree {
-            child: cmd.spawn()?,
+            child,
             signaled: false,
             finished: false,
+            darwin_dead,
         };
         let sink = Arc::new(Mutex::new(Buffer::default()));
         let stop = Arc::new(AtomicBool::new(false));
@@ -328,4 +331,24 @@ impl Drop for Pty {
             let _ = reader.join();
         }
     }
+}
+
+#[cfg(test)]
+pub fn dead_original_alone_for_qualification(tree: &Tree) -> bool {
+    tree.darwin_dead
+        .as_ref()
+        .is_some_and(|identity| identity.dead_original_alone(&tree.child))
+}
+#[cfg(test)]
+pub fn mismatched_identity_refused_for_qualification(tree: &Tree) -> bool {
+    tree.darwin_dead
+        .as_ref()
+        .is_some_and(|identity| identity.mismatches_refused(&tree.child))
+}
+#[cfg(test)]
+pub fn foreign_original_refused_for_qualification(original: &Tree, foreign: &Tree) -> bool {
+    foreign
+        .darwin_dead
+        .as_ref()
+        .is_some_and(|identity| !identity.dead_original_alone(&original.child))
 }

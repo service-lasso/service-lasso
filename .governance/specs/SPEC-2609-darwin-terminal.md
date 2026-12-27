@@ -71,3 +71,15 @@ published by the actual leaf function and awaited before loss/EOF controls, so
 an empty --exact selection or skipped role cannot masquerade as a live leaf.
 Clock children already require an actual observed SIGSTOP; other children require
 their native output/owner-ready/witness behavior, independently of exit status.
+
+## D7 · Darwin dead-session group refusal
+
+Actual native trials reached I/O/resize/final EOF but existing group cleanup
+returned EPERM for an already-dead original leader. Keep normal Unix and Windows
+behavior unchanged. Only the dormant checked-setsid backend may retain a Darwin
+original identity. An EPERM exception requires that same unreaped child, stable
+owner/parent/group/birth, positive zombie state and complete bounded kernel group
+lists containing only that original zombie, rechecked before wait. Any additional
+member, missing metadata, live or foreign identity refuses. No numeric adoption,
+new session authority, broader descendant or atomic namespace claim. Real Darwin
+live-leader, live-descendant and mismatched original controls precede activation.
