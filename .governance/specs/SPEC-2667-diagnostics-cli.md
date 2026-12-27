@@ -70,3 +70,15 @@ stdout. Four focused tests pass, including a compact valid projection whose
 pretty response exceeds the output limit. The actual public CLI driver is staged;
 its process comparisons remain pending at this checkpoint. No API or launcher
 route is wired, and existing native-current observations remain insufficient.
+
+## Public invocation proof checkpoint
+
+Signed implementation `3160095f` passes 36 actual unchanged CLI comparisons
+(18 JSON and 18 text), 12 reference-matched malformed invocations, one adapter-only
+empty invocation refusal, 20 unavailable/binding/privacy/quota controls, raw UTF-8
+and broken stdout refusal. Native generated state is unchanged. Four source tests
+and strict Core all-target Clippy pass. A dedicated Linux workflow binds the exact
+source, host, participant/request/source digests, counts and false authority flags.
+The next proof adds an actual reference-valid response that exceeds the native
+whole-response cap; this refusal is deliberate and is not full-range parity.
+No HTTP call, live capture, installed routing or new source authority is enabled.

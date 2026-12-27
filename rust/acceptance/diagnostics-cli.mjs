@@ -46,9 +46,9 @@ function invoke(args,frame,code=0) {
  else assert.equal(r.stderr,'');
  return r;
 }
-async function add(id,totals) {
+async function add(id,totals,large=false) {
  const directory=join(servicesRoot,id),logs=join(directory,'logs/runtime');await mkdir(logs,{recursive:true,mode:0o700});
- const env=totals[0]?{Z_LAST:secret,ALPHA:secret}:{},globalenv=totals[1]?{REGION:secret}:{};
+ const env=large?Object.fromEntries(Array.from({length:512},(_,i)=>['A'.repeat(238)+i,secret])):(totals[0]?{Z_LAST:secret,ALPHA:secret}:{}),globalenv=totals[1]?{REGION:secret}:{};
  await writeFile(join(directory,'service.json'),JSON.stringify({id,name:id,description:'Generated service',executable:'unused',env,globalenv}),{mode:0o600});
  for(const [i,name]of ['service','stdout','stderr'].entries())if(totals[i])await writeFile(join(logs,name+'.log'),('token='+secret+'\r\n   \n').repeat(totals[i]),{mode:0o600});
  inventory.set(id,{id,root:directory,envKeys:Object.keys(env),globalenvKeys:Object.keys(globalenv),brokerPresent:false,commandRedacted:false,totals});
@@ -120,11 +120,18 @@ print(json.dumps({'exit':p.returncode,'stdout':out,'stderr':p.stderr.decode()}))
   const r=spawnSync('/usr/bin/python3',['-B','-c',helper,native,JSON.stringify(lastArgs),JSON.stringify(lastFrame),mode],{env:{PATH:''},encoding:'utf8',timeout:30000,maxBuffer:65536});
   assert.ifError(r.error);assert.equal(r.status,0,r.stderr);assert.deepEqual(JSON.parse(r.stdout),{exit:2,stdout:'',stderr:'diagnostics preview unavailable\n'});
  }
+ // Actual reference accepts this complete preview; the native emitted-response cap refuses it.
+ for(let i=0;i<8;i++)await add('large'+i,[0,0,0],true);
+ const largeReference=reference(implicit);assert.equal(largeReference.status,0,largeReference.stderr);
+ const large=JSON.parse(largeReference.stdout);
+ const largeFrame={binding:{cwd:root,defaults,environment:{servicesRoot:null,workspaceRoot:null}},metadata:{generatedAt:large.generatedAt,version:large.runtime.version,servicesRoot:large.runtime.servicesRoot,workspaceRoot:large.runtime.workspaceRoot,selected:large.scope.serviceId,services:large.services.map(row=>inventory.get(row.serviceId))}};
+ assert(Buffer.byteLength(JSON.stringify(largeFrame))<1024*1024);
+ const beforeLarge=await snapshot(root);invoke(implicit,largeFrame,2);assert.deepEqual(await snapshot(root),beforeLarge);
  assert.equal(hash(await readFile(native)),pins.native);assert.equal(hash(await readFile(cli)),pins.cli);
  for(const path of paths)assert.equal(hash((await readFile(join(referenceRoot,path),'utf8')).replaceAll('\r\n','\n')),referenceSourceSha256[path]);
  assert.equal(git('rev-parse','HEAD'),sourceRevision);assert.equal(git('status','--porcelain'),'');
  complete=true;
- console.log(JSON.stringify({classification:'generated-linux-diagnostics-invocation',sourceRevision,compared,jsonResponses,textResponses,parseRefusals,adapterOnlyRefusals,observationRefusals,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,pins,referenceSourceSha256,requestsSha256:requests.digest('hex'),nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},nativeGeneratedStateUnchanged:true,metadataOnly:true,liveSourceCaptured:false,apiCalled:false,installedRouting:false,releaseAuthority:false,qualified:false}));
+ console.log(JSON.stringify({classification:'generated-linux-diagnostics-invocation',sourceRevision,compared,jsonResponses,textResponses,parseRefusals,adapterOnlyRefusals,observationRefusals,validReferenceOutputQuotaRefusals:1,brokenOutputRefused:true,invalidUtf8ArgvRefused:true,pins,referenceSourceSha256,requestsSha256:requests.digest('hex'),nodeVersion:process.version,host:{platform:process.platform,arch:process.arch},nativeGeneratedStateUnchanged:true,metadataOnly:true,liveSourceCaptured:false,apiCalled:false,installedRouting:false,releaseAuthority:false,qualified:false}));
 } finally {
  if(complete)await rm(root,{recursive:true});else console.error('Retained failed diagnostics CLI fixture',root);
 }
