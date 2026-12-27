@@ -88,11 +88,12 @@ try{
   assert.deepEqual(await snapshot(root),before);compared++;
   if(sample===undefined)sample=structuredClone(frame);
  }
+ const beforeNegative=await snapshot(root);
  let negative=0;
  const words=['release','verify-manifest',manifestPath,'--assets-root',assetsRoot];
  const invalid=[[],['release'],['release','other',manifestPath],['release','verify-manifest'],['release','verify-manifest','--json'],[...words,'--unknown'],[...words,'--assets-root'],[...words,'extra'],[...words,'--assets-root',''],[...words,'--release-version','other'],[...words,'--assets-root','elsewhere'],[...words,'--json=true'],[...words,'--'],[...words,...Array(65).fill('--json')],[...words,'x'.repeat(4097)]];
  for(const argv of invalid){const r=run({argv,frame:sample});assert.notEqual(r.status,0);assert.equal(r.stdout,'');negative++;}
- assert.deepEqual(await snapshot(root),await snapshot(root));
+ assert.deepEqual(await snapshot(root),beforeNegative);
  passed=true;
  console.log(JSON.stringify({compared,cliComparisons,negative,sourceRevision,pins,sourcePins,framesSha256:framesHash.digest('hex'),projectionOnly:true,nativeManifestReader:false,nativeAssetReader:false,installedRouting:false,releaseAuthority:false}));
 }finally{if(passed)await rm(root,{recursive:true});else console.error('Retained controlled release command fixture',root);}

@@ -68,7 +68,20 @@ pub fn project(argv: &[String], frame: super::release_report::Frame) -> Result<R
             && release == frame.release_version.as_deref(),
         "supplied option binding mismatch"
     );
-    let report = super::release_report::project(frame)?;
+    let mut report = super::release_report::project(frame)?;
+    // The report projector preserves values; these two canonical CLI findings
+    // insert platform before assetName, unlike checksum-resolution findings.
+    for finding in report["findings"].as_array_mut().unwrap() {
+        if matches!(
+            finding["code"].as_str(),
+            Some("checksum-mismatch" | "missing-release-asset")
+        ) {
+            let object = finding.as_object_mut().unwrap();
+            if let Some(asset) = object.shift_remove("assetName") {
+                object.insert("assetName".into(), asset);
+            }
+        }
+    }
     let ok = report["ok"]
         .as_bool()
         .ok_or_else(|| anyhow::anyhow!("report outcome required"))?;
