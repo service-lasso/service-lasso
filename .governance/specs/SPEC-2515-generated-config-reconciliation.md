@@ -220,3 +220,15 @@ Prove the actual Runtime initialized under checked reader admission, reservation
 remains held, durable receipt matches actual rendered bytes, ordinary reopen
 refuses without writes, and any prior configured/foreign or denied target stays
 unchanged. This is cfg(test) only, without normal entry or recovery/adoption.
+
+G23. Prove actual fresh-writer process death in isolated generated roots after
+prepared intent, accepted directory publication and committed receipt. An ignored
+test-only child entry accepts only a new marked0700 owned root and closed phase,
+opens the checked direct Runtime, writes no process/command bodies and emits only
+a fixed ready signal after the named seam. The qualification controller retains
+the original child handle, kills/waits it, then runs pinned previous and current
+ordinary State readers for inspect/commit/hold refusal with a full metadata/hash
+image unchanged. Explicit development inspection may verify the native record
+and phase but never resumes publication or launches. Preserve every failed root
+and keep committed/prepared outcome distinctions. This does not qualify prior
+generation reconciliation, automatic recovery or normal Runtime activation.
