@@ -1948,3 +1948,5 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 
 ### #2444 · Transition safety
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
+
+Development #2608 · SPEC-2608 W1–W3 prepares a Windows ConPTY backend under existing Job Object authority; activation requires #2610 and actual #2551 host proof.
