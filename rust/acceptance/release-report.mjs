@@ -95,6 +95,14 @@ try{
  f=structuredClone(sample);f.observations[0].exists=false;variants.push(f);
  f=structuredClone(sample);f.manifest.version='x'.repeat(4097);variants.push(f);
  f=structuredClone(sample);f.manifest.artifact.platforms[0].assetName=null;f.manifest.artifact.platforms[0].assetUrl='https://example.invalid/';f.manifest.artifact.platforms[0].sha256='x'.repeat(4097);f.observations[0].assetName=null;f.observations[0].exists=false;f.observations[0].actualSha256=null;variants.push(f);
+ const boundaryPlatforms=[],boundaryObservations=[];
+ for(let i=0;i<32;i++){
+  const name='\u0001'.repeat(3627),checksum='\u0002'.repeat(3627+(i===0?52:0)),platform='platform'+i;
+  boundaryPlatforms.push({platform,archiveType:'zip',assetName:name,assetUrl:null,sha256:null,checksumValue:null,checksumAssetName:checksum});
+  boundaryObservations.push({platform,assetName:name,exists:false,actualSha256:null,checksumFiles:[]});
+ }
+ variants.push({manifestPath:process.platform==='win32'?'C:\\tmp\\service.json':'/tmp/service.json',assetsRoot:process.platform==='win32'?'C:\\tmp\\assets':'/tmp/assets',releaseVersion:null,serviceJsonExists:true,
+  manifest:{id:'generated',version:'1',artifact:{sourceRepo:'owner/repo',tag:'2026.12.27-abcdef0',platforms:boundaryPlatforms}},observations:boundaryObservations});
  for(const frame of variants){const actual=run(frame);assert.notEqual(actual.status,0);assert.equal(actual.stdout,'');negative++;}
  for(const [name,path]of Object.entries({native,reference,cli,normalizer}))assert.equal(hash(await readFile(path)),pins[name]);
  for(const p of sourceFiles)assert.equal(hash((await readFile(join(referenceRoot,p),'utf8')).replaceAll('\r\n','\n')),sourcePins[p]);

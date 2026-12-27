@@ -11,9 +11,10 @@ fn main() -> Result<()> {
         "release projection frame limit"
     );
     let frame = serde_json::from_value(lasso_state::decode_bounded_json(&bytes)?)?;
-    println!(
-        "{}",
-        serde_json::json!({"projectionOnly":true,"report":lasso_native::release_report::project(frame)?})
-    );
+    let response = serde_json::to_string(
+        &serde_json::json!({"projectionOnly":true,"report":lasso_native::release_report::project(frame)?}),
+    )?;
+    ensure!(response.len() < 4 * 1024 * 1024, "release response limit");
+    println!("{response}");
     Ok(())
 }
