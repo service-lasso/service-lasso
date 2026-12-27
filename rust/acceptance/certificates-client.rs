@@ -22,4 +22,5 @@ fn main() {
                 .any(|(k, v)| k == "Algorithm" && v == algorithm)
         );
     }
+    println!("verified {}", env::var("FIXTURE_CHALLENGE").unwrap());
 }

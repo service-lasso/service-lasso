@@ -11,6 +11,9 @@ import {fixture} from './http-fixtures.mjs';
 
 process.umask(0o077);
 const bin=process.argv[2];
+const client=process.argv[3]??join(bin,'http-history-client');
+const host=process.argv[4]??join(bin,'http-history-host');
+assert.ok(isAbsolute(client)&&isAbsolute(host));
 assert.ok(isAbsolute(bin));
 const root=await mkdtemp(join(tmpdir(),'http-history-'));
 const catalog=join(root,'catalog'),native=join(root,'native'),reference=join(root,'reference');
@@ -43,7 +46,7 @@ try{
   for(const id of ['web','other']){
     await mkdir(join(catalog,id));
     await writeFile(join(catalog,id,'service.json'),JSON.stringify({id,name:id,description:'Disposable',version:'1',
-      executable:join(bin,'http-history-host'),args:[String(port),root],
+      executable:host,args:[String(port),root],
       ...(id==='web'?{ports:{service:port},healthchecks:[{id:'alive',type:'process'},
         {id:'web',type:'http',url:'http://127.0.0.1:${SERVICE_PORT}/health',expected_status:200}]}:{})}));
   }
@@ -75,7 +78,10 @@ try{
     assert.equal(last.passed,passed);
     assert.ok(last.durationMs>=10&&Number.isFinite(Date.parse(last.at)));
     assert.deepEqual(rows[1],expected[1]);
-    execFileSync(join(bin,'http-history-client'),[],{env:{FIXTURE_URL:api,FIXTURE_OBSERVER:observer,EXPECTED:String(passed)},timeout:10000});
+    const nonce=randomBytes(32).toString('hex');
+    const output=execFileSync(client,[],{env:{FIXTURE_URL:api,FIXTURE_OBSERVER:observer,
+      FIXTURE_CHALLENGE:nonce,EXPECTED:String(passed)},encoding:'utf8',timeout:15000});
+    assert.equal(output,'verified '+nonce+'\n');
     assert.deepEqual(await history(),rows);
     assert.equal(await readFile(counter,'utf8'),count);
   }
@@ -97,4 +103,6 @@ try{
   if(ok&&clean)await rm(root,{recursive:true,force:true});
   else{console.error('Retained history fixture',root,{clean});if(ok)throw Error('unconfirmed shutdown');}
 }
-console.log('HTTP history paired, managed pass/failure, Rust TUI, no new probes, reset and unowned refusal passed');
+const challenge=process.env.LASSO_CLIENT_CHALLENGE;
+if(challenge!==undefined)assert.match(challenge,/^[0-9a-f]{64}$/);
+console.log(challenge?'http-history verified '+challenge:'http-history passed');

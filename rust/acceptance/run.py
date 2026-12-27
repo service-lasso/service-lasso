@@ -313,7 +313,7 @@ def main():
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
-        client_inputs.run_consumers(check, ROOT, BIN)
+        client_inputs.run_consumers(check, ROOT, BIN, dashboard=live_continuity)
         terminal_consumers.run(check, ROOT, BIN, timed=args.scope == "all")
         if sys.platform == "linux":
             check("restart-doctor", restart_doctor)

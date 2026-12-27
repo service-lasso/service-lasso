@@ -57,7 +57,10 @@ for(const installed of [false,true]){
     }
     const authority={kind:'authority',status:'valid',days:90,algorithm:'ECDSA'};
     await compare([{kind:'leaf',status:'expiring',days:14,algorithm:'RSA'},authority]);
-    execFileSync(client,[],{env:{FIXTURE_URL:api,FIXTURE_OBSERVER:observer},timeout:15000});
+    const nonce=randomBytes(32).toString('hex');
+    const output=execFileSync(client,[],{env:{FIXTURE_URL:api,FIXTURE_OBSERVER:observer,
+      FIXTURE_CHALLENGE:nonce},encoding:'utf8',timeout:15000});
+    assert.equal(output,'verified '+nonce+'\n');
     const bytes=await readFile(leaf);
     const bad=()=>compare([unavailable('leaf'),authority]);
     for(const buf of [Buffer.from('invalid'),Buffer.concat([bytes,Buffer.alloc(32769)])]){
@@ -88,4 +91,6 @@ for(const installed of [false,true]){
     }
   }
 }
-console.log('certificate inventory, reference and Rust TUI client passed');
+const challenge=process.env.LASSO_CLIENT_CHALLENGE;
+if(challenge!==undefined)assert.match(challenge,/^[0-9a-f]{64}$/);
+console.log(challenge?'certificates verified '+challenge:'certificates passed');

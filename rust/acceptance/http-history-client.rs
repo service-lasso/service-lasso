@@ -15,4 +15,5 @@ fn main() {
     assert_eq!(rows[0].last_passed, env::var("EXPECTED").unwrap() == "true");
     assert!(rows[0].last_ms >= 10);
     assert!(rows[0].buckets[29].is_some());
+    println!("verified {}", env::var("FIXTURE_CHALLENGE").unwrap());
 }
