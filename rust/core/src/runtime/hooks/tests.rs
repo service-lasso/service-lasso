@@ -40,6 +40,7 @@ fn paired_hooks() -> Result<()> {
         "fixture compile failed"
     );
     let node = Path::new(env!("CARGO_MANIFEST_DIR")).join("../acceptance/hook-phase.mjs");
+    paired_update_sequences(&root, &custodian, &exe, &node)?;
     for (phase, mode, policy) in [
         ("preRestart", "pass", None),
         ("postRestart", "fail", None),
@@ -133,5 +134,132 @@ fn paired_hooks() -> Result<()> {
         }
     }
     fs::remove_dir_all(root)?;
+    Ok(())
+}
+
+fn paired_update_sequences(root: &Path, custodian: &Path, exe: &Path, node: &Path) -> Result<()> {
+    use Phase::*;
+    use update_hooks::{Inputs, Outcome, Phase, Plan, Step};
+    fn observe(rt: &Runtime) -> Result<Inputs> {
+        Inputs::capture(|phase| {
+            let hooks = rt.inventory.services["demo"]
+                .get("hooks")
+                .context("fixture hooks")?;
+            if hooks.get(phase.name()).is_none() {
+                return Ok(None);
+            }
+            rt.hook_binding("demo", phase.name()).map(Some)
+        })
+    }
+    for (name, blocked, extraction_failed, expected) in [
+        ("normal", vec![], false, vec![Pre, Post]),
+        ("pre", vec![Pre], false, vec![Pre, Rollback, Failure]),
+        (
+            "post",
+            vec![Post],
+            false,
+            vec![Pre, Post, Rollback, Failure],
+        ),
+        (
+            "rollback",
+            vec![Rollback],
+            true,
+            vec![Pre, Rollback, Failure],
+        ),
+        ("empty", vec![], false, vec![]),
+        ("drift", vec![], false, vec![Pre]),
+    ] {
+        let base = root.join(format!("update-{name}"));
+        let catalog = base.join("catalog");
+        let service = catalog.join("demo");
+        let reference = base.join("reference");
+        let mut manifest = json!({"id":"demo","name":"Demo","executable":exe,"hooks":{}});
+        let other = base.join("postfixture");
+        fs::create_dir_all(&base)?;
+        fs::copy(exe, &other)?;
+        if name != "empty" {
+            for phase in Phase::ORDER {
+                let program = if phase == Post { &other } else { exe };
+                let arg = if blocked.contains(&phase) {
+                    "fail"
+                } else {
+                    "pass"
+                };
+                manifest["hooks"][phase.name()] = json!([{"name":arg,"command":program,"args":[arg],"env":{"HOOK_MARKER":"check"},"timeoutSeconds":2,"failurePolicy":"block"}]);
+            }
+        }
+        for dir in [&service, &reference] {
+            fs::create_dir_all(dir)?;
+            fs::write(dir.join("service.json"), serde_json::to_vec(&manifest)?)?;
+        }
+        drop(lasso_state::create_private_workspace(
+            base.join("workspace"),
+        )?);
+        let mut rt = Runtime::open(&base.join("workspace"), &catalog, custodian)?;
+        let mut plan = Plan::new(observe(&rt)?);
+        let mut phases = vec![];
+        let mut installs = 0;
+        loop {
+            let before = observe(&rt)?;
+            let outcome = match plan.current(&before)? {
+                Step::Hook(phase) => {
+                    let value =
+                        rt.trial_phase("demo", phase.name(), plan.binding(&before, phase)?)?;
+                    let old = Command::new("node")
+                        .arg(node)
+                        .arg(&reference)
+                        .arg(phase.name())
+                        .output()?;
+                    ensure!(old.status.success(), "previous hook failed");
+                    assert_eq!(value, serde_json::from_slice::<V>(&old.stdout)?);
+                    assert_eq!(value["blocked"], blocked.contains(&phase));
+                    phases.push(phase);
+                    Outcome::Hook {
+                        phase,
+                        blocked: value["blocked"].as_bool().context("missing blocked")?,
+                    }
+                }
+                Step::Install => {
+                    if name == "drift" {
+                        use std::io::Write;
+                        fs::OpenOptions::new()
+                            .append(true)
+                            .open(&other)?
+                            .write_all(b"changed")?;
+                        assert!(plan.advance(&observe(&rt)?, Outcome::Installed).is_err());
+                        break;
+                    }
+                    installs += 1;
+                    if extraction_failed {
+                        Outcome::ExtractionFailed
+                    } else {
+                        Outcome::Installed
+                    }
+                }
+                terminal => {
+                    assert_eq!(
+                        terminal,
+                        if blocked.is_empty() && !extraction_failed {
+                            Step::Succeeded
+                        } else {
+                            Step::Failed
+                        }
+                    );
+                    break;
+                }
+            };
+            plan.advance(&observe(&rt)?, outcome)?;
+        }
+        assert_eq!(phases, expected);
+        assert_eq!(installs, usize::from(!matches!(name, "pre" | "drift")));
+        if name == "empty" {
+            assert!(!service.join("effects").exists())
+        } else {
+            assert_eq!(
+                fs::read(service.join("effects"))?,
+                fs::read(reference.join("effects"))?
+            );
+        }
+    }
     Ok(())
 }
