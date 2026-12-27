@@ -52,7 +52,7 @@ fn supported(group: &str, key: &str, names: &[&str]) -> V {
     )
 }
 fn detail(q: &Query, s: &V) -> V {
-    let dependents: Vec<_> = q
+    let mut dependents: Vec<_> = q
         .services
         .iter()
         .filter(|item| {
@@ -60,8 +60,9 @@ fn detail(q: &Query, s: &V) -> V {
                 .as_array()
                 .is_some_and(|v| v.contains(&s["id"]))
         })
-        .map(|item| &item["id"])
+        .filter_map(|item| item["id"].as_str())
         .collect();
+    dependents.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
     let state = &s["lifecycle"];
     json!({"id":s["id"],"name":s["name"],"description":s["description"].as_str().filter(|v|!v.is_empty()),"version":s["version"],"role":s["role"],"enabled":s["enabled"],"lifecycle":{"installed":state["installed"],"configured":state["configured"],"running":state["running"]},"dependencies":s["dependencies"],"dependents":dependents,"providerRequirements":s["providerRequirements"],"ports":s["ports"]})
 }
@@ -79,6 +80,14 @@ fn payload(q: &Query, name: &str, args: &V) -> Result<V, &'static str> {
         } else {
             Err("unsupported_tool")
         };
+    }
+    // Every detail includes reverse edges, so a partial graph is not a valid page.
+    if [TOOLS[0], TOOLS[1], TOOLS[3]].contains(&name)
+        && q.services
+            .iter()
+            .any(|row| row.get("providerRequirements").is_some_and(V::is_null))
+    {
+        return Err("invalid_request");
     }
     let Some(obj) = args.as_object() else {
         return Err("invalid_request");

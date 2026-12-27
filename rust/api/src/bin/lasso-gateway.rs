@@ -1184,10 +1184,30 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             let status = &observed.lifecycle;
             let id = status["serviceId"].as_str().context("service")?;
             let m = &rt.inventory.services[id];
-            let dependencies = if diagnostic
+            let mut requirements = json!([]);
+            let dependencies = if call.role == Role::McpReader {
+                // Preserve an unresolved graph as unavailable for the worker.
+                // It must not terminate the supervisor or expose resolver errors.
+                match rt.inventory.graph.resolved_dependencies(id) {
+                    Ok((ids, mut bindings)) => {
+                        for binding in &mut bindings {
+                            for field in ["capability", "requirement", "version"] {
+                                binding[field] = V::String(display(&binding[field], ""));
+                            }
+                        }
+                        requirements = V::Array(bindings);
+                        json!(ids)
+                    }
+                    Err(_) => {
+                        requirements = V::Null;
+                        json!([])
+                    }
+                }
+            } else if diagnostic
                 || call.target.split('?').next().is_some_and(|path| {
                     path == "/api/dependencies" || path.starts_with("/api/dependencies/")
-                }) {
+                })
+            {
                 json!(
                     rt.inventory
                         .graph
@@ -1229,7 +1249,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
             } else {
                 None
             };
-            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":if diagnostic && profile.is_none(){serde_json::Map::new()}else{m["ports"].as_object().cloned().unwrap_or_default()},"providerRequirements":[],"lifecycle":status}));
+            services.push(json!({"id":id,"name":display(&m["name"],id),"description":display(&m["description"],""),"enabled":m["enabled"]!=false,"dependencies":dependencies,"source":"manifest","status":"discovered","role":if m["role"]=="provider"{"provider"}else{"service"},"version":m["version"].as_str().map(|_|display(&m["version"],"")),"ports":if diagnostic && profile.is_none(){serde_json::Map::new()}else{m["ports"].as_object().cloned().unwrap_or_default()},"providerRequirements":requirements,"lifecycle":status}));
             let path = call.target.split('?').next().unwrap_or("");
             if call.method == "GET"
                 && (path == "/api/updates"
