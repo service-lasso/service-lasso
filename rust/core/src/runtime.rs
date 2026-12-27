@@ -1,6 +1,8 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod accounting;
 mod doctor;
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod generated_config;
 mod hooks;
 mod restart_doctor;
 pub use restart_doctor::{

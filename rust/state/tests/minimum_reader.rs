@@ -36,7 +36,7 @@ fn v1_bytes_remain_default_and_fenced_unrelated_commits_cannot_downgrade() {
     ws.commit(2, vec![Change::put("unrelated", json!("later"))])
         .unwrap();
     assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 2);
-    for minimum in [0, 1, 3, u32::MAX] {
+    for minimum in [0, 1, 4, u32::MAX] {
         let before = image(&root);
         assert!(matches!(
             ws.commit_observed_with_minimum_reader(3, vec![], minimum, |_| {}),
@@ -103,7 +103,7 @@ fn malformed_or_future_headers_refuse_before_native_recovery_writes() {
         json!(false),
         json!(0),
         json!(1),
-        json!(3),
+        json!(4),
         json!(-1),
         json!(2.5),
         json!("2"),
@@ -128,7 +128,7 @@ fn malformed_or_future_headers_refuse_before_native_recovery_writes() {
 }
 #[test]
 fn decreasing_or_unknown_journal_requirement_refuses_before_cleanup() {
-    for next in [None, Some(3)] {
+    for next in [None, Some(4)] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("workspace");
         let mut ws = create_private_workspace(&root).unwrap();
@@ -166,4 +166,228 @@ fn decreasing_or_unknown_journal_requirement_refuses_before_cleanup() {
         assert!(Workspace::open(&root).is_err());
         assert!(image(&root) == before);
     }
+}
+
+#[test]
+fn explicit_reconciliation_fence_is_monotonic_and_ordinary_writes_preserve_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let mut ws = create_private_workspace(&root).unwrap();
+    ws.commit_observed_with_minimum_reader(0, vec![Change::put("restart", json!(true))], 2, |_| {})
+        .unwrap();
+    ws.enter_development_reconciliation().unwrap();
+    ws.commit_observed_with_minimum_reader(
+        1,
+        vec![Change::put("reconciliation", json!("prepared"))],
+        3,
+        |_| {},
+    )
+    .unwrap();
+    let before = image(&root);
+    assert!(
+        ws.commit_observed_with_minimum_reader(2, vec![], 2, |_| {})
+            .is_err()
+    );
+    assert_eq!(image(&root), before);
+    ws.commit(2, vec![Change::put("unrelated", json!(true))])
+        .unwrap();
+    drop(ws);
+    let ws = Workspace::open_existing_development_reconciliation(&root).unwrap();
+    assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 3);
+    assert_eq!(ws.read("reconciliation").unwrap(), Some(json!("prepared")));
+}
+
+#[test]
+fn reconciliation_fence_publication_seams_preserve_commit_point() {
+    for phase in [
+        CommitPhase::CandidateSynced,
+        CommitPhase::JournalSynced,
+        CommitPhase::Published,
+        CommitPhase::Accepted,
+        CommitPhase::Cleaned,
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("workspace");
+        let mut ws = create_private_workspace(&root).unwrap();
+        ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})
+            .unwrap();
+        ws.enter_development_reconciliation().unwrap();
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ws
+                .commit_observed_with_minimum_reader(
+                    1,
+                    vec![Change::put("reconciliation", json!("prepared"))],
+                    3,
+                    |seen| assert_ne!(seen, phase)
+                )))
+            .is_err()
+        );
+        drop(ws);
+        let mut ws = Workspace::open_existing_development_reconciliation(&root).unwrap();
+        let adopted = matches!(
+            phase,
+            CommitPhase::Published | CommitPhase::Accepted | CommitPhase::Cleaned
+        );
+        assert_eq!(
+            ws.snapshot().unwrap().minimum_reader_version(),
+            if adopted { 3 } else { 2 }
+        );
+        assert_eq!(ws.read("reconciliation").unwrap().is_some(), adopted);
+        ws.commit(
+            ws.generation().unwrap(),
+            vec![Change::put("later", json!(1))],
+        )
+        .unwrap();
+        assert_eq!(
+            ws.snapshot().unwrap().minimum_reader_version(),
+            if adopted { 3 } else { 2 }
+        );
+    }
+}
+
+struct ProofRoot(Option<tempfile::TempDir>);
+impl ProofRoot {
+    fn new() -> Self {
+        Self(Some(tempfile::tempdir().unwrap()))
+    }
+    fn path(&self) -> &Path {
+        self.0.as_ref().unwrap().path()
+    }
+}
+impl Drop for ProofRoot {
+    fn drop(&mut self) {
+        if std::thread::panicking()
+            && let Some(root) = self.0.take()
+        {
+            eprintln!(
+                "Retained reader admission failure {}",
+                root.keep().display()
+            );
+        }
+    }
+}
+
+#[test]
+fn ordinary_reader_two_refuses_after_three_before_any_native_cleanup() {
+    for phase in [
+        CommitPhase::JournalSynced,
+        CommitPhase::Published,
+        CommitPhase::Accepted,
+        CommitPhase::Cleaned,
+    ] {
+        let proof = ProofRoot::new();
+        let root = proof.path().join("workspace");
+        let mut ws = create_private_workspace(&root).unwrap();
+        ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})
+            .unwrap();
+        let identity = ws.native_workspace_id().unwrap();
+        ws.enter_development_reconciliation().unwrap();
+        assert!(
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _ = ws.commit_observed_with_minimum_reader(
+                    1,
+                    vec![Change::put(
+                        "development-proof-without-lifecycle-marker",
+                        json!(true),
+                    )],
+                    3,
+                    |seen| {
+                        assert_ne!(seen, phase, "controlled reader3 interruption");
+                    },
+                );
+            }))
+            .is_err()
+        );
+        drop(ws);
+        let before = image(&root);
+        assert!(matches!(Workspace::open(&root), Err(Error::Unsupported)));
+        assert_eq!(image(&root), before);
+        assert!(matches!(
+            Workspace::open_existing(&root),
+            Err(Error::Unsupported)
+        ));
+        assert_eq!(image(&root), before);
+        assert!(matches!(
+            Workspace::open_bound(&root, &identity),
+            Err(Error::Unsupported)
+        ));
+        assert_eq!(image(&root), before);
+        assert!(
+            Workspace::inspect_committed(&root, |_| panic!("ordinary inspector admitted reader3"))
+                .is_err()
+        );
+        assert_eq!(image(&root), before);
+        let resumed = Workspace::open_existing_development_reconciliation(&root).unwrap();
+        assert_eq!(
+            resumed.snapshot().unwrap().minimum_reader_version(),
+            if phase == CommitPhase::JournalSynced {
+                2
+            } else {
+                3
+            }
+        );
+    }
+}
+
+#[test]
+fn explicit_development_admission_retains_the_same_exclusive_lease() {
+    let proof = ProofRoot::new();
+    let root = proof.path().join("workspace");
+    let mut ws = create_private_workspace(&root).unwrap();
+    ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})
+        .unwrap();
+    let before = image(&root);
+    assert!(matches!(
+        ws.commit_observed_with_minimum_reader(1, vec![], 3, |_| {}),
+        Err(Error::Unsupported)
+    ));
+    assert_eq!(image(&root), before);
+    assert!(matches!(Workspace::open(&root), Err(Error::Busy)));
+    ws.enter_development_reconciliation().unwrap();
+    assert_eq!(image(&root), before);
+    assert!(matches!(Workspace::open(&root), Err(Error::Busy)));
+    assert!(matches!(
+        Workspace::open_existing_development_reconciliation(&root),
+        Err(Error::Busy)
+    ));
+    ws.commit_observed_with_minimum_reader(1, vec![], 3, |_| {})
+        .unwrap();
+    ws.commit(2, vec![Change::put("later", json!(true))])
+        .unwrap();
+    drop(ws);
+    let before = image(&root);
+    assert!(matches!(Workspace::open(&root), Err(Error::Unsupported)));
+    assert_eq!(image(&root), before);
+    let ws = Workspace::open_existing_development_reconciliation(&root).unwrap();
+    assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 3);
+}
+
+#[test]
+fn ordinary_reader_two_still_discards_an_uncommitted_reader_three_candidate() {
+    let proof = ProofRoot::new();
+    let root = proof.path().join("workspace");
+    let mut ws = create_private_workspace(&root).unwrap();
+    ws.commit_observed_with_minimum_reader(0, vec![], 2, |_| {})
+        .unwrap();
+    ws.enter_development_reconciliation().unwrap();
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = ws.commit_observed_with_minimum_reader(1, vec![], 3, |phase| {
+                assert_ne!(
+                    phase,
+                    CommitPhase::CandidateSynced,
+                    "controlled pre-journal interruption"
+                );
+            });
+        }))
+        .is_err()
+    );
+    drop(ws);
+    let before = image(&root);
+    let ws = Workspace::open(&root).unwrap();
+    assert_eq!(ws.snapshot().unwrap().minimum_reader_version(), 2);
+    let after = image(&root);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(after[1], before[1]);
+    assert!(after[2].is_none() && after[3].is_none());
 }

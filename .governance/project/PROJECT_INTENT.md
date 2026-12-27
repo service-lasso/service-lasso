@@ -2151,3 +2151,5 @@ For #2647 verify both prior audit chains as part of generated protected handover
 Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.
 
 - #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
+
+- #2515: guarded generated configuration reconciliation, SPEC-2515 G1–G30; approved stopped explicit development trials, durable prior/candidate bindings and reader fences; preserve cwd/data/.state and user edits; no automatic activation or live migration.

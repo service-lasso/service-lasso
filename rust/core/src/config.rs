@@ -205,6 +205,12 @@ pub struct Config {
     declarations: Vec<String>,
 }
 impl Config {
+    #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+    pub(crate) fn generated_files(&self) -> impl Iterator<Item = (&Path, &str)> {
+        self.files
+            .iter()
+            .map(|(path, value)| (path.as_path(), value.as_str()))
+    }
     #[cfg(test)]
     pub fn parse(v: &Value) -> Result<Self> {
         Self::with_root(v, None)

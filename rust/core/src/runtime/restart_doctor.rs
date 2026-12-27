@@ -1029,6 +1029,10 @@ impl Runtime {
 
 /// Read-only bounded evidence. Successful inspection never authorizes selection.
 pub fn inspect_settled_doctors(snapshot: &lasso_state::Snapshot) -> Result<()> {
+    ensure!(
+        snapshot.minimum_reader_version() <= READER_VERSION,
+        "unadmitted reconciliation reader requirement"
+    );
     let docs = &snapshot.documents;
     let saved: Saved = docs
         .get(super::KEY)
@@ -1057,4 +1061,13 @@ pub fn inspect_settled_doctors(snapshot: &lasso_state::Snapshot) -> Result<()> {
         "unsettled restart"
     );
     Runtime::validate_links(&rows, |key, _| Ok(doctors.get(key).cloned()))
+}
+
+#[test]
+fn settled_doctor_inspection_never_admits_reconciliation_even_without_a_marker() {
+    let mut value = serde_json::to_value(lasso_state::Snapshot::default()).unwrap();
+    value["minimumReaderVersion"] = json!(3);
+    let snapshot: lasso_state::Snapshot = serde_json::from_value(value).unwrap();
+    assert!(inspect_settled_doctors(&snapshot).is_err());
+    inspect_settled_doctors(&lasso_state::Snapshot::default()).unwrap();
 }

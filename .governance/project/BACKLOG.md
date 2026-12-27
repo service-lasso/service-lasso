@@ -2413,3 +2413,5 @@ Development #2542 SPEC-2542 C3 covers installed launcher offline cache trials.
 Development #2667 under #2466 covers canonical diagnostics preview invocation/rendering in SPEC-2667 D1-D4; complete live source observations remain unavailable.
 
 - #2670 · SPEC-2670 S1–S2 · Reject unresolved native service operations before stopped history export.
+
+- [ ] #2515 — generated configuration reconciliation; SPEC-2515 G1–G30; dependency #2440/#2507, no implicit rewrite or launch authority.
