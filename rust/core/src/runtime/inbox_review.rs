@@ -17,8 +17,8 @@ impl Runtime {
             .find(|r| r["rowId"] == id)
             .ok_or_else(|| anyhow::anyhow!("missing Inbox observation"))?;
         let op = match action {
-            Transition::Read => "operator.inbox.mark_read",
-            Transition::Hide | Transition::Unhide => "operator.inbox.set_visibility",
+            Transition::Read => review_audit::READ,
+            Transition::Hide | Transition::Unhide => review_audit::VISIBILITY,
             Transition::Unread => anyhow::bail!("unsupported review"),
         };
         let event = json!({"at":Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),"serviceId":row["serviceId"],"action":op,"key":id,"ok":true,"revision":self.revision});
@@ -54,8 +54,8 @@ impl Runtime {
                     continue;
                 }
                 let field = match receipt["action"].as_str() {
-                    Some("operator.inbox.mark_read") => &mut read,
-                    Some("operator.inbox.set_visibility") => &mut visibility,
+                    Some(review_audit::READ) => &mut read,
+                    Some(review_audit::VISIBILITY) => &mut visibility,
                     _ => continue,
                 };
                 let at = receipt["at"].as_str().context("missing review time")?;

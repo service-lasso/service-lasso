@@ -54,6 +54,16 @@ async function start(previous) {
   );
   api = await child.ready;
 }
+import { projectAudit } from "../../dist/server/operator-v2-projections.js";
+async function checkReviews(expected) {
+  const raw=await call("/api/audit",200,undefined,observer);
+  const projected=await call("/api/operator/v2/audit",200,undefined,observer);
+  assert.deepEqual(projected.rows,projectAudit(raw.events,new URLSearchParams()));
+  for(const action of expected) assert.ok(projected.rows.some(row=>row.action===action&&row.status==="success"&&row.integrity==="verified"),action);
+  for(const event of raw.events.filter(e=>e.action.startsWith("operator."))) {
+    assert.ok(!("key" in event || "metadata" in event));
+  }
+}
 async function call(
   route,
   status = 200,
@@ -207,6 +217,7 @@ try {
     "acknowledged",
   );
   const fresh = await call(path);
+  await checkReviews(["operator.action.record","operator.action.defer","operator.action.acknowledge"]);
   const plan = await call(preview, 200, {
     expectedRevision: fresh.sourceRevision,
   });
@@ -241,6 +252,7 @@ try {
   assert.deepEqual(await call(exec, 200, body), accepted);
   assert.deepEqual((await call(details)).operation, accepted.operation);
   assert.equal((await call(path + "?status=acknowledged")).rows.length, 2);
+  await checkReviews(["operator.action.record","operator.action.defer","operator.action.acknowledge"]);
   const reopened = await call(record, 200, make("blocked_start"));
   assert.equal(reopened.queue.items[0].status, "open");
   assert.equal(reopened.queue.acknowledgementHistory.length, 2);

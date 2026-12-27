@@ -41,6 +41,16 @@ async function start() {
   );
   api = await child.ready;
 }
+import { projectAudit } from "../../dist/server/operator-v2-projections.js";
+async function checkReviews(expected) {
+  const raw=await call("/api/audit",200,undefined,observer);
+  const projected=await call("/api/operator/v2/audit",200,undefined,observer);
+  assert.deepEqual(projected.rows,projectAudit(raw.events,new URLSearchParams()));
+  for(const action of expected) assert.ok(projected.rows.some(row=>row.action===action&&row.status==="success"&&row.integrity==="verified"),action);
+  for(const event of raw.events.filter(e=>e.action.startsWith("operator."))) {
+    assert.ok(!("key" in event || "metadata" in event));
+  }
+}
 async function call(
   route,
   status = 200,
@@ -218,6 +228,7 @@ try {
   assert.equal(hidden.visibility, "hidden");
   assert.equal((await call(counts)).inbox.counts.hidden, 1);
   await aliases(1,1);
+  await checkReviews(["operator.inbox.mark_read","operator.inbox.set_visibility"]);
   const before = await call(path + "?filter=hidden");
   assert.equal(before.rows[0].status, "read");
   await child.close();
@@ -232,6 +243,7 @@ try {
   const after = await call(path + "?filter=hidden");
   assert.deepEqual(after.rows, before.rows);
   await aliases(1,1);
+  await checkReviews(["operator.inbox.mark_read","operator.inbox.set_visibility"]);
   assert.equal(
     (
       await call(route, 200, {
@@ -243,6 +255,7 @@ try {
   );
   assert.equal((await call(counts)).inbox.counts.hidden, 0);
   await aliases(0,1);
+  await checkReviews(["operator.inbox.mark_read","operator.inbox.set_visibility"]);
   await child.close();
   child = null;
   await checkHistory(bin,work,true);

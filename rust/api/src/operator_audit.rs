@@ -166,7 +166,7 @@ impl Pages {
         for e in events.into_iter().take(500) {
             if e["chainStatus"] != "verified"
                 || e["actor"] != "native-owner"
-                || !matches!(
+                || (!matches!(
                     e["action"].as_str(),
                     Some(
                         "start"
@@ -177,7 +177,10 @@ impl Pages {
                             | "update"
                             | "service.stdin.write"
                     )
-                )
+                ) && !lasso_native::runtime::review_audit::committed(
+                    e["action"].as_str().unwrap_or_default(),
+                    e["outcome"].as_str().unwrap_or_default(),
+                ))
                 || !matches!(e["outcome"].as_str(), Some("success" | "failure"))
             {
                 return Err(Unavailable);

@@ -130,7 +130,7 @@ fn validate_lifecycle_events(rows: &[V], generation: u64) -> Result<()> {
                 matches!(
                     action,
                     "start" | "stop" | "restart" | "configure" | "install" | "update"
-                ),
+                ) || review_audit::committed(action, saved["outcome"].as_str().unwrap_or_default()),
                 "unknown lifecycle action"
             );
         }
@@ -347,4 +347,33 @@ fn missing_review_window_never_guesses_unhidden_time() {
     assert!(review_window(&[closed.clone(), other.clone()], 1).is_err());
     assert!(review_window(&[other, closed], 1).is_ok());
     assert!(review_window(&[], 1).is_err());
+}
+
+#[test]
+fn operator_reviews_require_exact_successful_public_events() {
+    for action in [
+        review_audit::READ,
+        review_audit::VISIBILITY,
+        review_audit::RECORD,
+        review_audit::DEFER,
+        review_audit::ACKNOWLEDGE,
+    ] {
+        let mut row = json!({"revision":1,"at":"2026-01-01T00:00:00.000Z","serviceId":"demo","ok":true,"action":action});
+        let make = |row: &V| {
+            let mut saved = event(row);
+            for field in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+                saved[field] = V::Null;
+            }
+            saved
+        };
+        let saved = make(&row);
+        validate_lifecycle_events(std::slice::from_ref(&saved), 2).unwrap();
+        for field in ["metadata", "summary", "key", "action"] {
+            let mut altered = saved.clone();
+            altered[field] = json!("private");
+            assert!(validate_lifecycle_events(&[altered], 2).is_err());
+        }
+        row["ok"] = json!(false);
+        assert!(validate_lifecycle_events(&[make(&row)], 2).is_err());
+    }
 }
