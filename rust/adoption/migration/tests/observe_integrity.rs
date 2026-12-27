@@ -42,7 +42,12 @@ fn damaged_sqlite_never_publishes_a_destination() {
         .permissions(fs::Permissions::from_mode(0o700))
         .tempdir()
         .unwrap();
-    let root = work.path().canonicalize().unwrap();
+    let root = work.keep();
+    eprintln!(
+        "OpenObserve trial (retained on failure): {}",
+        root.display()
+    );
+    let root = root.canonicalize().unwrap();
     fs::write(root.join("REHEARSAL"), b"generated-only-v1\n").unwrap();
     fs::write(root.join("store.lock"), []).unwrap();
     private(&root.join("REHEARSAL"), 0o600);
@@ -120,4 +125,5 @@ fn damaged_sqlite_never_publishes_a_destination() {
         fs::read(root.join("backup/db/metadata.sqlite")).unwrap(),
         valid
     );
+    fs::remove_dir_all(root).unwrap();
 }
