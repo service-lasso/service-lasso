@@ -24,7 +24,7 @@ class ColdTarget(unittest.TestCase):
             pins.update(archive="08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46",
                         mkcert="6d31c65b03972c6dc4a14ab429f2928300518b26503f58723e532d1b0a3bbb52")
             expected = dict(qualified=False, suite="localcert-sdk", pins=pins, generatedStores=1,
-                            files=5, postrestartReplay=True, stableSetupOperation=True, trustInstall=False)
+                            files=5, postrestartReplay=True, stableSetupOperation=True, certificateReads=2, trustInstall=False)
 
             def encode(value):
                 return (json.dumps(value, separators=(",", ":")) + "\n").encode()
@@ -35,6 +35,7 @@ class ColdTarget(unittest.TestCase):
                         dict(expected, pins=dict(pins, mkcert="wrong")), dict(expected, files=4),
                         {k:v for k,v in expected.items() if k != "stableSetupOperation"},
                         dict(expected, stableSetupOperation=1), dict(expected, stableSetupOperation=False),
+                        dict(expected, certificateReads=1), dict(expected, certificateReads=True),
                         dict(expected, postrestartReplay=False), dict(expected, extra=True)):
                 invoke.return_value.stdout = encode(bad)
                 with self.assertRaises(ValueError):
