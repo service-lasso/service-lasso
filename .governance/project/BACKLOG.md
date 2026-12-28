@@ -2245,6 +2245,7 @@ Core #2344 maps SPEC-2344 to Local certificate store rollback under #2285.
 #2352 · SPEC-2270 C1-C4 · Prove explicitly prepared native configuration editor; #2270 retains unconditional clients, general declarations and adoption gaps.
 
 Core #2412 maps SPEC-2412 H1-H3 to native editor history, diff, drift and recovery under #2270.
+- #2644 · SPEC-2644 S1–S2 · Read effective startup settings and compare guarded transitions across restart.
 
 Core #2345 maps SPEC-2345 to verified command permissions under SPEC-2202 R2.
 
