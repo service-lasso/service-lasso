@@ -26,16 +26,25 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
 
+
+Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
+- #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
+
+
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
 - #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
+
+Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2300 · SPEC-2300 S1–S4 · Explicit generated workspace Broker enrollment, protected setup status and isolated readiness proof.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
+- #2436 / SPEC-2436 A1-A3. Record closed login validation outcomes before releasing native browser sessions.
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
+- #2685 / SPEC-2685 S1-S2. Reject incomplete Linux task observations during installed operator cancellation and recovery.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
@@ -56,11 +65,17 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 #2480 · SPEC-2480 L1–L2 · Current native service log reads, search and compatibility proofs.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
+
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
 - #2279 — In progress: SPEC-2279 CAL-1/POL-1/POL-2/INT-1/INT-1A/PROOF-1; engine delivered in #2296 (`2a097556`), canonical calendar gateway admission and real recovery proofs follow #2281.
 - #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
 - #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
+
+#2425 J2a · Offline operator and workflow reader qualification before rollback selection, SPEC-2425 §J2a.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 
 #2489 · SPEC-2489 A1–A3 · Previous writer authentication through supervised restart.
@@ -68,6 +83,7 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 #2485 · SPEC-2485 P1–P2 · Private protected copy preservation and interrupted readback.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
+- #2647 · SPEC-2647 C1–C2 · Reject incomplete or altered runtime and service audit inputs.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
 
@@ -75,6 +91,10 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
 - #2197 · SPEC-2194 R3 · Real terminal reconnection and freshness proof.
+
+
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
 
 - #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
@@ -2169,6 +2189,7 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
 
 Core #2425 maps SPEC-2425 J1-J3 to journal checks before startup and rollback.
+Development #2425 SPEC-2425 W1 covers Windows mandatory-lock contention proof.
 
 Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
 
@@ -2242,5 +2263,4 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 
 - #2626 · SPEC-2626 L1–L3 · Verify previous runtime log inputs for stopped diagnostic reads.
-
 Development #2672 under #2466 covers private generated preview observations in SPEC-2672 O1-O4, reusing #2626 custody; no production source activation or new public flags.

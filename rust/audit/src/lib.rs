@@ -169,7 +169,41 @@ const OPTIONAL: &[&str] = &[
     "metadata",
 ];
 const CHAIN: &[&str] = &["sequence", "previousHash", "eventHash", "chainStatus"];
-fn validate(v: &Value, chained: bool) -> Result<(), AuditError> {
+// Each complete set sorts identically by bytes and by the prior localeCompare.
+fn previous_metadata(v: &Value) -> bool {
+    let Some(map) = v.as_object() else {
+        return false;
+    };
+    let mut keys: Vec<_> = map.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    matches!(
+        keys.as_slice(),
+        ["runId", "runStatus"]
+            | ["clientAddress", "forceSso", "method"]
+            | ["action", "clientId", "targetCount", "targetIds"]
+            | [
+                "action",
+                "cancellationSupported",
+                "clientId",
+                "operationId",
+                "targetCount",
+                "targetIds"
+            ]
+    ) && map.iter().all(|(key, x)| match key.as_str() {
+        "forceSso" | "cancellationSupported" => x.is_boolean(),
+        "targetCount" => {
+            x.as_u64().is_some_and(|n| n <= 256)
+                && v["targetIds"]
+                    .as_array()
+                    .is_some_and(|a| Some(a.len() as u64) == x.as_u64())
+        }
+        "targetIds" => x
+            .as_array()
+            .is_some_and(|a| a.len() <= 256 && a.iter().all(Value::is_string)),
+        _ => x.is_string(),
+    })
+}
+fn validate(v: &Value, chained: bool, previous: bool) -> Result<(), AuditError> {
     let m = v.as_object().ok_or(AuditError::Unsupported)?;
     if m.keys().any(|k| {
         !REQUIRED.contains(&k.as_str())
@@ -255,7 +289,9 @@ fn validate(v: &Value, chained: bool) -> Result<(), AuditError> {
         if !x.is_object() {
             return Err(AuditError::Unsupported);
         }
-        metadata(x, 0)?;
+        if !(previous && previous_metadata(x)) {
+            metadata(x, 0)?;
+        }
     }
     if serde_json::to_vec(v)
         .map_err(|_| AuditError::Unsupported)?
@@ -314,6 +350,13 @@ fn hash(v: &Value) -> String {
 /// Verify supervisor-supplied files concatenated in reference-store file order.
 /// Empty input is a valid empty chain. Unsupported encodings fail rather than guessing.
 pub fn verify_jsonl(existing: &str) -> Result<Vec<Value>, AuditError> {
+    verify_chain(existing, false)
+}
+/// Read-only protected rehearsal. Mixed-case reference events remain ineligible for append.
+pub fn verify_protected_reference(existing: &str) -> Result<Vec<Value>, AuditError> {
+    verify_chain(existing, true)
+}
+fn verify_chain(existing: &str, prior: bool) -> Result<Vec<Value>, AuditError> {
     if existing.len() > MAX_BYTES {
         return Err(AuditError::Bounds);
     }
@@ -335,7 +378,7 @@ pub fn verify_jsonl(existing: &str) -> Result<Vec<Value>, AuditError> {
             return Err(AuditError::Bounds);
         }
         let v = parse(line)?;
-        validate(&v, true)?;
+        validate(&v, true, prior)?;
         if !ids.insert(v["id"].as_str().unwrap().to_owned()) {
             return Err(AuditError::Conflict);
         }
@@ -357,7 +400,7 @@ pub fn verify_jsonl(existing: &str) -> Result<Vec<Value>, AuditError> {
 /// Required payload fields are the reference store fields before chain assignment.
 /// IDs, timestamps and correlation IDs are caller-generated; no clocks or randomness are used.
 pub fn plan_append(existing: &str, event: Value) -> Result<AppendPlan, AuditError> {
-    validate(&event, false)?;
+    validate(&event, false, false)?;
     let events = verify_jsonl(existing)?;
     if let Some(old) = events.iter().find(|x| x["id"] == event["id"]) {
         return if payload(old) == event {

@@ -214,6 +214,13 @@ fn uncertain_real_effect_is_not_replayed_after_process_death() {
         .status()
         .unwrap();
     assert_eq!(child.code(), Some(73));
+    let ledger = w.0.join("ledger");
+    let bytes = fs::read(ledger.join("ledger.json")).unwrap();
+    assert_eq!(
+        Engine::inspect_settled(&ledger).unwrap_err().code,
+        "workflow_unsettled"
+    );
+    assert_eq!(fs::read(ledger.join("ledger.json")).unwrap(), bytes);
     let mut native = NativeFiles {
         root: w.0.clone(),
         denied: None,
@@ -226,6 +233,11 @@ fn uncertain_real_effect_is_not_replayed_after_process_death() {
     );
     assert!(engine.tick(0, &mut native).unwrap().is_none());
     assert_eq!(fs::read_to_string(w.0.join("write")).unwrap(), "effect\n");
+    drop(engine);
+    assert_eq!(
+        Engine::inspect_settled(&ledger).unwrap_err().code,
+        "workflow_unsettled"
+    );
 }
 #[test]
 fn corrupt_ledger_fails_closed_and_torn_uncommitted_file_is_ignored() {
