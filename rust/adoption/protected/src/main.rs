@@ -1,4 +1,5 @@
 //! Generated-only protected preflight and private snapshot, never adoption authority.
+mod continuity;
 mod prior_audit;
 mod prior_profile;
 #[cfg(target_os = "linux")]
@@ -266,6 +267,7 @@ fn run() -> Result<()> {
     let mut auth = false;
     let mut store = false;
     let mut history = false;
+    let mut records = continuity::Records::default();
     let mut audit = prior_audit::Sources::default();
     for (name, expected) in entries {
         ensure!(allowed(name), "unadmitted protected member");
@@ -331,6 +333,7 @@ fn run() -> Result<()> {
         } else if name.ends_with("mcp/operations.json") {
             let p = private_payload(&value)?;
             ensure!(p["version"] == 1, "unsupported operation ledger");
+            records.operations = p["operations"].clone();
             for record in p["operations"]
                 .as_array()
                 .ok_or_else(|| anyhow::anyhow!("operation ledger required"))?
@@ -354,7 +357,9 @@ fn run() -> Result<()> {
                 p["version"] == 1 && p["confirmations"].is_array(),
                 "unsupported confirmation ledger"
             );
+            records.confirmations = p["confirmations"].clone();
         } else if name.ends_with("recovery.json") {
+            records.history = value.clone();
             ensure!(
                 value["serviceId"] == "protected-demo"
                     && value["events"].as_array().is_some_and(|v| !v.is_empty()),
@@ -362,6 +367,7 @@ fn run() -> Result<()> {
             );
             history = true;
         } else if name.ends_with("action-runs.json") {
+            records.runs = value.clone();
             ensure!(
                 value.as_array().is_some_and(|rows| rows.len() == 1
                     && rows[0]["serviceId"] == "protected-demo"
@@ -370,7 +376,7 @@ fn run() -> Result<()> {
             );
         }
     }
-    audit.verify()?;
+    records.verify(audit.verify()?)?;
     ensure!(
         runtime && auth && store && history && active == 1 && completed == 1 && idempotency == 1,
         "incomplete protected inventory"

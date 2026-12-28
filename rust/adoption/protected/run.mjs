@@ -1,3 +1,4 @@
+import {challengeHistory} from "./continuity.mjs";
 // No source-workspace argument: generates every protected fixture itself.
 import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
@@ -87,6 +88,13 @@ try{
     native();
   }
   report.checks.push('prior and native readers reject re-inventoried runtime and service audit mutations');
+  async function denyHistoryReturn(){
+    native('preflight',1);
+    native('snapshot',1);
+    assert.ok(!(await readdir(root)).includes('return-protected'));
+  }
+  await challengeHistory({root,members,digest,native,readAuditEvents,refuse:denyHistoryReturn});
+  report.checks.push('twelve inconsistent histories and an otherwise verified truncated operation chain refuse');
   try{
     for(const member of selected){const truncated={...members};delete truncated[member];await writeFile(inventory,JSON.stringify({version:1,members:truncated}));native('preflight',1);}
   }finally{await writeFile(inventory,inventoryBytes);}
