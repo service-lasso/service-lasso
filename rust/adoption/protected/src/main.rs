@@ -1,4 +1,5 @@
 //! Generated-only protected preflight and private snapshot, never adoption authority.
+mod prior_audit;
 #[cfg(target_os = "linux")]
 mod snapshot;
 use anyhow::{Result, bail, ensure};
@@ -264,6 +265,7 @@ fn run() -> Result<()> {
     let mut auth = false;
     let mut store = false;
     let mut history = false;
+    let mut audit = prior_audit::Sources::default();
     for (name, expected) in entries {
         ensure!(allowed(name), "unadmitted protected member");
         let mut bytes = read(&root, name)?;
@@ -273,6 +275,9 @@ fn run() -> Result<()> {
         );
         if name.ends_with("data/effects") {
             ensure!(bytes == b"x", "irreversible fixture effect replayed");
+            continue;
+        }
+        if audit.collect(name, &mut bytes)? {
             continue;
         }
         if name.ends_with(".jsonl") {
@@ -373,6 +378,7 @@ fn run() -> Result<()> {
             );
         }
     }
+    audit.verify()?;
     ensure!(
         runtime && auth && store && history && active == 1 && completed == 1 && idempotency == 1,
         "incomplete protected inventory"

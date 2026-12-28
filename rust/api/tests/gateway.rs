@@ -84,6 +84,15 @@ fn exercise(near_limit: bool) {
     let request = |path: &str, token: &str, extra: &str, body: &str, status: u16| {
         send(&host, path, token, extra, body, status)
     };
+    if near_limit {
+        request(
+            "/api/runtime/auth/local",
+            "",
+            "",
+            &json!({"method":"token","token":ADMIN}).to_string(),
+            503,
+        );
+    }
     let start = "/api/services/demo/start";
     let confirm = r#"{"confirm":true}"#;
     request(start, "unknown", "", confirm, 401);
@@ -223,6 +232,18 @@ fn exercise(near_limit: bool) {
     request(&preview, OBSERVER, "", &body, 403);
     let plan = request(&preview, ADMIN, "", &body, 200)["data"].clone();
     assert_eq!(plan["targets"], json!(["db", "demo"]));
+    assert_eq!(plan["effects"], json!(["start_runtime"]));
+    let nonce = plan["confirmation"]["phraseKey"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("confirm service-start ")
+        .unwrap();
+    assert_eq!(nonce.len(), 32);
+    assert!(
+        nonce
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    );
     let mut submission = json!({"planId":plan["planId"],"confirmationId":plan["confirmation"]["id"],"confirmationResponse":"wrong","expectedRevision":rev,"idempotencyKey":"operator-test-request"});
     request(&execute, ADMIN, "", &submission.to_string(), 409);
     submission["confirmationResponse"] = plan["confirmation"]["phraseKey"].clone();
@@ -374,7 +395,12 @@ fn send(host: &str, path: &str, token: &str, extra: &str, body: &str, status: u1
         .set_read_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     let verb = if body.is_empty() { "GET" } else { "POST" };
-    write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\nAuthorization: Bearer {token}\r\n{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+    let auth = if token.is_empty() {
+        String::new()
+    } else {
+        format!("Authorization: Bearer {token}\r\n")
+    };
+    write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{auth}{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
     let mut out = String::new();
     socket.read_to_string(&mut out).unwrap();
     for hidden in [ADMIN, OBSERVER, "do-not-project-this"] {
@@ -385,3 +411,83 @@ fn send(host: &str, path: &str, token: &str, extra: &str, body: &str, status: u1
 }
 #[path = "gateway/configure.rs"]
 mod configure;
+
+#[test]
+fn durable_login_audit_and_volatile_sessions() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    let demo = dir.path().join("services/demo");
+    fs::create_dir_all(&demo).unwrap();
+    fs::write(
+        demo.join("service.json"),
+        json!({"id":"demo","name":"Demo","executable":tool("fixture"),"args":["sleep"]})
+            .to_string(),
+    )
+    .unwrap();
+    let (mut owner, host) = launch(dir);
+    let login = |token: &str, code| {
+        send(
+            &host,
+            "/api/runtime/auth/local",
+            "",
+            "",
+            &json!({"method":"token","token":token}).to_string(),
+            code,
+        )
+    };
+    login("   ", 400);
+    let bad = "never-record-this-request";
+    for _ in 0..33 {
+        login(bad, 401);
+    }
+    let observer = login(OBSERVER, 200);
+    assert_eq!(observer["auth"]["actor"]["actorId"], "local-observer-token");
+    let session = observer["session"]["token"].as_str().unwrap();
+    send(&host, "/api/runtime/auth/logout", session, "", "{}", 200);
+    send(&host, "/api/runtime/auth/logout", session, "", "{}", 401);
+    let admin = login(ADMIN, 200);
+    let active = admin["session"]["token"].as_str().unwrap();
+    assert!(owner.close());
+    {
+        let ws = lasso_state::Workspace::open(&root).unwrap();
+        let state = ws.read("lifecycle-v1").unwrap().unwrap();
+        for secret in [bad, ADMIN, OBSERVER, session, active] {
+            assert!(!state.to_string().contains(secret));
+        }
+        let j = &state["login_audit"];
+        assert_eq!(j["retired_denied"], 16);
+        assert_eq!(j["accepted"], 2);
+        assert_eq!(j["denied"], 33);
+        assert_eq!(j["blocks"][0].as_array().unwrap().len(), 16);
+        assert_eq!(j["blocks"][1].as_array().unwrap().len(), 3);
+        assert!(
+            j["blocks"][1][0]
+                .as_str()
+                .unwrap()
+                .contains("auth.local.denied")
+        );
+        assert!(
+            j["blocks"][1][1]
+                .as_str()
+                .unwrap()
+                .contains("auth.local.accepted")
+        );
+    }
+    let (mut reopened, host) = launch(owner.root.take().unwrap());
+    send(&host, "/api/runtime/auth/logout", active, "", "{}", 401);
+    send(
+        &host,
+        "/api/runtime/auth/local",
+        "",
+        "",
+        &json!({"method":"token","token":ADMIN}).to_string(),
+        200,
+    );
+    assert!(reopened.close());
+    let ws = lasso_state::Workspace::open(&root).unwrap();
+    assert_eq!(
+        ws.read("lifecycle-v1").unwrap().unwrap()["login_audit"]["accepted"],
+        3
+    );
+}

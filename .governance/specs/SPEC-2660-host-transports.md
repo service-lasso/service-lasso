@@ -14,3 +14,12 @@ all observed cases and exclusions, negative controls and pre-upload
 revalidation. No cross-execution or replay of supplied receipts. Reject
 mixed builds and wrong host claims. Verify on Linux x64 and require a
 separate real ARM64 result. No release, default switch or production trust.
+
+### L2 · Incomplete Linux task observation
+
+Job 161439351842 lost a task while reading its children on ARM64. Replace
+the pre-#2685 Core pin with the reviewed #2675 candidate e5b692cd. Require
+all 34 SDK and 65 transport refusal cases supplied by that exact build,
+including the HTTP observations. Retain the other four source pins and
+21 routing refusal cases here. #2676 adds the four independent mutations
+of HTTP evidence at the outer receipt boundary. Require fresh native CI.

@@ -352,7 +352,21 @@ fn flatten(plan: &PlannedAction, guards: &[usize], tasks: &mut Vec<Task>) {
     }
 }
 impl Engine {
-    pub fn open(directory: &Path) -> Result<Self> {
+    /// Validate stopped workflow history with the boot decoder, before recovery.
+    pub fn inspect_settled(directory: &Path) -> Result<()> {
+        let engine = Self::read_locked(directory, false)?;
+        if engine.ledger.runs.iter().any(|run| {
+            matches!(run.status, Status::Pending | Status::Running)
+                || run.error.as_deref() == Some("interrupted_effect")
+                || run.tasks.iter().any(|t| {
+                    t.status == Status::Running || t.error.as_deref() == Some("interrupted_effect")
+                })
+        }) {
+            return Err(error("workflow_unsettled", "unsettled effect"));
+        }
+        Ok(())
+    }
+    fn read_locked(directory: &Path, create: bool) -> Result<Self> {
         let directory = std::path::absolute(directory)
             .map_err(|_| error("workflow_storage", "invalid directory"))?;
         physical(&directory)?;
@@ -363,7 +377,9 @@ impl Engine {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        io(builder.create(&directory))?;
+        if create {
+            io(builder.create(&directory))?;
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -378,7 +394,7 @@ impl Engine {
             private_file(&directory.join(name))?;
         }
         let lease = io(private_options()
-            .create(true)
+            .create(create)
             .truncate(false)
             .read(true)
             .write(true)
@@ -386,6 +402,9 @@ impl Engine {
         lease
             .try_lock()
             .map_err(|_| error("workflow_busy", "another workflow owner holds the ledger"))?;
+        if !create && private_file(&directory.join("ledger.next"))? {
+            return Err(error("workflow_storage", "pending publication"));
+        }
         let path = directory.join("ledger.json");
         let ledger = if private_file(&path)? {
             if io(fs::metadata(&path))?.len() > MAX_BYTES {
@@ -408,13 +427,16 @@ impl Engine {
             }
         };
         validate(&ledger)?;
-        let mut engine = Self {
+        Ok(Self {
             path,
             _lease: lease,
             saved_bytes: admitted_bytes(&ledger, &[])?,
             ledger,
             poisoned: false,
-        };
+        })
+    }
+    pub fn open(directory: &Path) -> Result<Self> {
+        let mut engine = Self::read_locked(directory, true)?;
         let mut changed = false;
         for run in &mut engine.ledger.runs {
             if run.tasks.iter().any(|t| t.status == Status::Running) {
