@@ -145,6 +145,7 @@ impl Runtime {
         action: RuntimeAction,
         approved: &[String],
     ) -> Result<()> {
+        self.broker_runtime_effect_allowed(action)?;
         ensure!(
             revision == self.revision && self.runtime_targets(action)? == approved,
             "stale runtime confirmation"

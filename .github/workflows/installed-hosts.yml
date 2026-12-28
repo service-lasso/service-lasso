@@ -1,0 +1,96 @@
+name: Installed Rust operator routing
+on:
+  pull_request:
+    branches: [develop]
+    paths: &inputs
+      - scripts/installed-hosts.py
+      - scripts/verify-installed-host.py
+      - .github/workflows/installed-hosts.yml
+  push:
+    branches: [develop]
+    paths: *inputs
+permissions:
+  contents: read
+jobs:
+  routing:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, target: linux-x64}
+          - {os: ubuntu-24.04-arm, target: linux-arm64}
+          - {os: macos-15, target: darwin-arm64}
+          - {os: macos-15-intel, target: darwin-x64}
+          - {os: windows-11-arm, target: win32-arm64}
+          - {os: windows-latest, target: win32-x64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          path: recipe
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso
+          ref: e5b692cd59678a7b8df83ddbbfc018942aa12f1f
+          path: sources/core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: d0837fbeb16937f30cf5c91d7b7fbc34755a592a
+          path: sources/cli
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 089ac0d404996d6eaed11bb9e2ef6a5a9b661e72
+          path: sources/tui
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        if: runner.os == 'Linux'
+        with:
+          repository: service-lasso/service-lasso
+          ref: 01ad5702ecf96273758e5d79845d91741dcd6eed
+          path: sources/before-core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        if: runner.os == 'Linux'
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: a09e09fc1e06e44b528bc35132bfd5883b48e07c
+          path: sources/before-cli
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        if: runner.os == 'Linux'
+        with:
+          node-version: 22
+      - name: Install Linux test prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tmux python3-cryptography
+      - name: Build and exercise native catalog commands
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/catalog-target
+        shell: bash
+        run: |
+          interpreter=python
+          if [[ "$RUNNER_OS" == Linux ]]; then interpreter=/usr/bin/python3; fi
+          "$interpreter" -B recipe/scripts/installed-hosts.py sources "$RUNNER_TEMP/operators" "${{ matrix.target }}" > "$RUNNER_TEMP/operators.json"
+          "$interpreter" -B recipe/scripts/verify-installed-host.py "$RUNNER_TEMP/operators.json" "$RUNNER_TEMP/operators" "${{ matrix.target }}" sources
+      - name: Retain development evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: operators-${{ matrix.target }}
+          path: ${{ runner.temp }}/operators.json
+          if-no-files-found: error
+          retention-days: 14

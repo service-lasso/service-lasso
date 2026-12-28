@@ -8,6 +8,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod retention;
 const LIMIT: usize = 1024;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
 fn io<T>(r: std::io::Result<T>) -> Result<T> {
@@ -59,7 +60,7 @@ pub struct Policy {
     pub concurrency_policy: ConcurrencyPolicy,
     pub failure_policy: FailurePolicy,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Schedule {
     Once,
     Interval {
@@ -144,8 +145,10 @@ pub struct Run {
     fingerprint: String,
     origin: String,
 }
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 struct Ledger {
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    retired: std::collections::BTreeMap<String, u64>,
     version: u32,
     runs: Vec<Run>,
     #[serde(default)]
@@ -232,6 +235,7 @@ fn private_options() -> OpenOptions {
     options
 }
 fn validate(ledger: &Ledger) -> Result<()> {
+    ledger.boundaries()?;
     if (ledger.version == 1 && !ledger.disabled_families.is_empty())
         || ledger.disabled_families.len() > LIMIT
     {
@@ -321,6 +325,7 @@ pub struct Engine {
     _lease: File,
     ledger: Ledger,
     poisoned: bool,
+    saved_bytes: u64,
 }
 fn flatten(plan: &PlannedAction, guards: &[usize], tasks: &mut Vec<Task>) {
     if plan.steps.is_empty() {
@@ -347,7 +352,21 @@ fn flatten(plan: &PlannedAction, guards: &[usize], tasks: &mut Vec<Task>) {
     }
 }
 impl Engine {
-    pub fn open(directory: &Path) -> Result<Self> {
+    /// Validate stopped workflow history with the boot decoder, before recovery.
+    pub fn inspect_settled(directory: &Path) -> Result<()> {
+        let engine = Self::read_locked(directory, false)?;
+        if engine.ledger.runs.iter().any(|run| {
+            matches!(run.status, Status::Pending | Status::Running)
+                || run.error.as_deref() == Some("interrupted_effect")
+                || run.tasks.iter().any(|t| {
+                    t.status == Status::Running || t.error.as_deref() == Some("interrupted_effect")
+                })
+        }) {
+            return Err(error("workflow_unsettled", "unsettled effect"));
+        }
+        Ok(())
+    }
+    fn read_locked(directory: &Path, create: bool) -> Result<Self> {
         let directory = std::path::absolute(directory)
             .map_err(|_| error("workflow_storage", "invalid directory"))?;
         physical(&directory)?;
@@ -358,7 +377,9 @@ impl Engine {
             use std::os::unix::fs::DirBuilderExt;
             builder.mode(0o700);
         }
-        io(builder.create(&directory))?;
+        if create {
+            io(builder.create(&directory))?;
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
@@ -373,7 +394,7 @@ impl Engine {
             private_file(&directory.join(name))?;
         }
         let lease = io(private_options()
-            .create(true)
+            .create(create)
             .truncate(false)
             .read(true)
             .write(true)
@@ -381,6 +402,9 @@ impl Engine {
         lease
             .try_lock()
             .map_err(|_| error("workflow_busy", "another workflow owner holds the ledger"))?;
+        if !create && private_file(&directory.join("ledger.next"))? {
+            return Err(error("workflow_storage", "pending publication"));
+        }
         let path = directory.join("ledger.json");
         let ledger = if private_file(&path)? {
             if io(fs::metadata(&path))?.len() > MAX_BYTES {
@@ -388,12 +412,13 @@ impl Engine {
             }
             let l: Ledger = serde_json::from_slice(&io(fs::read(&path))?)
                 .map_err(|_| error("workflow_storage", "invalid ledger"))?;
-            if !matches!(l.version, 1 | 2) || l.runs.len() > LIMIT {
+            if !matches!(l.version, 1..=3) || l.runs.len() > LIMIT {
                 return Err(error("workflow_storage", "invalid ledger version or count"));
             }
             l
         } else {
             Ledger {
+                retired: Default::default(),
                 version: 1,
                 runs: Vec::new(),
                 cancelled_families: Vec::new(),
@@ -402,12 +427,16 @@ impl Engine {
             }
         };
         validate(&ledger)?;
-        let mut engine = Self {
+        Ok(Self {
             path,
             _lease: lease,
+            saved_bytes: admitted_bytes(&ledger, &[])?,
             ledger,
             poisoned: false,
-        };
+        })
+    }
+    pub fn open(directory: &Path) -> Result<Self> {
+        let mut engine = Self::read_locked(directory, true)?;
         let mut changed = false;
         for run in &mut engine.ledger.runs {
             if run.tasks.iter().any(|t| t.status == Status::Running) {
@@ -443,6 +472,7 @@ impl Engine {
             if bytes.len() as u64 > MAX_BYTES {
                 return Err(error("workflow_limit", "ledger too large"));
             }
+            self.saved_bytes = bytes.len() as u64;
             let tmp = self.path.with_extension("next");
             if private_file(&tmp)? {
                 io(fs::remove_file(&tmp))?;
@@ -547,7 +577,7 @@ impl Engine {
         }
         let mut tasks = Vec::new();
         flatten(&plan, &[], &mut tasks);
-        let id = format!("run-{}", self.ledger.runs.len() + 1);
+        let id = self.ledger.next_id(0)?;
         self.ledger.runs.push(Run {
             id: id.clone(),
             key: key.into(),
@@ -569,7 +599,7 @@ impl Engine {
             return Err(error("workflow_limit", "ledger byte capacity reached"));
         }
         if policy.is_some() {
-            self.ledger.version = 2;
+            self.ledger.version = self.ledger.version.max(2);
         }
         self.save()?;
         Ok(id)
@@ -798,9 +828,21 @@ impl Engine {
         Ok(())
     }
     fn schedule_next(&mut self, now_ms: u64) -> Result<()> {
+        self.retire_occurrences()?;
+        // Only a family frontier can generate a new occurrence. Preserve
+        // old ledgers' repair path for a missing successor before retirement.
+        let mut latest = std::collections::BTreeMap::new();
+        if self.ledger.version == 3 {
+            for row in &self.ledger.runs {
+                latest.insert(&row.origin, &row.id);
+            }
+        }
         let mut next = Vec::new();
         let mut blocked = Vec::new();
         for (index, run) in self.ledger.runs.iter().enumerate() {
+            if latest.get(&run.origin).is_some_and(|id| **id != run.id) {
+                continue;
+            }
             if self.ledger.cancelled_families.contains(&run.origin)
                 || self.ledger.disabled_families.contains(&run.origin)
             {
@@ -834,7 +876,7 @@ impl Engine {
                         continue;
                     }
                     let mut scheduled = run.clone();
-                    scheduled.id = format!("run-{}", self.ledger.runs.len() + next.len() + 1);
+                    scheduled.id = self.ledger.next_id(next.len())?;
                     scheduled.key = key;
                     scheduled.due_at_ms = due;
                     scheduled.status = Status::Pending;
