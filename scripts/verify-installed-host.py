@@ -67,7 +67,7 @@ def verify(row, host, pins, proof):
         validate(inputs, actual, result["receipts"])
         recipe["verify_pair"](current, result)
         expected["linuxJourneys"] = dict(controls=37, previous=recipe["PREVIOUS"], installed=result,
-                                         transports=linux["transports"], transportControls=62)
+                                         transports=linux["transports"], transportControls=99)
     require(json.dumps(row, sort_keys=True) == json.dumps(expected, sort_keys=True),
             "wrong host or scope")
 
