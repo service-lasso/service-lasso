@@ -85,6 +85,12 @@ def controls(row, host, pins, proof):
         changes.extend([
             lambda r: r.pop("linuxJourneys"),
             lambda r: r["linuxJourneys"].pop("transports"),
+            lambda r: r["linuxJourneys"]["transports"].pop("http"),
+            lambda r: r["linuxJourneys"]["transports"]["http"]["comparisons"]["config"].update(
+                fixtureDisposition="retained"),
+            lambda r: r["linuxJourneys"]["transports"]["http"]["comparisons"]["discovery"]["passed"].pop(),
+            lambda r: r["linuxJourneys"]["transports"]["http"]["continuity"].update(
+                {"http-capacity-2": r["linuxJourneys"]["transports"]["http"]["continuity"]["http-capacity-1"]}),
             lambda r: r["linuxJourneys"].update(transportControls=0),
             lambda r: r["linuxJourneys"]["transports"]["sdk"]["components"].clear(),
             lambda r: r["linuxJourneys"]["transports"]["sdk"]["helpers"].clear(),
