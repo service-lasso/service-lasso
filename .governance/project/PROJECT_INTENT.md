@@ -52,6 +52,7 @@ Development #2304 verifies the installed native embedding entry under SPEC-2304 
 
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
+- #2685 / SPEC-2685 S1-S2. Reject incomplete Linux task observations during installed operator cancellation and recovery.
 Development #2312 · SPEC-2312 CAT-1..3 / PROOF-1. Recover bounded transient catalog GET failures and expose safe actionable categories without weakening release verification.
 
 Development #2202 · SPEC-2202 R0–R7. Migrate Core and API to a replaceable native Rust engine with separate supervisor and authenticated updater. Preserve on-demand catalog acquisition, existing consumers and reversible workspace ownership.
