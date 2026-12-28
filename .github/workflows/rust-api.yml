@@ -134,6 +134,7 @@ jobs:
           export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
           node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"

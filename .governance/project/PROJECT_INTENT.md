@@ -95,6 +95,10 @@ Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API us
 
 Development #2193 / SPEC-2193 DIAG-1..5 makes intermittent staging failures observable through closed safe boundary/assertion records while preserving all required evidence and release authority.
 
+
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
+
 Development #2372 · SPEC-2372 U1–U2/P1 admits exact verified update candidates through the existing guarded operator install operation; preserves v1 and closed clients.
 
 Development #2150 / SPEC-002 AC-4CG.1977 makes root npm run tui build current official TUI develop on every invocation, with explicit local source override and ordinary interactive/environment authentication; packaged launches remain separate.

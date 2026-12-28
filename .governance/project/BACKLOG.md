@@ -90,6 +90,10 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
 - #2197 · SPEC-2194 R3 · Real terminal reconnection and freshness proof.
 
+
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
+
 - #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
 - #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
