@@ -102,6 +102,7 @@ Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SP
 - #2187 · SPEC-2185 R2/R4 · Native planner and read-only operator API.
 - #2188 · SPEC-2185 R3 · Disposable supervisor and continuity tests.
 - #2193 · SPEC-2193 DIAG-1..5 · Closed staging failure boundaries and exact archive assertions; shared prerequisite for #2302/#2331.
+- #2689 · SPEC-2689 P1–P2 · Closed PTY helper download observations in required Linux staging.
 
 - #2173 · SPEC-2173 / SPEC-2089 · Admit paired Rust TUI release 2026.12.20-124c24d.
 

@@ -97,6 +97,7 @@ Development #2194 · SPEC-2194 R0–R4. Connect the read-only native API to an i
 Development #2185 · SPEC-2185 R0–R5. Evaluate a native Rust engine and API using sanitized snapshots, external TypeScript compatibility checks and an isolated process supervisor. Retain current production ownership, catalog acquisition and release boundaries throughout this pilot.
 
 Development #2193 / SPEC-2193 DIAG-1..5 makes intermittent staging failures observable through closed safe boundary/assertion records while preserving all required evidence and release authority.
+Development #2689 / SPEC-2689 P1–P2 distinguishes PTY helper responses from rejected staging requests.
 
 
 Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
