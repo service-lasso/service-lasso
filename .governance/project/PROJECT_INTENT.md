@@ -2005,6 +2005,7 @@ recovery reads for TUI #374; #2416 separately owns doctor execution.
 Keep previous configuration writers out of native state under SPEC-2444 G1–G2.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
+- #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
 
 
 

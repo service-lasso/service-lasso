@@ -2266,6 +2266,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
+- #2650 · SPEC-2650-protected-profile P1–P2 · Require a settled, canonical previous operator profile before protected rehearsal (#2286).
 
 
 
