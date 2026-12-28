@@ -11,6 +11,7 @@ mod setup;
 pub mod terminal;
 
 mod releases;
+pub mod update_hooks;
 
 mod broker_setup;
 pub use broker_setup::BrokerProbe;
