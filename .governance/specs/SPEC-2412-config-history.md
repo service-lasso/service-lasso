@@ -30,3 +30,10 @@ Compare bounded diffs and projections to unchanged reference functions. Prove
 read denial, pagination, malformed data, expiry, restart, duplicate execution,
 interruption and previous-reader behavior. Exercise the actual Rust client.
 Keep unsupported platforms and incomplete contracts open. No live writes.
+
+### H3 · Login audit integration
+
+A successful local sign-in commits an audit event and advances the workspace
+generation. Refuse a pre-login plan without changing the document. Refresh
+the plan, deny the other session on that fresh plan, then require a successful
+owner restore and durable replay. Exercise the previous login-aware reader.

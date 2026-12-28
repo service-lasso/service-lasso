@@ -183,17 +183,18 @@ try {
   assert.equal(preview.backupHash, first.currentHash);
   assert.equal(preview.currentHash, old.currentHash);
   assert.ok(preview.diffSummary.removed > 0);
-  const proof = {
-    planId: preview.planId,
+  const confirmation = (plan) => ({
+    planId: plan.planId,
     expectedRevision,
-    confirmationId: preview.confirmation.id,
-    confirmationResponse: preview.confirmation.phraseKey,
+    confirmationId: plan.confirmation.id,
+    confirmationResponse: plan.confirmation.phraseKey,
     idempotencyKey: "restore-once",
-  };
+  });
+  const initial = confirmation(preview);
   const execute = restore + "execute";
   const wrong = list + "/" + row.revisionId + "/restore/execute";
-  await call(execute, 409, { ...proof, confirmationResponse: "wrong" });
-  await call(wrong, 409, proof);
+  await call(execute, 409, { ...initial, confirmationResponse: "wrong" });
+  await call(wrong, 409, initial);
   const auth = await fetch(api + "/api/runtime/auth/local", {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -202,6 +203,14 @@ try {
   assert.equal(auth.status, 200);
   const other = (await auth.json()).session.token;
   assert.ok(other && other !== admin);
+  // Local sign-in commits its audit record, invalidating the old generation.
+  await call(execute, 409, initial);
+  assert.equal((await call(list, 200)).currentHash, old.currentHash);
+  const refreshed = await call(restore + "preview", 200, { expectedRevision });
+  assert.notEqual(refreshed.planId, preview.planId);
+  assert.equal(refreshed.backupHash, preview.backupHash);
+  assert.equal(refreshed.currentHash, preview.currentHash);
+  const proof = confirmation(refreshed);
   await call(execute, 409, proof, other);
   assert.equal((await call(list, 200)).currentHash, old.currentHash);
   const accepted = await call(execute, 200, proof);
