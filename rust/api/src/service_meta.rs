@@ -43,3 +43,44 @@ fn decode_only_one_segment() {
     }
     assert_eq!(decode_segment("%40a%2Db%252D").as_deref(), Some("@a-b%2D"));
 }
+
+pub fn operator_target(target: &str) -> Option<String> {
+    decode_segment(
+        target
+            .split('?')
+            .next()?
+            .strip_prefix("/api/operator/v2/services/")?
+            .strip_suffix("/meta")?,
+    )
+}
+pub fn allowed(q: &Query) -> bool {
+    match q.method.as_str() {
+        "GET" => matches!(q.role, Role::Admin | Role::Observer),
+        "PATCH" => q.role == Role::Admin,
+        _ => false,
+    }
+}
+pub fn advertise(q: &Query, data: &mut serde_json::Value) {
+    use serde_json::json;
+    let mut read = data["capabilities"][0].clone();
+    read["id"] = json!("service_meta_read");
+    let Some(caps) = data["capabilities"].as_array_mut() else {
+        return;
+    };
+    caps.push(read.clone());
+    if q.target.split_once('?').is_some_and(|(_, s)| {
+        url::form_urlencoded::parse(s.as_bytes())
+            .find(|(k, _)| k == "metadata")
+            .is_some_and(|(_, v)| v == "cas")
+    }) {
+        read["id"] = json!("service_meta_patch");
+        read["requiredProfile"] = json!("operator");
+        read["requiredScopes"] = json!(["service-lasso:read", "service-lasso:config:write"]);
+        read["bindingRequirements"] = json!(["metadata_revision"]);
+        if q.role != Role::Admin {
+            read["availability"] =
+                json!({"supported":true,"available":false,"reasonCode":"permission_denied"});
+        }
+        caps.push(read);
+    }
+}
