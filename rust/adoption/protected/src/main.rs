@@ -1,5 +1,8 @@
-//! Generated-only read-only protected inventory preflight, never adoption authority.
+//! Generated-only protected preflight and private snapshot, never adoption authority.
+mod prior_audit;
 mod prior_profile;
+#[cfg(target_os = "linux")]
+mod snapshot;
 use anyhow::{Result, bail, ensure};
 use lasso_state::Workspace;
 use serde_json::{Value, json};
@@ -183,8 +186,23 @@ fn run() -> Result<()> {
             std::thread::park();
         }
     }
-    ensure!(args[2] == "preflight", "unknown protected operation");
-    let manifest = lasso_state::decode_bounded_json(&read(&root, "INVENTORY.json")?)?;
+    ensure!(
+        matches!(
+            args[2].as_str(),
+            "preflight" | "snapshot" | "resume-snapshot" | "pause-snapshot" | "verify-return"
+        ),
+        "unknown protected operation"
+    );
+    #[cfg(target_os = "linux")]
+    let guard = (args[2] != "preflight")
+        .then(|| snapshot::guard(&root))
+        .transpose()?;
+    let original = read(&root, "INVENTORY.json")?;
+    let manifest = lasso_state::decode_bounded_json(&original)?;
+    ensure!(
+        manifest.as_object().is_some_and(|m| m.len() == 2),
+        "invalid inventory"
+    );
     ensure!(manifest["version"] == 1, "unsupported protected inventory");
     let entries = manifest["members"]
         .as_object()
@@ -248,6 +266,7 @@ fn run() -> Result<()> {
     let mut auth = false;
     let mut store = false;
     let mut history = false;
+    let mut audit = prior_audit::Sources::default();
     for (name, expected) in entries {
         ensure!(allowed(name), "unadmitted protected member");
         let mut bytes = read(&root, name)?;
@@ -257,6 +276,9 @@ fn run() -> Result<()> {
         );
         if name.ends_with("data/effects") {
             ensure!(bytes == b"x", "irreversible fixture effect replayed");
+            continue;
+        }
+        if audit.collect(name, &mut bytes)? {
             continue;
         }
         if name.ends_with(".jsonl") {
@@ -348,10 +370,15 @@ fn run() -> Result<()> {
             );
         }
     }
+    audit.verify()?;
     ensure!(
         runtime && auth && store && history && active == 1 && completed == 1 && idempotency == 1,
         "incomplete protected inventory"
     );
+    #[cfg(target_os = "linux")]
+    if let Some(guard) = guard {
+        return snapshot::capture(&root, &args[2], entries, &original, &guard);
+    }
     println!(
         "{}",
         json!({"schemaVersion":"service-lasso.protected-preflight.v1","focused":true,"qualification":false,"memberCount":entries.len(),"activeClaims":active,"completedClaims":completed,"irreversibleReceipts":idempotency,"custody":"exclusive-native-lease","originals":"read-only-verified"})
