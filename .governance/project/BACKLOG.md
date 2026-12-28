@@ -60,6 +60,10 @@ Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-
 #2480 · SPEC-2480 L1–L2 · Current native service log reads, search and compatibility proofs.
 - #2251 — Delivered in #2281 (`72d28e38`): SPEC-2202 R5.2251 authenticated native workflow runs and declared UTC schedules; remaining calendar integration is #2279.
 
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
+
 #2441 · SPEC-2441 P1–P2 · Verify explicit action run declarations under #2381 S2.
 - #2278 · SPEC-2278 EXEC-1..3 / PAY-1..2 / PROOF-1 · Native command/payload migration; commandline gaps remain explicit.
 - #2279 — In progress: SPEC-2279 CAL-1/POL-1/POL-2/INT-1/INT-1A/PROOF-1; engine delivered in #2296 (`2a097556`), canonical calendar gateway admission and real recovery proofs follow #2281.

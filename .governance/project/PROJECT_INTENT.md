@@ -64,6 +64,10 @@ Delivered #2251 in #2281 (`72d28e38`) binds SPEC-2202 R5.2251 to authenticated d
 
 - **#2443 · Operator confirmation**
 Match public preview phrases and effect descriptions to the admitted action under SPEC-2443 P1–P2.
+
+Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1-C2.
+
+
 Development #2280 · SPEC-2280 RESP-1..4 / PROOF-1. Preserve terminal command responses and explicitly version asynchronous workflow admission.
 
 Development #2279 extends SPEC-2202 R5 through SPEC-2279 CAL-1/POL-1/POL-2/INT-1/PROOF-1: declared calendar/timezone scheduling, explicit bounded native policy semantics, and automated isolated effects/recovery. Engine #2296 is delivered; canonical gateway integration follows delivered #2251/#2281. Live adoption and release remain excluded.
