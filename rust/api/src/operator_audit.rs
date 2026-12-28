@@ -297,6 +297,46 @@ mod tests {
         }
     }
     #[test]
+    fn continuation_ends_and_rejects_offsets_without_refreshing_expiry() {
+        let mut p = Pages::new().unwrap();
+        let uri = format!("{ROUTE}?limit=2");
+        let first = p.page(&uri, [7; 32], true, "cat", events(3)).unwrap();
+        let expires = p.snapshots[0].expires;
+        let next = format!("{uri}&cursor={}", first["nextCursor"].as_str().unwrap());
+        let last = p.page(&next, [7; 32], true, "cat", events(5)).unwrap();
+        assert_eq!(last["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(last["rows"][0]["rowId"], "native-effect-1");
+        assert!(last["nextCursor"].is_null());
+        assert_eq!(last["expiresAt"], first["expiresAt"]);
+        assert_eq!(p.snapshots[0].expires, expires);
+        let id = &p.snapshots[0].id;
+        let beyond = format!("{uri}&cursor={id}:4:{expires}");
+        assert_eq!(
+            p.page(&beyond, [7; 32], true, "cat", events(3)),
+            Err(Invalid)
+        );
+        let fresh = p.page(&uri, [7; 32], true, "cat", events(5)).unwrap();
+        assert_eq!(fresh["rows"][0]["rowId"], "native-effect-5");
+        assert_ne!(fresh["snapshotId"], first["snapshotId"]);
+    }
+    #[test]
+    fn wall_clock_expiry_and_owner_restart_make_continuations_stale() {
+        let mut p = Pages::new().unwrap();
+        let uri = format!("{ROUTE}?limit=1");
+        let first = p.page(&uri, [7; 32], true, "cat", events(2)).unwrap();
+        let next = format!("{uri}&cursor={}", first["nextCursor"].as_str().unwrap());
+        let mut restarted = Pages::new().unwrap();
+        assert_eq!(
+            restarted.page(&next, [7; 32], true, "cat", events(2)),
+            Err(Stale)
+        );
+        // Exercise wall-clock expiry independently of the monotonic deadline.
+        p.snapshots[0].expires = Utc::now().timestamp_millis() - 1;
+        assert!(p.snapshots[0].deadline > Instant::now());
+        assert_eq!(p.page(&next, [7; 32], true, "cat", events(2)), Err(Stale));
+        assert!(p.snapshots.is_empty());
+    }
+    #[test]
     fn eviction_and_numeric_grammar() {
         let mut p = Pages::new().unwrap();
         let mut old = String::new();

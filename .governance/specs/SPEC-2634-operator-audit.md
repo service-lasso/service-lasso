@@ -22,3 +22,9 @@ responses to unchanged TypeScript with #2584 composed in #2379. Include
 authorization, invalid filters, tampering, restart, expiry, stable
 continuation across mutation, privacy and unavailable sources. Keep
 other audit sources explicitly open under #2250.
+
+## Projection reconciliation proof
+The isolated projection tests cover terminal-page boundaries, invalid offsets,
+unchanged continuation expiry, fresh reads after mutation, monotonic and wall-clock
+expiry, owner restart and snapshot eviction. Gateway routing remains separately
+composed with #2584 under #2379; this module alone does not prove HTTP adoption.

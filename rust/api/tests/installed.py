@@ -46,7 +46,7 @@ def session(warm):
          bin_dir / "lasso-process-custodian", bin_dir / "lasso-api"],
         cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         env={"PATH": str(bin_dir), "SERVICE_LASSO_API_TOKEN": admin,
-             "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)}
+             "LASSO_TRIAL_ECHO_OBSERVATION": "1", "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)}
     )
     try:
         ready = event(owner)

@@ -2,6 +2,7 @@
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod current_logs;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
@@ -182,6 +183,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if queue_http::classified(self) {
             return Ok(if queue_http::permitted(self) {
                 self.response(200, json!({"queueReview":self.method}))
@@ -247,7 +255,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -318,6 +328,7 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    service_meta::advertise(self, data);
                     queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
@@ -386,3 +397,6 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+pub mod config_history;
+pub mod config_patch;
