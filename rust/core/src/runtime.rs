@@ -36,6 +36,7 @@ use std::{
 
 mod audit_history;
 mod editor;
+mod login;
 mod metadata;
 mod queue;
 mod retention;
@@ -44,6 +45,8 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    login_audit: Option<login::Journal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue: Option<queue::Queue>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
@@ -254,6 +257,9 @@ impl Runtime {
                 ..Default::default()
             },
         };
+        if let Some(auth) = &saved.login_audit {
+            auth.validate()?;
+        }
         ensure!(
             saved.queue.as_ref().is_none_or(queue::Queue::valid),
             "invalid operator queue"

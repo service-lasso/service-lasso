@@ -394,3 +394,5 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+pub mod config_patch;
