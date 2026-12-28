@@ -1,5 +1,6 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
 mod actions;
+pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod generated_config;
@@ -96,6 +97,7 @@ struct Running {
     config: Config,
     failures: u64,
     probe_at: Instant,
+    http_history: http_history::History,
 }
 pub struct Runtime {
     broker_profile: bool,
@@ -904,6 +906,7 @@ impl Runtime {
                 config: cfg,
                 since: Instant::now(),
                 failures: 0,
+                http_history: Default::default(),
                 probe_at: Instant::now()
                     + Duration::from_secs(
                         self.inventory.services[id]["monitoring"]["startupGraceSeconds"]
@@ -1058,7 +1061,7 @@ impl Runtime {
         };
         let s = r.process.status()?;
         Ok(
-            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.healthy(),"exitCode":s.exit_code}),
+            json!({"serviceId":id,"installed":installed,"configured":configured,"restartCount":restarts,"uptimeMs":r.since.elapsed().as_millis() as u64,"running":s.running,"pid":s.pid,"healthy":s.running && r.config.record_health(&mut r.http_history),"exitCode":s.exit_code}),
         )
     }
     /// Reserve a request before process effects. A lost response never grants
@@ -1273,7 +1276,7 @@ impl Runtime {
                     }
                     r.probe_at = Instant::now()
                         + Duration::from_secs(monitoring["intervalSeconds"].as_u64().unwrap_or(5));
-                    if r.config.healthy() {
+                    if r.config.record_health(&mut r.http_history) {
                         r.failures = 0;
                         continue;
                     }
