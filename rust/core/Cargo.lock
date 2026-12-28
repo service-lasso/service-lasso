@@ -807,6 +807,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "chrono-tz",
+ "getrandom 0.4.4",
  "lasso-audit",
  "lasso-catalog",
  "lasso-engine-prototype",
