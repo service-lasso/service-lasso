@@ -35,6 +35,8 @@ Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-
 - #2395 · SPEC-2385 UP4–UP5 · Managed update lifecycle/hooks and live forced replacement require separate explicit orchestration authority.
 - #2202 · SPEC-2202 R0 · Native architecture and integrated evidence.
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
+
+Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2300 · SPEC-2300 S1–S4 · Explicit generated workspace Broker enrollment, protected setup status and isolated readiness proof.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
@@ -42,6 +44,7 @@ Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-
 - #2204 · SPEC-2202 R2 · Verified catalog installs.
 
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
+- #2685 / SPEC-2685 S1-S2. Reject incomplete Linux task observations during installed operator cancellation and recovery.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2673 - SPEC-2673 T1-T3: ordinary Darwin fast-task positive completion and real native refusal controls; active.
@@ -81,6 +84,7 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 
 #2485 · SPEC-2485 P1–P2 · Private protected copy preservation and interrupted readback.
 - #2286: SPEC-2286 R1-R4; generated protected Broker/credential/receipt handover and restoration, full qualification depends on native protected enrollment.
+- #2647 · SPEC-2647 C1–C2 · Reject incomplete or altered runtime and service audit inputs.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 - #2319: SPEC-2319 R1-R4; owned durable native Inbox metadata ledger and truthful closed counts for #2316.
 
@@ -88,6 +92,10 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2195 · SPEC-2194 R1 · Authenticated generation readiness and lifetime.
 - #2196 · SPEC-2194 R2 · Stable endpoint, automatic restart and local rollback.
 - #2197 · SPEC-2194 R3 · Real terminal reconnection and freshness proof.
+
+
+Development #2498 under #2274 covers stateless MCP HTTP reconnect evidence in SPEC-2498 H1-H2.
+
 
 - #2185 · SPEC-2185 R0/R5 · Rust Core pilot contracts, integration and evaluation.
 - #2186 · SPEC-2185 R1 · Differential compatibility runner and fixtures.
@@ -2252,3 +2260,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2678 · SPEC-2678 D1–D2 · Match default service discovery metadata and exact membership.
+
+
+
+- #2626 · SPEC-2626 L1–L3 · Verify previous runtime log inputs for stopped diagnostic reads.

@@ -119,4 +119,5 @@ export async function verifySnapshot({
   native("verify-return", 1);
   await writeFile(returned, "x");
   verify();
+  return copy;
 }
