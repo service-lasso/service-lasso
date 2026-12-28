@@ -35,6 +35,8 @@ use std::{
 };
 
 mod audit_history;
+#[cfg(debug_assertions)]
+mod echo_observation;
 mod editor;
 mod login;
 mod metadata;
@@ -471,7 +473,16 @@ impl Runtime {
     fn acquire(&self, id: &str, offline: bool) -> Result<lasso_catalog::Receipt> {
         let selection = self.active_selection(id)?;
         let cache = directory(&self.base, "artifacts")?;
-        catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
+        let acquired = catalog(Installer::new(&cache))?.acquire(&selection, true, offline);
+        #[cfg(debug_assertions)]
+        if id == "echo-service"
+            && let Err(error) = &acquired
+            && std::env::var_os("LASSO_TRIAL_ECHO_OBSERVATION").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        {
+            echo_observation::report(error.as_ref(), std::io::stderr());
+        }
+        catalog(acquired)
     }
     pub fn can_install(&self, id: &str) -> bool {
         !self.running(id)

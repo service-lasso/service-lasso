@@ -46,6 +46,7 @@ Development #2490 under #2286 tracks restored terminal replay, interrupted claim
 - #2384 / SPEC-2384 Q1-Q3. Bind installed Rust product qualification to exact candidates, native journeys and the complete supported host matrix.
 - #2685 / SPEC-2685 S1-S2. Reject incomplete Linux task observations during installed operator cancellation and recovery.
 - #2312 · SPEC-2312 CAT-1..3 / PROOF-1 · Native catalog transport reliability, safe failure categories and preserved real cold tests.
+- #2687 / SPEC-2687 E1-E2. Distinguish catalog failure categories in generated Echo gateway trials.
 - #2205 · SPEC-2202 R3 · Native service tree custody.
 - #2673 - SPEC-2673 T1-T3: ordinary Darwin fast-task positive completion and real native refusal controls; active.
 - #2309: SPEC-2309 R1-R3; responsive owned task terminal/cancellation API for #2278/#2280, dependent on #2302.
