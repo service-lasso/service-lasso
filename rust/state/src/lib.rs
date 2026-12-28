@@ -6,6 +6,8 @@ mod broker;
 mod io;
 mod json;
 mod legacy;
+#[cfg(all(test, target_os = "linux"))]
+mod preview_observations;
 mod runtime_logs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
