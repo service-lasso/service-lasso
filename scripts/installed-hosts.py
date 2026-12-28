@@ -9,10 +9,15 @@ import sys
 import tempfile
 import shutil
 
+PREVIOUS = {
+    "before-core": "01ad5702ecf96273758e5d79845d91741dcd6eed",
+    "before-cli": "a09e09fc1e06e44b528bc35132bfd5883b48e07c",
+}
+
 REVISIONS = {
-    "core": "637b68a8920767b0ec02bcdcd682e95478dafe8e",
+    "core": "e9f40e92961fe0c9d6de6ef9aa27769da7745491",
     "cli": "d0837fbeb16937f30cf5c91d7b7fbc34755a592a",
-    "tui": "1aa5bfdccd323f2003c516c9af933967848e2430",
+    "tui": "2371b31bb989bb1b3e4e025c4ebd84c95bb87429",
 }
 
 
@@ -21,13 +26,14 @@ def require(value, reason):
         raise ValueError(reason)
 
 
-def run(cwd, *cmd, timeout=1800):
+def run(cwd, *cmd, timeout=1800, **kwargs):
     return subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, check=True,
-                          text=True, timeout=timeout).stdout.strip()
+                          text=True, timeout=timeout, **kwargs).stdout.strip()
 
 
 def check_sources(root):
-    for name, sha in REVISIONS.items():
+    revisions = {**REVISIONS, **PREVIOUS} if sys.platform == "linux" else REVISIONS
+    for name, sha in revisions.items():
         path = root / name
         require(path.resolve() == path and run(path, "git", "rev-parse", "HEAD") == sha
                 and not run(path, "git", "status", "--porcelain", "--untracked-files=all"),
@@ -40,9 +46,9 @@ def pin(path):
 
 
 def build(sources, output, role, host):
-    rev = REVISIONS[role]
+    rev = (PREVIOUS if role.startswith("before-") else REVISIONS)[role]
     dest = output / role
-    cli = role == "cli"
+    cli = role.endswith("cli")
     version = "0.1.0-dev." + rev[:7 if cli else 8]
     args = ["--output", dest, "--version", version, "--target-dir", output / ("cli-build" if cli else "core-build")]
     if cli:
@@ -127,6 +133,65 @@ def install(core, root, host, client, candidate):
     return command, source
 
 
+def linux_journeys(sources, output, host, packages):
+    # Check prerequisite tools before any installed process or private fixture.
+    core = sources / "core"
+    run(core, "tmux", "-V")
+    run(core, sys.executable, "-B", "-c", "import cryptography")
+    run(core, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", umask=0o022)
+    run(core / "rust/api/tests", "node", "--input-type=module", "-e",
+        "import '@modelcontextprotocol/sdk/client/index.js';"
+        "import '@modelcontextprotocol/sdk/client/streamableHttp.js';")
+    current = {role: {k: packages[role][k] for k in ("path", "sha256", "version", "revision")}
+               for role in ("core", "cli")}
+    prior = {role: build(sources, output, "before-" + role, host) for role in current}
+    tui = {k: packages["tui"][k] for k in ("path", "version", "sha256", "binarySha256", "revision")}
+    # The build and reference tools remain outside every installed process.
+    os.environ["CARGO_TARGET_DIR"] = str(output / "drivers")
+    for crate in ("process", "api"):
+        run(core, "cargo", "build", "--locked", "--manifest-path",
+            f"rust/{crate}/Cargo.toml", "--bins", "--examples")
+    fixtures = {n: pin(output / "drivers/debug" / n) for n in
+                ("lasso-process-fixture", "examples/unstable", "examples/channel-candidate")}
+    inputs = dict(releases=dict(prior=prior, current=current), tui=tui, fixtures=fixtures)
+    pins = output / "pins.json"
+    expected = json.dumps(inputs).encode()
+    pins.write_bytes(expected)
+    check_sources(sources)
+    receipt = output / "installed.json"
+    receipt.write_text(run(core, sys.executable, "-B", "rust/acceptance/installed_controller.py",
+                           pins, sources / "tui"))
+    checks = run(core, sys.executable, "-B", "rust/acceptance/installed_controller_refusals.py", pins, receipt)
+    require(checks == "PASS: 37 altered installed receipts refused", "negative cases")
+    require(pins.read_bytes() == expected and receipt.stat().st_size <= 65536, "receipt limit or pin drift")
+    report = json.loads(receipt.read_bytes())
+    require(report["scope"] == host + "-installed-development" and report["qualified"] is False
+            and report["pinSetSha256"] == sha256(expected).hexdigest(), "receipt binding")
+    verify_pair(packages, report)
+    for item in [*prior.values(), *packages.values(), *fixtures.values()]:
+        require(pin(Path(item["path"]))["sha256"] == item["sha256"], "post-trial artifact drift")
+    check_sources(sources)
+    return dict(controls=37, previous=PREVIOUS, installed=report)
+
+
+def verify_pair(packages, report):
+    rows = report["receipts"]
+    require(set(rows) == {"routes", "refusals", "direct", "catalog", "reload", "cancellation"},
+            "incomplete client sessions")
+    catalog = rows["catalog"]["runs"]
+    require(len(catalog) == 3 and catalog[0] == catalog[2], "prior return")
+    for role in ("core", "cli"):
+        current = {k: packages[role][k] for k in ("sha256", "version", "revision")}
+        require(catalog[1][role] == current, "current archive mismatch")
+    require(catalog[1]["catalogLaunch"] == {k: packages[k]["sha256"] for k in ("cli", "tui")}
+            and rows["direct"]["tuiArchive"] == packages["tui"]["sha256"], "operator binding")
+    require([s for s, _ in rows["direct"]["signed"]["stages"]] ==
+            ["baseline", "trial-refused", "activated", "recovered", "recovered-again", "rolled-back"],
+            "signed stage order")
+    require(len(rows["cancellation"]["runs"]) == 8 and rows["cancellation"]["interruptedDriverExits"] == 7,
+            "incomplete cancellation")
+
+
 def exercise(sources, output, host):
     require(not sys.flags.optimize, "optimized interpreter")
     check_sources(sources)
@@ -182,9 +247,12 @@ def exercise(sources, output, host):
         print("Retained generated evidence at", root, file=sys.stderr)
         raise
     shutil.rmtree(root)
-    return dict(qualified=False, target=host, sources=REVISIONS, scope="installed-operator-routing",
+    report = dict(qualified=False, target=host, sources=REVISIONS, scope="installed-operator-routing",
                 hashes={name: item["sha256"] for name, item in pins.items()},
                 installs=2, helpChecks=2, versionChecks=4, refusals=6)
+    if host in ("linux-x64", "linux-arm64"):
+        report["linuxJourneys"] = linux_journeys(sources, output, host, pins)
+    return report
 
 
 if __name__ == "__main__":

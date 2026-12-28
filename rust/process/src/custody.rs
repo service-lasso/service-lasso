@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+#[path = "custody_darwin_ordinary.rs"]
+mod darwin_ordinary;
 #[cfg(target_os = "linux")]
 #[path = "pty.rs"]
 pub mod pty;
@@ -11,6 +14,8 @@ pub struct Tree {
     child: Child,
     signaled: bool,
     finished: bool,
+    #[cfg(target_os = "macos")]
+    darwin_original: Option<darwin_ordinary::Identity>,
 }
 #[cfg(unix)]
 impl Tree {
@@ -22,10 +27,14 @@ impl Tree {
         let mut command = command(spec);
         command.stdin(input).process_group(0);
         let child = command.spawn()?;
+        #[cfg(target_os = "macos")]
+        let darwin_original = darwin_ordinary::Identity::after_new_group(&child);
         Ok(Self {
             child,
             signaled: false,
             finished: false,
+            #[cfg(target_os = "macos")]
+            darwin_original,
         })
     }
     pub fn child(&mut self) -> &mut Child {
@@ -40,7 +49,15 @@ impl Tree {
             let result = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
             if result != 0 {
                 let e = io::Error::last_os_error();
-                if e.raw_os_error() != Some(libc::ESRCH) {
+                let accepted = e.raw_os_error() == Some(libc::ESRCH);
+                #[cfg(target_os = "macos")]
+                let accepted = accepted
+                    || (e.raw_os_error() == Some(libc::EPERM)
+                        && self
+                            .darwin_original
+                            .as_ref()
+                            .is_some_and(|original| original.dead_original_alone(&self.child)));
+                if !accepted {
                     return Err(e);
                 }
             }

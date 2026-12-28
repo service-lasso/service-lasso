@@ -157,6 +157,13 @@ fn credential(name: &str) -> Result<[u8; 32]> {
     );
     Ok(hash(text.as_bytes()))
 }
+enum Work {
+    Request(Box<Call>),
+    Login {
+        accepted: bool,
+        reply: oneshot::Sender<bool>,
+    },
+}
 struct Call {
     stdio: bool,
     method: String,
@@ -175,10 +182,11 @@ struct OwnerIdentity {
 }
 #[derive(Clone)]
 struct App {
+    http_mcp: http_mcp::Mode,
     broker_profile: bool,
     ingress: Option<std::sync::Arc<ingress::Viewer>>,
     broker: Option<std::sync::Arc<management::Broker>>,
-    sender: mpsc::SyncSender<Call>,
+    sender: mpsc::SyncSender<Work>,
     admin: [u8; 32],
     observer: [u8; 32],
     host: String,
@@ -191,6 +199,8 @@ struct App {
     updates_token: Option<[u8; 32]>,
     runtime_admin: Option<[u8; 32]>,
 }
+#[path = "../http_mcp.rs"]
+mod http_mcp;
 fn error(code: u16, message: &str) -> Response {
     (
         StatusCode::from_u16(code).unwrap(),
@@ -271,16 +281,31 @@ async fn handler(
         if body["method"] != "token"
             || body["token"]
                 .as_str()
-                .is_none_or(|s| s.is_empty() || s.len() > 512)
+                .is_none_or(|s| s.trim().is_empty() || s.len() > 512)
         {
             return error(400, "invalid_request");
         }
         let provided = hash(body["token"].as_str().unwrap().as_bytes());
         let role = if bool::from(app.admin.ct_eq(&provided)) {
-            Role::Admin
+            Some(Role::Admin)
         } else if bool::from(app.observer.ct_eq(&provided)) {
-            Role::Observer
+            Some(Role::Observer)
         } else {
+            None
+        };
+        let (reply, rx) = oneshot::channel();
+        if app
+            .sender
+            .try_send(Work::Login {
+                accepted: role.is_some(),
+                reply,
+            })
+            .is_err()
+            || rx.await != Ok(true)
+        {
+            return error(503, "login_audit_unavailable");
+        }
+        let Some(role) = role else {
             return error(401, "local_auth_rejected");
         };
         let Some(token) = app.sessions.issue(role) else {
@@ -304,6 +329,11 @@ async fn handler(
             .headers_mut()
             .insert("cache-control", "no-store".parse().unwrap());
         return response;
+    }
+    if uri.path() == "/api/mcp"
+        && let Some(reply) = app.http_mcp.early(&method)
+    {
+        return reply;
     }
     let role = if viewer.is_some() {
         Role::Observer
@@ -356,6 +386,9 @@ async fn handler(
     } else {
         session_role.unwrap_or(Role::Anonymous)
     };
+    if uri.path() == "/api/mcp" && !app.http_mcp.permits(role) {
+        return error(403, "permission_denied");
+    }
     let security =
         method == Method::GET && matches!(uri.path(), "/api/runtime/security" | "/api/security");
     let setup =
@@ -424,7 +457,7 @@ async fn handler(
     let (reply, rx) = oneshot::channel();
     if app
         .sender
-        .try_send(Call {
+        .try_send(Work::Request(Box::new(Call {
             stdio: false,
             role,
             method: method.to_string(),
@@ -437,7 +470,7 @@ async fn handler(
             actor: viewer.unwrap_or(token),
             key,
             reply,
-        })
+        })))
         .is_err()
     {
         return error(503, "busy");
@@ -844,7 +877,7 @@ fn actor(
     mut path: PathBuf,
     mut engine: Engine,
     mut channel: Option<updates::Channel>,
-    rx: mpsc::Receiver<Call>,
+    rx: mpsc::Receiver<Work>,
     stop: mpsc::Receiver<()>,
     identity: OwnerIdentity,
 ) -> Result<()> {
@@ -936,7 +969,12 @@ fn actor(
             call
         } else {
             match rx.recv_timeout(Duration::from_millis(40)) {
-                Ok(c) => c,
+                Ok(Work::Request(call)) => *call,
+                Ok(Work::Login { accepted, reply }) => {
+                    let written = !fenced && rt.record_login(accepted).is_ok();
+                    let _ = reply.send(written);
+                    continue;
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => return rt.shutdown(),
             }
@@ -1208,6 +1246,29 @@ fn actor(
 #[tokio::main(worker_threads = 2)]
 async fn main() -> Result<()> {
     let args: Vec<_> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args.first().is_some_and(|p| p == "--inspect-journals") {
+        ensure!(
+            args.len() == 2 && args[1].is_absolute(),
+            "expected --inspect-journals ABSOLUTE_WORKSPACE"
+        );
+        let generation =
+            lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<u64> {
+                operations::Operations::inspect_settled(
+                    snapshot.documents.get("operator-operations-v1").cloned(),
+                )?;
+                lasso_workflows::automation::Engine::inspect_settled(
+                    &args[1].join(".service-lasso/native-state/workflows"),
+                )
+                .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
+                Ok(snapshot.generation)
+            })
+            .map_err(|_| anyhow::anyhow!("workspace journal refused"))??;
+        println!(
+            "{}",
+            json!({"scope":"operator-workflow-v1","generation":generation,"selectionAuthorized":false})
+        );
+        return Ok(());
+    }
     if setup_http::command(&args).await? {
         return Ok(());
     }
@@ -1400,6 +1461,7 @@ async fn main() -> Result<()> {
         .fallback(handler)
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
+            http_mcp: http_mcp::Mode::configured(),
             broker_profile,
             ingress,
             broker,

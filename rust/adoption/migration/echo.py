@@ -66,7 +66,7 @@ def gateway():
                      bins / "lasso-process-custodian", bins / "lasso-api"],
                     cwd=root, stdin=sp.PIPE, stdout=sp.PIPE,
                     env={"PATH": "", "SERVICE_LASSO_API_TOKEN": admin,
-                         "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)})
+                         "LASSO_TRIAL_ECHO_OBSERVATION": "1", "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)})
     try:
         assert select.select([proc.stdout], [], [], 12)[0]
         base = json.loads(proc.stdout.readline())["api"]
