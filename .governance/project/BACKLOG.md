@@ -71,6 +71,8 @@ Development #2537 under #2379 covers staging repeat verification in SPEC-2537 C1
 - #2279 — In progress: SPEC-2279 CAL-1/POL-1/POL-2/INT-1/INT-1A/PROOF-1; engine delivered in #2296 (`2a097556`), canonical calendar gateway admission and real recovery proofs follow #2281.
 - #2265 · SPEC-2202 R4/R5.2265 · Provider selection and real consumer proof; aggregate #2252 retains #2266–#2268.
 - #2266 · SPEC-2266 / SPEC-2202 R4/R5 · Broker-backed provider lifecycle and rotation; aggregate #2252.
+
+#2425 J2a · Offline operator and workflow reader qualification before rollback selection, SPEC-2425 §J2a.
 - #2208 · SPEC-2202 R6 · Signed native delivery and self-update.
 
 #2489 · SPEC-2489 A1–A3 · Previous writer authentication through supervised restart.
@@ -2179,6 +2181,7 @@ Active SPEC-1925-WINDOWS-OPERATOR-FIXTURE / WIN-FIXTURE-1..4 owns shared fixture
 - #2038 — Linux/Windows native custody suite applicability (SPEC-002).
 
 Core #2425 maps SPEC-2425 J1-J3 to journal checks before startup and rollback.
+Development #2425 SPEC-2425 W1 covers Windows mandatory-lock contention proof.
 
 Core #2324 maps SPEC-2324 to full-controller receipt validation under #2202 R5–R7.
 
