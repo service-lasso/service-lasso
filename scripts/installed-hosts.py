@@ -15,9 +15,9 @@ PREVIOUS = {
 }
 
 REVISIONS = {
-    "core": "e9f40e92961fe0c9d6de6ef9aa27769da7745491",
+    "core": "e5b692cd59678a7b8df83ddbbfc018942aa12f1f",
     "cli": "d0837fbeb16937f30cf5c91d7b7fbc34755a592a",
-    "tui": "2371b31bb989bb1b3e4e025c4ebd84c95bb87429",
+    "tui": "089ac0d404996d6eaed11bb9e2ef6a5a9b661e72",
 }
 
 
@@ -133,12 +133,34 @@ def install(core, root, host, client, candidate):
     return command, source
 
 
+def sdk_inputs(output, pair):
+    helpers = ("lasso-process-fixture", "examples/log-emitter", "examples/update-http-fixture")
+    return dict(pair=pair, helpers={n: pin(output / "drivers/debug" / n) for n in helpers})
+
+
+def transport_journeys(core, output, host, pair):
+    pins = output / "sdk-pins.json"
+    expected = json.dumps(sdk_inputs(output, pair)).encode()
+    pins.write_bytes(expected)
+    receipt = output / "transports.json"
+    receipt.write_text(run(core, sys.executable, "-B", "rust/acceptance/installed_transports.py", pins))
+    checks = run(core, sys.executable, "-B", "rust/acceptance/installed_transport_refusals.py", pins, receipt)
+    require(checks.splitlines() == ["PASS: 34 altered installed SDK receipts refused",
+                                    "PASS: 65 altered transport receipts refused"], "transport controls")
+    require(pins.read_bytes() == expected and receipt.stat().st_size <= 65536, "transport inputs")
+    report = json.loads(receipt.read_bytes())
+    require(report["scope"] == host + "-installed-transports" and report["qualified"] is False,
+            "transport host")
+    return report
+
+
 def linux_journeys(sources, output, host, packages):
     # Check prerequisite tools before any installed process or private fixture.
     core = sources / "core"
     run(core, "tmux", "-V")
     run(core, sys.executable, "-B", "-c", "import cryptography")
     run(core, "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", umask=0o022)
+    run(core, "npm", "run", "build", umask=0o022)
     run(core / "rust/api/tests", "node", "--input-type=module", "-e",
         "import '@modelcontextprotocol/sdk/client/index.js';"
         "import '@modelcontextprotocol/sdk/client/streamableHttp.js';")
@@ -168,10 +190,11 @@ def linux_journeys(sources, output, host, packages):
     require(report["scope"] == host + "-installed-development" and report["qualified"] is False
             and report["pinSetSha256"] == sha256(expected).hexdigest(), "receipt binding")
     verify_pair(packages, report)
+    transports = transport_journeys(core, output, host, current)
     for item in [*prior.values(), *packages.values(), *fixtures.values()]:
         require(pin(Path(item["path"]))["sha256"] == item["sha256"], "post-trial artifact drift")
     check_sources(sources)
-    return dict(controls=37, previous=PREVIOUS, installed=report)
+    return dict(controls=37, previous=PREVIOUS, installed=report, transports=transports, transportControls=99)
 
 
 def verify_pair(packages, report):

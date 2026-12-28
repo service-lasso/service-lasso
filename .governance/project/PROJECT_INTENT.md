@@ -41,6 +41,7 @@ For #2647 verify both prior audit chains as part of generated protected handover
 
 Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
 - #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
+- #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
 
 
 Development #2380 · SPEC-2380 OP1–OP2 requires observed archival and cancellation behavior before operation qualification.

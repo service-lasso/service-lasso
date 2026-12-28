@@ -29,6 +29,7 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-R2.
 - #2655 · SPEC-2655-unified-hosts U1–U2 · Reuse the same installed artifacts across routing and Linux recovery under #2384.
+- #2660 · SPEC-2660-host-transports L1–L2 · Exercise installed API and MCP transports on both native Linux hosts under #2384.
 
 
 - #2385 · SPEC-2385 UP1–UP5 · Native update notification capacity, policy and verified prior-selection rollback; implementation and isolated proof active.
