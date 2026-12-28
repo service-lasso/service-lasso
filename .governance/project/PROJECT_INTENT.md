@@ -1925,6 +1925,8 @@ Development #2411 / SPEC-2411 F1-F3 binds scalar configuration previews to the p
 Development #2070 / AC-7G.2070 requires explicit confirmation for v1 install,
 config and start, preserving canonical Admin and v2 guarded operation contracts.
 
+Development #2412 / SPEC-2412 H1-H3 adds private editor history, redacted comparisons and confirmed restoration.
+
 Development #1974 / AC-7G.1974 projects insufficient lifecycle profiles as
 permission_denied while preserving genuine dependency blockers and guards.
 

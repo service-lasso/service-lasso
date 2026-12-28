@@ -2,6 +2,8 @@
 mod browser;
 #[path = "../declarations.rs"]
 mod declarations;
+#[path = "../history_reads.rs"]
+mod history_reads;
 #[path = "../ingress.rs"]
 mod ingress;
 #[path = "../management.rs"]
@@ -724,6 +726,7 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         } else if lasso_api::queue_http::private(&call.target, &call.body) {
             json!({"queueExecution":true})
         } else if lasso_api::service_config::route(&call.method, &call.target).is_some()
+            || call.target.contains("/config/backups/")
             || call
                 .target
                 .split('?')
@@ -888,6 +891,7 @@ fn actor(
         mut scheduled,
     } = identity;
     let mut next = Instant::now();
+    let mut history = history_reads::Pages::default();
     let mut fleet_pages = lasso_api::fleet::Pages::default();
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
@@ -1208,14 +1212,30 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"operatorRoute":action,"id":id})
                         {
-                            operations.operator_request(
-                                &mut rt,
-                                &q,
-                                &id,
-                                action,
-                                &call.actor,
-                                &call.body,
-                            )?
+                            if matches!(action, "history" | "diff" | "drift") {
+                                history.read(&rt, &q, &id, action, &call.actor)
+                            } else if matches!(action, "restore-preview" | "restore-execute")
+                                || (matches!(action, "read" | "cancel")
+                                    && operations.owns_restore(&q, &call.actor, &id))
+                            {
+                                operations.restore_request(
+                                    &mut rt,
+                                    &q,
+                                    &id,
+                                    action,
+                                    &call.actor,
+                                    &call.body,
+                                )?
+                            } else {
+                                operations.operator_request(
+                                    &mut rt,
+                                    &q,
+                                    &id,
+                                    action,
+                                    &call.actor,
+                                    &call.body,
+                                )?
+                            }
                         } else {
                             (403, json!({"error":"operation_denied"}))
                         }

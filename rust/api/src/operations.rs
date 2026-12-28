@@ -49,6 +49,8 @@ use std::{
 };
 #[path = "guarded.rs"]
 mod guarded;
+#[path = "history_restore.rs"]
+mod history_restore;
 #[path = "logs.rs"]
 mod logs;
 #[path = "operator_config.rs"]
@@ -570,6 +572,22 @@ impl Operations {
         } else {
             verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
         };
+        let restore = v["revisionId"].is_string().then(|| v.clone());
+        if let Some(plan) = &restore
+            && (q.role != lasso_api::Role::Admin
+                || action != "configure"
+                || plan["expectedRevision"] != q.digest
+                || rt
+                    .restore_candidate(
+                        id,
+                        plan["revisionId"].as_str().unwrap(),
+                        plan["backupHash"].as_str().unwrap(),
+                        plan["currentHash"].as_str().unwrap(),
+                    )
+                    .is_err())
+        {
+            return Ok(reject(409, "binding_stale"));
+        }
         let setup = p.setup.clone();
         let force = p.force;
         if action == "setup_step_run"
@@ -641,7 +659,9 @@ impl Operations {
             release_action(&action)
                 .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
-        let result = if let Some(patch) = patch {
+        let result = if let Some(plan) = restore {
+            rt.restore_config(id, &plan, &key)
+        } else if let Some(patch) = patch {
             patch.publish(rt, id, &key)
         } else if let Some(outcome) = batch {
             if outcome.is_ok() {
