@@ -2,6 +2,8 @@
 mod actions;
 pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
+#[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
+mod generated_config;
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
@@ -9,6 +11,10 @@ mod setup;
 pub mod terminal;
 
 mod releases;
+
+mod broker_setup;
+pub use broker_setup::BrokerProbe;
+
 mod update_policy;
 use crate::{
     config::Config,
@@ -32,7 +38,10 @@ use std::{
 };
 
 mod audit_history;
+#[cfg(debug_assertions)]
+mod echo_observation;
 mod editor;
+mod login;
 mod metadata;
 mod queue;
 mod retention;
@@ -41,6 +50,8 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    login_audit: Option<login::Journal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue: Option<queue::Queue>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
@@ -89,6 +100,8 @@ struct Running {
     http_history: http_history::History,
 }
 pub struct Runtime {
+    broker_profile: bool,
+    broker_probe: Option<BrokerProbe>,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -144,8 +157,23 @@ impl Runtime {
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
-    /// Acquire and validate linked journal readers under the native lease
-    /// before any desired service is recovered. The caller keeps their leases.
+    pub fn open_broker(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+    ) -> Result<Self> {
+        Self::open_broker_checked(root, services, custodian, probe, |_| Ok(())).map(|(rt, _)| rt)
+    }
+    pub fn open_broker_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, false, Some(probe), admit)
+    }
     pub fn open_checked<T>(
         root: &Path,
         services: &Path,
@@ -153,6 +181,19 @@ impl Runtime {
         writable: bool,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
+        Self::open_profile(root, services, custodian, writable, None, admit)
+    }
+    /// Acquire and validate linked journal readers under the native lease
+    /// before any desired service is recovered. The caller keeps their leases.
+    fn open_profile<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        profile: Option<Option<BrokerProbe>>,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        let broker_profile = profile.is_some();
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
@@ -181,7 +222,7 @@ impl Runtime {
             )
         }
         let sl = root.join(".service-lasso");
-        if sl.try_exists()? {
+        if !broker_profile && sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
                 ensure!(
@@ -190,7 +231,28 @@ impl Runtime {
                 )
             }
         }
-        let mut workspace = Workspace::open(root)?;
+        let mut workspace = if let Some(probe) = &profile {
+            let ws = lasso_state::open_generated_broker_workspace(root)?;
+            match ws.broker_setup_state()? {
+                lasso_state::BrokerSetupState::Fresh => {
+                    ensure!(probe.is_none(), "unexpected Broker probe")
+                }
+                lasso_state::BrokerSetupState::Initialized => {
+                    probe
+                        .as_ref()
+                        .context("missing Broker probe")?
+                        .verify(&ws)?;
+                }
+            }
+            ws
+        } else {
+            let ws = Workspace::open(root)?;
+            ensure!(
+                ws.read("broker-enrollment")?.is_none(),
+                "generated workspace requires explicit Broker profile"
+            );
+            ws
+        };
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
         let mut saved: Saved = match saved_value {
@@ -201,6 +263,9 @@ impl Runtime {
                 ..Default::default()
             },
         };
+        if let Some(auth) = &saved.login_audit {
+            auth.validate()?;
+        }
         ensure!(
             saved.queue.as_ref().is_none_or(queue::Queue::valid),
             "invalid operator queue"
@@ -233,6 +298,8 @@ impl Runtime {
             }
         }
         let mut runtime = Self {
+            broker_profile,
+            broker_probe: profile.flatten(),
             editor,
             retention,
             releases: BTreeMap::new(),
@@ -240,7 +307,7 @@ impl Runtime {
             history: History::load(workspace.read(history::KEY)?)?,
             inbox,
             workspace,
-            fresh_startup: saved.phase == "stopped"
+            fresh_startup: (saved.phase == "stopped" || (broker_profile && !had_lifecycle))
                 && saved.desired.is_empty()
                 && saved.suspended.is_empty()
                 && saved.owners.is_empty(),
@@ -273,6 +340,9 @@ impl Runtime {
         runtime.reconcile_releases()?;
         runtime.saved.owners.clear();
         runtime.audit_projection()?;
+        if broker_profile && runtime.broker_pristine() {
+            return Ok((runtime, readers));
+        }
         runtime.persist("preflight_reconciliation", None)?;
         let desired = runtime.saved.desired.clone();
         for id in desired {
@@ -320,6 +390,7 @@ impl Runtime {
                 <= lasso_state::MAX_NATIVE_BYTES)
     }
     pub fn commit_operations(&mut self, expected: u64, value: V) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale operator generation"
@@ -406,7 +477,16 @@ impl Runtime {
     fn acquire(&self, id: &str, offline: bool) -> Result<lasso_catalog::Receipt> {
         let selection = self.active_selection(id)?;
         let cache = directory(&self.base, "artifacts")?;
-        catalog(catalog(Installer::new(&cache))?.acquire(&selection, true, offline))
+        let acquired = catalog(Installer::new(&cache))?.acquire(&selection, true, offline);
+        #[cfg(debug_assertions)]
+        if id == "echo-service"
+            && let Err(error) = &acquired
+            && std::env::var_os("LASSO_TRIAL_ECHO_OBSERVATION").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        {
+            echo_observation::report(error.as_ref(), std::io::stderr());
+        }
+        catalog(acquired)
     }
     pub fn can_install(&self, id: &str) -> bool {
         !self.running(id)
@@ -608,6 +688,7 @@ impl Runtime {
         id: &str,
         action: inbox::Transition,
     ) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision,
             "stale Inbox generation"
@@ -619,6 +700,7 @@ impl Runtime {
     }
     /// Trusted producer callback only; deliberately absent from policy dispatch.
     pub fn observe_inbox_fact(&mut self, expected: u64, id: &str, fact: inbox::Fact) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && expected == self.revision && self.inbox.available(),
             "Inbox source unavailable or stale"
@@ -654,10 +736,19 @@ impl Runtime {
         self.history.update_status(id)
     }
     pub fn config_drift(&self, id: &str) -> Result<V> {
+        self.drift_report(id, false)
+    }
+    pub fn operator_drift(&self, id: &str) -> Result<V> {
+        self.drift_report(id, true)
+    }
+    fn drift_report(&self, id: &str, details: bool) -> Result<V> {
         ensure!(self.inventory.services.contains_key(id), "unknown service");
-        let mut drift =
-            self.config_for_run(id)?
-                .drift(&self.workspace_root, &self.run_path(id), id)?;
+        let mut drift = self.config_for_run(id)?.drift(
+            &self.workspace_root,
+            &self.run_path(id),
+            id,
+            details,
+        )?;
         // Reference drift reports whether configuration was applied, separately
         // from whether those previously materialized files still match.
         drift["configured"] = json!(self.saved.data_paths.contains_key(id));
@@ -739,6 +830,7 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str) -> Result<()> {
+        self.broker_effect_allowed()?;
         let outcome = self.try_launch(id);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
@@ -925,6 +1017,9 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     pub fn shutdown(&mut self) -> Result<()> {
+        if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {
+            return Ok(());
+        }
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
@@ -972,6 +1067,7 @@ impl Runtime {
     /// Reserve a request before process effects. A lost response never grants
     /// permission to repeat an ambiguous effect after recovery.
     pub fn execute_once(&mut self, mut request: Request, key: &str) -> Result<V> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
             "stale generation"
@@ -1044,6 +1140,7 @@ impl Runtime {
         )
     }
     pub fn record_effect(&mut self, id: &str, action: &str, key: &str, ok: bool) -> Result<()> {
+        self.broker_effect_allowed()?;
         ensure!(
             self.inventory.services.contains_key(id)
                 && matches!(
@@ -1118,6 +1215,7 @@ impl Runtime {
             }
             _ => (),
         }
+        self.broker_effect_allowed()?;
         self.audit_ready()?;
         ensure!(
             !self.blocked && request.generation == Some(self.revision),
