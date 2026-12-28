@@ -71,7 +71,7 @@ def validate(receipt, identity, reference):
             require(names == sorted(reference[key]), "incomplete or unexpected SDK inventory")
 
 
-def run(pins):
+def run(pins, *, additional_journeys=None):
     images, identity, reference = inputs(pins)
     root = Path(tempfile.mkdtemp(prefix="installed-sdk-")).resolve()
     try:
@@ -80,15 +80,24 @@ def run(pins):
             with (root / name).open("xb") as stream:
                 stream.write(data)
             (root / name).chmod(0o500)
-        result = subprocess.run(["node", HERE / "mcp.mjs", root,
-                                 "--installed-version=" + pins["pair"]["core"]["version"]], cwd=HERE.parents[1],
-                                env=dict(os.environ, TMPDIR=str(root)), check=True,
-                                stdout=subprocess.PIPE, timeout=180)
-        require(len(result.stdout) <= 65536, "SDK receipt size")
-        receipt = dict(identity, observed=decode(result.stdout))
+        def check_images():
+            for name, data in images.items():
+                require(read(root / name, LIMIT) == data, "executable changed")
+
+        def observe(script, *args):
+            check_images()
+            result = subprocess.run(["node", HERE / script, root, *args], cwd=HERE.parents[1],
+                                    env=dict(os.environ, TMPDIR=str(root)), check=True,
+                                    stdout=subprocess.PIPE, timeout=180)
+            check_images()
+            require(len(result.stdout) <= 65536, "receipt size")
+            return decode(result.stdout)
+
+        version = "--installed-version=" + pins["pair"]["core"]["version"]
+        receipt = dict(identity, observed=observe("mcp.mjs", version))
         validate(receipt, identity, reference)
-        for name, data in images.items():
-            require(read(root / name, LIMIT) == data, "executable changed")
+        if additional_journeys is not None:
+            receipt = additional_journeys(receipt, observe, identity, reference)
     except BaseException:
         print("Retained private SDK trial at", root, file=sys.stderr)
         raise

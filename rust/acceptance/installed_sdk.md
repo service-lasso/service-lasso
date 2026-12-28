@@ -26,3 +26,19 @@ specific semantics. The reference context uses the verified Core version
 for packaged runs and keeps the ordinary source version otherwise.
 These checks cover generated HTTP SDK traffic only. Stdio, upgrades,
 other hosts and production migration have independent gates.
+
+## Same-extraction transport checks
+
+With the same private pin format and reference prerequisites, run the
+combined checks and keep their receipt distinct from the SDK-only one.
+
+```sh
+python3 -B rust/acceptance/installed_transports.py "$pins" >"$combined" &&
+python3 -B rust/acceptance/installed_transport_refusals.py "$pins" "$combined"
+```
+
+The stdio SDK must actually observe the frozen names. The HTTP comparison
+must match all 19 focused cases and keep its eight explicit exclusions.
+The opt-in loopback viewer trial uses an ephemeral generated authority.
+It cannot establish production issuer deployment or other role support.
+All native executable and fixture bytes are rechecked at each boundary.

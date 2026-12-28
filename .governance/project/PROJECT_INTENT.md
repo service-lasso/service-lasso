@@ -2015,3 +2015,4 @@ Under #2626 keep stopped diagnostic log provenance explicit and separate from li
 Development #2672 under #2466 covers private generated preview observations in SPEC-2672 O1-O4, reusing #2626 custody; no production source activation or new public flags.
 
 - #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
+- #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
