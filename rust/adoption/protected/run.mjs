@@ -1,4 +1,5 @@
 // No source-workspace argument: generates every protected fixture itself.
+import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
@@ -105,8 +106,11 @@ try{
   await withCrossProcessFileLock(lock,async()=>{
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
-    await verifySnapshot({root,companion,native,generated,members,build,digest});
+    const source=await verifySnapshot({root,companion,native,generated,members,build,digest});
     report.checks.push("private snapshot restart, exact protected readback, revocation and ledger continuity");
+    await assert.rejects(exerciseReturn({root,source:root,members,digest,generated,build}),/verified return required/);
+    await exerciseReturn({root,source,members,digest,generated,build});
+    report.checks.push('verified return operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   });report.checks.push('actual reference cross-process ledger lock contention');
   const credential=path.join(generated.workspace,'.service-lasso/secretsbroker/runtime-credentials.json');
   const original=await readFile(credential);
