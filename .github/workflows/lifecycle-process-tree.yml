@@ -9,7 +9,7 @@ on:
       diagnostic_scope:
         description: Select original-caller diagnostics or all jobs
         type: choice
-        options: [all, original-cases]
+        options: [all, original-cases, attempt-evidence]
         default: all
 
 permissions:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   lifecycle-process-tree:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'original-cases' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope == 'all' }}
     name: lifecycle-process-tree (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -59,7 +59,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/process-ownership.test.js tests/lifecycle-actions.test.js tests/lifecycle-start-concurrency.test.js tests/start-serialization.test.js tests/process-tree-exit-race.test.js tests/managed-process-deadline.test.js tests/windows-tree-inspection-diagnostics.test.js tests/windows-tree-attempt-correlation.test.js tests/windows-tree-control-snapshot.test.js tests/windows-filtered-lifecycle.test.js tests/windows-confirmed-exit.test.js tests/real-admin-browser-rollback-fixture.test.js
 
   windows-command-query-observation:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'original-cases' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope == 'all' }}
     name: windows-command-query-observation
     runs-on: windows-latest
     timeout-minutes: 25
@@ -89,6 +89,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/windows-original-caller-reporter.test.js tests/windows-original-callers-command-query.test.js
 
   windows-serial-sequence-observation:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'attempt-evidence' }}
     name: windows-health-serial-observation
     runs-on: windows-latest
     timeout-minutes: 15
@@ -122,6 +123,7 @@ jobs:
           node tests/windows-query-serial-suite.mjs
 
   windows-finalizer-serial-observation:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'attempt-evidence' }}
     name: windows-finalizer-serial-observation
     runs-on: windows-latest
     timeout-minutes: 15
@@ -146,3 +148,54 @@ jobs:
           node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-native-transform.test.js tests/windows-query-suite-reporter.test.js tests/windows-query-stream.test.js tests/windows-query-suite-outcome.test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/windows-query-serial-suite.mjs
+
+  manual-attempt-evidence:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.diagnostic_scope == 'attempt-evidence' }}
+    name: manual-attempt-evidence (${{ matrix.fixture }})
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [health, finalizer]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies privately
+        shell: pwsh
+        run: |
+          npm ci *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Error 'dependency setup failed'; exit 1 }
+      - name: Build runtime privately
+        shell: pwsh
+        run: |
+          npm run build *> $null
+          if ($LASTEXITCODE -ne 0) { Write-Error 'runtime build failed'; exit 1 }
+      - name: Verify Windows held-exit fixture provenance
+        if: matrix.fixture == 'health'
+        shell: pwsh
+        run: |
+          ./tests/windows-compiler-process-budget.test.ps1 *> $null
+          ./tests/windows-compiler-process-budget-real-adapter.test.ps1 *> $null
+          ./tests/verify-windows-process-inspector-powershell-compatibility.test.ps1 *> $null
+          ./scripts/verify-windows-process-inspector.ps1 -HeldExitFixture *> $null
+      - name: Verify controlled observer invariants
+        shell: pwsh
+        run: |
+          node tests/manual-attempt/controls.mjs $PWD.Path 2>$null
+          if ($LASTEXITCODE -ne 0) { Write-Error 'manual observer controls failed'; exit 1 }
+          node --test --test-reporter=./tests/manual-attempt/control-reporter.mjs tests/manual-attempt/attempt-stream-control.mjs 2>$null
+          if ($LASTEXITCODE -ne 0) { Write-Error 'manual stream controls failed'; exit 1 }
+      - name: Observe original serial caller attempts
+        env:
+          SERVICE_LASSO_QUALIFICATION_SUITE: ${{ matrix.fixture }}
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-manual-attempt-instances.json
+        shell: pwsh
+        run: |
+          node tests/manual-attempt/run.mjs 2>$null
+          if ($LASTEXITCODE -ne 0) { Write-Error 'manual attempt diagnostic failed'; exit 1 }
