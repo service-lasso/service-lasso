@@ -262,3 +262,9 @@ The serial observation runs in its own Windows job with the same 15-minute job
 limit and original checkout, Node, install, build and provenance steps. Its
 extra qualification setup consumes part of that same limit; it cannot extend
 the original job's time budget. A job cancellation is unobserved, not pass.
+To retain observations if the hosted job is cancelled, the parent drains
+complete, schema-validated query rows and closed reporter phases while the suite
+runs. It assigns an arbitrary per-run invocation ordinal without exposing the
+private file name or a process identity. Incomplete or invalid rows never emit;
+missing later output remains unobserved. Polling and qualification I/O may
+change timing and cannot establish a production fix.
