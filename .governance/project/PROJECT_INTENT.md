@@ -48,6 +48,7 @@ Development #2286 / SPEC-2286 qualifies protected credential and operator ledger
 For #2647 verify both prior audit chains as part of generated protected handover.
 - #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
 For #2634 provide bounded operator Audit snapshots from verified native lifecycle events.
+For #2584 expose authenticated lifecycle Audit HTTP reads under SPEC-2584 A1–A2; login and external historical sources remain separate.
 - #2431 / SPEC-2431 Q1-Q4. Native operator Queue record, projection, review and guarded remediation.
 
 

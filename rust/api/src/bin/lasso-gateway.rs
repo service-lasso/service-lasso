@@ -271,6 +271,16 @@ fn error(code: u16, message: &str) -> Response {
     )
         .into_response()
 }
+async fn audit_no_store(request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let audit = request.uri().path() == "/api/audit";
+    let mut response = next.run(request).await;
+    if audit {
+        response
+            .headers_mut()
+            .insert("cache-control", "no-store".parse().unwrap());
+    }
+    response
+}
 async fn handler(
     State(app): State<App>,
     method: Method,
@@ -591,7 +601,7 @@ async fn handler(
             )
                 .into_response();
             if uri.path().starts_with("/api/operator/v2/")
-                || uri.path() == "/api/runtime/settings/startup"
+                || matches!(uri.path(), "/api/runtime/settings/startup" | "/api/audit")
             {
                 response
                     .headers_mut()
@@ -1130,6 +1140,20 @@ fn actor(
             let _ = call
                 .reply
                 .send((503, json!({"error":"worker_unavailable"})));
+            continue;
+        }
+        if call.target.split('?').next() == Some("/api/audit") {
+            let reply = if call.stdio || !matches!(call.role, Role::Admin | Role::Observer) {
+                (403, json!({"error":"permission_denied"}))
+            } else if call.method != "GET" {
+                (405, json!({"error":"method_not_allowed"}))
+            } else {
+                match rt.lifecycle_events() {
+                    Ok(events) => (200, lasso_api::audit_http::page(events, &call.target)),
+                    Err(_) => (503, json!({"error":"source_unavailable"})),
+                }
+            };
+            let _ = call.reply.send(reply);
             continue;
         }
         if call.target.split('?').next() == Some("/api/runtime/settings/startup") {
@@ -1820,6 +1844,7 @@ async fn main() -> Result<()> {
     });
     let app = Router::new()
         .fallback(handler)
+        .layer(axum::middleware::from_fn(audit_no_store))
         .layer(axum::extract::DefaultBodyLimit::max(65536))
         .with_state(App {
             native,
