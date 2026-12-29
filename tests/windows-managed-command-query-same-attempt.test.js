@@ -17,28 +17,30 @@ test('actual Windows managed startup records same-attempt command queries', {ski
  try{
   original=await readFile(installed);process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),probe=path.join(owned,'inspector.exe'),source=path.join(owned,'inspector.cs'),observationsDir=path.join(owned,'observations');
-  await mkdir(observationsDir); process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR=observationsDir;
+  await mkdir(observationsDir); delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;
   const native=await readFile(path.resolve('src/runtime/process/windows-process-inspector.cs'),'utf8');
   const marker='CommandLine = ReadCommandLine(processHandle)'; assert.equal(native.split(marker).length,2,'expected one exact native query call');
   await writeFile(source,native.replace(marker,'CommandLine = ReadCommandLineForQualification(processHandle)'));
   try{execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/optimize+','/main:ServiceLassoWindowsProcessInspector',`/out:${probe}`,source,path.resolve('tests/windows-command-query-probe.cs'),path.resolve('tests/windows-command-query-same-attempt.cs')],{timeout:15000,windowsHide:true});}catch{assert.fail('qualification compiler refused; no raw arguments or output emitted');}
   await copyFile(probe,installed);
-  for(let iteration=1;iteration<=18;iteration++){
-   const apiCaller=iteration>12;
+  for(let iteration=1;iteration<=24;iteration++){
+   const apiCaller=iteration>12,generationCaller=iteration>18,serviceId=generationCaller?'provider-service':'command-query-service';
    const {tempRoot,servicesRoot,workspaceRoot}=await makeTempServicesRoot('service-lasso-command-query-start-');let clean=false,apiServer,primaryError;
    try{
     if(apiCaller)resetLifecycleState();
-    const {serviceRoot}=await writeExecutableFixtureService(servicesRoot,'command-query-service');
-    if(apiCaller){const stateRoot=path.join(serviceRoot,'.state');await mkdir(stateRoot,{recursive:true});await writeFile(path.join(stateRoot,'install.json'),JSON.stringify({installed:true}),'utf8');await writeFile(path.join(stateRoot,'config.json'),JSON.stringify({configured:true}),'utf8');apiServer=await startApiServer({port:0,servicesRoot,workspaceRoot});}const [service]=await discoverServices(servicesRoot);
+    const {serviceRoot}=await writeExecutableFixtureService(servicesRoot,serviceId,generationCaller?{captureEnvKeys:['SERVICE_ID'],captureEnvFileRelativePath:'./runtime/provider-env.json'}:{});
+    if(apiCaller){if(!generationCaller){const stateRoot=path.join(serviceRoot,'.state');await mkdir(stateRoot,{recursive:true});await writeFile(path.join(stateRoot,'install.json'),JSON.stringify({installed:true}),'utf8');await writeFile(path.join(stateRoot,'config.json'),JSON.stringify({configured:true}),'utf8');}apiServer=await startApiServer({port:0,servicesRoot,workspaceRoot});if(generationCaller){for(const action of ['install','config']){const response=await fetch(`${apiServer.url}/api/services/${serviceId}/${action}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});await response.json();assert.equal(response.status,200,`provider ${action} failed`);}}}const [service]=await discoverServices(servicesRoot);
     for(const name of await readdir(observationsDir)) await rm(path.join(observationsDir,name));
+    process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR=observationsDir;
     let failed=false;
     try{
-     if(apiCaller){const response=await fetch(`${apiServer.url}/api/services/command-query-service/start`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});await response.json();failed=response.status!==200;if(failed)console.error(lifecycleFailureDiagnostic({httpStatus:response.status,state:getLifecycleState('command-query-service')}));}
+     if(apiCaller){const response=await fetch(`${apiServer.url}/api/services/${serviceId}/start`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});await response.json();failed=response.status!==200;if(failed)console.error(lifecycleFailureDiagnostic({httpStatus:response.status,state:getLifecycleState(serviceId)}));}
      else await startManagedProcess({service,executionPlan:createDirectExecutionPlan(service.manifest),workspaceRoot});
     }catch(error){failed=true;console.error(lifecycleFailureDiagnostic({error}));}
+    delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;
     const invocations=[];for(const name of await readdir(observationsDir)){assert.ok(/^[a-f0-9]{32}\.jsonl$/.test(name),'invalid observation file name');const contents=await readFile(path.join(observationsDir,name),'utf8');assert.ok(contents.endsWith('\n'));const rows=[];for(const line of contents.trimEnd().split('\n')){let row;try{row=JSON.parse(line);}catch{assert.fail('invalid closed observation');}assert.ok(JSON.stringify(Object.keys(row).sort())===JSON.stringify(['architecture','heldHandleState','imageClass','query','subject']),'invalid observation schema');assert.ok(['root','descendant'].includes(row.subject));assert.ok(['target_node','console_host','managed_launcher','other','unknown'].includes(row.imageClass));assert.ok(categories.has(row.query));assert.ok(['still_active_or_259','exit_query_failed','confirmed_exited','unknown'].includes(row.heldHandleState));assert.ok(['same','cross','unknown'].includes(row.architecture));rows.push(row);}invocations.push(rows);}
     if(!failed)assert.ok(invocations.some(rows=>rows.some(row=>row.subject==='root'&&row.query==='ok')),'successful startup requires at least one actual successful root query');
-    console.log(JSON.stringify({kind:'windows-command-query-same-attempt',iteration,caller:apiCaller?'api-initial-start':'direct-managed-start',qualificationOnly:true,managedStartSucceeded:!failed,invocations}));
+    console.log(JSON.stringify({kind:'windows-command-query-same-attempt',iteration,caller:generationCaller?'dependency-provider-start':apiCaller?'api-initial-start':'direct-managed-start',qualificationOnly:true,managedStartSucceeded:!failed,invocations}));
     // A separate native observation never grants admission or hides a real failure.
     assert.equal(failed,false,'actual managed startup refused; closed native observation retained');
     await apiServer?.stop();apiServer=undefined;await stopAllManagedProcesses();clean=true;
