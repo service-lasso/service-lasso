@@ -323,3 +323,7 @@ A manual `original-cases` workflow selection runs only these two diagnostic jobs
 so prior successful cohorts are not repeated. Pull-request runs retain all
 existing original and diagnostic jobs; this selection is never an acceptance
 or protected-check bypass.
+Query-row timestamps are parent observation delivery times after filesystem
+polling, not native query execution timestamps; label them accordingly. A row
+may be delivered after a buffered selected-pass reporter event without implying
+that its query occurred after the test completed.
