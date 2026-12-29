@@ -101,6 +101,7 @@ impl Operations {
                 patch: None,
                 force: false,
                 setup: None,
+                command: None,
                 deadline: Instant::now() + Duration::from_secs(300),
                 binding: scoped.binding,
                 revision: q.revision,

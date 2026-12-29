@@ -1,5 +1,8 @@
 //! A setup request chooses a manifest step, never a program or environment.
+mod selected;
 use super::*;
+pub(super) use selected::SelectedSetup;
+pub use selected::SetupState;
 use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -245,7 +248,10 @@ impl Runtime {
         binding: &str,
     ) -> Result<()> {
         self.broker_effect_allowed()?;
-        ensure!(revision == self.revision, "stale setup request");
+        ensure!(
+            self.setup_task.is_none() && revision == self.revision,
+            "busy or stale setup request"
+        );
         let (tasks, actual) = self.prepare_setup(id, name)?;
         ensure!(binding == actual, "setup definition changed");
         let cfg = self.config_for_run(id)?;

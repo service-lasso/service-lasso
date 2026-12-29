@@ -213,6 +213,7 @@ impl Runtime {
             valid_hash(owner) && valid_hash(key),
             "invalid command identity"
         );
+        self.broker_effect_allowed()?;
         let binding = self.command_action_binding(service, action, input)?;
         if let Some(row) = self.commands.rows.get(key) {
             ensure!(

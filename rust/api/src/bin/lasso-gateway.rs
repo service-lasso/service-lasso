@@ -1045,20 +1045,27 @@ fn actor(
             !fenced && engine.child.try_wait()?.is_none(),
             &doctor_auth,
         )?;
+        operations.reconcile_selected(&mut rt)?;
         if Instant::now() >= next {
+            operations.poll_selected(
+                &mut rt,
+                (!fenced && engine.child.try_wait()?.is_none()).then_some(engine.epoch),
+                &doctor_auth,
+            )?;
             doctors.tick(
                 &mut rt,
                 engine.epoch,
                 !fenced && engine.child.try_wait()?.is_none(),
                 &doctor_auth,
             )?;
-            if !doctors.active() && !rt.commands_pending() {
+            if !doctors.active() && !rt.commands_pending() && !operations.setup_active() {
                 rt.tick()?;
             }
             if !fenced
                 && engine.child.try_wait()?.is_none()
                 && !doctors.active()
                 && !rt.commands_pending()
+                && !operations.setup_active()
             {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
                     let name = &q.body["params"]["name"];
@@ -1075,7 +1082,11 @@ fn actor(
                     engine.decide(&q)
                 })?;
             }
-            if !doctors.active() && !rt.commands_pending() && Instant::now() >= retire_at {
+            if !doctors.active()
+                && !rt.commands_pending()
+                && !operations.setup_active()
+                && Instant::now() >= retire_at
+            {
                 operations.retire(&mut rt)?;
                 retire_at = Instant::now() + Duration::from_secs(60);
             }
@@ -1084,6 +1095,7 @@ fn actor(
         if !fenced
             && !doctors.active()
             && !rt.commands_pending()
+            && !operations.setup_active()
             && let Some(channel) = channel.as_mut()
             && channel
                 .tick(
@@ -1112,6 +1124,7 @@ fn actor(
             if !fenced
                 && !doctors.active()
                 && !rt.commands_active()
+                && !operations.setup_active()
                 && restarts.len() < 5
                 && Instant::now() >= retry_at
             {
@@ -1236,8 +1249,14 @@ fn actor(
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
         let command_route = command_owner::handles(&rt, &q);
-        if (doctors.active() || rt.commands_pending())
+        let selected_control = lasso_api::operator::route(&q).is_some_and(|(id, action)| {
+            (matches!(action, "read" | "cancel") && operations.owns_selected(&id))
+                || (action == "execute" && operations.selected_replay(&q, &call.actor, &call.body))
+        });
+        if (doctors.active() || rt.commands_pending() || operations.setup_active())
+            && !selected_control
             && !(command_route
+                && !operations.setup_active()
                 && (!doctors.active() || call.target.starts_with("/api/native/command-runs/")))
             && (call.role == Role::Admin
                 || (call.target == "/api/mcp"
@@ -1597,14 +1616,48 @@ fn actor(
                                     &call.body,
                                 )?
                             } else {
-                                operations.operator_request(
-                                    &mut rt,
-                                    &q,
-                                    &id,
-                                    action,
-                                    &call.actor,
-                                    &call.body,
-                                )?
+                                if q.role == Role::Admin {
+                                    doctor_auth
+                                        .with_admin(&call.actor, || {
+                                            let fresh_selected = action == "execute"
+                                                && call.body["planId"]
+                                                    .as_str()
+                                                    .is_some_and(|s| s.starts_with("selected-"))
+                                                && !operations.selected_replay(
+                                                    &q,
+                                                    &call.actor,
+                                                    &call.body,
+                                                );
+                                            if fresh_selected
+                                                && (fenced || engine.child.try_wait()?.is_some())
+                                            {
+                                                return Ok((
+                                                    503,
+                                                    json!({"error":"source_unavailable"}),
+                                                ));
+                                            }
+                                            operations.operator_request(
+                                                &mut rt,
+                                                &q,
+                                                &id,
+                                                action,
+                                                &call.actor,
+                                                &call.body,
+                                            )
+                                        })
+                                        .unwrap_or_else(|| {
+                                            Ok((403, json!({"error":"permission_denied"})))
+                                        })?
+                                } else {
+                                    operations.operator_request(
+                                        &mut rt,
+                                        &q,
+                                        &id,
+                                        action,
+                                        &call.actor,
+                                        &call.body,
+                                    )?
+                                }
                             }
                         } else {
                             (403, json!({"error":"operation_denied"}))
@@ -1612,6 +1665,10 @@ fn actor(
                     } else {
                         execute(&mut rt, d, call.key.as_deref())?
                     };
+                    if let Some((owner, key)) = operations.selected_command(&q, &call.actor, &reply)
+                    {
+                        pending_commands.track_selected(&rt, owner, key, call.actor);
+                    }
                     let _ = call.reply.send(reply);
                     if shutdown_requested {
                         rt.shutdown()?;
