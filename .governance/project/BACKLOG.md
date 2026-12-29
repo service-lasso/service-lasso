@@ -2289,3 +2289,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
 
 #2339 · SPEC-2339 · Stopped Echo TUI SQLite transfer and previous-owner readback under #2285.
+
+- #2316: SPEC-2316 D2–D4; bind owned Inbox counts to native HTTP, with real listener and Admin evidence; parent gaps remain open.
