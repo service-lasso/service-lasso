@@ -156,3 +156,8 @@ export function dashboardEvidence(responses){
   });
   return {endpoints,gaps:endpoints.filter(row=>row.status!==200)};
 }
+
+export function requireCompleteTrials(fresh,populated){
+  assert.equal(fresh.complete,true,'fresh dashboard incomplete');
+  assert.equal(populated.complete,true,'populated dashboard incomplete');
+}

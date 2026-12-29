@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {ownedLifecycle,verifyLoginAudit} from './admin-lifecycle.mjs';
-import {browserTrial} from './admin-browser.mjs';
+import {browserTrial,requireCompleteTrials} from './admin-browser.mjs';
 import {runSetupAcceptance} from './setup.mjs';
 
 const [bin,option,source,...extra]=process.argv.slice(2);
@@ -77,8 +77,7 @@ try{
   Object.assign(evidence,await journey(false));
   evidence.populated=await journey(true);
   stage='dashboard-completeness';
-  assert.ok(evidence.complete,'fresh dashboard incomplete');
-  assert.ok(evidence.populated.complete,'populated dashboard incomplete');
+  requireCompleteTrials(evidence,evidence.populated);
   assert.equal(await digest(proxy),evidence.proxy);
   assert.equal(await digest(join(distDir,'index.html')),evidence.html);
   stage='cleanup';

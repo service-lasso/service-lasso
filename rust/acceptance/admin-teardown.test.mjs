@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once,EventEmitter} from 'node:events';
-import {stopBrowser,dashboardEvidence} from './admin-browser.mjs';
+import {stopBrowser,dashboardEvidence,requireCompleteTrials} from './admin-browser.mjs';
 
 test('graceful timeout terminates only the owned process and confirms exit',async()=>{
   const child=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});
@@ -35,4 +35,10 @@ test('dashboard receipt requires every named route and excludes unrelated data',
   const receipt=dashboardEvidence(rows);
   assert.deepEqual(receipt.gaps,[{path:'/api/dashboard',status:null},{path:'/api/metrics',status:503}]);
   assert.ok(!JSON.stringify(receipt).includes('private'));
+});
+
+test('fresh and populated dashboards must independently be complete',()=>{
+  requireCompleteTrials({complete:true},{complete:true});
+  assert.throws(()=>requireCompleteTrials({complete:false},{complete:true}),/fresh dashboard incomplete/);
+  assert.throws(()=>requireCompleteTrials({complete:true},{complete:false}),/populated dashboard incomplete/);
 });
