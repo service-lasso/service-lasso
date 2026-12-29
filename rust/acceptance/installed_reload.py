@@ -79,8 +79,13 @@ def keyboard(args, home, env, custody, image):
                 except ProcessLookupError:
                     pass
                 proc.wait(timeout=10)
-            elif proc.poll() is None:
-                os.killpg(proc.pid, signal.SIGKILL)
+            elif proc.returncode is None:
+                # No wait/poll has reaped the leader, so group identity is
+                # still pinned even if it exited since the last observation.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
                 proc.wait(timeout=10)
         finally:
             proc.stdout.close()
