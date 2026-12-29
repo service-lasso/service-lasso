@@ -309,3 +309,13 @@ original startup/cleanup budgets, privacy, no cached evidence and all control
 and custody gates. A timeout, missing/incomplete row or incomplete original test
 is unobserved. These instrumented jobs do not replace uninstrumented gates and
 cannot themselves establish a repair.
+
+For D12, a completed suite with no selected-start/terminal phase or no successful
+root observation is unobserved, not failed or passed. Only a complete selected
+phase and observed root permit classification of the original suite result.
+Do not directly kill the test runner: that does not prove descendant drainage.
+Invalid observation stops streaming; the suite may finish naturally under the
+existing 15-minute hosted job bound. Retain the private owned test checkout,
+helper and observations on every outcome until the dedicated disposable runner
+is torn down. Do not upload raw state or claim that runner teardown proves a
+process-tree drain. A forced job cancellation may prevent a terminal result.
