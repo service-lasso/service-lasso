@@ -108,6 +108,6 @@ jobs:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-serial-query-instances.json
         shell: pwsh
         run: |
-          node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js
+          node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js tests/windows-query-stream.test.js
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node tests/windows-query-serial-suite.mjs
