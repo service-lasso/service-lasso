@@ -73,7 +73,12 @@ def client_proof(value):
 
 
 def verify_channel(value):
-    channel = value["channel"]
+    bins = value["echo"]["binaries"]
+    pins = {key: value["operators"][key]["binarySha256"] for key in ("@cli", "@tui")}
+    verify_channel_identities(value["channel"], bins, pins)
+
+
+def verify_channel_identities(channel, bins, pins):
     stages = ("baseline", "trial-refused", "activated", "recovered", "recovered-again", "rolled-back")
     require(isinstance(channel, dict) and set(channel) == {
         "cliReads", "retainedPane", "closed", "identities", "stages", "host"})
@@ -82,11 +87,11 @@ def verify_channel(value):
     require(sys.platform == "linux" and type(channel["host"]) is str
             and channel["host"] in {"linux-x86_64", "linux-aarch64"}
             and channel["host"] == "linux-" + platform.machine())
-    bins = value["echo"]["binaries"]
     require(isinstance(bins, dict) and set(bins) == {"lasso-gateway", "lasso-api", "lasso-process-custodian"})
     require(all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in bins.values()))
-    pins = {key: value["operators"][key]["binarySha256"] for key in ("@cli", "@tui")}
-    require(len(set(pins.values())) == 2 and channel["identities"] == {**bins, **pins})
+    require(isinstance(pins, dict) and set(pins) == {"@cli", "@tui"}
+            and all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in pins.values())
+            and len(set(pins.values())) == 2 and channel["identities"] == {**bins, **pins})
     rows = channel["stages"]
     require(isinstance(rows, list) and len(rows) == len(stages))
     last = 0
