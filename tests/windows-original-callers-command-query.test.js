@@ -48,7 +48,7 @@ test('original Windows callers retain their assertions under same-attempt qualif
      }invocations.push(rows);
     }
     if(outcome==='passed')assert.ok(invocations.some(rows=>rows.some(row=>row.subject==='root'&&row.query==='ok')),'original caller requires an observed root query');
-    console.log(JSON.stringify({kind:'windows-original-caller-query',caller:caller.name,iteration,qualificationOnly:true,phase:'original_test_process',outcome,elapsedMs,fixtureCustody:outcome==='unobserved'?'not_proven':'original_test_completed',invocations}));
+    console.log(JSON.stringify({kind:'windows-original-caller-query',caller:caller.name,iteration,qualificationOnly:true,phase:'original_test_process',outcome,elapsedMs,testProcessCompleted:result.status!==null&&!result.error,invocations}));
     assert.equal(outcome,'passed','original caller failed or outcome was unobserved');
    }
   }
