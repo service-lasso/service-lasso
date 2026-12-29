@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
+
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
 
@@ -14,6 +16,8 @@ Development #2300 · SPEC-2300 S1–S4 adds explicit generated-workspace Broker
 enrollment and public setup readiness from protected identity/store evidence.
 Preserve default refusal, locked-store recovery, private credential custody and
 the outstanding native provisioning and packaged-client qualification gates.
+
+Development #2347 · SPEC-2347 requires strict current-run generated store and startup previous-reader receipts without expanding live or host qualification.
 
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
 Development #2701 · SPEC-2318 PROOF-1. Publish controlled fixture exit requests atomically for reliable natural-exit proof.
@@ -2006,6 +2010,7 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
+#2705 / SPEC-2384 Q5 binds source-built launcher qualification to four active native Windows and Linux hosts; Darwin remains deferred and installed release qualification remains separate.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
 
 - #2317 / SPEC-2317. Rehearse isolated installed and staged Chromium dashboards with real custody and restart.
