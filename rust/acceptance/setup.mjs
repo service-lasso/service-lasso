@@ -387,10 +387,16 @@ export async function runSetupAcceptance(
     const initialized = await read(api, "/api/setup/status");
     assert.equal(initialized.body.setup.vault.ready, true);
     await security(api, true);
+    // Read only the generated workspace; never expose its path or journal contents.
+    const readLoginAudit = async () => {
+      const state = JSON.parse(await readFile(join(root, ".service-lasso/native-state/state.json"), "utf8"));
+      const journal = state.documents?.["lifecycle-v1"]?.login_audit;
+      return journal ? { accepted: journal.accepted, denied: journal.denied } : null;
+    };
     stage = "initialized-trusted-hook";
     if (onInitialized) {
       await onInitialized({
-        api, observer, admin,
+        api, observer, admin, readLoginAudit,
         async stopBroker() {
           assert.ok(child);
           child.kill("SIGTERM");
@@ -449,7 +455,7 @@ export async function runSetupAcceptance(
     );
     await security(api, true);
     stage = "restart-trusted-hook";
-    if (onRestart) await onRestart({ api, observer, admin });
+    if (onRestart) await onRestart({ api, observer, admin, readLoginAudit });
     assert.equal(await native.close(), true);
     native = null;
     stage = "protected-autostart";

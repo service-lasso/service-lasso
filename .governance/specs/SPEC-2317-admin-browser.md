@@ -26,3 +26,9 @@ zero launches and stops after both rendered logins. For the populated pair
 also verify the original epoch and counts after login. A successful HTTP
 status alone cannot establish provenance. Keep qualification gated on the
 installed release and its own rendered browser traffic.
+
+The browser trial must read back accepted and denied login audit counts from
+the generated workspace after each journey, and verify the first counts survive
+the gateway restart. After logout it must render a new login and verify a fresh
+session. Failure receipts contain only fixed steps, error classes and route/status
+pairs; credentials and private workspace details are excluded.

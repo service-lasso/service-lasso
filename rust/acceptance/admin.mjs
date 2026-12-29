@@ -39,12 +39,21 @@ try{
   const journey=async populated=>{
     trial=browserTrial({chromium,startServiceAdminServer,distDir});
     stage='enrollment';
-    let epoch;
+    let epoch, audit;
     const run=async args=>{
+      stage='audit-before-login';
+      const before=await args.readLoginAudit();
+      if(audit)assert.deepEqual(before,audit,'login audit changed across restart');
+      else assert.equal(before,null,'expected pristine login audit');
       stage='owned-lifecycle';
       epoch=await ownedLifecycle(args,epoch,populated);
       stage='browser';
       await trial.exercise(args);
+      stage='login-audit';
+      const after=await args.readLoginAudit();
+      assert.equal(after?.accepted,(before?.accepted||0)+(audit?2:1));
+      assert.equal(after?.denied,(before?.denied||0)+1);
+      audit=after;
       stage='post-login-metrics';
       epoch=await ownedLifecycle(args,epoch,populated,true);
       stage='enrollment';
@@ -57,7 +66,7 @@ try{
         stage=failure;
     }
     assert.ok(setup.ok&&setup.hooks.initialized&&setup.hooks.restart);
-    return trial.receipt();
+    return {...trial.receipt(),durableLoginAudit:true};
   };
   Object.assign(evidence,await journey(false));
   evidence.populated=await journey(true);
