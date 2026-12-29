@@ -170,3 +170,17 @@ original marker/launcher distinction. Keep the same startup deadline, stop at
 first failure, emit only validated closed query observations and clean only
 settled owned fixtures. This remains an instrumented diagnostic, not a
 replacement for the unchanged original ownership test.
+
+## D9 · Original named callers under qualification observer
+
+After D7/D8 complete without reproducing partial copy, execute the unchanged
+original named dependency-provider test and Windows bare-executable test in
+separate test-runner processes, with the same qualification-only transformed
+helper on generated owned fixtures. Run each repeatedly in a bounded cohort,
+stopping at the first failed original test. Require exactly one matching test to
+pass in each process; preserve all original assertions and deadlines. Capture
+child output privately and discard it after extracting only closed test outcome
+and validated grouped query rows. Restore helper bytes and environment, remove
+unvalidated observations even on failure, and retain no command, path, PID or
+raw child output. Instrumentation may change timing; successes do not qualify a
+repair, while any refusal remains a failure and must not be retried away.
