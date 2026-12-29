@@ -274,3 +274,12 @@ transform regression expected LF fragments against a CRLF Windows checkout.
 The test oracle must use the input's actual newline convention and separately
 verify both LF and CRLF. The original failed job remains failed; no selected
 fixture or native query observation occurred in that serial job.
+
+The D11 serial observer job 162440013619 in run 52506096614 completed the
+original serial sequence with 201 passes and no failures. Eight selected-fixture
+rows across three helper groups were `ok`, observed 206395–206902 ms after suite
+process launch. The reporter delivered both selected-start and selected-pass
+records at 209372 ms, demonstrating buffered event delivery: those values are
+reporter delivery timestamps, not precise fixture phase boundaries. Name this
+field accordingly. This instrumented pass does not resolve the retained failure
+or establish a mechanism.
