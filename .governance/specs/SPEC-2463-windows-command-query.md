@@ -223,3 +223,12 @@ a failure event at the test-file boundary, without emitting names, errors,
 output, paths or process identities. A missing reporter record remains
 unobserved. This is a bounded new experiment to distinguish CLI/reporter startup
 from original-file loading, not a repeated acceptance attempt or product repair.
+
+Local Node 22 reproduction established that an outer `node --test` supplies
+`NODE_TEST_CONTEXT` and an inherited nested test runner produced no reporter
+record; removing that variable from the child-only environment yielded the
+original named provider test's closed passing record. D10 must remove only this
+test-runner context variable from its child processes and verify the generated
+preflight under the actual outer test runner. This explains the local signature;
+Windows causality remains unproven until native execution. Product runtime,
+test assertions and all deadlines remain unchanged.
