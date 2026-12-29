@@ -2051,3 +2051,5 @@ SPEC-2416 DR1–DR5 governs standalone supervised recovery doctor execution and 
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
