@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
 
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
@@ -2039,3 +2039,5 @@ Development #2339 extends stopped database rehearsal to the catalog Echo TUI wit
 - #2555: The generated Echo rollback rehearsal waits within its original deadline for its verified owner listener before one history read; see [SPEC-2555](../specs/SPEC-2555-echo-listener.md).
 
 Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snapshot to the authenticated native dashboard projection without read-time initialization. Missing or invalid producers remain unavailable; broader Inbox, Admin and dashboard qualification remains open.
+
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.

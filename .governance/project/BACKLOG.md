@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
 
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
 
@@ -2295,3 +2295,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2555: Echo rollback listener readiness is governed by [SPEC-2555 R1–R2](../specs/SPEC-2555-echo-listener.md); preserve custody and exact history.
 
 - #2316: SPEC-2316 D2–D4; bind owned Inbox counts to native HTTP, with real listener and Admin evidence; parent gaps remain open.
+
+Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
