@@ -13,8 +13,9 @@ import {lifecycleFailureDiagnostic} from './lifecycle-failure-diagnostics.js';
 import {makeTempServicesRoot,writeExecutableFixtureService} from './test-helpers.js';
 const categories=new Set(['ok','not_opened','identity_unavailable','command_size','command_query','command_bounds','command_empty','command_denied','command_length_changed','command_unsupported','command_native_failure','command_result_length','command_buffer_small','command_partial_copy','command_terminating','command_unsuccessful','command_buffer_overflow','other_failure']);
 test('actual Windows managed startup records same-attempt command queries', {skip:process.platform!=='win32'},async()=>{
- const owned=await mkdtemp(path.join(tmpdir(),'lasso-command-query-native-'));const old=process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS,oldDir=process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';let confirmed=false,outerPrimaryError; const installed=path.resolve('dist/runtime/process/windows-process-inspector.exe');const original=await readFile(installed);
+ const owned=await mkdtemp(path.join(tmpdir(),'lasso-command-query-native-'));const old=process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS,oldDir=process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;let confirmed=false,outerPrimaryError,original; const installed=path.resolve('dist/runtime/process/windows-process-inspector.exe');
  try{
+  original=await readFile(installed);process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS='1';
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe'),probe=path.join(owned,'inspector.exe'),source=path.join(owned,'inspector.cs'),observationsDir=path.join(owned,'observations');
   await mkdir(observationsDir); process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR=observationsDir;
   const native=await readFile(path.resolve('src/runtime/process/windows-process-inspector.cs'),'utf8');
@@ -56,7 +57,7 @@ test('actual Windows managed startup records same-attempt command queries', {ski
   try{
    try{setManagedProcessEnrollmentHookForTests(null);}catch(error){cleanupErrors.push(error);}
    try{await stopAllManagedProcesses();}catch(error){cleanupErrors.push(error);}
-  }finally{try{await rm(path.join(owned,'observations'),{recursive:true,force:true});}catch(error){cleanupErrors.push(error);}try{await writeFile(installed,original);}catch(error){cleanupErrors.push(error);}finally{if(oldDir===undefined)delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;else process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR=oldDir;if(old===undefined)delete process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;else process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS=old;}}
+  }finally{try{await rm(path.join(owned,'observations'),{recursive:true,force:true});}catch(error){cleanupErrors.push(error);}try{if(original!==undefined)await writeFile(installed,original);}catch(error){cleanupErrors.push(error);}finally{if(oldDir===undefined)delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR;else process.env.SERVICE_LASSO_QUALIFICATION_QUERY_DIR=oldDir;if(old===undefined)delete process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS;else process.env.SERVICE_LASSO_ENABLE_TEST_HOOKS=old;}}
   if(confirmed&&cleanupErrors.length===0)await rm(owned,{recursive:true,force:true});
   if(cleanupErrors.length)throw new AggregateError([...(outerPrimaryError?[outerPrimaryError]:[]),...cleanupErrors],'Windows query diagnostic or final owned cleanup failed');
  }
