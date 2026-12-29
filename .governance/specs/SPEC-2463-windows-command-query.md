@@ -1,0 +1,122 @@
+# Windows descendant command query diagnosis and repair (#2463)
+
+Active Development under SPEC-002 AC-4BH, #2458 W2 and #2379. #2226 remains
+separate until direct evidence establishes a common cause.
+
+## D1 · Actual boundary
+
+Capture the two existing initial_tree_inspection startup failures from real
+Windows: PR2445 run51937260988/job160579544557 (51 attempts/50 retries), and
+run51936791437/job160578072206 (53/52), both last retry
+descendant_command_partial_copy before health/finalization behavior. Linux does
+not establish Windows correctness. Keep failure logs and their exact source.
+
+## D2 · Read-only native probe
+
+A qualification-only C# partial-class harness may use the identical production
+inspector query code and held handles against a generated, actually owned
+managed fixture. Capture each current attempt's closed query category, root vs
+descendant subject, known executable class (launcher/target/consolehost/other),
+held-handle exit category and same/cross/unknown architecture. Never emit PID,
+path, command, raw native payload, credentials, arbitrary environment or unrelated
+host identities. No raw public diagnostic contract extension, fake process
+omission, caller-provided identity, signal, or production launcher authority.
+The probe must neither replace nor satisfy the original managed-start guard.
+
+## D3 · Correlation and budgets
+
+Use real retained ChildProcess/enrollment hooks in a disposable test process.
+Probe observations belong only to their actual handle/attempt. Preserve every
+existing startup, readiness, shutdown and cleanup deadline and fail-closed
+behavior; observing a transient failure does not permit release. Explicitly
+report observer timing effects and unsupported host/tooling.
+
+## R1 · Evidence-led repair and delivery
+
+Choose the smallest native inspector/adapter repair only after actual Windows
+evidence identifies a mechanism. Bind a deterministic regression to that defect,
+then repeat both real callers, full ownership/lifecycle gates, and separate #2226
+containment regression. Never discard an unreadable live descendant, use stale
+command evidence, weaken ancestry/custody, extend deadlines or retry acceptance
+failures away. If helper source changes, rebuild/verify shipped bytes through
+existing Microsoft compiler provenance. Distinct review and required protected
+CI/normal merge/postmerge closure remain required; a probe alone is not repair.
+
+Current integration work uses fix/2463-windows-startup-integration from develop ac8e8fff in /tmp/ga2463-integration. The earlier worktree and branch remain preserved.
+Own focused Windows native diagnosis/repair, tests and scoped workflow plus docs.
+Shared primary/other worktrees and existing dist/node_modules are read-only.
+
+## Diagnostic source checkpoint
+
+The qualification-only partial class calls production ReadCommandLine unchanged
+and emits only the five closed subject/image/query/held-state/architecture fields.
+A real ChildProcess enrollment hook invokes it before the original native guard;
+that observation neither replaces the guard nor admits a failed start. Twelve
+independent generated starts stop at the first real failure; each owned runtime
+settles before fixture removal. Native helper source/binary/provenance is unchanged.
+
+The Node test parses and validates the exact closed schema. Local build and
+syntax checks pass; Linux explicitly skips the Windows-only test (zero passed,
+one skipped), which supplies no C# compilation or Windows proof. The existing
+lifecycle workflow has a Windows diagnostic step before its unchanged complete
+host gate. Actual hosted compilation, observations, mechanism diagnosis and repair
+remain pending. Observer timing before the guard is explicitly reported; a pass
+under observation would not demonstrate a production timing repair.
+
+
+## Actual hosted diagnostic checkpoint
+
+Approved workflow51946714465 completed at exact signed f1cfca98422efbc0fefb2f01d1620b8b8ec0372d.
+Windows job160609234084 passed on Node22.24.0; the real Framework4.8 compiler
+provenance/held-exit fixture checks passed. All12 generated starts succeeded
+with mandatory positive root observations. Their closed root/descendant query
+results were ok; descendant_command_partial_copy did not reproduce. The
+unchanged complete Windows lifecycle lane passed201 tests with0 failures.
+Linux job160609233836 also passed, with Windows-only observations skipped.
+Closed host evidence: /tmp/sl-2463-windows-160609234084.log.
+
+This proves hosted diagnostic compilation/execution and a clean observed run,
+not an identified mechanism or production repair. Observer-before-guard timing
+remains explicit. Historical W1/W2 failures, actual caller coverage, independent
+production regression and protected delivery remain open under R1. No native
+inspector, custody policy, startup budget or acceptance assertion was changed.
+
+
+## Additional real caller evidence
+
+PR2453 Windows job160663929259, run51964148955 at signed
+de988504b91ab57c86391e0d26b6a73e5230d5e2 failed the original
+process-ownership.test.js:2355 managed output-stream-close case. The closed
+receipt records stabilized_tree_inspection at20 attempts/19 retries and53/52,
+both last-retry descendant_command_partial_copy, followed by the original
+stream-close-service enrollment-and-containment error. This is W2 native
+snapshot/query-class evidence on another unchanged caller, rather than evidence
+that closing streams is itself the cause. Exact closed log:
+/tmp/sl-2463-job-160663929259.log. Coordinator retains2453's separate client
+assertion correction/rerun; no duplicate job retry is submitted by this owner.
+The passing12-observation diagnostic does not resolve this historical failure.
+
+## D4 · Exact API caller diagnostic cohort
+
+PR2532 source37a810ab Windows job160871922700 (run52029392816) failed
+initial API start in the restart-containment fixture before installing its
+restart failure hook:409 rather than200,30.75s,51attempts/50retries,
+descendant_command_partial_copy. The terminal attempt had a spawned helper but
+no observed exit/stdio/result; the historical retry does not justify attaching
+a stale per-attempt receipt. Closed original log:/tmp/sl-2532-windows-tree.raw.
+The independent Linux provider tests passed; no provider execution was involved.
+
+Extend the existing twelve generated direct-start observations with a separate
+six-start actual HTTP API cohort matching that failing caller's installed/configured
+fixture and ordinary confirmed start request. Use the same original enrollment
+hook and unchanged native query probe, requiring a positive root observation on
+each successful start. Preserve the original full process-ownership restart
+containment test and all deadlines/assertions. The cohort is diagnostic only:
+no restart hook injection, custody grant, retry of a failed iteration, helper
+source change or claimed production repair. Stop the actual API and all managed
+owners before deleting a successful fixture; retain failed fixtures and their
+closed observations. Observer-before-guard timing remains explicit.
+
+## D5 · Current reconciliation
+
+Historical diagnostic workflow 52064933595 passed at b23b940d on Windows and Linux; it did not identify the intermittent mechanism. Subsequent Windows failures in jobs 162295144459 and 162319090229 retain the same classification. Reuse only the scoped diagnostic harness on current develop, observe generated owned fixtures, and retain the original acceptance gates. Do not infer a repair from successful observed starts.
