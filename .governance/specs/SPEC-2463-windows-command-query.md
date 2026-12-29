@@ -202,3 +202,11 @@ stops the cohort. Forced test-runner termination may prevent its fixture cleanup
 therefore retain the owned diagnostic directory and report that custody is not
 proved until the disposable hosted runner is destroyed. Never report that path
 as a passing observation or use it to justify process control on another host.
+
+Run 52497739285 job 162411532520 reached the unchanged original-caller
+step, but its first provider test process completed in 53 ms with no reporter
+record and no query groups. This is unobserved, not an original-test failure or
+pass. One bounded harness correction passes the reporter as a file URL so its
+Windows drive path is a valid ESM module specifier; the missing output does not
+itself prove that module resolution was the cause. Preserve the failed run and
+all original deadlines and privacy controls.
