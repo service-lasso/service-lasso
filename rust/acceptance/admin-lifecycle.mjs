@@ -1,7 +1,7 @@
 // Only the generated demo workspace passed by runSetupAcceptance is eligible.
 import assert from 'node:assert/strict';
 
-export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, afterLogin=false){
+export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, afterLogin=false, checkpoint=()=>{}){
   const origin=new URL(api);
   assert.equal(origin.protocol,'http:');
   assert.equal(origin.hostname,'127.0.0.1');
@@ -14,6 +14,7 @@ export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, af
     return {status:r.status,body:await r.json()};
   };
   if(priorEpoch===undefined && !afterLogin){
+    checkpoint('pristine-metrics');
     const pristine=await call('/api/metrics');
     assert.equal(pristine.status,503);
     assert.equal(pristine.body.error,'observability_source_unavailable');
@@ -23,10 +24,12 @@ export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, af
     assert.equal(pristine.body.source.reason,'producer_uninitialized');
     if(!populated)return undefined;
     for(const action of ['start','stop']){
+      checkpoint('demo-'+action);
       const result=await call('/api/services/demo/'+action,'POST');
       assert.equal(result.status,200,action);
     }
   }
+  checkpoint('native-metrics');
   const metrics=await call('/api/metrics');
   assert.equal(metrics.status,200);
   assert.equal(metrics.body.services.length,1);

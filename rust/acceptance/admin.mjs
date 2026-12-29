@@ -46,7 +46,7 @@ try{
       if(audit)assert.deepEqual(before,audit,'login audit changed across restart');
       else assert.equal(before,null,'expected pristine login audit');
       stage='owned-lifecycle';
-      epoch=await ownedLifecycle(args,epoch,populated);
+      epoch=await ownedLifecycle(args,epoch,populated,false,step=>{stage=step;});
       stage='browser';
       await trial.exercise(args);
       stage='login-audit';
@@ -55,7 +55,7 @@ try{
       assert.equal(after?.denied,(before?.denied||0)+1);
       audit=after;
       stage='post-login-metrics';
-      epoch=await ownedLifecycle(args,epoch,populated,true);
+      epoch=await ownedLifecycle(args,epoch,populated,true,step=>{stage='post-login-'+step;});
       stage='enrollment';
     };
     const setup=await runSetupAcceptance(bin,{onInitialized:run,onRestart:run});
