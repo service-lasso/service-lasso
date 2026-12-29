@@ -120,6 +120,48 @@ fn publish_once(path: &Path, bytes: &[u8], pause: Option<&str>) -> Result<()> {
     ensure!(read(path)? == bytes, "database copy mismatch");
     Ok(())
 }
+
+fn preflight_destination(path: &Path, bytes: &[u8]) -> Result<()> {
+    for (candidate, message) in [
+        (path.to_path_buf(), "divergent database destination"),
+        (path.with_extension("migration-pending"), "divergent pending restore"),
+    ] {
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => ensure!(read(&candidate)? == bytes, "{message}"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+fn inventory(folder: &Path, allowed: &[&str]) -> Result<()> {
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        ensure!(
+            allowed.iter().any(|name| entry.file_name() == *name),
+            "unmapped Echo member"
+        );
+        safe(&entry.path(), false)?;
+    }
+    Ok(())
+}
+
+fn retired(owner: &Path, backup: &Path, native: bool, terminal: bool) -> Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let archived = backup.join(if native {
+        "echo-observation-native.json"
+    } else {
+        "echo-observation-legacy.json"
+    });
+    let expected = echo_snapshot::checked_snapshot(&owner.join("state.json"), native, terminal)?;
+    ensure!(
+        read(&archived)? == expected && fs::metadata(&archived)?.mode() & 0o077 == 0,
+        "retired Echo snapshot drift"
+    );
+    Ok(())
+}
+
 pub(super) fn transfer(
     root: &Path,
     returning: bool,
@@ -174,7 +216,43 @@ pub(super) fn transfer(
     };
     let legacy = store("legacy")?;
     let old = store("return")?;
-    let backup = store("backup")?.join("echo.sqlite");
+    let archive = store("backup")?;
+    let backup = archive.join("echo.sqlite");
+    for folder in [&legacy, &dir, &archive, &old] {
+        no_sidecars(&folder.join("echo.sqlite"))?;
+    }
+    const OWNER: &[&str] = &["echo.sqlite", "state.json", "echo.log"];
+    inventory(&legacy, OWNER)?;
+    // The HTTP catalog also materializes two setup files. Neither crosses owners.
+    let mut runtime = vec!["echo.sqlite", "echo.migration-pending"];
+    if returning {
+        runtime.extend(["state.json", "echo.log"]);
+    }
+    if !terminal {
+        runtime.extend(["install.txt", "config.json"]);
+    }
+    inventory(&dir, &runtime)?;
+    inventory(
+        &old,
+        if returning { &["echo.sqlite", "echo.migration-pending"] } else { &[] },
+    )?;
+    inventory(
+        &archive,
+        if returning {
+            &[
+                "echo.sqlite",
+                "echo.migration-pending",
+                "echo-observation-legacy.json",
+                "echo-observation-native.json",
+            ]
+        } else {
+            &["echo.sqlite", "echo.migration-pending", "echo-observation-legacy.json"]
+        },
+    )?;
+    retired(&legacy, &archive, false, terminal)?;
+    if returning {
+        retired(&dir, &archive, true, terminal)?;
+    }
     let source = snapshot(&legacy.join("echo.sqlite"))?;
     if returning {
         ensure!(read(&backup)? == source.bytes, "source or backup drift");
@@ -183,12 +261,15 @@ pub(super) fn transfer(
             current.rows.len() > source.rows.len() && current.rows.starts_with(&source.rows),
             "lost or conflicting event history"
         );
+        preflight_destination(&old.join("echo.sqlite"), &current.bytes)?;
         publish_once(&old.join("echo.sqlite"), &current.bytes, pause)?;
         println!(
             "{}",
             json!({"restored":current.rows.len(),"digest":hash(&current.bytes)})
         );
     } else {
+        preflight_destination(&backup, &source.bytes)?;
+        preflight_destination(&db, &source.bytes)?;
         publish_once(&backup, &source.bytes, pause)?;
         publish_once(&db, &source.bytes, pause)?;
         println!(
