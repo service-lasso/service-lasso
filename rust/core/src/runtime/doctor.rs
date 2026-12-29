@@ -349,6 +349,7 @@ impl Runtime {
             !self.blocked && revision == self.revision && hex(key) && hex(scope),
             "stale doctor request"
         );
+        self.broker_effect_allowed()?;
         let mut ledger = self.doctor_ledger()?;
         ensure!(
             !ledger.contains_key(key)
@@ -459,6 +460,13 @@ impl Runtime {
             record.finished_at = stamp();
             (self.observer)("doctor_finalizing");
             self.commit_doctor(&ledger, "doctor_completed")?;
+            return Ok(self.doctor_ledger()?.remove(&run.key));
+        }
+        if self.broker_effect_allowed().is_err() {
+            record.status = "failed".into();
+            record.blocked = true;
+            record.finished_at = stamp();
+            self.commit_doctor(&ledger, "doctor_broker_refused")?;
             return Ok(self.doctor_ledger()?.remove(&run.key));
         }
         let current = self.prepare_doctor(&record.service_id);
