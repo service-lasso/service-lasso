@@ -45,3 +45,12 @@ export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, af
   assert.equal(row.process.running,false);
   return epoch;
 }
+
+// Count only verified login outcomes; callers read these from the generated workspace.
+export function verifyLoginAudit(before, after, reauthenticated=false){
+  const accepted=before?.accepted ?? 0, denied=before?.denied ?? 0;
+  assert.ok(Number.isSafeInteger(accepted)&&accepted>=0);
+  assert.ok(Number.isSafeInteger(denied)&&denied>=0);
+  assert.equal(after?.accepted,accepted+(reauthenticated?2:1));
+  assert.equal(after?.denied,denied+1);
+}

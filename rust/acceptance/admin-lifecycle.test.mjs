@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once} from 'node:events';
-import {ownedLifecycle} from './admin-lifecycle.mjs';
+import {ownedLifecycle,verifyLoginAudit} from './admin-lifecycle.mjs';
 
 // Controller fault injection only. Browser qualification uses a real gateway.
 test('reject unknown history before launch, wrong owner and replacement epoch',async()=>{
@@ -39,4 +39,12 @@ test('reject unknown history before launch, wrong owner and replacement epoch',a
     server.closeAllConnections();
     await closed;
   }
+});
+
+test('login audit requires both outcomes and an extra accepted reauthentication',()=>{
+  verifyLoginAudit(null,{accepted:1,denied:1});
+  verifyLoginAudit({accepted:1,denied:1},{accepted:3,denied:2},true);
+  assert.throws(()=>verifyLoginAudit(null,{accepted:1,denied:0}));
+  assert.throws(()=>verifyLoginAudit({accepted:1,denied:1},{accepted:2,denied:2},true));
+  assert.throws(()=>verifyLoginAudit({accepted:-1,denied:0},{accepted:0,denied:1}));
 });

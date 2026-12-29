@@ -6,7 +6,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
-import {ownedLifecycle} from './admin-lifecycle.mjs';
+import {ownedLifecycle,verifyLoginAudit} from './admin-lifecycle.mjs';
 import {browserTrial} from './admin-browser.mjs';
 import {runSetupAcceptance} from './setup.mjs';
 
@@ -58,8 +58,7 @@ try{
       await trial.exercise(args);
       stage='login-audit';
       const after=await args.readLoginAudit();
-      assert.equal(after?.accepted,(before?.accepted||0)+(audit?2:1));
-      assert.equal(after?.denied,(before?.denied||0)+1);
+      verifyLoginAudit(before,after,Boolean(audit));
       audit=after;
       stage='post-login-metrics';
       epoch=await ownedLifecycle(args,epoch,populated,true,step=>{stage='post-login-'+step;});
