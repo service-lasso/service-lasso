@@ -6,10 +6,11 @@ export async function bounded(promise,ms,fallback){
   try{return await Promise.race([promise,new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]);}
   finally{clearTimeout(timer);}
 }
-export function fixture(command,args,env,{startupMs=20000,shutdownMs=10000,killMs=2000,onEvent}={}){
+export function fixture(command,args,env,{startupMs=20000,shutdownMs=10000,killMs=2000,onEvent,privateInput}={}){
   if(onEvent!==undefined&&typeof onEvent!=='function')throw new Error('fixture observer must be callable');
   const child=spawn(command,args,{env,stdio:['pipe','pipe','inherit']});
   child.stdin.on('error',()=>{});
+  if(privateInput)child.stdin.write(privateInput);
   const exited=new Promise(resolve=>{
     child.once('exit',()=>resolve(null));
     child.once('error',()=>resolve(null));

@@ -9,11 +9,11 @@ mod io;
 mod json;
 mod legacy;
 mod native_guard;
-pub use native_guard::acquire_worker_guard;
+pub use native_guard::{WorkerGuardLease, acquire_worker_guard};
 mod native_instance;
 pub use native_instance::{
-    NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
-    read_native_instance,
+    HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
+    native_possession_message, read_native_instance,
 };
 #[cfg(all(test, target_os = "linux"))]
 mod preview_observations;
@@ -149,6 +149,60 @@ impl Workspace {
         let workspace = Self::acquire(path, create, expected)?;
         workspace.recover()?;
         Ok(workspace)
+    }
+    /// Acquire the native lease before inspecting a guard-active lane. Such a
+    /// lane must have a fully committed journal; no recovery is attempted.
+    pub fn open_runtime(path: impl AsRef<Path>) -> Result<(Self, bool)> {
+        let path = path.as_ref();
+        let marker_path = path.join(".service-lasso/native-state/native-worker-guard-active");
+        let hinted = match std::fs::symlink_metadata(marker_path) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(Error::Io(e)),
+        };
+        let locator_hinted = ["native-instance.json", "native-instance.pending.json"]
+            .iter()
+            .try_fold(false, |found, name| {
+                match std::fs::symlink_metadata(path.join(".service-lasso").join(name)) {
+                    Ok(_) => Ok(true),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(found),
+                    Err(e) => Err(Error::Io(e)),
+                }
+            })?;
+        let workspace = Self::acquire(path, !(hinted || locator_hinted), None)?;
+        let active = workspace.worker_guard_marker()?;
+        if active != hinted {
+            return Err(Error::UnsafePath);
+        }
+        if active {
+            workspace.ensure_committed()?;
+        } else {
+            if read_native_instance(path)?.is_some()
+                || workspace.native_instance_pending()?
+                || workspace
+                    .current()?
+                    .documents
+                    .contains_key("native-worker-guard-v1")
+            {
+                return Err(Error::UnsafePath);
+            }
+            workspace.recover()?;
+        }
+        Ok((workspace, active))
+    }
+    fn ensure_committed(&self) -> Result<()> {
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&self.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&self.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&self.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        self.verify()
     }
     /// Inspect only an existing, fully committed generation while holding the
     /// normal exclusive lease. Never finish or discard an interrupted write.

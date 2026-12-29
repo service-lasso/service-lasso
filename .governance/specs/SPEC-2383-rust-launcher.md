@@ -309,13 +309,28 @@ clean retirement must remain compatible with them. Prove these ordering and
 refusal properties using actual worker/process lifetimes on Windows and Linux,
 including held guard, substituted locator and interrupted publication cases.
 
-Before spawning any private worker, persist a pending guard transition under the
-workspace lease. The verified worker acquires its exact generation guard before
-acknowledging readiness; only then may the owner persist the armed binding and
-admit effects. Crash in any pending or partially published transition refuses.
-Apply the same sequence to updater trials, rollback, and automatic worker
-replacement, retaining existing updater behavior. Recovery only accepts an armed
-binding with matching physical locator, an exclusively reacquired guard, and
-confirmed service-tree custody; stale, foreign, incomplete, missing, replaced,
-or legacy guard evidence remains untouched and refused. Test actual worker
-lifetimes and each transition window on Linux and Windows.
+### Retained supervisor continuation (#2514)
+
+Owner decision 2026-12-29 permits interrupted HTTP recovery only for the exact
+prior owner under verified retained-supervisor continuity and verified full
+worker/service exit. Reuse the existing #2514 `e43d8e37` private framed owner
+continuation, exact physical locator and catalog binding, lease recheck and
+rotation controls, adapting only this PR's existing source. The original #2514
+checkout and private history remain unchanged. Ordinary unwrapped HTTP and
+stdio owners retain their existing crash refusal and evidence. A missing,
+foreign, malformed, pending or unverified binding never authorizes recovery.
+
+The supervised current-worker lane adds a private generation guard, held by
+the matched worker. Before worker spawn, a durable marker and pending binding
+fence the exact prior locator; after the worker acquires and acknowledges its
+physical guard, arm that binding before admitting effects. A resumed supervisor
+must prove prior parent material, recheck exact locator and namespace under the
+exclusive lease, reacquire the matching guard, and prove service-tree custody
+released before journal recovery or effects. Pending, ambiguous and partial
+transitions refuse without mutation. Clean shutdown retires exact locator and
+guard before removing the durable marker. Replacements must repeat the pending
+and armed transition. Legacy signed updater workers lacking this protocol remain
+compatible only on unguarded lanes and never authorize crash recovery. Prove
+prior-reader refusal and clean reopening, foreign and successor evidence, held
+guard and pending/journal failures, three supervised kill cases and all #2514
+refusals, plus queue unknown-after-crash replay without duplicate effects.

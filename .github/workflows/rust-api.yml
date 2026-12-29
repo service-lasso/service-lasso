@@ -141,6 +141,7 @@ jobs:
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
+          /usr/bin/python3 rust/api/tests/supervised_http.py "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"
