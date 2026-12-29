@@ -114,6 +114,8 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
         assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
         step="reauthentication";
         await login(observer,200);
+        step='reauthentication-continue';
+        await page.getByRole('link',{name:'Continue to Service Admin',exact:true}).click();
         step='reauthentication-dashboard';
         await page.getByRole('heading',{name:'Dashboard',exact:true}).first().waitFor();
         const renewed=await page.evaluate(key=>sessionStorage.getItem(key),key);
