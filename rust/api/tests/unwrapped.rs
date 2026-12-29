@@ -36,7 +36,7 @@ impl Fixture {
         if !workspace.exists() {
             drop(lasso_state::create_private_workspace(&workspace).unwrap());
         }
-        for path in [catalog.clone()] {
+        {
             let mut builder = std::fs::DirBuilder::new();
             builder.recursive(true);
             #[cfg(unix)]
@@ -44,7 +44,7 @@ impl Fixture {
                 use std::os::unix::fs::DirBuilderExt;
                 builder.mode(0o700);
             }
-            builder.create(path).unwrap();
+            builder.create(&catalog).unwrap();
         }
         let mut bytes = [0u8; 64];
         SystemRandom::new().fill(&mut bytes).unwrap();
