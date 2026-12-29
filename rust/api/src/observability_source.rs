@@ -467,7 +467,11 @@ pub fn project(rt: &mut Runtime, kind: &str, session: &Session) -> Result<V> {
                 }
             }
         }
-        "operator-inbox" => (None, "source_unavailable"),
+        // A read never initializes or repairs the owned ledger.
+        "operator-inbox" => match rt.inbox_counts() {
+            Ok(counts) => (Some(counts), "available"),
+            Err(_) => (None, "source_unavailable"),
+        },
         _ => (None, "source_unavailable"),
     };
     if serde_json::to_vec(&value)?.len() > LIMIT {

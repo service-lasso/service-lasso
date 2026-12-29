@@ -22,6 +22,7 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 - #2402 · SPEC-2402 §§1–2 · Retire obsolete suspension during explicit stops and prove autostart on clean reopen.
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
+- #2701 · SPEC-2318 PROOF-1 · Publish controlled fixture exit requests atomically.
 - #2318 · SPEC-2318 MET-1..5 / COUNT-1 / TIME-1 / LOG-1 / DTO-1 / PROOF-1..4 · Durable native lifetime metrics and protected source, replay, recovery, rollback and client proof. #2340/#2348 first-claim paths and applicable platform qualification remain open.
 
 
@@ -2290,3 +2291,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 #2339 · SPEC-2339 · Stopped Echo TUI SQLite transfer and previous-owner readback under #2285.
 
 - #2555: Echo rollback listener readiness is governed by [SPEC-2555 R1–R2](../specs/SPEC-2555-echo-listener.md); preserve custody and exact history.
+
+- #2316: SPEC-2316 D2–D4; bind owned Inbox counts to native HTTP, with real listener and Admin evidence; parent gaps remain open.

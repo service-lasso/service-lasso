@@ -62,3 +62,12 @@ source_unavailable reason; producer_uninitialized is reserved for a genuine
 producer predicate proving pristine provenance. Missing or empty inventories
 never substitute for that proof. Keep parent #2316 open for both producer
 bindings, global registry and general variable resolution.
+
+### Inbox producer integration (#2316)
+
+D2–D4 bind the existing owned `Runtime::inbox_counts()` snapshot to the
+closed HTTP projection. Reads never initialize or repair the producer; missing,
+corrupt, degraded and uninitialized snapshots remain `source_unavailable`.
+Verify initialized empty and real lifecycle-populated snapshots over authenticated
+HTTP, restart and unavailable controls; preserve role decisions and redaction.
+The broader #2316, #2319 and #2317 obligations remain open.
