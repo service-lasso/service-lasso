@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
+
 Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
 
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.

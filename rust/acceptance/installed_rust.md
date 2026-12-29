@@ -78,3 +78,15 @@ a disposable root and seeds the verified-cache layout with the exact
 candidate archives. The packaged launcher must verify the cached artifacts
 before running either client. Missing entries, swapped executables and
 changed source archives must fail. No cold download is credited.
+
+### Installed keyboard reload (#2546)
+
+Run `python3 -B rust/acceptance/installed_reload.py ABSOLUTE_SUITE_PINS ABSOLUTE_TUI_REPOSITORY`
+on Linux x64. Use the trusted #2542 pins, including the process fixture.
+The local TUI Git object database must contain the exact pinned TUI commit
+with its reviewed reload test, terminal driver and decoder. No checkout or
+live workspace is used. Two private homes exercise the packaged launcher,
+Core and TUI. Each requires a live undeclared-action denial and a declared
+reload with empty-confirmation refusal, one submission, one append, the same
+service PID and confirmed shutdown. Failures retain the private trial.
+The result describes development packages only.
