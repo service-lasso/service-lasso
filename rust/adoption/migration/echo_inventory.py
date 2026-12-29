@@ -44,4 +44,15 @@ def challenge(migrate, command, owner, backup, target, returning):
         assert pending.read_bytes() == b"foreign pending" and not (backup / "echo.sqlite").exists()
         pending.unlink()
         return 6
-    return 4
+    output.write_bytes(b"foreign return")
+    migrate(command, "divergent database destination")
+    assert output.read_bytes() == b"foreign return"
+    assert (owner / "echo.sqlite").read_bytes() == original
+    output.unlink()
+    pending = target / "echo.migration-pending"
+    pending.write_bytes(b"foreign pending return")
+    migrate(command, "divergent pending restore")
+    assert pending.read_bytes() == b"foreign pending return" and not output.exists()
+    assert (owner / "echo.sqlite").read_bytes() == original
+    pending.unlink()
+    return 6
