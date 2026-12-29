@@ -5,12 +5,19 @@ on:
     branches:
       - develop
   workflow_dispatch:
+    inputs:
+      diagnostic_scope:
+        description: Select original-caller diagnostics or all jobs
+        type: choice
+        options: [all, original-cases]
+        default: all
 
 permissions:
   contents: read
 
 jobs:
   lifecycle-process-tree:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'original-cases' }}
     name: lifecycle-process-tree (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -52,6 +59,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/process-ownership.test.js tests/lifecycle-actions.test.js tests/lifecycle-start-concurrency.test.js tests/start-serialization.test.js tests/process-tree-exit-race.test.js tests/managed-process-deadline.test.js tests/windows-tree-inspection-diagnostics.test.js tests/windows-tree-attempt-correlation.test.js tests/windows-tree-control-snapshot.test.js tests/windows-filtered-lifecycle.test.js tests/windows-confirmed-exit.test.js tests/real-admin-browser-rollback-fixture.test.js
 
   windows-command-query-observation:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.diagnostic_scope != 'original-cases' }}
     name: windows-command-query-observation
     runs-on: windows-latest
     timeout-minutes: 25
@@ -81,7 +89,7 @@ jobs:
         run: node --test --test-concurrency=1 tests/windows-original-caller-reporter.test.js tests/windows-original-callers-command-query.test.js
 
   windows-serial-sequence-observation:
-    name: windows-serial-sequence-observation
+    name: windows-health-serial-observation
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -106,6 +114,33 @@ jobs:
       - name: Observe original serial lifecycle sequence on owned fixture
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-serial-query-instances.json
+          SERVICE_LASSO_QUALIFICATION_SUITE: health
+        shell: pwsh
+        run: |
+          node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js tests/windows-query-stream.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/windows-query-serial-suite.mjs
+
+  windows-finalizer-serial-observation:
+    name: windows-finalizer-serial-observation
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build runtime
+        run: npm run build
+      - name: Observe original generation sequence on owned fixture
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-generation-query-instances.json
+          SERVICE_LASSO_QUALIFICATION_SUITE: finalizer
         shell: pwsh
         run: |
           node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js tests/windows-query-stream.test.js
