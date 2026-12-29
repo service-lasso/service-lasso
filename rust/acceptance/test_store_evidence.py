@@ -58,7 +58,7 @@ class StoreReceipts(unittest.TestCase):
         for name, data in self.rows.items():
             raw = json.dumps(data).encode()
             self.assertTrue(stores.validate(name, raw, 0)["ok"])
-            for bad in (b"", b"\xff", raw + raw, raw + b" " * 1048576,
+            for bad in (b"", b"\xff", raw[:-1], raw + raw, raw + b" " * 1048576,
                         b'{"ok":true,' + raw[1:], b'{"private":NaN,' + raw[1:]):
                 self.assertEqual(stores.validate(name, bad, 0),
                                  dict(ok=False, exitCode=0, error="invalidStoreReceipt"))
