@@ -19,6 +19,7 @@ pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub use setup::SetupState;
 pub mod terminal;
 
 mod releases;
@@ -147,6 +148,7 @@ pub struct Runtime {
     retry: BTreeMap<String, Instant>,
     fresh_startup: bool,
     deferred_reconciliation: bool,
+    setup_task: Option<setup::SelectedSetup>,
     blocked: bool,
     observer: fn(&str),
     // Retain catalog custody until all live service handles have been dropped.
@@ -506,6 +508,7 @@ impl Runtime {
             failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
             deferred_reconciliation: continuation.is_some(),
+            setup_task: None,
             blocked: false,
             observer: |_| {},
         };
@@ -1303,6 +1306,7 @@ impl Runtime {
         if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {
             return Ok(());
         }
+        let setup_cleanup = self.drain_setup();
         let cleanup = self.stop_commands();
         self.saved.desired.clear();
         self.persist("stopping", None)?;
@@ -1310,6 +1314,7 @@ impl Runtime {
             self.terminate(&key)?;
         }
         cleanup?;
+        setup_cleanup?;
         self.persist("stopped", None)
     }
 }

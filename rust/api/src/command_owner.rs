@@ -70,6 +70,24 @@ pub(super) fn handles(rt: &Runtime, q: &Query) -> bool {
     q.target.starts_with("/api/native/command-runs/") || target(rt, q).is_some()
 }
 impl Pending {
+    pub(super) fn track_selected(
+        &mut self,
+        rt: &Runtime,
+        owner: String,
+        key: String,
+        actor: [u8; 32],
+    ) {
+        if rt
+            .command_run(&owner, &key)
+            .is_some_and(|r| r.outcome == Outcome::Claimed)
+            && !self
+                .custody
+                .iter()
+                .any(|(o, k, _)| o == &owner && k == &key)
+        {
+            self.custody.push((owner, key, actor));
+        }
+    }
     pub(super) fn tick(
         &mut self,
         rt: &mut Runtime,

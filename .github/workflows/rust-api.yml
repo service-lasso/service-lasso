@@ -5,6 +5,8 @@ on:
     paths: &inputs
       - rust/acceptance/doctor-*.mjs
       - rust/acceptance/operations.mjs
+      - rust/acceptance/action-forms.mjs
+      - rust/acceptance/selected-*.mjs
       - rust/acceptance/metrics-*.mjs
       - rust/acceptance/setup.mjs
       - rust/acceptance/operation-evidence*.mjs
@@ -159,6 +161,11 @@ jobs:
           export DOCTOR_RUST_CLIENT_SHA256=$(sha256sum "$DOCTOR_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
           node rust/acceptance/doctor-http.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/doctor-broker.mjs "$CARGO_TARGET_DIR/debug"
+          export SELECTED_PROBE="$DOCTOR_RUST_CLIENT_PROBE"
+          export SELECTED_PROBE_SHA256="$DOCTOR_RUST_CLIENT_SHA256"
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
 
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
