@@ -95,6 +95,11 @@ def crypto_trial(script, receipt_name=None):
         return run(python)
 
 
+def fail_store_binding(results, exc):
+    for name in ("migration", *store_binding.TRIALS, "store-binding"):
+        results[name] = {"ok": False, "error": type(exc).__name__}
+
+
 def mcp():
     run = subprocess.run(["node", HERE / "mcp.mjs", BIN], cwd=ROOT, check=True,
                          timeout=180, stdout=subprocess.PIPE)
@@ -186,8 +191,7 @@ def main():
             else:
                 results.update(store_binding.execute(ROOT, BIN))
         except (OSError, subprocess.SubprocessError) as exc:
-            for name in ("migration", *store_binding.TRIALS, "store-binding"):
-                results[name] = {"ok": False, "error": type(exc).__name__}
+            fail_store_binding(results, exc)
 
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))

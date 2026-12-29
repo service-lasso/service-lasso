@@ -13,4 +13,7 @@ The controller owns execution. Only exact same-run machine-checked
 successes count, including startup and each old reader. Reject missing,
 duplicate or substituted participants. A generated receipt never waives
 unmapped service data, secrets, arbitrary lifecycle or live owner gates.
+The binding receipt distinguishes generated identity matching from combined
+admission: an outstanding metadata aggregate gap keeps combined admission
+false even when the generated trials and their identities match.
 Exercise real Linux x64 fixtures and negative tests before integration.

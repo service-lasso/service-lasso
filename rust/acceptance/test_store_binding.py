@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import store_binding as binding
+import run as controller
 
 
 class Binding(unittest.TestCase):
@@ -40,6 +41,18 @@ class Binding(unittest.TestCase):
         self.assertEqual(self.calls, list(binding.TRIALS))
         self.metadata["passedCases"].pop("refusal-only")
         self.assertFalse(self.run_trials())
+
+    def test_binding_keeps_aggregate_gap_and_setup_failures_visible(self):
+        with patch.object(binding.migration_evidence, "execute", return_value=self.metadata), \
+             patch.object(binding.store_evidence, "execute", return_value=self.store):
+            result = binding.execute(self.root, self.binary)
+        self.assertTrue(result["store-binding"]["generatedBinding"])
+        self.assertFalse(result["store-binding"]["ok"])
+        self.assertEqual(result["migration"]["remainingCases"], 3)
+        result = {}
+        controller.fail_store_binding(result, OSError())
+        self.assertEqual(set(result), {"migration", *binding.TRIALS, "store-binding"})
+        self.assertTrue(all(not row["ok"] for row in result.values()))
 
     def test_partial_or_inconsistent_metadata_is_refused(self):
         for key, bad in (("ok", True), ("remainingCases", -1),
