@@ -75,3 +75,7 @@ jobs:
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-command-query-same-attempt-instances.json
         run: node --test tests/windows-managed-command-query-same-attempt.test.js
+      - name: Exercise unchanged original callers with same-attempt observation
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-original-query-instances.json
+        run: node --test tests/windows-original-callers-command-query.test.js
