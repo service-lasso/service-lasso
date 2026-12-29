@@ -361,3 +361,26 @@ private directory for changes and drain only on a failure-side write, with a
 final drain at process close; no periodic successful-query I/O is introduced.
 The controlled preflight exercises the observer directly and does not prove
 that a future actual failure reaches it.
+
+## D14 · Natural root-exit fixture recurrence
+
+At #2719 head `9c4e8d8d`, Windows lifecycle job 162566323891's later
+attempt failed test 99, `managed Windows enrollment rejects and contains a root
+that exits during initial tree capture`: the initial inspection hit a deadline
+before its intended post-release root-exit hook. It recorded 54 attempts / 53
+retries and last retry `descendant_command_partial_copy`; the terminal helper
+had spawned but had not exited, closed stdio or completed its result. No
+terminal held-handle/architecture receipt can be inferred. The selected fixture,
+preceding lifecycle test files, all JavaScript runtime sources and native
+inspector source/binary are unchanged between that head and the owned manual
+branch; a later test-file change does not precede the selected fixture.
+
+Use the reviewed manual-only adapter observer for this one generated fixture in
+the unchanged 12-file lifecycle suite and serial order. Keep the shipped helper
+and native source byte-identical to the dispatched tracked head. Emit only
+closed same-attempt completed failure and separate terminal progress metadata;
+phase is passed at the actual supervisor call, never inferred from order.
+Unobserved, invalid, lost or late events remain unobserved. Nonblocking async
+writes may still affect event-loop timing and cannot establish causation. The
+manual-only scope skips unrelated prior diagnostic variants and does not add a
+PR gate; original uninstrumented checks, deadlines and custody remain separate.
