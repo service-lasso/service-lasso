@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
+
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
 
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
