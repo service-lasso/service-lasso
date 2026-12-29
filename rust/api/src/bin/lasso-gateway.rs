@@ -2020,6 +2020,7 @@ mod editor_projection_tests {
         ] {
             let (reply, _) = oneshot::channel();
             let call = Call {
+                stdio: false,
                 method: method.into(),
                 target: target.into(),
                 body: json!({"actionId":lasso_api::doctor::ACTION,"confirmationResponse":"private-doctor-material","command":"private-doctor-material"}),
