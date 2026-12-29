@@ -65,7 +65,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
+      - run: node --test tests/windows-focused-start-runner.test.js
       - name: Diagnose Windows request-context start
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-focused-instances.json
-        run: node --test --test-name-pattern="^Windows request-context stop takes a fresh managed inspection before control$" tests/windows-filtered-lifecycle.test.js
+        run: node tests/windows-focused-start-runner.mjs
