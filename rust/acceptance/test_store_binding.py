@@ -71,6 +71,25 @@ class Binding(unittest.TestCase):
         with self.assertRaises(ValueError):
             binding.identity(manifest, 1024, True)
 
+    def test_each_reader_rejects_missing_redirected_and_substituted_bytes(self):
+        for name in binding.READERS:
+            path = self.binary / name
+            original = path.read_bytes()
+            path.unlink()
+            self.assertFalse(self.run_trials())
+            target = self.root / "reader-target"
+            target.write_bytes(original)
+            path.symlink_to(target)
+            self.assertFalse(self.run_trials())
+            path.unlink()
+            path.write_bytes(original)
+            def swap(trial, *_):
+                path.write_bytes(original + b"changed")
+                return self.store
+            self.assertFalse(self.run_trials(swap))
+            path.write_bytes(original)
+            target.unlink()
+
     def test_growth_is_bounded_and_short_reads_fail(self):
         from io import BytesIO
         for size in (6, 1048599):
