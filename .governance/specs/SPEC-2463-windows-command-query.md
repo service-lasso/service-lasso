@@ -142,3 +142,9 @@ possible timing effects; an observed pass is not a repair. The helper is a test
 artifact, not a replacement shipped binary. Any subsequent shipped native
 change still requires the official compiler/provenance path and exact native
 acceptance.
+
+Each helper invocation groups its query rows in a private random local file;
+only validated groups without file identifiers may be emitted. Grouping ties a
+row to the helper that made the query, not to a particular lifecycle phase or
+terminal caller failure. On all exits remove the observation directory, including
+unvalidated files, and preserve only the validated closed output.

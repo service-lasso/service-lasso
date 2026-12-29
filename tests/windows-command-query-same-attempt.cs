@@ -5,6 +5,9 @@ using System.Text;
 
 internal static partial class ServiceLassoWindowsProcessInspector
 {
+    // A private random file groups the sequential queries of this one helper invocation.
+    private static readonly string qualificationInvocation = Guid.NewGuid().ToString("N");
+
     private static string ReadCommandLineForQualification(IntPtr handle)
     {
         string category = "ok";
@@ -23,7 +26,7 @@ internal static partial class ServiceLassoWindowsProcessInspector
                     ",\"imageClass\":" + JsonString(imageClass) + ",\"query\":" + JsonString(category) +
                     ",\"heldHandleState\":" + JsonString(CommandQueryHeldHandleState(handle) ?? "confirmed_exited") +
                     ",\"architecture\":" + JsonString(CommandQueryArchitectureRelation(handle)) + "}";
-                File.WriteAllText(Path.Combine(directory, Guid.NewGuid().ToString("N") + ".json"), row, new UTF8Encoding(false));
+                File.AppendAllText(Path.Combine(directory, qualificationInvocation + ".jsonl"), row + "\n", new UTF8Encoding(false));
             }
             catch { /* Qualification observation must never alter admission. */ }
         }
