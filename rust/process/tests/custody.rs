@@ -512,7 +512,9 @@ fn final_stop_witness_distinguishes_observed_natural_exits() {
         let mut config = spec("metrics-controlled", None);
         config.cwd = root.path().to_owned();
         let mut owner = OwnedService::start(&custodian(), config).unwrap();
-        std::fs::write(root.path().join("end-run"), code).unwrap();
+        let pending = root.path().join("end-run.pending");
+        std::fs::write(&pending, code).unwrap();
+        std::fs::rename(pending, root.path().join("end-run")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while owner.status().unwrap().running {
             assert!(Instant::now() < deadline);
