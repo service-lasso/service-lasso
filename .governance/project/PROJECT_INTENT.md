@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
 
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
