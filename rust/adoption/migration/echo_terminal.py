@@ -11,7 +11,7 @@ import shutil
 import signal
 import sqlite3
 import socket
-from http.client import HTTPConnection
+from echo_listener import connect, read_history
 import subprocess
 import sys
 import tempfile
@@ -141,14 +141,9 @@ def previous(folder, binary, manifest, expected=(), probe=False):
             except (FileNotFoundError, json.JSONDecodeError):
                 assert time.monotonic() < deadline
                 time.sleep(.025)
-        client = HTTPConnection("127.0.0.1", port, timeout=3)
+        client = connect(pid, port, deadline)
         try:
-            client.request("GET", "/sqlite")
-            response = client.getresponse()
-            assert response.status == 200
-            events = json.loads(response.read(262145))["events"]
-            seen = {e["id"]: (e["kind"], e["detail"], e["createdAt"]) for e in events}
-            assert seen and all(seen.get(row[0]) == row[1:] for row in expected)
+            read_history(client, expected)
         finally:
             client.close()
         if probe:
