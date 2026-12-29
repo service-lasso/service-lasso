@@ -213,7 +213,9 @@ impl Runtime {
             valid_hash(owner) && valid_hash(key),
             "invalid command identity"
         );
-        let binding = self.command_action_binding(service, action, input)?;
+        let binding = self
+            .command_action_binding(service, action, input)
+            .context("command_preparation")?;
         if let Some(row) = self.commands.rows.get(key) {
             ensure!(
                 row.owner == owner

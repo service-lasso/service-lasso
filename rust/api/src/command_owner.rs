@@ -173,7 +173,29 @@ impl Pending {
                     reply: call.reply,
                 });
             }
-            Err(_) => {
+            Err(_error) => {
+                #[cfg(debug_assertions)]
+                if std::env::var_os("LASSO_TEST_COMMAND_DIAGNOSTIC").is_some() {
+                    let chain = format!("{_error:#}");
+                    let category = [
+                        ("command replay conflict", "replay_binding"),
+                        ("workspace recovery required", "workspace_recovery"),
+                        ("manifest drift requires review", "manifest_drift"),
+                        ("native action program not approved", "program_pin"),
+                        ("action program changed", "program_changed"),
+                        (
+                            "setup argument requires file or interpreter binding",
+                            "unsupported_argument",
+                        ),
+                        ("missing Windows SystemRoot", "system_root"),
+                        ("invalid_action_payload_ref", "payload_reference"),
+                        ("command_preparation", "other_preparation"),
+                    ]
+                    .into_iter()
+                    .find_map(|(needle, label)| chain.contains(needle).then_some(label))
+                    .unwrap_or("other");
+                    eprintln!("generated command diagnostic: {category}");
+                }
                 let _ = call.reply.send(error(409, "command_rejected"));
             }
         }
