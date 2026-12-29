@@ -2026,3 +2026,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2692 · SPEC-2692 O1–O2 · Observe bounded Linux installed executable transitions under #2384.
 
 Development #2339 extends stopped database rehearsal to the catalog Echo TUI with its own isolated data path under SPEC-2339.
+
+Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snapshot to the authenticated native dashboard projection without read-time initialization. Missing or invalid producers remain unavailable; broader Inbox, Admin and dashboard qualification remains open.

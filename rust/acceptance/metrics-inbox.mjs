@@ -12,7 +12,26 @@ function run(root,catalog,mode,env={}) {
   assert.equal(result.status,0,`trusted ${mode} callback failed`);
   return result.stdout.trim();
 }
+async function counts(api, token, expectedStatus=200) {
+  const response=await fetch(api+'/api/operator/inbox/counts?view=home',{
+    headers:token?{authorization:'Bearer '+token}:{},signal:AbortSignal.timeout(10000),
+  });
+  const text=await response.text();
+  assert.equal(response.status,expectedStatus);
+  if(token) assert.ok(!text.includes(token));
+  assert.ok(!text.includes('native-inbox:producer-observation'));
+  return JSON.parse(text);
+}
 const result=await runSetupAcceptance(bin,{
+  onInitialized: async ({api,admin,observer,lifecycle,root}) => {
+    for(const token of [admin,observer]) {
+      const value=await counts(api,token);
+      assert.equal(value.inbox.counts.total,0);
+      assert.ok(!JSON.stringify(value).includes(root));
+    }
+    await counts(api,null,401);
+    await counts(api,lifecycle,401);
+  },
   onCatalog: async ({catalog,root}) => {run(root,catalog,'fresh');},
   onStopped: async ({root,catalog,brokerIdentity}) => {
     const demo=JSON.parse(await readFile(join(catalog,'demo/service.json')));
@@ -27,7 +46,11 @@ const result=await runSetupAcceptance(bin,{
     epoch=JSON.parse(run(root,catalog,'enrolled',brokerIdentity));
     assert.match(epoch,/^[0-9a-f]{64}$/);
   },
-  onRestart: async ({api,observer}) => {
+  onRestart: async ({api,observer,admin}) => {
+    const observed=await counts(api,observer);
+    assert.equal(observed.inbox.counts.total,1);
+    assert.equal(observed.inbox.counts.read,1);
+    assert.deepEqual(await counts(api,admin),observed);
     const response=await fetch(api+'/api/metrics',{headers:{authorization:'Bearer '+observer}});
     assert.equal(response.status,200);
     const row=(await response.json()).services.find(value=>value.serviceId==='demo');
