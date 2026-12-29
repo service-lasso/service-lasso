@@ -4,6 +4,8 @@ The caller owns the command, environment, directory and independent image pins.
 This module deliberately does not attach to PIDs or retain command/output data.
 """
 import ctypes
+import errno
+import platform
 import hashlib
 import os
 import signal
@@ -18,6 +20,36 @@ _OPTIONS = 0x2 | 0x4 | 0x8 | 0x10 | 0x00100000  # fork, vfork, clone, exec, exit
 _EXEC = 4
 _FORK_EVENTS = {1, 2, 3}
 _WALL = 0x40000000
+
+
+class _Filter(ctypes.Structure):
+    _fields_ = [("code", ctypes.c_ushort), ("jt", ctypes.c_ubyte),
+                ("jf", ctypes.c_ubyte), ("k", ctypes.c_uint32)]
+
+
+class _Program(ctypes.Structure):
+    _fields_ = [("length", ctypes.c_ushort), ("filters", ctypes.POINTER(_Filter))]
+
+
+def _restrict_untraced_clones():
+    # Seccomp is inherited by descendants. clone3's pointed-to flags cannot be
+    # inspected by classic BPF, so return ENOSYS for libc's clone fallback.
+    arch = {"x86_64": (0xc000003e, 56), "aarch64": (0xc00000b7, 220)}.get(platform.machine())
+    if arch is None:
+        raise OSError("unsupported architecture")
+    audit_arch, clone = arch
+    rules = [
+        (0x20, 0, 0, 4), (0x15, 1, 0, audit_arch), (0x06, 0, 0, 0x80000000),
+        (0x20, 0, 0, 0), (0x45, 0, 1, 0x40000000), (0x06, 0, 0, 0x80000000),
+        (0x15, 0, 1, 435), (0x06, 0, 0, 0x00050000 | errno.ENOSYS),
+        (0x15, 0, 3, clone), (0x20, 0, 0, 16), (0x45, 0, 1, 0x00800000),
+        (0x06, 0, 0, 0x00050000 | errno.EPERM), (0x06, 0, 0, 0x7fff0000),
+    ]
+    filters = (_Filter * len(rules))(*(_Filter(*row) for row in rules))
+    program = _Program(len(rules), filters)
+    if (_LIBC.prctl(38, 1, 0, 0, 0) != 0 or
+            _LIBC.prctl(22, 2, ctypes.byref(program), 0, 0) != 0):
+        raise OSError(ctypes.get_errno(), "seccomp unavailable")
 
 
 def _ptrace(request, pid=0, data=0):
@@ -75,12 +107,14 @@ def observe(command, *, cwd, env, pins, required, timeout=10):
             if null > 2:
                 os.close(null)
             os.chdir(cwd)
+            _restrict_untraced_clones()
             _ptrace(_PTRACE_TRACEME)
             os.kill(os.getpid(), signal.SIGSTOP)
             os.execve(command[0], command, env)
         except BaseException:
             os._exit(127)
     tasks = {pid}
+    newborn = set()
     counts = {}
     reason = None
     deadline = time.monotonic() + timeout
@@ -104,6 +138,10 @@ def observe(command, *, cwd, env, pins, required, timeout=10):
                 break
             if os.WIFEXITED(status) or os.WIFSIGNALED(status):
                 tasks.remove(tid)
+                newborn.discard(tid)
+                if os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGSYS:
+                    reason = "unsupported-syscall-architecture"
+                    break
                 if tid == pid:
                     root_exit = os.waitstatus_to_exitcode(status)
                 continue
@@ -119,6 +157,9 @@ def observe(command, *, cwd, env, pins, required, timeout=10):
                 child = ctypes.c_ulong()
                 _ptrace(_PTRACE_GETEVENTMSG, tid, ctypes.addressof(child))
                 tasks.add(child.value)
+                newborn.add(child.value)
+            elif sig == signal.SIGSTOP and tid in newborn and not event:
+                newborn.discard(tid)
             elif event == _EXEC:
                 previous = ctypes.c_ulong()
                 _ptrace(_PTRACE_GETEVENTMSG, tid, ctypes.addressof(previous))
@@ -130,6 +171,9 @@ def observe(command, *, cwd, env, pins, required, timeout=10):
                     reason = "unknown-image"
                     break
                 counts[identity] = counts.get(identity, 0) + 1
+            elif sig in (signal.SIGSTOP, signal.SIGTRAP):
+                reason = "unsupported-trace-stop"
+                break
             deliver = 0 if sig in (signal.SIGSTOP, signal.SIGTRAP) else sig
             _ptrace(_PTRACE_CONT, tid, deliver)
         if reason is None:

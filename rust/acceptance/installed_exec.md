@@ -9,6 +9,12 @@ non-leader thread exec or incomplete tracing is a failure. The sanitized result
 contains status, reason and observed digest/role/count only. Child standard
 streams are discarded. It does not save command arguments or environment.
 
+The observer applies an inherited Linux seccomp policy: it refuses `CLONE_UNTRACED`
+and returns `ENOSYS` for `clone3`, allowing compatible runtimes to fall back to
+`clone`. It also sets no-new-privileges. Only x86-64 and AArch64 are supported;
+if seccomp or ptrace setup is unavailable the observation fails. These controls
+change process behavior and results must be interpreted accordingly.
+
 The caller must use generated private data and a private immutable installation,
 independently establish archive and executable pins before calling, and ensure
 that no other actor can change the executable bytes throughout observation. A

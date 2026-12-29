@@ -19,7 +19,7 @@ class ExecObserverTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.root = Path(cls.tmp.name)
         source = cls.root / "fixture.c"
-        source.write_text('''#include <unistd.h>\n#include <sys/wait.h>\n#include <string.h>\nint main(int n, char **v) { if(n>1 && !strcmp(v[1],"child")) { if(!fork()) { execl(v[2],v[2],(char*)0); _exit(3); } int s; wait(&s); return 0; } if(n>1 && !strcmp(v[1],"sleep")) sleep(10); return 0; }\n''')
+        source.write_text('''#define _GNU_SOURCE\n#include <sched.h>\n#include <signal.h>\n#include <stdlib.h>\n#include <unistd.h>\n#include <sys/wait.h>\n#include <string.h>\nstatic int sub(void *x) { (void)x; _exit(0); }\nint main(int n, char **v) { if(n>1 && !strcmp(v[1],"unsupported-clone")) { char *s=malloc(1048576); return clone(sub,s+1048576,CLONE_UNTRACED|SIGCHLD,0) < 0 ? 1 : 0; } if(n>1 && !strcmp(v[1],"child")) { if(!fork()) { execl(v[2],v[2],(char*)0); _exit(3); } int s; wait(&s); return 0; } if(n>1 && !strcmp(v[1],"sleep")) sleep(10); return 0; }\n''')
         cls.fixture = cls.root / "fixture"
         subprocess.run(["cc", str(source), "-o", str(cls.fixture)], check=True)
         cls.pin = digest(cls.fixture)
@@ -57,6 +57,10 @@ class ExecObserverTest(unittest.TestCase):
         self.assertEqual(result['reason'], 'missing-required-image', result)
         result = self.run_observer(['/usr/bin/true'])
         self.assertEqual(result['reason'], 'unknown-image', result)
+
+    def test_unsupported_clone_is_refused(self):
+        result = self.run_observer([str(self.fixture), "unsupported-clone"])
+        self.assertEqual(result["reason"], "root-failed", result)
 
     def test_timeout_is_failure(self):
         result = self.run_observer([str(self.fixture), 'sleep'], timeout=0.1)
