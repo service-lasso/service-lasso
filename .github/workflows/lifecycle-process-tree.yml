@@ -79,3 +79,7 @@ jobs:
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-original-query-instances.json
         run: node --test --test-concurrency=1 tests/windows-original-caller-reporter.test.js tests/windows-original-callers-command-query.test.js
+      - name: Observe original serial lifecycle sequence on owned fixture
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-serial-query-instances.json
+        run: node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-serial-suite.test.js
