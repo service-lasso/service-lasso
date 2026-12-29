@@ -267,6 +267,27 @@ impl Runtime {
             admit,
         )
     }
+    pub fn open_broker_continuation_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+        proof: &lasso_state::HttpContinuation,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            OpenOptions {
+                profile: Some(probe),
+                continuation: Some(proof),
+                ..Default::default()
+            },
+            admit,
+        )
+    }
     /// Acquire and validate linked journal readers under the native lease
     /// before any desired service is recovered. The caller keeps their leases.
     fn open_profile<T>(
@@ -323,19 +344,26 @@ impl Runtime {
             }
         }
         let (mut workspace, guard_active) = if let Some(probe) = &profile {
-            let ws = lasso_state::open_generated_broker_workspace(root)?;
+            let ws = if let Some(proof) = continuation {
+                lasso_state::open_generated_broker_continuation(root, services, proof)?
+            } else {
+                lasso_state::open_generated_broker_workspace(root)?
+            };
             match ws.broker_setup_state()? {
                 lasso_state::BrokerSetupState::Fresh => {
-                    ensure!(probe.is_none(), "unexpected Broker probe")
+                    ensure!(
+                        probe.is_none() && continuation.is_none(),
+                        "unsupported Fresh Broker continuation"
+                    )
                 }
                 lasso_state::BrokerSetupState::Initialized => {
-                    probe
-                        .as_ref()
-                        .context("missing Broker probe")?
-                        .verify(&ws)?;
+                    let probe = probe.as_ref().context("missing Broker probe")?;
+                    if continuation.is_none() {
+                        probe.verify(&ws)?;
+                    }
                 }
             }
-            (ws, false)
+            (ws, continuation.is_some())
         } else {
             let (ws, guard_active) = if let Some(proof) = continuation {
                 (proof.acquire(root, services)?, true)
@@ -407,6 +435,13 @@ impl Runtime {
             directory(&sl.join("native-state"), "services")?
         };
         reconcile(&base, &saved.owners, !guard_active)?;
+        if guard_active && broker_profile {
+            profile
+                .as_ref()
+                .and_then(Option::as_ref)
+                .context("missing Broker probe")?
+                .verify(&workspace)?;
+        }
         for key in saved.data_paths.values() {
             part(key)?;
         }

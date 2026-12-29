@@ -345,3 +345,29 @@ report only a closed internal failure phase. It must never print underlying erro
 text, credentials, paths or service output; JSON receipts and all shutdown,
 locator, lease and stopped-checkpoint requirements remain unchanged. Native
 Windows execution must identify the phase before any correction is qualified.
+
+### Protected Broker supervised continuation (#2318 integration)
+
+The retained-supervisor HTTP profile may use an already-enrolled protected
+Broker workspace on the same exact physical lane. It must retain all Broker
+origin, private inventory, initialized-state and credential-bound status checks,
+as well as the parent secret, exact prior locator, committed guard, worker exit
+and service-custody requirements. A resumed protected lane validates retained
+parent and workspace lease before reading its origin, and proves worker and
+service exit before the Broker status round trip or runtime reconciliation.
+A missing or mismatched Broker profile, target, credential, locator, marker,
+guard or supervisor binding refuses without adopting or overwriting evidence.
+Ordinary crash reopening, writable-catalog combinations and legacy updater
+continuations remain refused. Prior readers must not acquire a retained locator.
+Qualify with the actual generated protected Broker and metrics-interruption
+journey, negative controls and native host evidence; a fixture or mock alone is
+not proof of the protected integration.
+
+Fresh ordinary setup keeps its original exact initial vector and publishes no
+native locator; Fresh supervised admission refuses. An initialized protected
+owner with no lifecycle document may retire only its own exact locator after
+clean shutdown, a still-initialized private Broker inventory, and an empty
+in-memory desired/owner/pending/live set under the same lease. An initialized
+supervised start first establishes a real stopped lifecycle checkpoint before
+publishing its locator and acquiring the worker guard. No absent or uncertain
+checkpoint authorizes interrupted recovery.

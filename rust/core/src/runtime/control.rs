@@ -157,17 +157,62 @@ impl Runtime {
     /// An uncertain/foreign checkpoint remains durable for explicit recovery.
     pub fn retire_stopped_instance(&self, expected: &NativeInstance) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
+        let unstarted_broker = self.broker_profile
+            && self.workspace.read(super::KEY)?.is_none()
+            && self.live.is_empty()
+            && self.saved.desired.is_empty()
+            && self.saved.owners.is_empty()
+            && self.saved.pending.is_none()
+            && matches!(
+                self.workspace.broker_setup_state()?,
+                lasso_state::BrokerSetupState::Initialized
+            )
+            && expected.workspace_id == self.workspace.native_workspace_id()?
+            && expected.services_id == instance_catalog_id(&self.inventory)?;
         ensure!(
             lasso_state::read_native_instance(&self.workspace_root)?.as_ref() == Some(expected)
-                && bound_stopped_locked(
-                    &self.workspace,
-                    &self.workspace_root,
-                    &self.inventory.root,
-                    expected
-                )?,
+                && !self.workspace.native_instance_pending()?
+                && (unstarted_broker
+                    || bound_stopped_locked(
+                        &self.workspace,
+                        &self.workspace_root,
+                        &self.inventory.root,
+                        expected
+                    )?),
             "owned stopped instance required"
         );
         self.workspace.retire_native_instance(expected)?;
+        Ok(())
+    }
+    /// Bind an initialized protected owner to a real stopped lifecycle before supervised publication.
+    pub fn prepare_supervised_broker_checkpoint(&mut self) -> Result<()> {
+        ensure!(
+            self.broker_profile
+                && matches!(
+                    self.workspace.broker_setup_state()?,
+                    lasso_state::BrokerSetupState::Initialized
+                ),
+            "initialized Broker required"
+        );
+        if self.workspace.read(super::KEY)?.is_none() {
+            ensure!(
+                self.live.is_empty()
+                    && self.saved.desired.is_empty()
+                    && self.saved.owners.is_empty()
+                    && self.saved.pending.is_none(),
+                "unconfirmed Broker lifecycle"
+            );
+            self.persist("stopped", None)?;
+        }
+        Ok(())
+    }
+    /// Preserve the exact private Broker namespace binding for this lease holder.
+    pub fn bind_broker_instance(&mut self, record: &NativeInstance) -> Result<()> {
+        ensure!(
+            self.broker_profile && record.services_id == instance_catalog_id(&self.inventory)?,
+            "Broker locator lane mismatch"
+        );
+        self.workspace.bind_broker_native(record)?;
         Ok(())
     }
     pub fn publish_supervised_instance(

@@ -236,6 +236,7 @@ struct Call {
 struct OwnerIdentity<'a> {
     custody: Option<&'a lasso_state::CommandCustody>,
     guarded: bool,
+    native_published: bool,
     operations: operations::Operations,
     scheduled: lasso_api::scheduled::Scheduled,
     binding: String,
@@ -975,6 +976,7 @@ fn actor(
         session,
         custody,
         guarded,
+        native_published,
         mut operations,
         mut scheduled,
     } = identity;
@@ -1002,7 +1004,7 @@ fn actor(
                 rt.retire_stopped_worker_instance(
                     session.native().context("native binding unavailable")?,
                 )?;
-            } else if custody.is_none() {
+            } else if custody.is_none() && native_published {
                 rt.retire_stopped_instance(
                     session.native().context("native binding unavailable")?,
                 )?;
@@ -1426,7 +1428,7 @@ fn actor(
                             rt.retire_stopped_worker_instance(
                                 session.native().context("native binding unavailable")?,
                             )?;
-                        } else if custody.is_none() {
+                        } else if custody.is_none() && native_published {
                             rt.retire_stopped_instance(
                                 session.native().context("native binding unavailable")?,
                             )?;
@@ -1597,7 +1599,6 @@ async fn main() -> Result<()> {
         ensure!(
             !validate_only
                 && !stdio_enabled
-                && !broker_profile
                 && !writable
                 && args.len() == 4
                 && [
@@ -1627,6 +1628,16 @@ async fn main() -> Result<()> {
     }
     if validate_only {
         return Ok(());
+    }
+    if supervised.is_some() && broker_profile && continuation.is_none() {
+        let inspection = lasso_state::inspect_generated_broker_workspace(&args[0])?;
+        ensure!(
+            matches!(
+                inspection.broker_setup_state()?,
+                lasso_state::BrokerSetupState::Initialized
+            ),
+            "supervised Broker must be initialized"
+        );
     }
     let listener = startup.bind().await?;
     let host = listener.local_addr()?.to_string();
@@ -1671,6 +1682,15 @@ async fn main() -> Result<()> {
             _ => anyhow::bail!("incomplete native command custody"),
         };
         let admit = |rt: &Runtime| {
+            if supervised.is_some() && broker_profile {
+                ensure!(
+                    matches!(
+                        rt.broker_setup_state()?,
+                        lasso_state::BrokerSetupState::Initialized
+                    ),
+                    "supervised Broker must be initialized"
+                );
+            }
             operations::Operations::load(rt)?;
             lasso_api::scheduled::Scheduled::open(rt)
         };
@@ -1685,19 +1705,21 @@ async fn main() -> Result<()> {
             );
             let target = std::env::var("LASSO_BROKER_STATUS_TARGET").ok();
             let token = std::env::var("LASSO_BROKER_STATUS_TOKEN").ok();
-            Runtime::open_broker_checked(
-                &args[0],
-                &args[1],
-                &args[2],
+            let probe =
                 target
                     .zip(token)
                     .map(|(target, token)| lasso_native::runtime::BrokerProbe {
                         target,
                         token,
                         status: setup_http::probe,
-                    }),
-                admit,
-            )?
+                    });
+            if let Some(proof) = continuation.as_ref() {
+                Runtime::open_broker_continuation_checked(
+                    &args[0], &args[1], &args[2], probe, proof, admit,
+                )?
+            } else {
+                Runtime::open_broker_checked(&args[0], &args[1], &args[2], probe, admit)?
+            }
         } else if let Some(proof) = continuation.as_ref() {
             Runtime::open_continuation_checked(&args[0], &args[1], &args[2], proof, admit)?
         } else if let Some(custody) = &custody {
@@ -1705,30 +1727,50 @@ async fn main() -> Result<()> {
         } else {
             Runtime::open_checked(&args[0], &args[1], &args[2], writable, admit)?
         };
-        let instance = if let Some(key) = supervised {
-            let record = rt.publish_supervised_instance(
-                &key,
-                &admin,
-                &format!("http://{origin}"),
-                continuation.as_ref(),
-            )?;
-            session.supervised_id(&record)?;
-            record
-        } else {
-            rt.publish_instance(session.id(), &format!("http://{origin}"))?
-        };
-        session.bind(instance.clone())?;
-        if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
-            println!(
-                "{}",
-                json!({"event":"native-binding","pid":std::process::id(),"binding":instance})
-            );
+        if broker_profile && supervised.is_some() && continuation.is_none() {
+            rt.prepare_supervised_broker_checkpoint()?;
         }
-        *native_owner
-            .lock()
-            .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
-            Some(instance.clone());
-        let guarded = supervised.as_ref().map(|_| &instance);
+        let fresh_broker = broker_profile
+            && matches!(
+                rt.broker_setup_state()?,
+                lasso_state::BrokerSetupState::Fresh
+            );
+        let instance = if fresh_broker {
+            None
+        } else {
+            let record = if let Some(key) = supervised {
+                let record = rt.publish_supervised_instance(
+                    &key,
+                    &admin,
+                    &format!("http://{origin}"),
+                    continuation.as_ref(),
+                )?;
+                session.supervised_id(&record)?;
+                record
+            } else {
+                rt.publish_instance(session.id(), &format!("http://{origin}"))?
+            };
+            if broker_profile {
+                rt.bind_broker_instance(&record)?;
+            }
+            session.bind(record.clone())?;
+            if std::env::var_os("LASSO_NATIVE_BINDING_PIPE").is_some_and(|v| v == "1") {
+                println!(
+                    "{}",
+                    json!({"event":"native-binding","pid":std::process::id(),"binding":record})
+                );
+            }
+            *native_owner
+                .lock()
+                .map_err(|_| anyhow::anyhow!("native instance publication unavailable"))? =
+                Some(record.clone());
+            Some(record)
+        };
+        let guarded = if supervised.is_some() {
+            instance.as_ref()
+        } else {
+            None
+        };
         let (channel, engine, path) = if let Some(config) = args.get(4) {
             let (channel, engine, path) =
                 updates::Channel::open(config, &args[0], &args[1], &args[3], &mut rt, guarded)?;
@@ -1741,7 +1783,11 @@ async fn main() -> Result<()> {
             )
         };
         if continuation.is_some() {
-            rt.finish_supervised_reconciliation(&instance)?;
+            rt.finish_supervised_reconciliation(
+                instance
+                    .as_ref()
+                    .context("supervised binding unavailable")?,
+            )?;
         }
         let operations = operations::Operations::open(&mut rt)?;
         if startup.autostart {
@@ -1766,6 +1812,7 @@ async fn main() -> Result<()> {
                 session,
                 custody: custody.as_ref(),
                 guarded: guarded.is_some(),
+                native_published: instance.is_some(),
                 operations,
                 scheduled,
             },

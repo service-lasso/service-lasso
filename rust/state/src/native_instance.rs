@@ -218,6 +218,11 @@ impl HttpContinuation {
         }
         Ok(())
     }
+    pub(crate) fn bind_broker_native(&self, ws: &mut Workspace, services: &Path) -> Result<()> {
+        self.recheck(ws, services)?;
+        ws.broker_native = Some(self.previous.clone());
+        Ok(())
+    }
     pub fn acquire(&self, path: &Path, services: &Path) -> Result<Workspace> {
         let (ws, active) = Workspace::open_runtime(path)?;
         if !active {
@@ -228,6 +233,18 @@ impl HttpContinuation {
     }
 }
 impl Workspace {
+    /// Bind a live Broker owner to its exact already-published native locator.
+    pub fn bind_broker_native(&mut self, expected: &NativeInstance) -> Result<()> {
+        self.verify()?;
+        if expected.workspace_id != self.native_workspace_id()?
+            || read_native_instance(&self.path)?.as_ref() != Some(expected)
+            || self.native_instance_pending()?
+        {
+            return Err(Error::UnsafePath);
+        }
+        self.broker_native = Some(expected.clone());
+        Ok(())
+    }
     /// Publication is incomplete while the fixed pending locator exists.
     pub fn native_instance_pending(&self) -> Result<bool> {
         self.verify()?;

@@ -21,7 +21,8 @@ mod runtime_logs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
-    create_broker_workspace_with, open_generated_broker_workspace,
+    create_broker_workspace_with, inspect_generated_broker_workspace,
+    open_generated_broker_continuation, open_generated_broker_workspace,
 };
 pub use runtime_logs::RuntimeLogs;
 #[cfg(windows)]
@@ -129,6 +130,7 @@ pub struct Workspace {
     root: Dir,
     state: Dir,
     lease: std::fs::File,
+    broker_native: Option<NativeInstance>,
     // Recovery mutates private files even on a read; require one serialized owner.
     _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
@@ -258,6 +260,7 @@ impl Workspace {
             root,
             state,
             lease,
+            broker_native: None,
             _not_sync: std::marker::PhantomData,
         };
         workspace.verify()?;

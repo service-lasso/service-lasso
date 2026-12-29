@@ -172,6 +172,7 @@ pub fn open_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspa
         root,
         state,
         lease,
+        broker_native: None,
         _not_sync: std::marker::PhantomData,
     };
     let value = workspace
@@ -187,6 +188,53 @@ pub fn open_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspa
     inventory(&workspace)?;
     workspace.recover()?;
     record(&workspace)?;
+    Ok(workspace)
+}
+
+/// Inspect a committed generated Broker lane under its existing lease without recovery.
+pub fn inspect_generated_broker_workspace(path: impl AsRef<Path>) -> Result<Workspace> {
+    let workspace = Workspace::acquire(path.as_ref(), false, None)?;
+    if workspace.worker_guard_marker()? {
+        return Err(Error::UnsafePath);
+    }
+    workspace.ensure_committed()?;
+    let value = workspace
+        .current()?
+        .documents
+        .get(KEY)
+        .cloned()
+        .ok_or(Error::Unsupported)?;
+    let origin: Enrollment = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
+    if origin.schema != SCHEMA || origin.root != root_enrollment_commitment(&workspace)? {
+        return Err(Error::Corrupt);
+    }
+    inventory(&workspace)?;
+    record(&workspace)?;
+    Ok(workspace)
+}
+
+/// Resume only an exact retained supervised locator in an enrolled Broker lane.
+/// The continuation acquires the existing lease and rejects journal recovery.
+pub fn open_generated_broker_continuation(
+    path: impl AsRef<Path>,
+    services: &Path,
+    proof: &crate::HttpContinuation,
+) -> Result<Workspace> {
+    let mut workspace = proof.acquire(path.as_ref(), services)?;
+    proof.bind_broker_native(&mut workspace, services)?;
+    let value = workspace
+        .current()?
+        .documents
+        .get(KEY)
+        .cloned()
+        .ok_or(Error::Unsupported)?;
+    let origin: Enrollment = serde_json::from_value(value).map_err(|_| Error::Corrupt)?;
+    if origin.schema != SCHEMA || origin.root != root_enrollment_commitment(&workspace)? {
+        return Err(Error::Corrupt);
+    }
+    inventory(&workspace)?;
+    record(&workspace)?;
+    proof.recheck(&workspace, services)?;
     Ok(workspace)
 }
 
@@ -221,9 +269,18 @@ fn inventory(workspace: &Workspace) -> Result<()> {
     let service = io::child(&workspace.root, ".service-lasso", false)?;
     for entry in service.entries()? {
         let name = entry?.file_name();
-        if name != "native-state" && name != "secretsbroker" {
+        if name != "native-state"
+            && name != "secretsbroker"
+            && (name != "native-instance.json" || workspace.broker_native.is_none())
+        {
             return Err(Error::UnsafePath);
         }
+    }
+    if let Some(expected) = &workspace.broker_native
+        && (crate::read_native_instance(&workspace.path)?.as_ref() != Some(expected)
+            || workspace.native_instance_pending()?)
+    {
+        return Err(Error::UnsafePath);
     }
     match io::child(&service, "secretsbroker", false) {
         Ok(broker) => {
@@ -443,6 +500,91 @@ mod tests {
             io::write_new(&dir, name, &serde_json::to_vec(&value).unwrap()).unwrap();
         }
         (format!("{prefix}{socket}"), token.into())
+    }
+    #[test]
+    fn broker_continuation_rechecks_retained_owner_and_private_inventory() {
+        let (root, mut workspace) = fixture();
+        let (target, token) = install(&workspace);
+        workspace
+            .broker_enrollment_candidate(&target, &token)
+            .unwrap()
+            .confirm(&mut workspace)
+            .unwrap();
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let key = [1u8; 32];
+        let admin = [2u8; 32];
+        let workspace_id = workspace.native_workspace_id().unwrap();
+        let services_id = crate::native_catalog_id(&services).unwrap();
+        let api = "http://127.0.0.1:12345";
+        let record = crate::NativeInstance {
+            schema_version: 1,
+            instance_id: crate::HttpContinuation::owner_id(
+                &key,
+                &admin,
+                &workspace_id,
+                &services_id,
+                api,
+            ),
+            workspace_id,
+            services_id,
+            api: api.into(),
+        };
+        workspace.publish_native_instance(&record).unwrap();
+        workspace.bind_broker_native(&record).unwrap();
+        workspace.begin_worker_guards().unwrap();
+        let path = workspace.path.clone();
+        drop(workspace);
+        assert!(crate::HttpContinuation::verify(&path, &services, &[9; 32], &admin).is_err());
+        let proof = crate::HttpContinuation::verify(&path, &services, &key, &admin).unwrap();
+        let reopened = open_generated_broker_continuation(&path, &services, &proof).unwrap();
+        assert_eq!(
+            reopened.broker_setup_state().unwrap(),
+            BrokerSetupState::Initialized
+        );
+        assert!(
+            reopened
+                .verify_broker_runtime_probe(&target, &token)
+                .is_ok()
+        );
+        assert!(
+            reopened
+                .verify_broker_runtime_probe(&target, "wrong")
+                .is_err()
+        );
+        drop(reopened);
+        let locator = path.join(".service-lasso/native-instance.json");
+        let mut foreign = record;
+        foreign.instance_id = format!("native-owner-{}", "f".repeat(32));
+        let bytes = serde_json::to_vec(&foreign).unwrap();
+        std::fs::write(&locator, &bytes).unwrap();
+        assert!(open_generated_broker_continuation(&path, &services, &proof).is_err());
+        assert_eq!(std::fs::read(locator).unwrap(), bytes);
+    }
+    #[test]
+    fn broker_inventory_accepts_only_its_exact_bound_native_locator() {
+        let (root, mut workspace) = fixture();
+        let services = root.path().join("services");
+        std::fs::create_dir(&services).unwrap();
+        let record = crate::NativeInstance {
+            schema_version: 1,
+            workspace_id: workspace.native_workspace_id().unwrap(),
+            services_id: crate::native_catalog_id(&services).unwrap(),
+            instance_id: format!("native-owner-{}", "a".repeat(32)),
+            api: "http://127.0.0.1:12345".into(),
+        };
+        workspace.publish_native_instance(&record).unwrap();
+        assert!(workspace.broker_setup_state().is_err());
+        let mut foreign = record.clone();
+        foreign.instance_id = format!("native-owner-{}", "b".repeat(32));
+        assert!(workspace.bind_broker_native(&foreign).is_err());
+        workspace.bind_broker_native(&record).unwrap();
+        assert_eq!(
+            workspace.broker_setup_state().unwrap(),
+            BrokerSetupState::Fresh
+        );
+        workspace.publish_native_instance(&foreign).unwrap();
+        assert!(workspace.broker_setup_state().is_err());
     }
     #[test]
     fn fresh_authority_cannot_be_implicitly_created_or_transplanted() {
