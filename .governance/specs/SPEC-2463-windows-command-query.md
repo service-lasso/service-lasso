@@ -232,3 +232,29 @@ test-runner context variable from its child processes and verify the generated
 preflight under the actual outer test runner. This explains the local signature;
 Windows causality remains unproven until native execution. Product runtime,
 test assertions and all deadlines remain unchanged.
+
+## D11 · Original serial suite and selected owned fixture
+
+Job 162399764324 ran the original 12-file lifecycle command with
+`--test-concurrency=1`; its closed partial-copy receipt appeared after the
+`API restart persists stopped state when ordinary replacement enrollment fails`
+subtest was reported, with no terminal result. Its preceding fixture activity is
+absent from the isolated D9 tests. Run the unchanged suite file list and serial
+concurrency in a separate qualification process. The reporter emits only closed
+suite and selected-test phase outcomes; stdout, stderr, paths and error details
+are discarded. Do not use its result as the uninstrumented lifecycle gate.
+
+For privacy the qualification helper must emit no query observations unless a
+private gate is active. A mechanically transformed temporary copy of the
+original `process-ownership.test.js` activates that gate only around the named
+generated restart fixture and removes it in an outer finally; all original
+statements, assertions, deadlines, order and other fixtures remain present. The
+helper must never omit or substitute production evidence: the gate affects only
+qualification logging. If gate cleanup cannot be assured, terminate the owned
+test process rather than observe subsequent tests; classify such a run as
+unobserved with custody unproved. Query groups may remain incomplete due to
+instrumentation and helper timing and do not grant custody. Restore original
+test and dist-helper bytes and remove raw/unvalidated observation files in
+cleanup. The suite is executed once, stops on an outer diagnostic bound and
+retains any failed or unobserved result; it is not an acceptance retry or a
+repair claim.
