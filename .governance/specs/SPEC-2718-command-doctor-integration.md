@@ -27,3 +27,9 @@ binding. Existing lifecycle, scheduling and authorization contracts remain in fo
   bounded test-only closed diagnostic at the existing assertion. Preserve its
   original expected status, timing and custody, and expose no raw response.
   Run the focused case and original hosted suite; preserve both prior failures.
+
+- I6: Distinguish private Broker credential writing from generated directory
+  and store-file owner normalization with closed stage labels and allowlisted
+  error codes. Preserve permissions, deadlines, inputs, teardown and redaction.
+  Verify actual generated fixture and controlled known/unknown failure paths;
+  retain the prior ambiguous Windows failure without inferring its cause.
