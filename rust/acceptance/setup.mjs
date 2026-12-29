@@ -20,6 +20,17 @@ import { fixture } from "./http-fixtures.mjs";
 
 export const executable = (dir, name) => join(dir, name + (process.platform === "win32" ? ".exe" : ""));
 export const privateEnv = () => ({ ...Object.fromEntries(["SystemRoot", "TEMP", "TMP"].filter(k => process.env[k]).map(k => [k, process.env[k]])), PATH: "", TMPDIR: tmpdir() });
+const privateWriteCodes = new Set([
+  "private_state_acl_failed", "private_state_commit_failed",
+  "private_state_protect_failed", "private_state_protect_helper_timeout",
+  "private_state_protect_integrity_timeout", "private_state_protect_timeout",
+  "private_state_protect_unavailable", "private_state_sid_failed",
+  "private_state_system_utilities_unavailable",
+]);
+export function privateWriteFailureStage(error, PrivateJsonError) {
+  return error instanceof PrivateJsonError && privateWriteCodes.has(error.code)
+    ? `protected-broker-${error.code}` : "protected-broker-private-json";
+}
 function normalizeFixtureOwner(target, directory = false) {
   if (process.platform !== "win32") return;
   const result = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $object=if($env:LASSO_BROKER_FIXTURE_DIRECTORY -eq "1"){[System.IO.DirectoryInfo]::new($env:LASSO_BROKER_FIXTURE_OBJECT)}else{[System.IO.FileInfo]::new($env:LASSO_BROKER_FIXTURE_OBJECT)}; $acl=$object.GetAccessControl(); $acl.SetOwner($sid); $object.SetAccessControl($acl)'], { encoding: "utf8", timeout: 10000, env: {...process.env, LASSO_BROKER_FIXTURE_OBJECT: target, LASSO_BROKER_FIXTURE_DIRECTORY: directory ? "1" : "0"} });
@@ -37,7 +48,7 @@ export async function runSetupAcceptance(
   assert.equal(typeof stopAfterInitialized, "boolean");
   assert.equal(typeof supervisedInitialized, "boolean");
   assert.ok(onBeforeInitialized === undefined || typeof onBeforeInitialized === "function");
-  const { writePrivateJson } = await import(
+  const { writePrivateJson, PrivateJsonError } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
   const { secretsBrokerUnixSocketPath } = await import(
@@ -240,12 +251,18 @@ export async function runSetupAcceptance(
       eventsPath: join(dir, "events.jsonl"),
       wrapperPath: join(dir, "master-key-wrapper.json"),
     };
-    stage = "protected-broker-credentials";
-    await writePrivateJson(
-      join(root, ".service-lasso"),
-      join(dir, "runtime-credentials.json"),
-      c,
-    );
+    stage = "protected-broker-private-json";
+    try {
+      await writePrivateJson(
+        join(root, ".service-lasso"),
+        join(dir, "runtime-credentials.json"),
+        c,
+      );
+    } catch (error) {
+      stage = privateWriteFailureStage(error, PrivateJsonError);
+      throw new Error("protected private write failed");
+    }
+    stage = "protected-broker-directory-owner";
     normalizeFixtureOwner(dir, true);
     const env = {
       ...privateEnv(),
