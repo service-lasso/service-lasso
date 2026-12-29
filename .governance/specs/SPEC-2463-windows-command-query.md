@@ -160,3 +160,13 @@ all three response statuses, stop on the first failure, retain no extra process
 material, and clean only settled owned fixtures. The cohort remains diagnostic;
 its helper is instrumented and passing cannot replace the unchanged original
 caller or repair the retained failure.
+
+## D8 · Bare executable caller
+
+Job 162399796533 in run 52488613020 failed initial inspection in the original
+Windows bare executable / artifact ESM fixture. Add six independent generated
+fixtures that reproduce that caller's bare Node manifest, ESM marker and the
+original marker/launcher distinction. Keep the same startup deadline, stop at
+first failure, emit only validated closed query observations and clean only
+settled owned fixtures. This remains an instrumented diagnostic, not a
+replacement for the unchanged original ownership test.
