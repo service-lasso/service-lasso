@@ -219,6 +219,17 @@ try:
     snapshot.unlink()
     snapshot.write_bytes(retired)
     assert not old.exists()
+    # Poison only a separate control observation. Its fields may be archived but
+    # cannot become a launch input or leak into the structured archive receipt.
+    poison = json.loads(retired)
+    poison["pid"] = 2147483647
+    poison["globalEnv"]["LASSO_RETIRED_CANARY"] = "retired-secret-canary"
+    snapshot.write_text(json.dumps(poison))
+    receipt = migrate(capture)
+    assert receipt == {"archived": True, "owner": "legacy"}
+    assert b"retired-secret-canary" in old.read_bytes()
+    old.unlink()
+    snapshot.write_bytes(retired)
     for _ in range(2):
         assert migrate(capture) == {"archived": True, "owner": "legacy"}
     assert old.read_bytes() == retired and old.stat().st_mode & 0o077 == 0
@@ -255,6 +266,8 @@ try:
         assert call("stop")["running"] is False
     generated = (runtime / "state.json").read_bytes()
     assert generated != retired
+    assert b"retired-secret-canary" not in generated
+    assert json.loads(generated)["pid"] != 2147483647
     old.write_bytes(b"truncated")
     migrate(publish, "retired Echo snapshot drift")
     old.write_bytes(retired)
