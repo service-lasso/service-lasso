@@ -75,3 +75,8 @@ class Operators:
 
     def close(self):
         self.tm("kill-server")
+        if self.pane is not None:
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and Path(f"/proc/{self.pane}").exists():
+                time.sleep(.1)
+            require(not Path(f"/proc/{self.pane}").exists(), "terminal process shutdown unconfirmed")
