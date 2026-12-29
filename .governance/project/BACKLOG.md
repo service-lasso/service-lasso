@@ -2272,6 +2272,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 - #2415 · SPEC-2415 FLEET1–FLEET4 · Native fleet operator bridge and recovery reads;
   doctor execution remains unavailable pending #2416.
+Core #2417 maps SPEC-2417 L1-L3 to a live service reload and durable receipt through #2340 and #2413.
 
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
