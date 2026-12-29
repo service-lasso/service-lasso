@@ -1,6 +1,13 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+pub use control::{
+    admit_prior_after_stop, instance_catalog_id, native_bound_retired, native_bound_stopped,
+    native_quiescent,
+};
 mod accounting;
 mod actions;
+mod control;
+mod worker_guard;
+pub use worker_guard::WorkerGuard;
 pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
@@ -129,6 +136,7 @@ pub struct Runtime {
     failed_launches: BTreeSet<String>,
     retry: BTreeMap<String, Instant>,
     fresh_startup: bool,
+    deferred_reconciliation: bool,
     blocked: bool,
     observer: fn(&str),
     // Retain catalog custody until all live service handles have been dropped.
@@ -159,6 +167,12 @@ fn catalog<T>(v: lasso_catalog::Result<T>) -> Result<T> {
         }
     })
 }
+#[derive(Default)]
+struct OpenOptions<'a> {
+    custody: Option<&'a lasso_state::CommandCustody>,
+    profile: Option<Option<BrokerProbe>>,
+    continuation: Option<&'a lasso_state::HttpContinuation>,
+}
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
@@ -166,6 +180,17 @@ impl Runtime {
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
         Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
     }
+    pub fn open_custody(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+    ) -> Result<Self> {
+        Self::open_custody_checked(root, services, custodian, writable, custody, |_| Ok(()))
+            .map(|(runtime, _)| runtime)
+    }
+    /// Validate linked readers under the runtime lease before reconciliation.
     pub fn open_broker(
         root: &Path,
         services: &Path,
@@ -181,7 +206,17 @@ impl Runtime {
         probe: Option<BrokerProbe>,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(root, services, custodian, false, Some(probe), admit)
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            OpenOptions {
+                profile: Some(probe),
+                ..Default::default()
+            },
+            admit,
+        )
     }
     pub fn open_checked<T>(
         root: &Path,
@@ -190,7 +225,76 @@ impl Runtime {
         writable: bool,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
-        Self::open_profile(root, services, custodian, writable, None, admit)
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            writable,
+            OpenOptions::default(),
+            admit,
+        )
+    }
+    /// Admit the exact parent-held command lock and validate linked readers.
+    pub fn open_custody_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        writable: bool,
+        custody: &lasso_state::CommandCustody,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        custody.admitted(root)?;
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            writable,
+            OpenOptions {
+                custody: Some(custody),
+                ..Default::default()
+            },
+            admit,
+        )
+    }
+    pub fn open_continuation_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        proof: &lasso_state::HttpContinuation,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            OpenOptions {
+                continuation: Some(proof),
+                ..Default::default()
+            },
+            admit,
+        )
+    }
+    pub fn open_broker_continuation_checked<T>(
+        root: &Path,
+        services: &Path,
+        custodian: &Path,
+        probe: Option<BrokerProbe>,
+        proof: &lasso_state::HttpContinuation,
+        admit: impl FnOnce(&Self) -> Result<T>,
+    ) -> Result<(Self, T)> {
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            false,
+            OpenOptions {
+                profile: Some(probe),
+                continuation: Some(proof),
+                ..Default::default()
+            },
+            admit,
+        )
     }
     /// Acquire and validate linked journal readers under the native lease
     /// before any desired service is recovered. The caller keeps their leases.
@@ -199,20 +303,19 @@ impl Runtime {
         services: &Path,
         custodian: &Path,
         writable: bool,
-        profile: Option<Option<BrokerProbe>>,
+        options: OpenOptions<'_>,
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
+        let OpenOptions {
+            custody,
+            profile,
+            continuation,
+        } = options;
         let broker_profile = profile.is_some();
         ensure!(
             root.is_absolute() && services.is_absolute() && custodian.is_absolute(),
             "explicit absolute paths required"
         );
-        let mut editor = if writable {
-            Some(editor::Editor::open(root, services)?)
-        } else {
-            editor::Editor::immutable(services)?;
-            None
-        };
         plain(custodian, false)?;
         let inventory = Inventory::load(services)?;
         inventory.verify_lock()?;
@@ -234,36 +337,69 @@ impl Runtime {
         if !broker_profile && sl.try_exists()? {
             plain(&sl, true)?;
             for e in fs::read_dir(&sl)? {
-                ensure!(
-                    e?.file_name() == "native-state",
-                    "legacy state requires migration"
-                )
+                let name = e?.file_name();
+                if name == "workspace-command.lock" {
+                    custody
+                        .ok_or_else(|| anyhow::anyhow!("explicit native command custody required"))?
+                        .admitted(root)?;
+                } else {
+                    ensure!(
+                        name == "native-state"
+                            || (continuation.is_some() && name == "native-instance.json"),
+                        "legacy state requires migration"
+                    );
+                }
             }
         }
-        let mut workspace = if let Some(probe) = &profile {
-            let ws = lasso_state::open_generated_broker_workspace(root)?;
+        let (mut workspace, guard_active) = if let Some(probe) = &profile {
+            let ws = if let Some(proof) = continuation {
+                lasso_state::open_generated_broker_continuation(root, services, proof)?
+            } else {
+                lasso_state::open_generated_broker_workspace(root)?
+            };
             match ws.broker_setup_state()? {
                 lasso_state::BrokerSetupState::Fresh => {
-                    ensure!(probe.is_none(), "unexpected Broker probe")
+                    ensure!(
+                        probe.is_none() && continuation.is_none(),
+                        "unsupported Fresh Broker continuation"
+                    )
                 }
                 lasso_state::BrokerSetupState::Initialized => {
-                    probe
-                        .as_ref()
-                        .context("missing Broker probe")?
-                        .verify(&ws)?;
+                    let probe = probe.as_ref().context("missing Broker probe")?;
+                    if continuation.is_none() {
+                        probe.verify(&ws)?;
+                    }
                 }
             }
-            ws
+            (ws, continuation.is_some())
         } else {
-            let ws = Workspace::open(root)?;
+            let (ws, guard_active) = if let Some(proof) = continuation {
+                (proof.acquire(root, services)?, true)
+            } else {
+                Workspace::open_runtime(root)?
+            };
             ensure!(
                 ws.read("broker-enrollment")?.is_none(),
                 "generated workspace requires explicit Broker profile"
             );
-            ws
+            (ws, guard_active)
         };
+        ensure!(
+            !guard_active || (!writable && custody.is_none() && continuation.is_some()),
+            "worker recovery profile unsupported"
+        );
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
+        control::validate(&workspace)?;
+        let recovery =
+            worker_guard::recovery_candidate(&workspace, root, &inventory, guard_active)?;
         let saved_value = workspace.read(KEY)?;
         let had_lifecycle = saved_value.is_some();
+        ensure!(
+            continuation.is_none() || had_lifecycle,
+            "supervised lifecycle missing"
+        );
         let mut saved: Saved = match saved_value {
             Some(value) => serde_json::from_value(value)?,
             None => Saved {
@@ -283,6 +419,12 @@ impl Runtime {
             saved.root == inventory.root,
             "workspace bound to different catalog"
         );
+        let mut editor = if writable {
+            Some(editor::Editor::open(root, services)?)
+        } else {
+            editor::Editor::immutable(services)?;
+            None
+        };
         if let Some(editor) = editor.as_mut() {
             editor.recover(&mut workspace, &mut saved, &inventory)?;
         }
@@ -293,8 +435,21 @@ impl Runtime {
         );
         let retention = retention::Retention::load(&workspace, &saved.retired_segments)?;
         saved.history.verified(&workspace)?;
-        let base = directory(&sl.join("native-state"), "services")?;
-        reconcile(&base, &saved.owners)?;
+        let base = if guard_active {
+            let base = sl.join("native-state/services");
+            plain(&base, true)?;
+            base
+        } else {
+            directory(&sl.join("native-state"), "services")?
+        };
+        reconcile(&base, &saved.owners, !guard_active)?;
+        if guard_active && broker_profile {
+            profile
+                .as_ref()
+                .and_then(Option::as_ref)
+                .context("missing Broker probe")?
+                .verify(&workspace)?;
+        }
         for key in saved.data_paths.values() {
             part(key)?;
         }
@@ -333,6 +488,7 @@ impl Runtime {
             live: BTreeMap::new(),
             failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
+            deferred_reconciliation: continuation.is_some(),
             blocked: false,
             observer: |_| {},
         };
@@ -347,27 +503,53 @@ impl Runtime {
             });
             runtime.saved.digest = runtime.inventory.digest.clone();
         }
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
         let readers = admit(&runtime)?;
-        runtime.reconcile_releases()?;
-        runtime.saved.owners.clear();
-        runtime.audit_projection()?;
-        if broker_profile && runtime.broker_pristine() {
+        if let Some((binding, held)) = recovery {
+            continuation
+                .context("missing retained supervisor")?
+                .recheck(&runtime.workspace, services)?;
+            worker_guard::retire_recovered(
+                &mut runtime.workspace,
+                root,
+                &runtime.inventory,
+                &binding,
+                &held,
+            )?;
+            runtime.revision = runtime.workspace.generation()?;
+        }
+        if let Some(custody) = custody {
+            custody.admitted(root)?;
+        }
+        if runtime.deferred_reconciliation {
             return Ok((runtime, readers));
         }
-        runtime.persist("preflight_reconciliation", None)?;
-        let desired = runtime.saved.desired.clone();
+        runtime.finish_startup_reconciliation()?;
+        Ok((runtime, readers))
+    }
+    fn finish_startup_reconciliation(&mut self) -> Result<()> {
+        self.reconcile_releases()?;
+        self.saved.owners.clear();
+        self.audit_projection()?;
+        if self.broker_profile && self.broker_pristine() {
+            return Ok(());
+        }
+        self.persist("preflight_reconciliation", None)?;
+        let desired = self.saved.desired.clone();
         for id in desired {
-            if !runtime
+            if !self
                 .inventory
                 .order(&id)?
                 .iter()
-                .any(|k| runtime.saved.suspended.contains(k))
+                .any(|k| self.saved.suspended.contains(k))
             {
-                runtime.start(&id)?;
+                self.start(&id)?;
             }
         }
-        runtime.persist("generation_committed", None)?;
-        Ok((runtime, readers))
+        self.persist("generation_committed", None)?;
+        Ok(())
     }
     /// Receives durable phase names, never manifest or service data.
     pub fn observe(&mut self, observer: fn(&str)) {
@@ -1418,8 +1600,14 @@ impl Runtime {
 
 // A stale PID is diagnostic data only. The durable lock marker is cleared
 // by the old custodian after teardown. Never kill or adopt based on the PID.
-fn reconcile(base: &Path, owners: &BTreeMap<String, u32>) -> Result<()> {
-    let run = directory(base, "run")?;
+fn reconcile(base: &Path, owners: &BTreeMap<String, u32>, create: bool) -> Result<()> {
+    let run = if create {
+        directory(base, "run")?
+    } else {
+        let path = base.join("run");
+        plain(&path, true)?;
+        path
+    };
     for id in owners.keys() {
         part(id)?;
         plain(&run.join(id), true)?;

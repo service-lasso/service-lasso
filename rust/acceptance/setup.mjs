@@ -20,7 +20,7 @@ import { fixture } from "./http-fixtures.mjs";
 
 export async function runSetupAcceptance(
   bin,
-  { onCatalog, onInitialized, onStopped, onRestart, stopAfterInitialized = false } = {},
+  { onCatalog, onBeforeInitialized, onInitialized, onStopped, onRestart, stopAfterInitialized = false, supervisedInitialized = false } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
@@ -28,6 +28,8 @@ export async function runSetupAcceptance(
   assert.ok(onRestart === undefined || typeof onRestart === "function");
   assert.ok(onStopped === undefined || typeof onStopped === "function");
   assert.equal(typeof stopAfterInitialized, "boolean");
+  assert.equal(typeof supervisedInitialized, "boolean");
+  assert.ok(onBeforeInitialized === undefined || typeof onBeforeInitialized === "function");
   const { writePrivateJson } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
@@ -44,12 +46,15 @@ export async function runSetupAcceptance(
     native,
     clean = true,
     success = false,
-    brokerIdentity = {};
+    brokerIdentity = {}, ownerSecret;
   const config = randomBytes(32).toString("hex"),
     lifecycle = randomBytes(32).toString("hex"),
     admin = randomBytes(32).toString("hex"),
     observer = randomBytes(32).toString("hex");
-  const launch = async () => {
+  const launch = async (previous) => {
+    const supervised = supervisedInitialized && Boolean(brokerIdentity.LASSO_BROKER_STATUS_TARGET);
+    const key = supervised ? randomBytes(32) : null;
+    if (key) assert.ok(key.some(byte => byte !== 0) && (!previous || !key.equals(previous)));
     native = fixture(
       gateway,
       [
@@ -66,9 +71,12 @@ export async function runSetupAcceptance(
         LASSO_MCP_LIFECYCLE_TOKEN: lifecycle,
         LASSO_OBSERVER_TOKEN: observer,
         LASSO_BROKER_WORKSPACE: "1",
+        ...(supervised ? {LASSO_SUPERVISED_HTTP: previous ? "resume-v1" : "start-v1"} : {}),
         ...brokerIdentity,
       },
+      {privateInput: key ? (previous ? Buffer.concat([key,previous]) : key) : undefined},
     );
+    ownerSecret = key;
     return native.ready;
   };
   const read = async (api, path, token, method = "GET", body) => {
@@ -387,6 +395,7 @@ export async function runSetupAcceptance(
       ),
       state,
     );
+    if (onBeforeInitialized) await onBeforeInitialized({root});
     api = await launch();
     const initialized = await read(api, "/api/setup/status");
     assert.equal(initialized.body.setup.vault.ready, true);
@@ -402,9 +411,25 @@ export async function runSetupAcceptance(
       await onInitialized({
         api, observer, admin, root, lifecycle, readLoginAudit,
         async interruptGateway() {
+          const previous = ownerSecret;
+          assert.ok(previous);
           assert.equal(await native.interruptOwner(), true);
           native = null;
-          api = await launch();
+          const locator=join(root,'.service-lasso/native-instance.json');
+          const before=await readFile(locator);
+          const args=[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
+          const profile={PATH:'',TMPDIR:tmpdir(),SERVICE_LASSO_API_TOKEN:admin,LASSO_MCP_CONFIG_TOKEN:config,LASSO_MCP_LIFECYCLE_TOKEN:lifecycle,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity};
+          const deny=(input, extra={})=>{
+            const rejected=spawnSync(gateway,args,{env:{...profile,...extra},input,timeout:10000});
+            assert.equal(rejected.status,1); assert.equal(rejected.stdout.length,0);
+          };
+          deny(Buffer.alloc(0));
+          deny(randomBytes(32),{LASSO_SUPERVISED_HTTP:'resume-v1'});
+          deny(Buffer.concat([randomBytes(32),randomBytes(32)]),{LASSO_SUPERVISED_HTTP:'resume-v1'});
+          deny(Buffer.concat([randomBytes(32),previous]),{LASSO_SUPERVISED_HTTP:'resume-v1',LASSO_BROKER_STATUS_TOKEN:randomBytes(32).toString('hex')});
+          deny(Buffer.concat([randomBytes(32),previous]),{LASSO_SUPERVISED_HTTP:'resume-v1',LASSO_BROKER_STATUS_TARGET:''});
+          assert.deepEqual(await readFile(locator),before);
+          api = await launch(previous);
           return api;
         },
         async stopBroker() {

@@ -10,10 +10,13 @@ const [bin, prior] = process.argv.slice(2);
 assert.ok(isAbsolute(bin ?? '') && isAbsolute(prior ?? '') && bin !== prior);
 let pristine;
 const result = await runSetupAcceptance(bin, {
-  onInitialized: async ({api, admin, root}) => {
+  supervisedInitialized: true,
+  onBeforeInitialized: async ({root}) => {
     const source=join(root,'.service-lasso/native-state');
     pristine=join(dirname(root),'metrics-pristine-snapshot');
     await cp(source, pristine, {recursive:true,errorOnExist:true,force:false});
+  },
+  onInitialized: async ({api, admin}) => {
     const login=await fetch(api+'/api/runtime/auth/local',{method:'POST',headers:{'content-type':'application/json',origin:api},body:JSON.stringify({method:'token',token:admin})});
     assert.equal(login.status,200);
     const token=(await login.json()).session.token;

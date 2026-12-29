@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runSetupAcceptance } from './setup.mjs';
 const result=await runSetupAcceptance(process.argv[2],{
+ supervisedInitialized:true,
   onInitialized: async ({api,observer,admin,root,interruptGateway}) => {
     const login=await fetch(api+'/api/runtime/auth/local',{method:'POST',headers:{'content-type':'application/json',origin:api},body:JSON.stringify({method:'token',token:admin})}); assert.equal(login.status,200);
     const token=(await login.json()).session.token;

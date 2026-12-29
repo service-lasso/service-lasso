@@ -2,17 +2,27 @@
 //!
 //! The lease coordinates native callers only. TypeScript writers must be stopped
 //! and reconciled by the migration owner before native mutation is admitted.
+mod command_custody;
+pub use command_custody::CommandCustody;
 mod broker;
 mod io;
 mod json;
 mod legacy;
+mod native_guard;
+pub use native_guard::{WorkerGuardLease, acquire_worker_guard};
+mod native_instance;
+pub use native_instance::{
+    HttpContinuation, NativeInstance, native_catalog_id, native_lease_available,
+    native_possession_message, read_native_instance,
+};
 #[cfg(all(test, target_os = "linux"))]
 mod preview_observations;
 mod runtime_logs;
 pub use broker::BrokerRuntimePresence;
 pub use broker::enrollment::{
     BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
-    create_broker_workspace_with, open_generated_broker_workspace,
+    create_broker_workspace_with, inspect_generated_broker_workspace,
+    open_generated_broker_continuation, open_generated_broker_workspace,
 };
 pub use runtime_logs::RuntimeLogs;
 #[cfg(windows)]
@@ -120,24 +130,89 @@ pub struct Workspace {
     root: Dir,
     state: Dir,
     lease: std::fs::File,
+    broker_native: Option<NativeInstance>,
     // Recovery mutates private files even on a read; require one serialized owner.
     _not_sync: std::marker::PhantomData<std::cell::Cell<()>>,
 }
 
 impl Workspace {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let workspace = Self::acquire(path, true)?;
+        Self::open_mode(path.as_ref(), true, None)
+    }
+    /// Recover an existing native namespace; never creates or adopts one.
+    pub fn open_existing(path: impl AsRef<Path>) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, None)
+    }
+    /// Fence physical replacement before any namespace creation or recovery.
+    pub fn open_bound(path: impl AsRef<Path>, expected_workspace: &str) -> Result<Self> {
+        Self::open_mode(path.as_ref(), false, Some(expected_workspace))
+    }
+    fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let workspace = Self::acquire(path, create, expected)?;
         workspace.recover()?;
         Ok(workspace)
     }
-
+    /// Acquire the native lease before inspecting a guard-active lane. Such a
+    /// lane must have a fully committed journal; no recovery is attempted.
+    pub fn open_runtime(path: impl AsRef<Path>) -> Result<(Self, bool)> {
+        let path = path.as_ref();
+        let marker_path = path.join(".service-lasso/native-state/native-worker-guard-active");
+        let hinted = match std::fs::symlink_metadata(marker_path) {
+            Ok(_) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+            Err(e) => return Err(Error::Io(e)),
+        };
+        let locator_hinted = ["native-instance.json", "native-instance.pending.json"]
+            .iter()
+            .try_fold(false, |found, name| {
+                match std::fs::symlink_metadata(path.join(".service-lasso").join(name)) {
+                    Ok(_) => Ok(true),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(found),
+                    Err(e) => Err(Error::Io(e)),
+                }
+            })?;
+        let workspace = Self::acquire(path, !(hinted || locator_hinted), None)?;
+        let active = workspace.worker_guard_marker()?;
+        if active != hinted {
+            return Err(Error::UnsafePath);
+        }
+        if active {
+            workspace.ensure_committed()?;
+        } else {
+            if read_native_instance(path)?.is_some()
+                || workspace.native_instance_pending()?
+                || workspace
+                    .current()?
+                    .documents
+                    .contains_key("native-worker-guard-v1")
+            {
+                return Err(Error::UnsafePath);
+            }
+            workspace.recover()?;
+        }
+        Ok((workspace, active))
+    }
+    fn ensure_committed(&self) -> Result<()> {
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&self.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&self.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&self.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        self.verify()
+    }
     /// Inspect only an existing, fully committed generation while holding the
     /// normal exclusive lease. Never finish or discard an interrupted write.
     pub fn inspect_committed<T>(
         path: impl AsRef<Path>,
         inspect: impl FnOnce(&Snapshot) -> T,
     ) -> Result<T> {
-        let ws = Self::acquire(path, false)?;
+        let ws = Self::acquire(path.as_ref(), false, None)?;
         for name in ["candidate.json", "journal.json", "accepted.tmp"] {
             if io::read(&ws.state, name)?.is_some() {
                 return Err(Error::Corrupt);
@@ -154,12 +229,22 @@ impl Workspace {
         Ok(result)
     }
 
-    fn acquire(path: impl AsRef<Path>, create: bool) -> Result<Self> {
-        let path = path.as_ref().to_path_buf();
+    fn acquire(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let path = path.to_path_buf();
         let root = io::root(&path)?;
+        if expected
+            .is_some_and(|id| native_instance::root_identity(&root).ok().as_deref() != Some(id))
+        {
+            return Err(Error::UnsafePath);
+        }
         let service = io::child(&root, ".service-lasso", create)?;
         let state = io::child(&service, "native-state", create)?;
-        let lease = io::open(&state, "lease", create)?.into_std();
+        let lease = if create {
+            io::open(&state, "lease", true)?
+        } else {
+            io::open_existing_write(&state, "lease")?
+        }
+        .into_std();
         lease.try_lock_exclusive().map_err(|e| {
             if e.kind() == std::io::ErrorKind::WouldBlock
                 || (e.raw_os_error().is_some()
@@ -175,6 +260,7 @@ impl Workspace {
             root,
             state,
             lease,
+            broker_native: None,
             _not_sync: std::marker::PhantomData,
         };
         workspace.verify()?;
