@@ -6,9 +6,12 @@ import stat
 
 LEASE = Path('.service-lasso/native-state/lease')
 EMPTY = hashlib.sha256(b'').hexdigest()
+WORKFLOW = Path('.service-lasso/native-state/workflows/owner.lock')
+CUSTODY = Path('.service-lasso/native-state/services/run/demo/custody.lock')
+ACTIVE = hashlib.sha256(b'active-custody-v1\n').hexdigest()
 
 
-def windows_lock_observation(path):
+def windows_lock_observation(path, expected_size=0):
     """Probe one byte; only ERROR_LOCK_VIOLATION proves an existing lock."""
     import ctypes
     from ctypes import wintypes
@@ -30,14 +33,14 @@ def windows_lock_observation(path):
     try:
         opened = os.fstat(fd)
         identity = (opened.st_dev, opened.st_ino)
-        if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1 or opened.st_size != 0:
+        if not stat.S_ISREG(opened.st_mode) or opened.st_nlink != 1 or opened.st_size != expected_size:
             raise OSError('invalid opened lease')
         handle = msvcrt.get_osfhandle(fd)
         overlap = Overlapped()
         if kernel.LockFileEx(handle, 0x2 | 0x1, 0, 1, 0, ctypes.byref(overlap)):
             try:
                 os.lseek(fd, 0, os.SEEK_SET)
-                digest = hashlib.sha256(os.read(fd, 1)).hexdigest()
+                digest = hashlib.sha256(os.read(fd, expected_size + 1)).hexdigest()
             finally:
                 if not kernel.UnlockFileEx(handle, 0, 1, 0, ctypes.byref(overlap)):
                     raise OSError('lease probe unlock failed')
@@ -55,6 +58,7 @@ class Snapshotter:
         self.windows = os.name == 'nt' if windows is None else windows
         self.probe = probe or windows_lock_observation
         self.lease_identity = None
+        self.known = {}
 
     def _lease(self, path, *, expect_held):
         try:
@@ -80,6 +84,34 @@ class Snapshotter:
         except (OSError, ValueError):
             raise RuntimeError('workspace hash read failed: native-lease') from None
 
+    def _member(self, path, relative, *, held, size, digest):
+        try:
+            before = path.lstat()
+            if (not stat.S_ISREG(before.st_mode) or before.st_nlink != 1
+                or getattr(before, 'st_file_attributes', 0) & 0x400
+                or before.st_size != size or not before.st_ino):
+                raise ValueError('invalid lock member')
+            identity = (before.st_dev, before.st_ino)
+            previous = self.known.get(relative)
+            if previous is not None and identity != previous:
+                raise ValueError('changed lock member')
+            locked, opened_identity, observed = self.probe(path, size)
+            if locked != held or opened_identity != identity or (not held and observed != digest):
+                raise ValueError('unexpected lock member')
+            after = path.lstat()
+            if (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns) != (before.st_dev, before.st_ino, before.st_size, before.st_mtime_ns):
+                raise ValueError('changed lock member')
+            self.known[relative] = identity
+            return ('locked-member', identity, size, before.st_mtime_ns, held, digest)
+        except (OSError, ValueError):
+            raise RuntimeError('workspace hash read failed: locked-member') from None
+
+    def verify_retired_members(self):
+        if self.windows:
+            for relative in list(self.known):
+                self._member(self.root / relative, relative, held=False, size=0, digest=EMPTY)
+            self.known.clear()
+
     def hashes(self, *, expect_held=True):
         result = {}
         seen_lease = False
@@ -97,6 +129,9 @@ class Snapshotter:
                 if self.windows and relative == LEASE:
                     result[str(relative)] = self._lease(path, expect_held=expect_held)
                     seen_lease = True
+                elif self.windows and relative in (WORKFLOW, CUSTODY):
+                    active = expect_held and relative == CUSTODY
+                    result[str(relative)] = self._member(path, relative, held=expect_held, size=18 if active else 0, digest=ACTIVE if active else EMPTY)
                 else:
                     result[str(relative)] = hashlib.sha256(path.read_bytes()).hexdigest()
             except OSError:

@@ -84,7 +84,7 @@ try:
  occupied_restart=socket.socket();occupied_restart.bind(('127.0.0.1',0));occupied_restart.listen();blocked_port=occupied_restart.getsockname()[1]
  denied=invoke('restart',['--port',str(blocked_port),'--port-policy','fixed']);blocked_value=json.loads(denied.stdout)
  assert denied.returncode==1 and blocked_value['ok']is False and blocked_value['action']=='restart'and blocked_value['stoppedServices']==['demo']and blocked_value['stopMode']=='online'and blocked_value['blockers']==['runtime:launch_unconfirmed'],(denied.stdout,denied.stderr)
- occupied_restart.close();assert second.wait(timeout=15)==0,second.stderr.read()
+ occupied_restart.close();assert second.wait(timeout=15)==0,second.stderr.read();snapshots.verify_retired_members()
  stopped=invoke('stop');assert stopped.returncode==0 and json.loads(stopped.stdout)['outcome']=='already_stopped',(stopped.stdout,stopped.stderr)
  time.sleep(.05);assert first_lines.empty()and second_lines.empty(),'lifecycle stdout contains later events'
  assert not(workspace/'.service-lasso/native-instance.json').exists()and not(workspace/'.service-lasso/workspace-command.lock').exists()
@@ -92,7 +92,7 @@ try:
  free=socket.socket();free.bind(('127.0.0.1',0));port=free.getsockname()[1];free.close();third,explicit,third_lines=launch('start',['--port',str(port),'--port-policy','fixed'],{**env,'SERVICE_LASSO_PORT':'invalid-env-must-be-overridden'});assert explicit['apiPort']==port
  assert invoke('stop').returncode==0;assert third.wait(timeout=15)==0
  assert not list(staging.iterdir())
- snapshots.verify_retired_lease()
+ snapshots.verify_retired_lease();snapshots.verify_retired_members()
  passed=True
  report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','bad-profile-restart-preserves-live-demo','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
 finally:

@@ -383,3 +383,18 @@ confirmed owner has retired, it must acquire the same lease and read its full
 empty-content digest. Any nonempty, replaced, unlocked-while-live, malformed or
 other unreadable member remains a hard failure. The no-mutation assertions and
 all runtime lease, locator and shutdown checks remain intact.
+
+### Windows locked fixture inventory
+
+Hosted job 162193663497 exposed additional live locked members. Generated
+lifecycle proof must account separately for the exact empty workflow owner lease
+preserving physical identity, typed live contention and full retired readback.
+The ordinary lifecycle fixture has no worker guard; a guard in this fixture is
+not exempted from full byte observation. The service custody marker is nonempty
+while live and becomes empty at clean teardown: the owning custodian must verify
+its exact bytes using its retained locked handle after publication and before
+truncation, then successfully release custody. The fixture must bind each live
+observation to that physical marker, verify the expected fixed length and stable
+metadata and lock, and read the empty digest after confirmed retirement. Other
+unreadable, substituted, redirected, or ambiguous members fail; no unlock window
+or generic unreadable-file exemption is permitted.

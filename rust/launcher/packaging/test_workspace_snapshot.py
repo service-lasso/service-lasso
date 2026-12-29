@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
-from workspace_snapshot import EMPTY, LEASE, Snapshotter
+from workspace_snapshot import ACTIVE, CUSTODY, EMPTY, LEASE, WORKFLOW, Snapshotter
 
 
 class SnapshotTest(unittest.TestCase):
@@ -60,6 +60,31 @@ class SnapshotTest(unittest.TestCase):
         self.snapshots.probe = lambda _: (True, (0, 0), None)
         with self.assertRaisesRegex(RuntimeError, 'native-lease'):
             self.snapshots.hashes()
+
+    def test_locked_members_are_bound_and_read_after_retirement(self):
+        workflow = self.root / WORKFLOW
+        custody = self.root / CUSTODY
+        for path, content in [(workflow, b''), (custody, b'active-custody-v1\n')]:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        def probe(path, size=0):
+            meta = path.stat()
+            identity = (meta.st_dev, meta.st_ino)
+            if self.held:
+                return True, identity, None
+            self.reads.append(path)
+            return False, identity, __import__('hashlib').sha256(path.read_bytes()).hexdigest()
+        self.snapshots.probe = probe
+        first = self.snapshots.hashes()
+        self.assertEqual(first[str(CUSTODY)][5], ACTIVE)
+        self.assertEqual(first, self.snapshots.hashes())
+        custody.write_bytes(b'modified-marker-xx')
+        self.assertNotEqual(first, self.snapshots.hashes())
+        custody.write_bytes(b'')
+        self.held = False
+        self.snapshots.verify_retired_members()
+        self.assertIn(custody, self.reads)
+        self.assertIn(workflow, self.reads)
 
     def test_directory_reparse_is_not_skipped(self):
         directory = self.root / 'foreign'
