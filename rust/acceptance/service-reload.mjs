@@ -115,6 +115,7 @@ try {
     {
       ...demo,
       id: "waiting",
+      args: ["exit-on-marker"],
       actions: { reload: { ...command, args: ["sleep"] } },
     },
   ]) {
@@ -250,7 +251,7 @@ try {
   assert.equal(typed.status, 0, typed.stderr);
   assert.equal(await readFile(join(typedData, "effects"), "utf8"), "x");
   await lifecycle("stop", "typed");
-  const waitingOwner = await lifecycle("start", "waiting");
+  await lifecycle("start", "waiting");
   const waiting = await grant("waiting");
   const held = services + "waiting/";
   const plan = await call(held + "preview", 200, {
@@ -274,8 +275,13 @@ try {
       .status,
     "too_late",
   );
-  process.kill(waitingOwner.pid);
+  const waitingRuns = join(work, ".service-lasso/native-state/services/run/waiting");
+  const waitingIds = (await readdir(waitingRuns)).filter((n) => /^[a-f0-9]{64}$/.test(n));
+  assert.equal(waitingIds.length, 1);
+  const waitingData = join(waitingRuns, waitingIds[0], "data");
+  await writeFile(join(waitingData, "owner-exit"), "exit");
   const cancelled = await terminal(active.operation, "cancelled");
+  assert.equal(await readFile(join(waitingData, "owner-exited"), "utf8"), "observed");
   assert.deepEqual(
     (await call(held + "execute", 200, hold)).operation,
     cancelled,

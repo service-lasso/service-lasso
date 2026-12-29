@@ -28,6 +28,15 @@ fn main() {
             println!("length={bytes}");
         },
         Some("direct-idle") => sleep(),
+        Some("exit-on-marker") => {
+            // The generated fixture exits itself only when its own isolated data
+            // directory receives the test marker; no numeric PID is signalled.
+            while !std::path::Path::new("data/owner-exit").exists() {
+                thread::sleep(Duration::from_millis(10));
+            }
+            std::fs::write("data/owner-exited", b"observed").unwrap();
+        }
+
         #[cfg(target_os = "linux")]
         Some("direct-close") => {
             unsafe {
