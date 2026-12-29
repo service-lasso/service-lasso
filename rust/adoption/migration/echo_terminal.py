@@ -318,7 +318,9 @@ try:
     assert (root / "echo-tui-writer").exists()
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), refusals=10, previousOwnerReadback=True, interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
+                          previousOwnerRows=len(after), refusals=10, previousOwnerReadback=True,
+                          originalSha256=sha256(original).hexdigest(), returnedSha256=restored["digest"],
+                          catalogSha256=pin, interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
