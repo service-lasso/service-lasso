@@ -668,11 +668,12 @@ mod final_read_tests {
     #[test]
     fn changed_state_between_recovery_and_final_read_refuses_snapshot() {
         let root = tempfile::tempdir().unwrap();
-        let mut workspace = Workspace::open(root.path()).unwrap();
+        let private = root.path().join("workspace");
+        let mut workspace = create_private_workspace(&private).unwrap();
         workspace
             .commit(0, vec![Change::put("entry", serde_json::json!("before"))])
             .unwrap();
-        let state = root.path().join(".service-lasso/native-state/state.json");
+        let state = private.join(".service-lasso/native-state/state.json");
         let original = std::fs::read(&state).unwrap();
         let mut changed = original.clone();
         changed.push(b' ');
