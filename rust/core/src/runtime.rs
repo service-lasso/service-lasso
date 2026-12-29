@@ -10,6 +10,8 @@ mod worker_guard;
 pub use worker_guard::WorkerGuard;
 pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
+mod doctor;
+pub use doctor::{DoctorResult, DoctorRun};
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod generated_config;
 pub mod inbox;
@@ -530,6 +532,7 @@ impl Runtime {
         Ok((runtime, readers))
     }
     fn finish_startup_reconciliation(&mut self) -> Result<()> {
+        let unresolved_doctor = self.recover_doctors()?;
         self.reconcile_releases()?;
         self.saved.owners.clear();
         self.audit_projection()?;
@@ -538,8 +541,9 @@ impl Runtime {
         }
         self.persist("preflight_reconciliation", None)?;
         let desired = self.saved.desired.clone();
-        for id in desired {
+        for id in desired.into_iter().filter(|_| !unresolved_doctor) {
             if !self
+
                 .inventory
                 .order(&id)?
                 .iter()
@@ -549,6 +553,9 @@ impl Runtime {
             }
         }
         self.persist("generation_committed", None)?;
+        if unresolved_doctor {
+            self.blocked = true;
+        }
         Ok(())
     }
     /// Receives durable phase names, never manifest or service data.
