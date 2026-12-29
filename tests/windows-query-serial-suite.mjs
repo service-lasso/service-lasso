@@ -48,7 +48,7 @@ async function main(){
    }
   });
   let pending=Promise.resolve();
-  const schedule=()=>{if(!invalid)pending=pending.then(()=>queryStream.drain()).catch(()=>{stopForInvalid();});};
+  const schedule=()=>{if(!invalid)pending=pending.then(()=>invalid?undefined:queryStream.drain()).catch(()=>{stopForInvalid();});};
   const interval=setInterval(schedule,250);
   const result=await new Promise(resolve=>{let settled=false;const finish=(code,signal,error)=>{if(!settled){settled=true;resolve({code,signal,error});}};child.once('error',error=>finish(null,null,error));child.once('close',(code,signal)=>finish(code,signal,null));});
   clearInterval(interval);schedule();await pending;
