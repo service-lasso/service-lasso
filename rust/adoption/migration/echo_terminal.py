@@ -226,6 +226,10 @@ try:
     assert imported["digest"] == sha256(original).hexdigest()
     assert (backup / "echo.sqlite").read_bytes() == original
     assert not (runtime / "state.json").exists()
+    # Independently retain the native workspace lease denial: fixture custody is free.
+    with supervisor():
+        migrate("echo-tui-return", "workspace lease is already held")
+        assert not (returned / "echo.sqlite").exists()
     with writer_custody(), supervisor() as call:
         assert call("start")["healthy"]
         migrate("echo-tui-return", "terminal fixture custody is held")
@@ -314,7 +318,7 @@ try:
     assert (root / "echo-tui-writer").exists()
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), refusals=9, previousOwnerReadback=True, interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
+                          previousOwnerRows=len(after), refusals=10, previousOwnerReadback=True, interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
