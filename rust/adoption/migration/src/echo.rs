@@ -68,17 +68,22 @@ fn snapshot(path: &Path) -> Result<Snapshot> {
         rows,
     })
 }
-fn publish_once(path: &Path, bytes: &[u8]) -> Result<()> {
+fn publish_once(path: &Path, bytes: &[u8], pause: Option<&str>) -> Result<()> {
     no_sidecars(path)?;
     match fs::symlink_metadata(path) {
         Ok(_) => ensure!(read(path)? == bytes, "divergent database destination"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path, bytes, None)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => publish(path, bytes, pause)?,
         Err(e) => return Err(e.into()),
     }
     ensure!(read(path)? == bytes, "database copy mismatch");
     Ok(())
 }
-pub(super) fn transfer(root: &Path, returning: bool, terminal: bool) -> Result<()> {
+pub(super) fn transfer(
+    root: &Path,
+    returning: bool,
+    terminal: bool,
+    pause: Option<&str>,
+) -> Result<()> {
     let native = root.join("native");
     safe(&native, true)?;
     let ws = Workspace::open(&native)?;
@@ -131,14 +136,14 @@ pub(super) fn transfer(root: &Path, returning: bool, terminal: bool) -> Result<(
             current.rows.len() > source.rows.len() && current.rows.starts_with(&source.rows),
             "lost or conflicting event history"
         );
-        publish_once(&old.join("echo.sqlite"), &current.bytes)?;
+        publish_once(&old.join("echo.sqlite"), &current.bytes, pause)?;
         println!(
             "{}",
             json!({"restored":current.rows.len(),"digest":hash(&current.bytes)})
         );
     } else {
-        publish_once(&backup, &source.bytes)?;
-        publish_once(&db, &source.bytes)?;
+        publish_once(&backup, &source.bytes, pause)?;
+        publish_once(&db, &source.bytes, pause)?;
         println!(
             "{}",
             json!({"imported":source.rows.len(),"digest":hash(&source.bytes)})

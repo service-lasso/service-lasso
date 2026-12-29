@@ -157,7 +157,18 @@ try:
     assert history
     retired = (legacy / "state.json").read_bytes()
     migrate("echo-import", "no configured Echo")
+    # Interrupt after the durable backup staging write, then recover it unchanged.
+    with subprocess.Popen([bins / "lasso-migration-rehearsal", root, "echo-tui-import", "RestoreStaged"],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"PATH": ""}) as interrupted:
+        assert select.select([interrupted.stdout], [], [], 12)[0]
+        assert interrupted.stdout.readline() == b"PAUSED RestoreStaged\n"
+        interrupted.kill()
+        interrupted.wait(timeout=5)
+    staged = backup / "echo.migration-pending"
+    assert staged.read_bytes() == original
+    assert not (backup / "echo.sqlite").exists() and not (runtime / "echo.sqlite").exists()
     imported = migrate("echo-tui-import")
+    assert not staged.exists()
     assert imported == migrate("echo-tui-import")
     assert imported["digest"] == sha256(original).hexdigest()
     assert (backup / "echo.sqlite").read_bytes() == original
@@ -191,7 +202,7 @@ try:
     assert (backup / "echo.sqlite").read_bytes() == original
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), refusals=4, previousOwnerReadback=True, qualified=False)))
+                          previousOwnerRows=len(after), refusals=4, previousOwnerReadback=True, interruptedImportRecovered=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
