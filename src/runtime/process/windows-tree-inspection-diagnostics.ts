@@ -44,7 +44,9 @@ type WindowsTreeInspectionMetadataKey =
   | "windowsTreeInspectionNativeStdioCloseMs" | "windowsTreeInspectionNativeResultCompletionMs"
   | "windowsTreeInspectionParentBirthRelation" | "windowsTreeInspectionChildBirthRelation"
   | "windowsTreeInspectionRootFingerprintMatch" | "windowsTreeInspectionAncestryDepthBucket"
-  | "windowsTreeInspectionCommandQueryHeldHandleState" | "windowsTreeInspectionCommandQueryArchitectureRelation";
+  | "windowsTreeInspectionCommandQueryHeldHandleState" | "windowsTreeInspectionCommandQueryArchitectureRelation"
+  | "windowsTreeInspectionPreviousCompletedAttempt" | "windowsTreeInspectionPreviousCompletedReason"
+  | "windowsTreeInspectionPreviousCompletedHeldHandleState" | "windowsTreeInspectionPreviousCompletedArchitectureRelation";
 export type WindowsTreeInspectionMetadata = Partial<Record<WindowsTreeInspectionMetadataKey, string | number | boolean | null>>;
 
 const boundedInteger = (value: unknown, maximum: number): number | null =>
@@ -103,6 +105,21 @@ export function projectWindowsTreeInspectionMetadata(value: unknown): WindowsTre
     ) {
       result.windowsTreeInspectionCommandQueryHeldHandleState = commandQueryHeldHandleState;
       result.windowsTreeInspectionCommandQueryArchitectureRelation = commandQueryArchitectureRelation;
+    }
+    const previousAttempt = boundedInteger(metadata.windowsTreeInspectionPreviousCompletedAttempt, 1000);
+    const previousReason = metadata.windowsTreeInspectionPreviousCompletedReason;
+    const previousHeld = metadata.windowsTreeInspectionPreviousCompletedHeldHandleState;
+    const previousArchitecture = metadata.windowsTreeInspectionPreviousCompletedArchitectureRelation;
+    const attempts = result.windowsTreeInspectionAttempts;
+    if (phase === "native_snapshot" && result.windowsTreeInspectionNativeResultCompleted === false &&
+        previousAttempt !== null && previousAttempt > 0 && typeof attempts === "number" && previousAttempt < attempts &&
+        (previousReason === "root_command_partial_copy" || previousReason === "descendant_command_partial_copy") &&
+        typeof previousHeld === "string" && commandQueryHeldHandleStates.has(previousHeld) &&
+        typeof previousArchitecture === "string" && commandQueryArchitectureRelations.has(previousArchitecture)) {
+      result.windowsTreeInspectionPreviousCompletedAttempt = previousAttempt;
+      result.windowsTreeInspectionPreviousCompletedReason = previousReason;
+      result.windowsTreeInspectionPreviousCompletedHeldHandleState = previousHeld;
+      result.windowsTreeInspectionPreviousCompletedArchitectureRelation = previousArchitecture;
     }
     return result;
   } catch {
