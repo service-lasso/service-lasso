@@ -210,3 +210,16 @@ pass. One bounded harness correction passes the reporter as a file URL so its
 Windows drive path is a valid ESM module specifier; the missing output does not
 itself prove that module resolution was the cause. Preserve the failed run and
 all original deadlines and privacy controls.
+
+## D10 · Reporter startup isolation
+
+A second run (52499365636 / 162417031686) returned the same first-provider
+unobserved signature in 54 ms after the reporter URL correction; the change was
+not sufficient evidence of a cause. Before invoking original callers, run a
+generated no-op test with the same exact selected name, Node arguments and
+closed reporter. Report only its closed status and elapsed time, stopping on
+failure. The reporter may distinguish a failure event at the selected test from
+a failure event at the test-file boundary, without emitting names, errors,
+output, paths or process identities. A missing reporter record remains
+unobserved. This is a bounded new experiment to distinguish CLI/reporter startup
+from original-file loading, not a repeated acceptance attempt or product repair.
