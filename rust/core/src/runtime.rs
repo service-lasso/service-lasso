@@ -1,4 +1,5 @@
 //! Single-writer supervisor actor. Service custody is independent of API client lifetime.
+mod accounting;
 mod actions;
 pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
@@ -51,6 +52,12 @@ const KEY: &str = "lifecycle-v1";
 #[derive(Default, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Saved {
+    #[serde(
+        default,
+        rename = "metricsEpoch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    metrics_epoch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     login_audit: Option<login::Journal>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,6 +108,7 @@ struct Running {
     http_history: http_history::History,
 }
 pub struct Runtime {
+    metrics: Option<metrics::MetricsLedger>,
     broker_profile: bool,
     broker_probe: Option<BrokerProbe>,
     retention: retention::Retention,
@@ -298,7 +306,9 @@ impl Runtime {
                 inbox = inbox::Source::load(None);
             }
         }
+        let restored_metrics = accounting::restore(&workspace, &saved).ok().flatten();
         let mut runtime = Self {
+            metrics: restored_metrics,
             broker_profile,
             broker_probe: profile.flatten(),
             editor,
@@ -397,9 +407,14 @@ impl Runtime {
             "stale operator generation"
         );
         ensure!(self.operations_fit(&value, 0)?, "invalid operation state");
-        let next = self
-            .workspace
-            .commit(expected, vec![Change::put("operator-operations-v1", value)]);
+        let pristine = self.metrics_pristine();
+        self.admit_metrics()?;
+        let mut changes = vec![Change::put("operator-operations-v1", value)];
+        if pristine {
+            self.attach_metrics(&mut changes)?;
+            changes.push(Change::put(KEY, serde_json::to_value(&self.saved)?));
+        }
+        let next = self.workspace.commit(expected, changes);
         if next.is_err() {
             self.blocked = true;
         }
@@ -427,10 +442,12 @@ impl Runtime {
     }
     fn persist(&mut self, phase: &str, id: Option<&str>) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
+        self.admit_metrics()?;
         self.saved.phase = phase.into();
         self.saved.pending = id.map(str::to_owned);
 
         let mut changes = vec![Change::put(KEY, serde_json::to_value(&self.saved)?)];
+        self.attach_metrics(&mut changes)?;
         if let Some(value) = self.inbox.document()? {
             changes.push(Change::put(inbox::KEY, value));
         }
@@ -694,8 +711,10 @@ impl Runtime {
             !self.blocked && expected == self.revision,
             "stale Inbox generation"
         );
-        if self.inbox.transition(id, action)? {
-            self.persist("inbox_transition", None)?;
+        let mut proposed = self.inbox.clone();
+        if proposed.transition(id, action)? {
+            ensure!(proposed.available(), "Inbox capacity unavailable");
+            self.commit_inbox_change(proposed, "inbox_transition")?;
         }
         Ok(())
     }
@@ -715,10 +734,25 @@ impl Runtime {
             "{:x}",
             Sha256::digest(format!("native-inbox:producer-observation:{id}").as_bytes())
         );
-        if self.inbox.record(&identity, fact)? {
-            self.persist("inbox_observed", None)?;
+        let mut proposed = self.inbox.clone();
+        if proposed.record(&identity, fact)? {
+            ensure!(proposed.available(), "Inbox capacity unavailable");
+            self.commit_inbox_change(proposed, "inbox_observed")?;
         }
         ensure!(self.inbox.available(), "Inbox capacity unavailable");
+        Ok(())
+    }
+    fn commit_inbox_change(&mut self, proposed: inbox::Source, phase: &str) -> Result<()> {
+        let prior_saved = self.saved.clone();
+        let prior_metrics = self.metrics.clone();
+        self.admit_metrics()?;
+        let prior_inbox = std::mem::replace(&mut self.inbox, proposed);
+        if let Err(error) = self.persist(phase, None) {
+            self.saved = prior_saved;
+            self.metrics = prior_metrics;
+            self.inbox = prior_inbox;
+            return Err(error);
+        }
         Ok(())
     }
     fn inbox_fact(&mut self, domain: &str, id: &str, fact: inbox::Fact) -> Result<()> {
@@ -831,8 +865,11 @@ impl Runtime {
         self.failed_launches.contains(id)
     }
     fn launch(&mut self, id: &str) -> Result<()> {
+        self.launch_with_restart(id, false)
+    }
+    fn launch_with_restart(&mut self, id: &str, restart: bool) -> Result<()> {
         self.broker_effect_allowed()?;
-        let outcome = self.try_launch(id);
+        let outcome = self.try_launch(id, restart);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -840,7 +877,7 @@ impl Runtime {
         }
         outcome
     }
-    fn try_launch(&mut self, id: &str) -> Result<()> {
+    fn try_launch(&mut self, id: &str, restart: bool) -> Result<()> {
         if self.running(id) {
             return Ok(());
         }
@@ -886,12 +923,41 @@ impl Runtime {
             startup_timeout_ms: 5000,
             lease_path: Some(service.join("custody.lock")),
         };
+        let tracked = if let Some(m) = &mut self.metrics {
+            if m.is_unavailable(id)? {
+                false
+            } else {
+                m.reserve_launch(id, restart)?;
+                true
+            }
+        } else {
+            false
+        };
         self.persist("configuration_materialized", Some(id))?;
         drop(held);
+        let started = Instant::now();
         let mut process =
-            terminal::Process::start(&self.custodian, spec, &self.inventory.services[id])?;
+            match terminal::Process::start(&self.custodian, spec, &self.inventory.services[id]) {
+                Ok(process) => process,
+                Err(error) => {
+                    if tracked {
+                        self.metrics
+                            .as_mut()
+                            .context("metrics source unavailable")?
+                            .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
+                    }
+                    return Err(error);
+                }
+            };
         self.persist("process_spawned", Some(id))?;
-        self.saved.owners.insert(id.into(), process.status()?.pid);
+        let pid = process.status()?.pid;
+        self.saved.owners.insert(id.into(), pid);
+        if tracked {
+            self.metrics
+                .as_mut()
+                .context("metrics source unavailable")?
+                .launched(id, pid, &accounting::now())?;
+        }
         self.persist("ownership_persisted", Some(id))?;
         cfg.wait_ready(|| Ok(process.status()?.running))?;
         self.persist("owned_readiness_proven", Some(id))?;
@@ -905,7 +971,7 @@ impl Runtime {
             Running {
                 process,
                 config: cfg,
-                since: Instant::now(),
+                since: started,
                 failures: 0,
                 http_history: Default::default(),
                 probe_at: Instant::now()
@@ -919,7 +985,10 @@ impl Runtime {
         Ok(())
     }
     fn start(&mut self, id: &str) -> Result<()> {
-        let outcome = self.start_plan(id);
+        self.start_with_restart(id, false)
+    }
+    fn start_with_restart(&mut self, id: &str, restart: bool) -> Result<()> {
+        let outcome = self.start_plan(id, restart);
         if outcome.is_err() {
             self.failed_launches.insert(id.to_owned());
         } else {
@@ -927,7 +996,7 @@ impl Runtime {
         }
         outcome
     }
-    fn start_plan(&mut self, id: &str) -> Result<()> {
+    fn start_plan(&mut self, id: &str, restart: bool) -> Result<()> {
         self.validate_current()?;
         let plan = self.inventory.order(id)?;
         // Check every target before any dependency gets a process or files.
@@ -944,7 +1013,7 @@ impl Runtime {
             if self.running(&key) {
                 continue;
             }
-            if let Err(failure) = self.launch(&key) {
+            if let Err(failure) = self.launch_with_restart(&key, restart && key == id) {
                 for other in started.iter().rev() {
                     self.terminate(other)?;
                 }
@@ -960,13 +1029,7 @@ impl Runtime {
         self.persist("generation_committed", None)
     }
     fn terminate(&mut self, id: &str) -> Result<()> {
-        if let Some(r) = self.live.get_mut(id) {
-            r.process.stop()?;
-        }
-        self.saved.owners.remove(id);
-        self.live.remove(id);
-        self.retry.remove(id);
-        Ok(())
+        self.finish_process(id, metrics::Termination::Stopped)
     }
     /// The same ordered release set drives confirmation and effect.
     pub fn stop_targets(&self, id: &str) -> Result<Vec<String>> {
@@ -1248,7 +1311,7 @@ impl Runtime {
                 self.persist("restarting", Some(id))?;
                 self.terminate(id)?;
                 self.saved.attempts.remove(id);
-                self.start(id)?;
+                self.start_with_restart(id, true)?;
             }
             _ => bail!("unsupported action"),
         }
@@ -1288,7 +1351,16 @@ impl Runtime {
                 }
                 let restart = policy["enabled"] == true
                     && (s.running || (s.exit_code != Some(0) && policy["onCrash"] != false));
-                self.terminate(&id)?;
+                self.finish_process(
+                    &id,
+                    if s.running {
+                        metrics::Termination::Stopped
+                    } else if s.exit_code == Some(0) {
+                        metrics::Termination::Exited
+                    } else {
+                        metrics::Termination::Crashed
+                    },
+                )?;
                 if restart {
                     self.inbox_fact("health_unhealthy", &id, inbox::Fact::HealthUnhealthy)?;
                     self.history.monitor(
@@ -1316,7 +1388,7 @@ impl Runtime {
                 if dependencies
                     .iter()
                     .any(|key| key != &id && !self.dependency_ready(key))
-                    || self.launch(&id).is_err()
+                    || self.launch_with_restart(&id, true).is_err()
                 {
                     self.history.monitor(&id, Reason::RestartFailed);
                     self.schedule(&id)?;

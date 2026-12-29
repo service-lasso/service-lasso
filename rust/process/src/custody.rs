@@ -13,6 +13,7 @@ use std::{
 pub struct Tree {
     child: Child,
     signaled: bool,
+    dispatch_accepted: bool,
     finished: bool,
     #[cfg(target_os = "macos")]
     darwin_original: Option<darwin_ordinary::Identity>,
@@ -32,6 +33,7 @@ impl Tree {
         Ok(Self {
             child,
             signaled: false,
+            dispatch_accepted: false,
             finished: false,
             #[cfg(target_os = "macos")]
             darwin_original,
@@ -40,6 +42,9 @@ impl Tree {
     pub fn child(&mut self) -> &mut Child {
         &mut self.child
     }
+    pub fn stop_dispatched(&self) -> bool {
+        self.dispatch_accepted
+    }
     pub fn stop(&mut self) -> io::Result<()> {
         if self.finished {
             return Ok(());
@@ -47,6 +52,7 @@ impl Tree {
         if !self.signaled {
             // The unreaped original child pins PID/PGID until this group signal.
             let result = unsafe { libc::kill(-(self.child.id() as i32), libc::SIGKILL) };
+            self.dispatch_accepted = result == 0;
             if result != 0 {
                 let e = io::Error::last_os_error();
                 let accepted = e.raw_os_error() == Some(libc::ESRCH);
@@ -86,6 +92,7 @@ impl Tree {
 #[cfg(windows)]
 pub struct Tree {
     child: Child,
+    dispatch_accepted: bool,
     job: windows_sys::Win32::Foundation::HANDLE,
     finished: bool,
 }
@@ -178,20 +185,25 @@ impl Tree {
         Ok(Self {
             child,
             job,
+            dispatch_accepted: false,
             finished: false,
         })
     }
     pub fn child(&mut self) -> &mut Child {
         &mut self.child
     }
+    pub fn stop_dispatched(&self) -> bool {
+        self.dispatch_accepted
+    }
     pub fn stop(&mut self) -> io::Result<()> {
         use windows_sys::Win32::System::JobObjects::*;
         if self.finished {
             return Ok(());
         }
-        if unsafe { TerminateJobObject(self.job, 1) } == 0 {
+        if unsafe { TerminateJobObject(self.job, lasso_process::WINDOWS_STOP_EXIT_CODE) } == 0 {
             return Err(io::Error::last_os_error());
         }
+        self.dispatch_accepted = true;
         self.child.wait()?;
         // Termination is asynchronous; retain lease/job until all members exit.
         loop {

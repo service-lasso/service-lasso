@@ -1049,7 +1049,7 @@ fn actor(
             q.services.clear();
             q.audit.clear();
             q.body = if matches!(call.role, Role::Admin | Role::Observer) {
-                observability_source::project(&rt, kind, &session)
+                observability_source::project(&mut rt, kind, &session)
                     .unwrap_or_else(|_| json!({"observability":{"kind":kind,"available":false}}))
             } else {
                 V::Null

@@ -630,11 +630,24 @@ impl Operations {
                 .iter()
                 .map(|id| 512 + 8 * id.len())
                 .sum::<usize>();
-        if !rt.operations_fit(&serde_json::to_value(&self.records)?, reserve)? {
-            self.records.remove(&key);
-            return Ok(reject(409, "operation_capacity"));
+        let admitted = serde_json::to_value(&self.records)
+            .map_err(Into::into)
+            .and_then(|value| rt.operations_fit(&value, reserve));
+        match admitted {
+            Ok(true) => (),
+            Ok(false) => {
+                self.records.remove(&key);
+                return Ok(reject(409, "operation_capacity"));
+            }
+            Err(_) => {
+                self.records.remove(&key);
+                return Ok(reject(503, "operation_source_unavailable"));
+            }
         }
-        self.save(rt)?;
+        if self.save(rt).is_err() {
+            self.records.remove(&key);
+            return Ok(reject(503, "operation_source_unavailable"));
+        }
         if deferred {
             return Ok(envelope(
                 q,

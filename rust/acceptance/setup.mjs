@@ -20,12 +20,14 @@ import { fixture } from "./http-fixtures.mjs";
 
 export async function runSetupAcceptance(
   bin,
-  { onCatalog, onInitialized, onRestart } = {},
+  { onCatalog, onInitialized, onStopped, onRestart, stopAfterInitialized = false } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
   assert.ok(onInitialized === undefined || typeof onInitialized === "function");
   assert.ok(onRestart === undefined || typeof onRestart === "function");
+  assert.ok(onStopped === undefined || typeof onStopped === "function");
+  assert.equal(typeof stopAfterInitialized, "boolean");
   const { writePrivateJson } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
@@ -44,6 +46,7 @@ export async function runSetupAcceptance(
     success = false,
     brokerIdentity = {};
   const config = randomBytes(32).toString("hex"),
+    lifecycle = randomBytes(32).toString("hex"),
     admin = randomBytes(32).toString("hex"),
     observer = randomBytes(32).toString("hex");
   const launch = async () => {
@@ -60,6 +63,7 @@ export async function runSetupAcceptance(
         TMPDIR: tmpdir(),
         SERVICE_LASSO_API_TOKEN: admin,
         LASSO_MCP_CONFIG_TOKEN: config,
+        LASSO_MCP_LIFECYCLE_TOKEN: lifecycle,
         LASSO_OBSERVER_TOKEN: observer,
         LASSO_BROKER_WORKSPACE: "1",
         ...brokerIdentity,
@@ -396,7 +400,13 @@ export async function runSetupAcceptance(
     stage = "initialized-trusted-hook";
     if (onInitialized) {
       await onInitialized({
-        api, observer, admin, readLoginAudit,
+        api, observer, admin, root, lifecycle, readLoginAudit,
+        async interruptGateway() {
+          assert.equal(await native.interruptOwner(), true);
+          native = null;
+          api = await launch();
+          return api;
+        },
         async stopBroker() {
           assert.ok(child);
           child.kill("SIGTERM");
@@ -409,6 +419,12 @@ export async function runSetupAcceptance(
         },
       });
       assert.ok(child);
+    }
+    if (stopAfterInitialized) {
+      assert.ok(onInitialized);
+      result = {suite: "setup-readiness", ok: true, qualified: false, hooks: {initialized: true, restart: false}};
+      success = true;
+      return result;
     }
     assert.equal(
       (await read(api, "/api/setup/bootstrap", null, "POST", {})).status,
@@ -447,6 +463,7 @@ export async function runSetupAcceptance(
     await startBroker();
     assert.equal(await native.close(), true);
     native = null;
+    if (onStopped) await onStopped({ root, catalog: join(parent, "catalog"), admin, observer, brokerIdentity });
     api = await launch();
     assert.equal(
       (await read(api, "/api/setup/status")).body.setup.setupMode,
