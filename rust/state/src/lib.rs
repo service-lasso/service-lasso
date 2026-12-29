@@ -286,6 +286,14 @@ impl Workspace {
         Ok(())
     }
 
+    // Guarded and Broker admission inspect the current bytes without recovery.
+    fn current(&self) -> Result<Snapshot> {
+        match io::read(&self.state, "state.json")? {
+            Some(bytes) => decode_snapshot(&bytes),
+            None => Ok(Snapshot::default()),
+        }
+    }
+
     /// Reopen recovery never rolls back an accepted generation. A fully staged
     /// but unpublished generation is discarded. Ambiguous/corrupt journals block.
     pub fn recover(&self) -> Result<()> {
