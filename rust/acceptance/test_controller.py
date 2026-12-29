@@ -90,6 +90,14 @@ class Receipts(unittest.TestCase):
                 "recovered", "recovered-again", "rolled-back"), 1)])
         row["channel"] = channel
         self.assertTrue(self.check(row)["ok"])
+        pins = {"@cli": digest, "@tui": "b" * 64}
+        run.suite_receipts.verify_channel_identities(channel, bins, pins)
+        for altered in ({**pins, "@cli": "c" * 64}, {**pins, "@tui": digest},
+                        {**pins, "@cli": True}):
+            with self.assertRaises(ValueError):
+                run.suite_receipts.verify_channel_identities(channel, bins, altered)
+        with self.assertRaises(ValueError):
+            run.suite_receipts.verify_channel_identities(channel, {**bins, "lasso-api": "c" * 64}, pins)
         for change in (dict(closed=1), dict(retainedPane=False), dict(cliReads=6.0),
                        dict(extra=True), dict(host="linux-wrong"), dict(host="linux-aarch64"), dict(host=True), dict(identities={**channel["identities"], "@cli": "b" * 64}),
                        dict(stages=channel["stages"][:-1]), dict(stages=channel["stages"][::-1]),
