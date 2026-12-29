@@ -128,6 +128,7 @@ autostart. Coverage in a composed build is not installed-client qualification.
 PROOF-2 remains required on Windows. The generated protected controller currently
 uses a Unix-domain Broker socket, unix-uid binding and process.getuid(), while
 the trusted callback example accepts only a unix: target. A Windows producer
-proof needs the corresponding genuine named-pipe enrollment/identity fixture and
-Windows-aware callback and previous-reader process handling. Linux generated
+proof is tracked by #2696 (related #2409) and needs the corresponding genuine
+named-pipe enrollment/identity fixture and Windows-aware callback and
+previous-reader process handling. Linux generated
 proof or Windows ledger unit tests do not satisfy this gate.
