@@ -1,0 +1,13 @@
+[package]
+name = "service-lasso"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lasso-catalog = { path = "../catalog" }
+lasso-state = { path = "../state" }
+url = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

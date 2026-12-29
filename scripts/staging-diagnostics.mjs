@@ -5,6 +5,8 @@ const cases = new Set(["bounded_artifact", "bundled_artifact", "version_override
 const stages = new Map(Object.entries({
   release_build: "staging", release_files: "staging", release_dependencies: "staging",
   operator_catalog: "integrity", operator_acquisition: "download",
+  pty_response_403: "download", pty_response_404: "download", pty_response_429: "download",
+  pty_response_5xx: "download", pty_response_other: "download",
   pty_fetch: "download", pty_body: "download", pty_digest: "integrity",
   pty_write: "staging", pty_manifest: "staging", release_manifest: "staging",
   release_sbom: "staging", archive_create: "staging", archive_sbom: "staging",

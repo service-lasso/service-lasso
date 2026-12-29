@@ -78,16 +78,15 @@ def native():
             print(f"Unconfirmed native teardown. Retained evidence at {bundle}", file=sys.stderr)
 
 
-def signed_trial():
-    script = "rust/api/tests/update.py"
+def crypto_trial(script):
     if importlib.util.find_spec("cryptography"):
-        command(sys.executable, script, BIN)
+        command(sys.executable, "-B", script, BIN)
         return
     with tempfile.TemporaryDirectory(prefix="lasso-trial-") as directory:
         command(sys.executable, "-m", "venv", directory)
         python = Path(directory) / "bin/python"
         command(python, "-m", "pip", "install", "--only-binary=:all:", "cryptography==46.0.5")
-        command(python, script, BIN)
+        command(python, "-B", script, BIN)
 
 
 def mcp():
@@ -101,6 +100,12 @@ def mcp():
                 not all(isinstance(name, str) for name in names) or names != sorted(set(names))):
             raise ValueError("invalid SDK evidence")
     return evidence
+
+
+def broker_telemetry():
+    if not sys.platform.startswith("linux"):
+        raise RuntimeError("private Broker telemetry peer unqualified on this host")
+    command("node", "rust/api/tests/telemetry.mjs", BIN)
 
 
 def missing(reference, results):
@@ -132,14 +137,19 @@ def main():
         check("reference-build", lambda: command("npm", "run", "build"))
         check("inventory", lambda: command("node", HERE / "inventory.cjs"))
         check("ingress-viewer", lambda: command("node", HERE / "ingress.mjs", BIN))
+        if sys.platform.startswith("linux"):
+            check("protected-setup-readiness", lambda: command("node", HERE / "setup.mjs", BIN))
 
         check("embedded", lambda: command("node", HERE / "embedded.mjs", BIN))
         check("mcp", mcp)
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
+        check("fleet-http-client", lambda: command("node", HERE / "fleet.mjs", BIN))
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))
+        if args.scope == "all" or sys.platform.startswith("linux"):
+            check("broker-telemetry", broker_telemetry)
         check("dependency-http", lambda: command("node", HERE / "dependency-http.mjs", BIN))
     if args.scope == "all":
         check("packed-embedding", lambda: command("node", HERE / "packed-embedding.mjs", BIN))
@@ -148,6 +158,7 @@ def main():
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
         check("catalog-admin", lambda: command("node", HERE / "admin.mjs", BIN))
+        check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
             "--test", "automation", "--test", "calendar", "--test", "policies",
@@ -167,7 +178,8 @@ def main():
         check("openobserve-store", lambda: command(
             sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
-        check("update", signed_trial)
+        check("update", lambda: crypto_trial("rust/api/tests/update.py"))
+        check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))
         for name in ["isolation", "scale"]:
             check(name, lambda: command(sys.executable, f"rust/api/tests/{name}.py", BIN))
         check("calendar-fixture-custody", lambda: command(

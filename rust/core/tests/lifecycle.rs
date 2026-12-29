@@ -882,12 +882,14 @@ fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
     );
     let mut rt = s.open().unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.apply_startup().unwrap();
     assert!(!rt.running("auto"));
     let rev = rt.revision();
     rt.apply_runtime(rev, SetAutostart(true), &[]).unwrap();
     assert!(rt.apply_runtime(rev, SetAutostart(false), &[]).is_err());
     assert!(rt.autostart_enabled().unwrap());
+    assert!(rt.observed_autostart().unwrap());
     assert!(!rt.running("auto"));
     rt.shutdown().unwrap();
     drop(rt);
@@ -907,11 +909,13 @@ fn runtime_startup_is_opt_in_bound_to_catalog_and_applied_once() {
     );
     let mut rt = s.open().unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.apply_startup().unwrap();
     assert!(!rt.running("new") && !rt.running("auto"));
     rt.apply_runtime(rt.revision(), SetAutostart(false), &[])
         .unwrap();
     assert!(!rt.autostart_enabled().unwrap());
+    assert!(!rt.observed_autostart().unwrap());
     rt.shutdown().unwrap();
 }
 
@@ -1091,9 +1095,21 @@ fn staged_catalog_update_survives_reopen_and_rejects_corruption() {
         tag: "v2".into(),
         sha256: digest(b"next"),
     };
-    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"notify","track":"v2","candidate":new}});
+    let mut m = json!({"id":id,"name":id,"version":"1","artifact":{"kind":"archive","source":{"type":"github-release","repo":"owner/repo","tag":"v1"},"platforms":{"default":{"command":"tool","archiveType":"zip","assetName":"test.zip","sha256":digest(b"prior")}}},"updates":{"mode":"install","track":"v2","candidate":new}});
     m["updates"]["candidate"]["sha256"] = json!(new.sha256.to_ascii_uppercase());
     put(&stack.services, id, m.clone());
+    let mut workspace = lasso_state::Workspace::open(&stack.root).unwrap();
+    let source = lasso_native::runtime::inbox::fresh_inbox_document(&workspace).unwrap();
+    workspace
+        .commit(
+            0,
+            vec![lasso_state::Change::put(
+                lasso_native::runtime::inbox::KEY,
+                source,
+            )],
+        )
+        .unwrap();
+    drop(workspace);
     let mut rt = stack.open().unwrap();
     let base = resolve(&m, &Host::current()).unwrap();
     let cache = rt
@@ -1394,4 +1410,124 @@ fn ordered_readiness_honors_required_retries_and_rolls_back_owned_children() {
     assert!(call(&mut rt, "start", "web").is_err());
     assert!(!rt.running("web") && !rt.running("db"));
     rt.shutdown().unwrap();
+}
+
+#[test]
+fn explicit_release_retires_only_obsolete_suspension() {
+    use lasso_native::runtime::RuntimeAction::{SetAutostart, StopAll};
+    for fleet in [false, true] {
+        let s = Stack::new();
+        put(
+            &s.services,
+            "auto",
+            json!({"autostart":true,"executable":tool("fixture"),"args":["sleep"]}),
+        );
+        put(
+            &s.services,
+            "transient-db",
+            json!({"executable":std::env::current_exe().unwrap(),"args":["--exact","transient_worker"]}),
+        );
+        for id in ["left", "right"] {
+            put(
+                &s.services,
+                id,
+                json!({"depend_on":["transient-db"],"executable":tool("fixture"),"args":["sleep"]}),
+            );
+        }
+        let mut rt = s.open().unwrap();
+        rt.apply_runtime(rt.revision(), SetAutostart(true), &[])
+            .unwrap();
+        for id in ["left", "right"] {
+            call(&mut rt, "start", id).unwrap();
+        }
+        let dir = s
+            .root
+            .join(".service-lasso/native-state/services/run/transient-db")
+            .join(&rt.inventory.digest);
+        fs::write(dir.join("fail"), "").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while rt.running("transient-db") {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+            rt.tick().unwrap();
+        }
+        assert!(call(&mut rt, "stop", "transient-db").is_err());
+        call(&mut rt, "stop", "left").unwrap();
+        drop(rt);
+        let mut rt = s.open().unwrap();
+        rt.apply_startup().unwrap();
+        assert!(!rt.running("right") && !rt.running("transient-db") && !rt.running("auto"));
+        assert_eq!(rt.runtime_targets(StopAll).unwrap(), ["right"]);
+        if fleet {
+            let targets = rt.runtime_targets(StopAll).unwrap();
+            rt.apply_runtime(rt.revision(), StopAll, &targets).unwrap();
+        } else {
+            call(&mut rt, "stop", "right").unwrap();
+        }
+        rt.shutdown().unwrap();
+        drop(rt);
+        let mut rt = s.open().unwrap();
+        rt.apply_startup().unwrap();
+        assert!(
+            rt.running("auto"),
+            "released dependency still suppresses startup (fleet={fleet})"
+        );
+        assert!(!rt.running("right") && !rt.running("transient-db"));
+        rt.shutdown().unwrap();
+    }
+}
+
+#[test]
+fn ranged_endpoint_wraps_and_releases_partial_reservations() {
+    let s = Stack::new();
+    let (preferred, alternate) = (0..100)
+        .find_map(|_| {
+            let held = listener();
+            let n = held.local_addr().unwrap().port();
+            if n < 1025 {
+                return None;
+            }
+            TcpListener::bind(("127.0.0.1", n - 1))
+                .ok()
+                .map(|other| (held, other))
+        })
+        .expect("neighboring loopback pair");
+    let port = preferred.local_addr().unwrap().port();
+    let manifest = json!({"executable":tool("fixture"),
+      "endpoints":[{"id":"control","kind":"network","direction":"inbound","label":"Control","exposure":"local",
+      "bind":"127.0.0.1","transport":"tcp","protocol":"tcp","port":{"strategy":"preferred","default":port,
+      "range":{"start":port-1,"end":port}}}],
+      "env":{"LISTEN":"${endpoint.control.bind}:${endpoint.control.port}"},
+      "commandline":{"default":"leaf ${LISTEN}"},
+      "healthchecks":[{"type":"tcp","port":"${endpoint.control.port}"}]});
+    put(&s.services, "ranged", manifest.clone());
+    let mut files = manifest;
+    files["config"] = json!({"files":[{"path":"runtime/assigned","content":"${LISTEN}"}]});
+    put(&s.services, "rendered", files);
+    let mut rt = s.open().unwrap();
+    assert!(call(&mut rt, "start", "ranged").is_err());
+    drop(alternate);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port - 1)).is_err());
+    assert_eq!(rt.config_drift("ranged").unwrap()["summary"]["drifted"], 0);
+    call(&mut rt, "stop", "ranged").unwrap();
+    assert_eq!(call(&mut rt, "start", "rendered").unwrap()["healthy"], true);
+    let path = s
+        .root
+        .join(".service-lasso/native-state/services/run/rendered")
+        .join(&rt.inventory.digest)
+        .join("runtime/assigned");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        format!("127.0.0.1:{}", port - 1)
+    );
+    assert_eq!(
+        rt.config_drift("rendered").unwrap()["summary"]["unchanged"],
+        1
+    );
+    call(&mut rt, "stop", "rendered").unwrap();
+    drop(preferred);
+    assert_eq!(call(&mut rt, "start", "ranged").unwrap()["healthy"], true);
+    assert!(TcpListener::bind(("127.0.0.1", port)).is_err());
+    call(&mut rt, "stop", "ranged").unwrap();
 }

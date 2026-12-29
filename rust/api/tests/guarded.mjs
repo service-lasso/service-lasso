@@ -1,6 +1,6 @@
 // Generated identities, no external accounts. Real SDK over ephemeral loopback.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -12,7 +12,7 @@ import {
   readFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve, toNamespacedPath } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { Client } from "./evidence.mjs";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -44,7 +44,9 @@ const env = {
 const prefix = "service_lasso_",
   serviceId = "demo";
 const descriptors = getServiceLassoMcpCapabilities({
-  version: "0.1.0",
+  version: process.argv[3]?.startsWith("--installed-version=")
+    ? process.argv[3].slice("--installed-version=".length)
+    : "0.1.0",
   workspaceRoot: work,
   discovered: [],
   mcpOperatingMode: "guarded",
@@ -172,13 +174,32 @@ async function session(run, identity = operator) {
     }
   }
 }
-async function plan(call, action, ttl = 30, serviceId = "demo") {
-  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl });
+function checkPhrase(data, action) {
+  assert.equal(data.confirmation.required, true);
+  assert.deepEqual(data.preflight.effects, [action]);
+  const prefix = "confirm " + action.replaceAll("_", "-") + " ";
+  const phrase = data.confirmation.confirmationPhrase;
+  assert.equal(phrase.length, prefix.length + 32);
+  assert.ok(phrase.startsWith(prefix));
+  assert.match(phrase.slice(prefix.length), /^[0-9a-f]{32}$/);
+}
+async function plan(call, action, ttl = 30, serviceId = "demo", extra = {}) {
+  const data = await call(action, { serviceId, confirmationTtlSeconds: ttl, ...extra });
+  checkPhrase(data, {
+    install_service: "service_install",
+    configure_service: "service_configure",
+    start_service: "service_start",
+    stop_service: "service_stop",
+    restart_service: "service_restart",
+    download_update: "update_download",
+    install_update: "update_install",
+  }[action]);
   assert.equal(data.status, "preflight");
   assert.equal(data.confirmation.status, "pending");
   assert.equal(data.safety.mutating, false);
   assert.deepEqual(data.preflight.targets, [serviceId]);
   const args = {
+    ...extra,
     execute: true,
     serviceId,
     confirmationId: data.confirmation.id,
@@ -188,84 +209,12 @@ async function plan(call, action, ttl = 30, serviceId = "demo") {
   privateInputs.push(args.confirmationPhrase, args.idempotencyKey);
   return args;
 }
-// Seed the normal offline receipt layout with a generated, non-running payload.
-// A verified cache hit is required. The fake release must never be fetched.
-async function catalogFixture() {
-  const hash = (data) => createHash("sha256").update(data).digest("hex");
-  const data = "local SDK installation fixture";
-  const sha256 = hash(data);
-  const source = { type: "github-release", repo: "fixture/catalog", tag: "v1" };
-  const platform = {
-    assetName: "test.zip",
-    archiveType: "zip",
-    command: "fixture",
-    sha256,
-  };
-  const selection = {
-    service_id: "pinned",
-    version: "1",
-    host: { platform: process.platform, arch: process.arch },
-    platform_key: "default",
-    repo: source.repo,
-    tag: source.tag,
-    asset_name: platform.assetName,
-    archive_type: "zip",
-    asset_url: null,
-    sha256,
-    checksum_asset: null,
-    command: "fixture",
-    args: [],
-  };
-  const next = "new fixture data";
-  const candidate = { tag: "v2", sha256: hash(next) };
-  await seed(selection, data);
-  await seed({ ...selection, ...candidate }, next);
-  async function seed(selection, data) {
-    const sha256 = hash(data);
-    const active = toNamespacedPath(
-      join(
-        work,
-        ".service-lasso",
-        "native-state",
-        "services",
-        "artifacts",
-        hash(JSON.stringify(selection)),
-      ),
-    );
-    const payload = join(active, "payload");
-    await mkdir(payload, { recursive: true, mode: 0o700 });
-    await writeFile(join(payload, "fixture"), data, { mode: 0o600 });
-    await writeFile(
-      join(active, "receipt.json"),
-      JSON.stringify({
-        selection,
-        sha256,
-        size: data.length,
-        root: payload,
-        command: join(payload, "fixture"),
-        args: [],
-        reused: false,
-        files: { fixture: sha256 },
-      }),
-    );
-  }
-  await mkdir(join(catalog, "pinned"), { recursive: true });
-  await writeFile(
-    join(catalog, "pinned", "service.json"),
-    JSON.stringify({
-      id: "pinned",
-      name: "Pinned",
-      enabled: false,
-      updates: { mode: "notify", track: "v2", candidate },
-      version: "1",
-      artifact: { kind: "archive", source, platforms: { default: platform } },
-    }),
-  );
-}
+import {catalogFixture} from "./catalog-fixture.mjs";
 let start, first, id, install, installed;
 try {
-  await mkdir(work, { mode: 0o700 });
-  await catalogFixture();
+  await writeFile(join(root,"UPDATE-HTTP-FIXTURE"),"generated-update-http-v1\n");
+  execFileSync(join(bin,"examples/update-http-fixture"),[work],{stdio:"inherit"});
+  await catalogFixture(work,catalog);
   await mkdir(join(catalog, serviceId), { recursive: true });
   await writeFile(
     join(catalog, serviceId, "service.json"),
@@ -507,6 +456,7 @@ try {
     await updates("download_update", pinned, true);
     const check = await updates("check_updates", pinned);
     assert.equal(check.confirmation.status, "not_required");
+    assert.equal(check.confirmation.confirmationPhrase, undefined);
     const checkArgs = { ...pinned, execute: true, idempotencyKey: key() };
     privateInputs.push(checkArgs.idempotencyKey);
     await completed(updates, "check_updates", checkArgs);
@@ -529,8 +479,12 @@ try {
     );
     await completed(updates, "download_update", download);
     assert.equal((await state()).downloadedCandidate.tag, "v2");
-    applyUpdate = await plan(updates, "install_update", 30, "pinned");
-    await updates("install_update", { ...applyUpdate, force: true }, true);
+    applyUpdate = await plan(updates, "install_update", 30, "pinned", { force: true });
+    await updates("install_update", {
+      ...applyUpdate,
+      confirmationPhrase: applyUpdate.confirmationPhrase.replace("update-install", "service-update_install"),
+    }, true);
+    await updates("install_update", { ...applyUpdate, force: false }, true);
     assert.equal(
       (await updates("install_update", applyUpdate)).status,
       "succeeded",
@@ -551,6 +505,7 @@ try {
   });
   async function runtimePlan(call, name, extra = {}, targets = ["demo"]) {
     const preview = await call(name, extra);
+    checkPhrase(preview, name === "reload_runtime" ? "runtime_reload" : "runtime_" + name);
     assert.equal(preview.status, "preflight");
     assert.deepEqual(preview.preflight.targets, targets);
     const args = {
@@ -659,6 +614,7 @@ try {
     await maint("run_setup_step", { ...step, stepId: "missing" }, true);
     await maint("run_setup_step", { ...step, args: ["other"] }, true);
     const preview = await maint("run_setup_step", step);
+    checkPhrase(preview, "setup_step_run");
     assert.equal(preview.status, "preflight");
     invoke = {
       ...step,

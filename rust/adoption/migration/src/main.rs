@@ -6,6 +6,9 @@ mod echo_snapshot;
 #[cfg(target_os = "linux")]
 mod observe;
 
+#[cfg(target_os = "linux")]
+mod localcert;
+
 mod startup;
 use anyhow::{Result, bail, ensure};
 use lasso_state::{Change, Classification, WORKSPACE_POLICIES, Workspace};
@@ -163,6 +166,11 @@ fn run() -> Result<()> {
         read(&root.join("REHEARSAL"))? == b"generated-only-v1\n",
         "rehearsal marker required"
     );
+    #[cfg(target_os = "linux")]
+    if matches!(args[2].as_str(), "localcert-import" | "localcert-return") {
+        ensure!(args.len() == 3, "invalid store arguments");
+        return localcert::transfer(&root, args[2] == "localcert-return");
+    }
     #[cfg(target_os = "linux")]
     if matches!(args[2].as_str(), "observe-import" | "observe-return") {
         ensure!(args.len() == 3, "invalid store arguments");

@@ -18,6 +18,15 @@ struct Startup {
 }
 
 impl Runtime {
+    /// Read the effective opt-in without consuming the one-shot startup decision.
+    pub fn observed_autostart(&self) -> Result<bool> {
+        ensure!(
+            !self.blocked && self.workspace.generation()? == self.revision,
+            "startup custody unavailable"
+        );
+        self.validate_current()?;
+        self.autostart_enabled()
+    }
     pub fn autostart_enabled(&self) -> Result<bool> {
         let Some(raw) = self.workspace.read(STARTUP)? else {
             return Ok(false);
@@ -136,6 +145,7 @@ impl Runtime {
         action: RuntimeAction,
         approved: &[String],
     ) -> Result<()> {
+        self.broker_runtime_effect_allowed(action)?;
         ensure!(
             revision == self.revision && self.runtime_targets(action)? == approved,
             "stale runtime confirmation"
@@ -144,6 +154,7 @@ impl Runtime {
             RuntimeAction::StartAll => self.start_roots(approved),
             RuntimeAction::StopAll => {
                 if !approved.is_empty() {
+                    self.saved.suspended.clear();
                     self.shutdown()?;
                 }
                 Ok(())

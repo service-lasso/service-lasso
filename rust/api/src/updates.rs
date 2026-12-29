@@ -1,5 +1,12 @@
 //! Only local owner configuration can opt into the signed native channel.
 use super::{Engine, Query, Role};
+
+// Stdout is reserved for protocol frames when the owner is an MCP client.
+macro_rules! channel_event {
+    ($($arg:tt)*) => {
+        if !super::stdio::enabled() { println!($($arg)*); }
+    };
+}
 use anyhow::{Context, Result, ensure};
 use lasso_updater::{Envelope, Policy, Release, Supervisor, Trust, Updater};
 use serde_json::{Value, json};
@@ -203,13 +210,13 @@ impl Channel {
                         Ok(false) => "deferred",
                         Err(_) => "rolled_back",
                     };
-                    println!(
+                    channel_event!(
                         "{}",
                         json!({"event":event,"epoch":epoch,"pid":engine.child.id()})
                     );
                 }
             } else {
-                println!("{}", json!({"event":"staging_failed"}));
+                channel_event!("{}", json!({"event":"staging_failed"}));
             }
             self.store = Some(store);
         }
@@ -233,7 +240,7 @@ impl Channel {
             )? {
                 *path = store.active()?.context("offline recovery failed")?;
                 *engine = active.context("restored worker missing")?;
-                println!(
+                channel_event!(
                     "{}",
                     json!({"event":"rolled_back","epoch":epoch,"pid":engine.child.id()})
                 );
@@ -256,7 +263,7 @@ impl Channel {
             return Ok(());
         }
         if self.seen != r.sha256 {
-            println!("{}", json!({"event":"available","version":r.version}));
+            channel_event!("{}", json!({"event":"available","version":r.version}));
             self.seen = r.sha256.clone();
         }
         if !policy.permits(

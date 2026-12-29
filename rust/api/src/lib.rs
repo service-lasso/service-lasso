@@ -2,16 +2,20 @@
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
+pub mod current_logs;
 mod dashboard;
 mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod fleet;
 mod history;
 mod mcp;
 pub mod mcp_logs;
 pub mod observability;
 pub mod operator;
+pub mod operator_audit;
+pub mod queue_http;
 pub mod scheduled;
 pub mod service_config;
 pub mod service_meta;
@@ -66,9 +70,14 @@ pub struct Effect {
     pub action: String,
     pub service_id: String,
 }
+pub fn management_allowed(role: Role, read: &str) -> bool {
+    role == Role::Admin || (role == Role::Observer && read == "telemetry")
+}
 pub fn management_read(target: &str) -> Option<&'static str> {
     match target {
         "/api/workflows/registry" => Some("registry"),
+        "/api/services/%40secretsbroker/operations/telemetry"
+        | "/api/services/@secretsbroker/operations/telemetry" => Some("telemetry"),
         "/api/services/%40secretsbroker/lifecycle/status"
         | "/api/services/@secretsbroker/lifecycle/status" => Some("broker"),
         _ => None,
@@ -162,7 +171,7 @@ impl Query {
             });
         }
         if let Some(read) = management_read(&self.target) {
-            if self.role != Role::Admin || self.method != "GET" {
+            if !management_allowed(self.role, read) || self.method != "GET" {
                 return Ok(self.reject(403, "permission_denied"));
             }
             return Ok(self.response(200, json!({"managementRead":read})));
@@ -174,6 +183,20 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if let Some(id) = service_meta::operator_target(&self.target) {
+            return Ok(if service_meta::allowed(self) {
+                self.response(200, json!({"operatorMeta":id,"method":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
+        if queue_http::classified(self) {
+            return Ok(if queue_http::permitted(self) {
+                self.response(200, json!({"queueReview":self.method}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if service_meta::route(self).is_some() {
             return Ok(self.response(200, json!({"serviceMeta":true})));
         }
@@ -181,6 +204,9 @@ impl Query {
             return Ok(self.reject(403, "permission_denied"));
         }
         if let Some(response) = update_http::authorize(self) {
+            return Ok(response);
+        }
+        if let Some(response) = fleet::decide(self) {
             return Ok(response);
         }
         if let Some((id, action)) = operator::route(self) {
@@ -207,6 +233,13 @@ impl Query {
                 self.reject(403, "permission_denied")
             });
         }
+        if path == "/api/operator/v2/health-check-samples" {
+            return Ok(if matches!(self.role, Role::Admin | Role::Observer) {
+                self.response(200, json!({"httpHistory":true}))
+            } else {
+                self.reject(403, "permission_denied")
+            });
+        }
         if let Some(response) = observability::read(self, path) {
             return Ok(response);
         }
@@ -229,7 +262,9 @@ impl Query {
                 return Ok(self.reject(404, "unknown_service"));
             };
             let data = match sub {
-                "logs" => return Ok(self.reject(403, "permission_denied")),
+                "config/backups" | "config/drift" | "logs" => {
+                    return Ok(self.reject(403, "permission_denied"));
+                }
                 "" => {
                     let mut view = self.clone();
                     view.services = vec![s.clone()];
@@ -300,6 +335,8 @@ impl Query {
                             json!(["service-lasso:read", "service-lasso:logs:read"]);
                         data["capabilities"].as_array_mut().unwrap().push(logs);
                     }
+                    service_meta::advertise(self, data);
+                    queue_http::advertise(self, data);
                     data["metadataRevision"] = json!(self.digest);
                     data["modelEpoch"] = json!(self.epoch.to_string())
                 }
@@ -367,3 +404,6 @@ pub fn guarded_tool(role: Role, name: &str) -> bool {
         _ => false,
     }
 }
+
+pub mod config_history;
+pub mod config_patch;

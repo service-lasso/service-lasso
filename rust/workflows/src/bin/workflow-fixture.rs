@@ -12,6 +12,9 @@ fn main() {
     } else {
         match serde_json::from_str::<Value>(&input) {
             Ok(v) => match v["operation"].as_str() {
+                Some("calendar") => {
+                    json!({"admitted":lasso_workflows::calendar::validate(v["cron"].as_str().unwrap_or(""),"UTC").is_ok()})
+                }
                 Some("registry") => match v["services"].as_array() {
                     Some(services) => serde_json::to_value(lasso_workflows::build_registry(
                         services,

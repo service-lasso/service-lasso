@@ -40,7 +40,7 @@ fn main() -> Result<()> {
                 .iter()
                 .filter(|r| r["action"] == "update" && r["ok"] == false)
                 .count()
-                == 3,
+                == 4,
             "failure audit missing"
         );
         let source = ws.read(inbox::KEY)?.unwrap();
@@ -55,14 +55,24 @@ fn main() -> Result<()> {
                 .iter()
                 .filter(|r| r["type"] == "update" && r["severity"] == "error")
                 .count()
-                == 3,
+                == 4,
             "failure Inbox missing"
         );
         ensure!(
             items
                 .iter()
-                .any(|r| r["type"] == "update" && r["severity"] == "success"),
-            "install Inbox missing"
+                .filter(|r| r["type"] == "update" && r["severity"] == "success")
+                .count()
+                == 2,
+            "download/install Inbox missing"
+        );
+        ensure!(
+            items
+                .iter()
+                .filter(|r| r["type"] == "update" && r["severity"] == "info")
+                .count()
+                == 1,
+            "availability Inbox missing"
         );
         return Ok(());
     }

@@ -903,6 +903,7 @@ dependencies = [
  "lasso-state",
  "lasso-updater",
  "lasso-workflows",
+ "libc",
  "regex",
  "ring",
  "rustix",
@@ -913,6 +914,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -971,6 +973,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "chrono-tz",
  "lasso-audit",
  "lasso-catalog",
  "lasso-engine-prototype",

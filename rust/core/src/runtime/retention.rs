@@ -73,7 +73,10 @@ impl Runtime {
                 }
                 ensure!(
                     op["serviceId"] == r.service
-                        && op["actionId"] == format!("service_{}", r.action),
+                        && (op["actionId"] == format!("service_{}", r.action)
+                            || (op["actionId"] == "queue_plan_execute"
+                                && record["queue"]["action"] == r.action
+                                && matches!(r.action.as_str(), "start" | "restart" | "configure"))),
                     "receipt mismatch"
                 );
             }

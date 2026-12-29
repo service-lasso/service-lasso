@@ -1,3 +1,4 @@
+import { consumeReleaseMetadataToken } from "../scripts/operator-tool-packaging-lib.mjs";
 import { diagnoseStagingCase, stagingAssertion, stagingAssertionAsync, stagingStage } from "../scripts/staging-diagnostics.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -16,6 +17,9 @@ import {
   verifyStagedArtifact,
 } from "../scripts/release-artifact-lib.mjs";
 
+// Both trials build trusted artifacts from this checkout. Never leave the
+// workflow credential in the environment inherited by a spawned executable.
+const releaseMetadataToken = consumeReleaseMetadataToken();
 const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
@@ -64,6 +68,7 @@ test("bounded release artifact can be staged and verified", async () => diagnose
       artifactRoot: staged.artifactRoot,
       archivePath: staged.archivePath,
       bootPort: 18182,
+      releaseMetadataToken,
     }));
 
     stagingAssertion("bounded_verified_name", () => assert.equal(verified.artifactName, staged.artifactName));
@@ -107,7 +112,7 @@ test("bundled outer archive retains client metadata and clean provider native ac
     const staged = await stagingStage("release_stage", () => stageBundledReleaseArtifact({ repoRoot, outputRoot, serviceIds: [] }));
     await stagingAssertionAsync("bundled_no_tools", () => assert.rejects(stat(path.join(staged.artifactRoot, "operator-tools")), { code: "ENOENT" }));
     stagingAssertion("bundled_no_manifest_tools", () => assert.equal(staged.manifest.operatorToolsManifest, undefined));
-    const verified = await stagingStage("bundled_verification", () => verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [] }));
+    const verified = await stagingStage("bundled_verification", () => verifyBundledStagedArtifact({ repoRoot, artifactRoot: staged.artifactRoot, archivePath: staged.archivePath, serviceIds: [], releaseMetadataToken }));
     stagingAssertion("bundled_versions_count", () => assert.equal(verified.stableOperatorVersions.length, 2));
     stagingAssertion("bundled_reused_digests", () => assert.ok(verified.stableOperatorVersions.every(row => row.reused && /^[a-f0-9]{64}$/.test(row.archiveSha256))));
   } finally { await rm(outputRoot, { recursive: true, force: true }); }

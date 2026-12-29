@@ -3,10 +3,15 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/operations.mjs
+      - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
+      - rust/acceptance/queue-reviews.mjs
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
+      - rust/acceptance/update-http.mjs
+      - rust/acceptance/update-policy-reference.mjs
       - rust/adoption/**
       - rust/core/**
       - rust/audit/**
@@ -19,8 +24,10 @@ on:
       - rust/workflows/**
       - rust/broker/**
       - rust/acceptance/dashboard-reads.mjs
+      - rust/acceptance/operator-meta.mjs
       - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
+      - rust/acceptance/fleet*.mjs
       - src/runtime/operator/mcp.ts
       - .github/workflows/rust-api.yml
   push:
@@ -53,6 +60,14 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Load actual typed fleet client proof source
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
+          path: .fleet-tui-reference
+          persist-credentials: false
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -74,6 +89,25 @@ jobs:
           node rust/acceptance/calendar-legacy.mjs "$calendar_baseline_target/debug" "$CARGO_TARGET_DIR/debug"
           git worktree remove "$calendar_baseline_source"
           rm -rf "$calendar_baseline_target"
+      - name: Prove update snapshots against the prior gateway
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          update_baseline_source=$(mktemp -d "$RUNNER_TEMP/update-baseline-source-XXXXXX")
+          update_baseline_target=$(mktemp -d "$RUNNER_TEMP/update-baseline-target-XXXXXX")
+          git fetch --no-tags --depth=200 origin develop
+          git worktree add --detach "$update_baseline_source" efcb2d46cd1350e2a6f922be3321a60fb5629375
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/state/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$update_baseline_target" cargo build --locked --manifest-path "$update_baseline_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/update-http.mjs "$CARGO_TARGET_DIR/debug" "$update_baseline_target/debug"
+          node rust/acceptance/update-policy-reference.mjs
+          git worktree remove "$update_baseline_source"
+          rm -rf "$update_baseline_target"
       - name: Run reference metadata, MCP SDK and signed trial proofs
         if: runner.os == 'Linux'
         run: |
@@ -83,13 +117,30 @@ jobs:
           node --test rust/acceptance/http-fixtures.test.mjs rust/acceptance/calendar-fixtures.test.mjs
           node rust/acceptance/http.mjs "$CARGO_TARGET_DIR/debug" --focused
           node rust/api/tests/contracts.mjs
+          node --test rust/acceptance/operation-evidence.test.mjs
+          node rust/acceptance/operations.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/management.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/telemetry.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/dashboard-reads.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/operator-meta.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/discovery.mjs "$CARGO_TARGET_DIR/debug"
           node --test rust/acceptance/config-fixture.test.mjs
+          node rust/acceptance/config-scalar.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/operator-patch.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/config.mjs "$CARGO_TARGET_DIR/debug"
+          fleet_client_target=$(mktemp -d "$RUNNER_TEMP/fleet-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$fleet_client_target" cargo build --locked --manifest-path .fleet-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
+          export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-diff.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/history-http.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/drift.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/api/tests/operator-preview.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/queue-reviews.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/guarded.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/action-boundaries.mjs "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/scale.py "$CARGO_TARGET_DIR/debug"

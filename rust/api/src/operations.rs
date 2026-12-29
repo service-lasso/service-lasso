@@ -2,6 +2,8 @@ use super::{Digest, Query, Request, Result, Runtime, Sha256, V, ensure, json};
 use chrono::{SecondsFormat, TimeDelta, Utc};
 use lasso_api::operator::{availability, available};
 use lasso_native::runtime::RuntimeAction;
+#[path = "fleet_operations.rs"]
+mod fleet_operations;
 fn runtime_action(action: &str, id: &str) -> Option<RuntimeAction> {
     match (action, id) {
         ("runtime_start_all", "runtime") => Some(RuntimeAction::StartAll),
@@ -47,8 +49,12 @@ use std::{
 };
 #[path = "guarded.rs"]
 mod guarded;
+#[path = "history_restore.rs"]
+mod history_restore;
 #[path = "logs.rs"]
 mod logs;
+#[path = "operator_config.rs"]
+mod operator_config;
 type Reply = (u16, V);
 fn stamp(seconds: i64) -> String {
     (Utc::now() + TimeDelta::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
@@ -56,7 +62,7 @@ fn stamp(seconds: i64) -> String {
 fn reject(code: u16, name: &str) -> Reply {
     (code, json!({"error":name,"code":name}))
 }
-fn envelope(q: &Query, data: V) -> Reply {
+pub(super) fn envelope(q: &Query, data: V) -> Reply {
     (
         200,
         json!({"contractVersion":"service-lasso-operator.v2","requestId":q.request_id,"generatedAt":stamp(0),"data":data}),
@@ -72,7 +78,12 @@ struct Reservation {
     query: Query,
     dispatch_at: Instant,
 }
+#[path = "queue_pages.rs"]
+mod queue_pages;
 struct Plan {
+    patch: Option<operator_config::Patch>,
+    queue: Option<queue_pages::Intent>,
+    force: bool,
     setup: Option<(String, String)>,
     deadline: Instant,
     binding: String,
@@ -92,6 +103,8 @@ struct Flags {
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    queue: Option<queue_pages::Receipt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     flags: Vec<Flags>,
     binding: String,
@@ -123,6 +136,10 @@ impl Record {
         v.as_object()
             .is_some_and(|o| o.len() == 12 && o.contains_key("outcome"))
             && state
+            && match &self.queue {
+                Some(receipt) => v["actionId"] == "queue_plan_execute" && receipt.valid(),
+                None => v["actionId"] != "queue_plan_execute",
+            }
             && v["cancellationSupported"] == (v["status"] == "queued")
             && self
                 .binding
@@ -131,10 +148,18 @@ impl Record {
             && hex(&self.fingerprint, 64)
             && v["operationId"]
                 .as_str()
-                .and_then(|s| s.strip_prefix("mcp-operation-"))
+                .and_then(|s| {
+                    s.strip_prefix(if v["actionId"] == "queue_plan_execute" {
+                        "queue-operation-"
+                    } else {
+                        "mcp-operation-"
+                    })
+                })
                 .is_some_and(|s| hex(s, 32))
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
-            && v["actionId"].as_str().and_then(verb).is_some()
+            && (v["actionId"] == "queue_plan_execute"
+                || v["actionId"] == "config_patch"
+                || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
             && service
@@ -196,21 +221,42 @@ fn cancellable(v: &V) -> bool {
     )
 }
 pub struct Operations {
+    pages: queue_pages::Pages,
     reserved: Option<Reservation>,
     plans: BTreeMap<String, Plan>,
     records: BTreeMap<String, Record>,
 }
 impl Operations {
-    pub fn open(rt: &mut Runtime) -> Result<Self> {
-        let mut ops = Self {
+    pub fn load(rt: &Runtime) -> Result<Self> {
+        Self::decode(rt.operations()?)
+    }
+    pub fn inspect_settled(doc: Option<V>) -> Result<()> {
+        let ops = Self::decode(doc)?;
+        ensure!(
+            ops.records.values().all(|r| matches!(
+                r.operation["status"].as_str(),
+                Some("succeeded" | "failed" | "cancelled")
+            )),
+            "unsettled operation"
+        );
+        Ok(())
+    }
+    fn decode(doc: Option<V>) -> Result<Self> {
+        let ops = Self {
+            pages: queue_pages::Pages::new()?,
             reserved: None,
             plans: BTreeMap::new(),
-            records: serde_json::from_value(rt.operations()?.unwrap_or(json!({})))?,
+            records: serde_json::from_value(doc.unwrap_or(json!({})))
+                .map_err(|_| anyhow::anyhow!("invalid operator ledger"))?,
         };
         ensure!(
             ops.records.len() <= 128 && ops.records.iter().all(|(k, r)| hex(k, 64) && r.valid()),
             "invalid operator ledger"
         );
+        Ok(ops)
+    }
+    pub fn open(rt: &mut Runtime) -> Result<Self> {
+        let mut ops = Self::load(rt)?;
         // Never reissue an ambiguous invocation after loss of the supervisor.
         let mut changed = false;
         for r in ops.records.values_mut() {
@@ -308,6 +354,7 @@ impl Operations {
             p.deadline > Instant::now() && p.epoch == q.epoch && p.revision == q.revision
         });
         match action {
+            "config-form" | "config-preview" => self.config_plan(rt, q, id, action),
             "logs" => Ok(logs::read(rt, q, id)),
             "lifecycle-availability" => Ok(envelope(q, availability(q, id))),
             "preview" => self.preview(rt, q, id),
@@ -338,13 +385,21 @@ impl Operations {
         let Some(action) = b["actionId"].as_str().and_then(verb) else {
             return Ok(reject(400, "invalid_request"));
         };
+        let force = action == "update_install" && b["input"]["force"] == true;
         if !b.as_object().is_some_and(|o| {
             o.keys().all(|k| {
                 matches!(
                     k.as_str(),
                     "actionId" | "expectedRevision" | "definitionRevision" | "input"
                 )
-            }) && o.get("input").is_none_or(|v| *v == json!({}))
+            }) && o.get("input").is_none_or(|v| {
+                *v == json!({})
+                    || (action == "update_install"
+                        && q.role == lasso_api::Role::Updates
+                        && v.as_object().is_some_and(|o| {
+                            o.len() == 1 && o.get("force").is_some_and(V::is_boolean)
+                        }))
+            })
         }) {
             return Ok(reject(400, "invalid_request"));
         }
@@ -368,7 +423,7 @@ impl Operations {
             if q.role != lasso_api::Role::Updates {
                 return Ok(reject(403, "permission_denied"));
             }
-            if rt.release_plan(id, act).is_err() {
+            if rt.release_plan_with_force(id, act, force).is_err() {
                 return Ok(reject(409, "preflight_failed"));
             }
             vec![id.to_owned()]
@@ -407,15 +462,19 @@ impl Operations {
         }
         let expires = stamp(120);
         let plan = nonce()?;
-        let effect = if action == "configure" {
-            "materialize_config".to_owned()
-        } else {
-            format!("{action}_runtime")
+        // Execution verbs and MCP tool names are not public operator IDs.
+        let public = b["actionId"].as_str().unwrap();
+        let Some(effect) = lasso_api::operator::preview_effect(public, id) else {
+            return Ok(reject(400, "invalid_request"));
         };
-        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":format!("confirm service-{action} {}",nonce()?),"expiresAt":expires},"expiresAt":expires});
+        let phrase = format!("confirm {} {}", public.replace('_', "-"), nonce()?);
+        let preview = json!({"planId":plan,"serviceId":id,"actionId":b["actionId"],"definitionRevision":q.digest,"expectedRevision":q.digest,"generation":q.revision.to_string(),"modelEpoch":q.epoch.to_string(),"targets":targets,"effects":[effect],"availability":available(),"confirmation":{"required":true,"id":nonce()?,"phraseKey":phrase,"expiresAt":expires},"expiresAt":expires});
         self.plans.insert(
             plan,
             Plan {
+                patch: None,
+                queue: None,
+                force,
                 setup: None,
                 deadline: Instant::now() + Duration::from_secs(120),
                 binding: q.binding.clone(),
@@ -494,8 +553,43 @@ impl Operations {
         {
             return Ok(reject(409, "confirmation_required"));
         }
-        let action = verb(v["actionId"].as_str().unwrap()).unwrap().to_owned();
+        let queue = p.queue.clone();
+        let patch = p.patch.clone();
+        let action = if patch.is_some() {
+            if q.role != lasso_api::Role::Admin
+                || v["actionId"] != "config_patch"
+                || v["expectedRevision"] != q.digest
+                || rt.patch_source(id).ok().as_ref() != patch.as_ref().map(|p| p.source_hash())
+            {
+                return Ok(reject(409, "binding_stale"));
+            }
+            "config_patch".to_owned()
+        } else if let Some(intent) = &queue {
+            if !intent.validate(&self.pages, rt, q) {
+                return Ok(reject(409, "revision_conflict"));
+            }
+            "queue_plan_execute".to_owned()
+        } else {
+            verb(v["actionId"].as_str().unwrap()).unwrap().to_owned()
+        };
+        let restore = v["revisionId"].is_string().then(|| v.clone());
+        if let Some(plan) = &restore
+            && (q.role != lasso_api::Role::Admin
+                || action != "configure"
+                || plan["expectedRevision"] != q.digest
+                || rt
+                    .restore_candidate(
+                        id,
+                        plan["revisionId"].as_str().unwrap(),
+                        plan["backupHash"].as_str().unwrap(),
+                        plan["currentHash"].as_str().unwrap(),
+                    )
+                    .is_err())
+        {
+            return Ok(reject(409, "binding_stale"));
+        }
         let setup = p.setup.clone();
+        let force = p.force;
         if action == "setup_step_run"
             && (setup.is_none() || q.role != lasso_api::Role::Configuration)
         {
@@ -507,6 +601,9 @@ impl Operations {
             return Ok(reject(409, "operation_busy"));
         }
         let mut operation = json!({"operationId":format!("mcp-operation-{}",nonce()?),"actionId":v["actionId"],"serviceId":id,"targets":[id],"status":"running","phase":"preflight","outcome":null,"correlationId":q.request_id,"createdAt":now,"updatedAt":now,"expiresAt":stamp(86400),"cancellationSupported":false});
+        if queue.is_some() {
+            operation["operationId"] = json!(format!("queue-operation-{}", nonce()?));
+        }
         if deferred {
             operation["status"] = json!("queued");
             operation["phase"] = json!("queued");
@@ -517,6 +614,7 @@ impl Operations {
         self.records.insert(
             key.clone(),
             Record {
+                queue: queue.as_ref().map(|i| i.receipt(&b["expectedRevision"])),
                 flags: vec![],
                 binding: q.binding.clone(),
                 fingerprint,
@@ -526,7 +624,7 @@ impl Operations {
         );
         // Include existing workspace documents, generation growth and the
         // largest potential lifecycle delta for the confirmed targets.
-        let reserve = 8192
+        let reserve = if queue.is_some() { 32768 } else { 8192 }
             + self.records[&key]
                 .confirmed_targets
                 .iter()
@@ -543,15 +641,29 @@ impl Operations {
                 json!({"kind":"accepted","operation":self.records[&key].operation}),
             ));
         }
+        if let Some(intent) = queue {
+            let status = intent.run(rt, &key);
+            finish(&mut self.records.get_mut(&key).unwrap().operation, status);
+            self.save(rt)?;
+            return Ok(envelope(
+                q,
+                json!({"kind":"accepted","operation":self.records[&key].operation}),
+            ));
+        }
         let targets = &self.records[&key].confirmed_targets;
         let batch = if let Some((name, binding)) = setup {
             Some(rt.apply_setup(rt.revision(), id, &name, &binding))
         } else if let Some(act) = runtime_action(&action, id) {
             Some(rt.apply_runtime(rt.revision(), act, targets))
         } else {
-            release_action(&action).map(|a| rt.apply_release(rt.revision(), id, a, false))
+            release_action(&action)
+                .map(|a| rt.apply_release_with_force(rt.revision(), id, a, false, force))
         };
-        let result = if let Some(outcome) = batch {
+        let result = if let Some(plan) = restore {
+            rt.restore_config(id, &plan, &key)
+        } else if let Some(patch) = patch {
+            patch.publish(rt, id, &key)
+        } else if let Some(outcome) = batch {
             if outcome.is_ok() {
                 let mut flags = Vec::new();
                 for id in targets {

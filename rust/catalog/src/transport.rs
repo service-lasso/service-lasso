@@ -74,6 +74,25 @@ pub(super) struct Transport {
     limits: Limits,
 }
 impl Transport {
+    pub(super) fn operator_metadata(url: &str, headers: HeaderMap) -> crate::Result<Vec<u8>> {
+        let client = Self::metadata_builder(headers)
+            .https_only(true)
+            .build()
+            .map_err(|_| crate::invalid("qualification transport unavailable"))?;
+        Ok(Self {
+            client,
+            limits: Limits::default(),
+        }
+        .get(url, 4 * 1024 * 1024)?)
+    }
+    fn metadata_builder(headers: HeaderMap) -> reqwest::blocking::ClientBuilder {
+        Client::builder()
+            .user_agent("service-lasso-native-catalog")
+            .retry(reqwest::retry::never())
+            .timeout(Duration::from_secs(120))
+            .redirect(reqwest::redirect::Policy::none())
+            .default_headers(headers)
+    }
     pub(super) fn new() -> crate::Result<Self> {
         Ok(Self {
             client: Client::builder()
@@ -245,6 +264,50 @@ mod tests {
                 _ => panic!("fixture request deadline"),
             }
         }
+    }
+    #[test]
+    fn metadata_authority_never_follows_same_host_redirects() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let url = format!("{origin}/release");
+        let worker = thread::spawn(move || {
+            let mut stream = accept_before(&listener);
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                bytes.push(byte[0]);
+                assert!(bytes.len() < 8192);
+            }
+            assert!(
+                String::from_utf8(bytes)
+                    .unwrap()
+                    .to_lowercase()
+                    .contains("authorization: bearer private-marker")
+            );
+            write!(stream,"HTTP/1.1 302 Found\r\nLocation: {origin}/asset\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            drop(stream);
+            thread::sleep(Duration::from_millis(100));
+            assert_eq!(
+                listener.accept().unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock
+            );
+        });
+        let mut headers = HeaderMap::new();
+        headers.insert("authorization", "Bearer private-marker".parse().unwrap());
+        let client = Transport::metadata_builder(headers)
+            .no_proxy()
+            .build()
+            .unwrap();
+        let error = Transport {
+            client,
+            limits: Limits::default(),
+        }
+        .get(&url, 1024)
+        .unwrap_err();
+        assert_eq!(error.status(), Some(302));
+        assert!(!format!("{error:?} {error}").contains("private-marker"));
+        worker.join().unwrap();
     }
     fn trial(
         responses: Vec<String>,

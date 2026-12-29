@@ -35,6 +35,7 @@ const reservation=createServer();reservation.listen(0,'127.0.0.1');await once(re
 const port=reservation.address().port;await new Promise(resolve=>reservation.close(resolve));
 const manifest={id:'demo',name:'Demo',executable:tool('lasso-process-fixture'),args:['health',`127.0.0.1:${port}`],ports:{health:port},
   actions:{start:{mode:'built-in',nativeAction:'start',requiresConfirmation:true},stop:{mode:'built-in',nativeAction:'stop',schedules:{minute:{cron:'* * * * *'}}},
+    seconds:{mode:'built-in',nativeAction:'start',schedules:{fast:{cron:'*/5 * * * * *',timezone:'Asia/Kathmandu'},year:{cron:'0 * * * * * 2027'},macro:{cron:'@daily'}}},
     restart:{mode:'built-in',nativeAction:'restart'},command:{mode:'command',command:sentinel},
     failing:{mode:'built-in',nativeAction:'stop',requiredState:'running',retrySafe:true,schedules:{disabled:{cron:'* * * * *',failurePolicy:'disable-schedule'},retry:{cron:'* * * * *',failurePolicy:'retry'}}},
     restricted:{mode:'built-in',nativeAction:'start',permissions:['ungranted']},
@@ -163,12 +164,44 @@ async function health(){return new Promise((resolve,reject)=>{const socket=conne
   const newOwner=await submit('start',key());assert.equal((await terminal('start',newOwner.run.runId)).status,'succeeded');assert.equal(await health(),'owned-health\n');
   const newStop=await submit('stop',key());assert.equal((await terminal('stop',newStop.run.runId)).status,'succeeded');
   passed.push('credential-rotation-denies-old-calendar-and-admits-new-owner');
+  const secondsRequest=scheduleId=>({source:'scheduler',scheduleId,workflowId:'demo.seconds.'+scheduleId});
+  for(const id of ['year','macro'])await request(route('seconds'),{body:{confirm:true,...secondsRequest(id)},idempotency:key(),status:409});
+  const beforeFast=Date.now();
+  const fast=await submit('seconds',key(),secondsRequest('fast'));
+  assert.ok(fast.run.dueAtMs>=Math.floor(beforeFast/1000)*1000 && fast.run.dueAtMs<=Date.now()+5000);
+  assert.equal(fast.run.dueAtMs%5000,0);
+  assert.equal((await terminal('seconds',fast.run.runId)).status,'succeeded');
+  assert.equal(await health(),'owned-health\n');
+  const successor=await until(async()=>(await runs('seconds')).find(r=>r.dueAtMs===fast.run.dueAtMs+5000));
+  assert.equal((await submit('seconds',key(),secondsRequest('fast'))).run.runId,fast.run.runId);
+  assert.equal(await close(),true);
+  if(process.argv[3]){
+    const previous=name=>join(process.argv[3],name+exe);
+    const ledgerPath=join(workspace,'.service-lasso/native-state/workflows/ledger.json');
+    const before=await readFile(ledgerPath);
+    const old=spawnSync(previous('lasso-gateway'),[workspace,catalog,previous('lasso-process-custodian'),previous('lasso-api')],{env:{...nativeEnv,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer},timeout:10000,encoding:'utf8'});
+    assert.ifError(old.error);
+    assert.notEqual(old.status,0);
+    // Historical b7f4070d announces readiness too early (#2425). Never
+    // use that signal as a rollback grant or interpret refusal as recovery.
+    if(old.stdout.includes('"event":"ready"'))console.error('Historical reader announced early readiness before refusing ledger; rollback blocked (#2425)');
+    assert.match(old.stderr,/unsupported_schedule/);
+    assert.deepEqual(await readFile(ledgerPath),before);
+  }
+  await launch();
+  assert.equal((await terminal('seconds',successor.runId)).status,'succeeded');
+  assert.equal(await health(),'owned-health\n');
+  const queued=await until(async()=>(await runs('seconds')).find(r=>r.status==='pending'));
+  await request('/api/workflows/runs/'+queued.runId+'/cancel',{body:{confirm:true}});
+  const drained=await submit('stop',key());
+  assert.equal((await terminal('stop',drained.run.runId)).status,'succeeded');
+  passed.push('six-field-second-recurrence-and-restart');
   assert.equal(await close(),true,'owned gateway shutdown must be confirmed');
   // Inspect only our disposable private records after owned runtime teardown.
   const finalLedger=JSON.parse(await readFile(join(workspace,'.service-lasso','native-state','workflows','ledger.json'),'utf8'));
   assert.ok(finalLedger.runs.every(r=>r.service.ownerBinding && !identities.some(identity=>JSON.stringify(r).includes(identity))));
   passed.push('private-ledger-and-owned-teardown');
-  complete=true;result={suite:'calendar-api',ok:true,qualified:false,fixtureDisposition:'removed',passed,unsupported:['command','handler','payloadRef','dagu','seconds-year-macro-cron','unknown-permissions'],platform:process.platform};
+  complete=true;result={suite:'calendar-api',ok:true,qualified:false,fixtureDisposition:'removed',passed,unsupported:['command','handler','payloadRef','dagu','unknown-permissions'],platform:process.platform};
 } finally {
   console.error('Retained generated calendar fixture pending confirmed cleanup: '+root);
   assert.equal(await close(),true,'owned calendar fixture shutdown must be confirmed');
