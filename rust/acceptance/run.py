@@ -177,6 +177,8 @@ def main():
         check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
         check("openobserve-store", lambda: command(
             sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
+
+        check("echo-terminal", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo_terminal.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))
         check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))
