@@ -73,7 +73,7 @@ with mandatory positive root observations. Their closed root/descendant query
 results were ok; descendant_command_partial_copy did not reproduce. The
 unchanged complete Windows lifecycle lane passed201 tests with0 failures.
 Linux job160609233836 also passed, with Windows-only observations skipped.
-Closed host evidence: /tmp/sl-2463-windows-160609234084.log.
+Durable job record: https://github.com/service-lasso/service-lasso/actions/runs/51946714465/job/160609234084. The historical local temporary log is unavailable in this session.
 
 This proves hosted diagnostic compilation/execution and a clean observed run,
 not an identified mechanism or production repair. Observer-before-guard timing
@@ -91,8 +91,7 @@ receipt records stabilized_tree_inspection at20 attempts/19 retries and53/52,
 both last-retry descendant_command_partial_copy, followed by the original
 stream-close-service enrollment-and-containment error. This is W2 native
 snapshot/query-class evidence on another unchanged caller, rather than evidence
-that closing streams is itself the cause. Exact closed log:
-/tmp/sl-2463-job-160663929259.log. Coordinator retains2453's separate client
+that closing streams is itself the cause. Durable job record: https://github.com/service-lasso/service-lasso/actions/runs/51964148955/job/160663929259. The historical local temporary log is unavailable in this session. Coordinator retains2453's separate client
 assertion correction/rerun; no duplicate job retry is submitted by this owner.
 The passing12-observation diagnostic does not resolve this historical failure.
 
@@ -103,7 +102,7 @@ initial API start in the restart-containment fixture before installing its
 restart failure hook:409 rather than200,30.75s,51attempts/50retries,
 descendant_command_partial_copy. The terminal attempt had a spawned helper but
 no observed exit/stdio/result; the historical retry does not justify attaching
-a stale per-attempt receipt. Closed original log:/tmp/sl-2532-windows-tree.raw.
+a stale per-attempt receipt. Durable job record: https://github.com/service-lasso/service-lasso/actions/runs/52029392816/job/160871922700. The historical local temporary log is unavailable in this session.
 The independent Linux provider tests passed; no provider execution was involved.
 
 Extend the existing twelve generated direct-start observations with a separate
@@ -120,3 +119,7 @@ closed observations. Observer-before-guard timing remains explicit.
 ## D5 · Current reconciliation
 
 Historical diagnostic workflow 52064933595 passed at b23b940d on Windows and Linux; it did not identify the intermittent mechanism. Subsequent Windows failures in jobs 162295144459 and 162319090229 retain the same classification. Reuse only the scoped diagnostic harness on current develop, observe generated owned fixtures, and retain the original acceptance gates. Do not infer a repair from successful observed starts.
+
+## Boundary correction
+
+One history-search command inadvertently included all local refs, contrary to the development branch boundary. Its output is excluded from evidence and decisions. Subsequent history inspection is restricted to explicit origin/develop and this issue branch. No branch was fetched, compared, based, merged, or targeted from the prohibited ref.
