@@ -20,12 +20,13 @@ import { fixture } from "./http-fixtures.mjs";
 
 export async function runSetupAcceptance(
   bin,
-  { onCatalog, onInitialized, onRestart } = {},
+  { onCatalog, onInitialized, onStopped, onRestart } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
   assert.ok(onInitialized === undefined || typeof onInitialized === "function");
   assert.ok(onRestart === undefined || typeof onRestart === "function");
+  assert.ok(onStopped === undefined || typeof onStopped === "function");
   const { writePrivateJson } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
@@ -390,7 +391,7 @@ export async function runSetupAcceptance(
     stage = "initialized-trusted-hook";
     if (onInitialized) {
       await onInitialized({
-        api, observer, admin,
+        api, observer, admin, root,
         async stopBroker() {
           assert.ok(child);
           child.kill("SIGTERM");
@@ -441,6 +442,7 @@ export async function runSetupAcceptance(
     await startBroker();
     assert.equal(await native.close(), true);
     native = null;
+    if (onStopped) await onStopped({ root, catalog: join(parent, "catalog"), admin, observer, brokerIdentity });
     api = await launch();
     assert.equal(
       (await read(api, "/api/setup/status")).body.setup.setupMode,
