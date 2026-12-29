@@ -239,13 +239,37 @@ test("AC-4BY.2 R2 real invalid initial and timeout returns retain eventual obser
           await writeFile(file, JSON.stringify(initial) + "\\n");
           process.exitCode = 7;
         } else {
-          setTimeout(() => process.exit(7), 180);
+          // Activation precedes timer installation. Stay alive until the
+          // consumer returns on this observer's actual unresolved witness.
+          const release = path.join(root, "..", "release-" + activation.nonce);
+          const stopAt = Date.now() + 10_000;
+          for (;;) {
+            try { await readFile(release); break; }
+            catch (error) {
+              if (error.code !== "ENOENT" || Date.now() >= stopAt) throw error;
+              await new Promise((resolve) => setTimeout(resolve, 10));
+            }
+          }
+          process.exitCode = 7;
         }
       `);
       const result = await consumeWithDurableObserver(process.execPath, [provider], {
         cwd: root, observerRoot, source, inputs, timeoutMs: route === "timeout" ? 20 : 5_000,
         onObserverDiagnostic: () => {},
       });
+      if (route === "timeout") {
+        const activation = JSON.parse(await readFile(path.join(observerRoot, "activation.json"), "utf8"));
+        assert.match(activation.nonce, /^[a-f0-9]{64}$/u);
+        try {
+          const unresolved = JSON.parse(await readFile(path.join(observerRoot, "unresolved.json"), "utf8"));
+          assert.equal(unresolved.state, "UNRESOLVED");
+          assert.equal(unresolved.nonce, activation.nonce);
+          assert.deepEqual(unresolved.provider, activation.provider);
+          await assert.rejects(access(path.join(observerRoot, "close.json")), { code: "ENOENT" });
+        } finally {
+          await writeFile(path.join(root, "release-" + activation.nonce), "", { flag: "wx", mode: 0o600 });
+        }
+      }
       assert.equal(result.executionFailure, route === "timeout" ? "execution_timeout" : "spawn_failed");
       assert.deepEqual(result.trustedUnlock, { classification: route === "timeout" ? "missing" : "invalid" });
       let channels;
@@ -267,7 +291,13 @@ test("AC-4BY.2 R2 real invalid initial and timeout returns retain eventual obser
       assert.equal(Number.isSafeInteger(activation.provider.pid) && activation.provider.pid > 0, true);
       const initial = JSON.parse(await readFile(path.join(observerRoot, "initial.json"), "utf8"));
       if (route === "invalid_initial") assert.equal(initial.provider, null);
-      else assert.deepEqual(initial.provider, activation.provider);
+      else {
+        assert.deepEqual(initial.provider, activation.provider);
+        const closed = JSON.parse(await readFile(path.join(observerRoot, "close.json"), "utf8"));
+        assert.equal(closed.nonce, activation.nonce);
+        assert.equal(closed.unresolved, "unresolved.json");
+        assert.deepEqual(closed.terminal, { exitCode: 7, signal: null, spawnError: false });
+      }
       for (const member of channels.channels) {
         const bytes = await readFile(path.join(observerRoot, member.name));
         assert.equal(bytes.length, member.bytes);
