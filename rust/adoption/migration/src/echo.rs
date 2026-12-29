@@ -2,6 +2,48 @@
 use super::*;
 use anyhow::Context;
 use rusqlite::{Connection, OpenFlags};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+fn terminal_custody(root: &Path) -> Result<fs::File> {
+    let source = root.join("legacy/echo-tui");
+    safe(&source, true)?;
+    let source_metadata = fs::metadata(&source)?;
+    let path = root.join("echo-tui-custody");
+    safe(&path, false).context("missing terminal custody enrollment")?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(&path)?;
+    let actual = file.metadata()?;
+    let named = fs::symlink_metadata(&path)?;
+    ensure!(
+        actual.dev() == named.dev() && actual.ino() == named.ino() && actual.nlink() == 1,
+        "substituted terminal custody enrollment"
+    );
+    let enrolled = format!(
+        "echo-tui-v1:{}:{}:{}:{}\n",
+        source_metadata.dev(),
+        source_metadata.ino(),
+        actual.dev(),
+        actual.ino()
+    );
+    ensure!(
+        read(&root.join("echo-tui-enrollment"))? == enrolled.as_bytes(),
+        "invalid terminal custody enrollment"
+    );
+    // The lock serializes claim inspection and transfer. A durable claim survives owner death.
+    ensure!(
+        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0,
+        "terminal fixture custody is held"
+    );
+    ensure!(
+        matches!(fs::symlink_metadata(root.join("echo-tui-writer")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+        "terminal writer custody uncertain"
+    );
+    Ok(file)
+}
 type Event = (i64, String, String, String);
 struct Snapshot {
     _connection: Connection,
@@ -84,6 +126,11 @@ pub(super) fn transfer(
     terminal: bool,
     pause: Option<&str>,
 ) -> Result<()> {
+    let _custody = if terminal {
+        Some(terminal_custody(root)?)
+    } else {
+        None
+    };
     let native = root.join("native");
     safe(&native, true)?;
     let ws = Workspace::open(&native)?;

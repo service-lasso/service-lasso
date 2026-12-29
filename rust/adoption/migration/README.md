@@ -142,3 +142,9 @@ It uses a disposable private terminal and the pinned catalog executable. Only
 the stopped SQLite event store crosses the boundary. The original observation
 file remains retired. Rollback requires the previous executable to read the
 appended history from a separate returned copy.
+
+The generated terminal rehearsal enrolls a source-directory and lock identity,
+and holds a durable writer claim for each controlled prior/native launch and
+returned reader. A retained claim fails closed after controller death, including
+when the previous TUI is still alive. The fixture refuses missing or substituted
+enrollment. This controlled protocol does not detect unmanaged writers.

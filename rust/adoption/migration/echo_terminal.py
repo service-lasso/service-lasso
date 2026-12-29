@@ -2,6 +2,7 @@
 from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
+import fcntl
 import os
 from pathlib import Path
 import pty
@@ -44,6 +45,38 @@ def migrate(command, refusal=None):
 
 
 @contextmanager
+def writer_custody():
+    lease = root / "echo-tui-custody"
+    claim = root / "echo-tui-writer"
+    with lease.open("rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        stat = legacy.stat()
+        locked = os.fstat(lock.fileno())
+        named = lease.stat(follow_symlinks=False)
+        assert (locked.st_dev, locked.st_ino) == (named.st_dev, named.st_ino)
+        assert (root / "echo-tui-enrollment").read_bytes() == (
+            f"echo-tui-v1:{stat.st_dev}:{stat.st_ino}:{locked.st_dev}:{locked.st_ino}\n".encode())
+        fd = os.open(claim, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "wb") as marker:
+            marker.write(b"writer may be alive\n")
+            marker.flush()
+            os.fsync(marker.fileno())
+        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+        os.fsync(directory)
+        os.close(directory)
+        try:
+            yield
+        except BaseException:
+            # Uncertain exit retains the claim for explicit investigation.
+            raise
+        else:
+            claim.unlink()
+            directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            os.fsync(directory)
+            os.close(directory)
+
+
+@contextmanager
 def supervisor():
     with subprocess.Popen([bins / "lasso-native", "supervise", native, catalog,
                            bins / "lasso-process-custodian"], env={"PATH": ""}, cwd=native,
@@ -74,7 +107,7 @@ def supervisor():
                 raise
 
 
-def previous(folder, binary, manifest, expected=()):
+def previous(folder, binary, manifest, expected=(), probe=False):
     env = {k: v.replace("${SERVICE_ROOT}/runtime", ".") for k, v in manifest["env"].items()}
     env.update(TERM="xterm-256color", HOME=str(folder), PATH="")
     with socket.socket() as sock:
@@ -118,6 +151,8 @@ def previous(folder, binary, manifest, expected=()):
             assert seen and all(seen.get(row[0]) == row[1:] for row in expected)
         finally:
             client.close()
+        if probe:
+            migrate("echo-tui-import", "terminal fixture custody is held")
         os.write(master, b"q")
         while time.monotonic() < deadline:
             who, status = os.waitpid(pid, os.WNOHANG)
@@ -150,7 +185,25 @@ try:
     configured, = (p for p in base.glob("run/echo-tui/*") if p.is_dir())
     runtime = configured / "runtime"
     runtime.mkdir(mode=0o700, exist_ok=True)
-    previous(legacy, program, manifest)
+    # Missing enrollment is refused before touching either store.
+    migrate("echo-tui-import", "missing terminal custody enrollment")
+    stat = legacy.stat()
+    (root / "echo-tui-custody").touch(mode=0o600)
+    lock_stat = (root / "echo-tui-custody").stat()
+    (root / "echo-tui-enrollment").write_text(
+        f"echo-tui-v1:{stat.st_dev}:{stat.st_ino}:{lock_stat.st_dev}:{lock_stat.st_ino}\n")
+    enrollment = (root / "echo-tui-enrollment").read_bytes()
+    (root / "echo-tui-enrollment").write_bytes(b"substituted")
+    migrate("echo-tui-import", "invalid terminal custody enrollment")
+    (root / "echo-tui-enrollment").write_bytes(enrollment)
+    lease = root / "echo-tui-custody"
+    lease.rename(root / "echo-tui-custody-original")
+    lease.touch(mode=0o600)
+    migrate("echo-tui-import", "invalid terminal custody enrollment")
+    lease.unlink()
+    (root / "echo-tui-custody-original").rename(lease)
+    with writer_custody():
+        previous(legacy, program, manifest, probe=True)
     source = legacy / "echo.sqlite"
     original = source.read_bytes()
     history = rows(source)
@@ -173,9 +226,9 @@ try:
     assert imported["digest"] == sha256(original).hexdigest()
     assert (backup / "echo.sqlite").read_bytes() == original
     assert not (runtime / "state.json").exists()
-    with supervisor() as call:
+    with writer_custody(), supervisor() as call:
         assert call("start")["healthy"]
-        migrate("echo-tui-return", "workspace lease is already held")
+        migrate("echo-tui-return", "terminal fixture custody is held")
         until = time.monotonic() + 10
         while not (runtime / "state.json").exists():
             assert time.monotonic() < until
@@ -195,14 +248,73 @@ try:
     assert restored == migrate("echo-tui-return")
     assert rows(returned / "echo.sqlite") == accepted
     assert not (returned / "state.json").exists()
-    previous(returned, program, manifest, accepted)
+    with writer_custody():
+        previous(returned, program, manifest, accepted)
     after = rows(returned / "echo.sqlite")
     assert len(after) > len(accepted) and after[:len(accepted)] == accepted
     assert source.read_bytes() == original and (legacy / "state.json").read_bytes() == retired
     assert (backup / "echo.sqlite").read_bytes() == original
+
+    # Kill a separate controller while its actual prior TUI is still alive.
+    # A retained master keeps the PTY open after controller death.
+    orphan = root / "orphan-reader"
+    orphan.mkdir()
+    master, slave = pty.openpty()
+    read_end, write_end = os.pipe()
+    controller = os.fork()
+    if controller == 0:
+        os.close(read_end)
+        os.close(master)
+        try:
+            with writer_custody():
+                env = {k: v.replace("${SERVICE_ROOT}/runtime", ".") for k, v in manifest["env"].items()}
+                env.update(TERM="xterm-256color", HOME=str(orphan), PATH="", ECHO_PORT="0")
+                child = subprocess.Popen([program, "-tui"], cwd=orphan, env=env,
+                                         stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+                os.write(write_end, str(child.pid).encode() + b"\n")
+                child.wait()
+        finally:
+            os._exit(1)
+    os.close(write_end)
+    os.close(slave)
+    pidfd = None
+    try:
+        assert select.select([read_end], [], [], 12)[0]
+        child_pid = int(os.read(read_end, 64))
+        pidfd = os.pidfd_open(child_pid)
+        screen = bytearray()
+        deadline = time.monotonic() + 12
+        while b"echo" not in screen.lower() or b"\x1b[" not in screen:
+            assert time.monotonic() < deadline and len(screen) < 262144
+            if select.select([master], [], [], .2)[0]:
+                screen.extend(os.read(master, 8192))
+        assert not select.select([pidfd], [], [], 0)[0]
+        assert not Path(f"/proc/{child_pid}/task/{child_pid}/children").read_text().strip()
+        os.kill(controller, signal.SIGKILL)
+        os.waitpid(controller, 0)
+        controller = None
+        assert not select.select([pidfd], [], [], 0)[0]
+        migrate("echo-tui-import", "terminal writer custody uncertain")
+        # The owned PID fd targets exactly the observed process, not a reused PID.
+        signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+        assert select.select([pidfd], [], [], 12)[0]
+        migrate("echo-tui-import", "terminal writer custody uncertain")
+    finally:
+        if controller is not None:
+            os.kill(controller, signal.SIGKILL)
+            os.waitpid(controller, 0)
+        if pidfd is not None:
+            if not select.select([pidfd], [], [], 0)[0]:
+                signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+                assert select.select([pidfd], [], [], 12)[0]
+            os.close(pidfd)
+        os.close(read_end)
+        os.close(master)
+    # The orphan claim remains as evidence; cleanup is safe only after PID-fd exit.
+    assert (root / "echo-tui-writer").exists()
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), refusals=4, previousOwnerReadback=True, interruptedImportRecovered=True, qualified=False)))
+                          previousOwnerRows=len(after), refusals=9, previousOwnerReadback=True, interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
 except BaseException:
     print("Retained private Echo TUI rehearsal", root, file=sys.stderr)
     raise
