@@ -124,7 +124,10 @@ fn publish_once(path: &Path, bytes: &[u8], pause: Option<&str>) -> Result<()> {
 fn preflight_destination(path: &Path, bytes: &[u8]) -> Result<()> {
     for (candidate, message) in [
         (path.to_path_buf(), "divergent database destination"),
-        (path.with_extension("migration-pending"), "divergent pending restore"),
+        (
+            path.with_extension("migration-pending"),
+            "divergent pending restore",
+        ),
     ] {
         match fs::symlink_metadata(&candidate) {
             Ok(_) => ensure!(read(&candidate)? == bytes, "{message}"),
@@ -234,7 +237,11 @@ pub(super) fn transfer(
     inventory(&dir, &runtime)?;
     inventory(
         &old,
-        if returning { &["echo.sqlite", "echo.migration-pending"] } else { &[] },
+        if returning {
+            &["echo.sqlite", "echo.migration-pending"]
+        } else {
+            &[]
+        },
     )?;
     inventory(
         &archive,
@@ -246,7 +253,11 @@ pub(super) fn transfer(
                 "echo-observation-native.json",
             ]
         } else {
-            &["echo.sqlite", "echo.migration-pending", "echo-observation-legacy.json"]
+            &[
+                "echo.sqlite",
+                "echo.migration-pending",
+                "echo-observation-legacy.json",
+            ]
         },
     )?;
     retired(&legacy, &archive, false, terminal)?;
