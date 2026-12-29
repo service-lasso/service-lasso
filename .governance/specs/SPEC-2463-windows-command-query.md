@@ -148,3 +148,15 @@ only validated groups without file identifiers may be emitted. Grouping ties a
 row to the helper that made the query, not to a particular lifecycle phase or
 terminal caller failure. On all exits remove the observation directory, including
 unvalidated files, and preserve only the validated closed output.
+
+## D7 · Actual dependency-provider preparation
+
+The #2708 failure occurred at `provider_start` after the test's real install and
+config requests. The original API cohort starts from written installed/configured
+state, so it does not reproduce that preceding caller sequence. Extend the
+same-attempt cohort with six independent generated dependency-provider fixtures
+using the original install, config and confirmed start requests in order. Check
+all three response statuses, stop on the first failure, retain no extra process
+material, and clean only settled owned fixtures. The cohort remains diagnostic;
+its helper is instrumented and passing cannot replace the unchanged original
+caller or repair the retained failure.
