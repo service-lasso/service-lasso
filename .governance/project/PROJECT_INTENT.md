@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
+
 Development #2522 under #2379 covers Echo TUI custody in SPEC-2522 E1-E2.
 
 Development #2507 under #2267 covers ranged endpoint custody in SPEC-2507 P1-P2.
