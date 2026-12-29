@@ -10,3 +10,13 @@ mixups and a live lease. Recover accepted writes to a new previous-reader
 directory. Retain state observations outside launch authority. Never copy
 a screen, previous PID or a live database into an active workspace.
 No real data, release, adoption, or claim of arbitrary service-data parity.
+
+The generated controller enrolls an identity-bound fixture custody file before
+any writer launch. All controlled prior and native owners, transfers and the
+returned reader serialize through this custody. A durable writer claim precedes
+launch and is retired only after the owning controller has witnessed child/tree
+exit. Missing or substituted enrollment and surviving claims fail closed; abrupt
+controller death cannot silently release the claim while a child may survive.
+Prove refusal against a live idle prior TUI, a live native owner and an orphaned
+claim after actual controller death. This protocol does not detect unmanaged
+writers or authorize migration of arbitrary existing workspaces.
