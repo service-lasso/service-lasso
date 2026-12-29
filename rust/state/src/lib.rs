@@ -9,11 +9,19 @@ mod io;
 mod json;
 mod legacy;
 mod native_instance;
-pub use broker::BrokerRuntimePresence;
 pub use native_instance::{
     NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
     read_native_instance,
 };
+#[cfg(all(test, target_os = "linux"))]
+mod preview_observations;
+mod runtime_logs;
+pub use broker::BrokerRuntimePresence;
+pub use broker::enrollment::{
+    BrokerEnrollmentCandidate, BrokerSetupState, create_broker_workspace,
+    create_broker_workspace_with, open_generated_broker_workspace,
+};
+pub use runtime_logs::RuntimeLogs;
 #[cfg(windows)]
 mod windows;
 use cap_std::fs::Dir;
@@ -136,6 +144,34 @@ impl Workspace {
         Self::open_mode(path.as_ref(), false, Some(expected_workspace))
     }
     fn open_mode(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
+        let workspace = Self::acquire(path, create, expected)?;
+        workspace.recover()?;
+        Ok(workspace)
+    }
+    /// Inspect only an existing, fully committed generation while holding the
+    /// normal exclusive lease. Never finish or discard an interrupted write.
+    pub fn inspect_committed<T>(
+        path: impl AsRef<Path>,
+        inspect: impl FnOnce(&Snapshot) -> T,
+    ) -> Result<T> {
+        let ws = Self::acquire(path.as_ref(), false, None)?;
+        for name in ["candidate.json", "journal.json", "accepted.tmp"] {
+            if io::read(&ws.state, name)?.is_some() {
+                return Err(Error::Corrupt);
+            }
+        }
+        let head = decode_snapshot(&io::read(&ws.state, "state.json")?.ok_or(Error::Corrupt)?)?;
+        let accepted =
+            decode_snapshot(&io::read(&ws.state, "accepted.json")?.ok_or(Error::Corrupt)?)?;
+        if head != accepted {
+            return Err(Error::Corrupt);
+        }
+        let result = inspect(&head);
+        ws.verify()?;
+        Ok(result)
+    }
+
+    fn acquire(path: &Path, create: bool, expected: Option<&str>) -> Result<Self> {
         let path = path.to_path_buf();
         let root = io::root(&path)?;
         if expected
@@ -168,7 +204,7 @@ impl Workspace {
             lease,
             _not_sync: std::marker::PhantomData,
         };
-        workspace.recover()?;
+        workspace.verify()?;
         Ok(workspace)
     }
 

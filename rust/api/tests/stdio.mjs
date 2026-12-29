@@ -120,6 +120,7 @@ for (const bad of [
   { LASSO_MCP_READ_TOKEN: env.SERVICE_LASSO_MCP_STDIO_CREDENTIAL },
   { SERVICE_LASSO_MCP_MODE: "disabled" },
   { SERVICE_LASSO_MCP_MODE: "invalid" },
+  { SERVICE_LASSO_MCP_MODE: "\u0085guarded" },
   { SERVICE_LASSO_MCP_STDIO_CREDENTIAL: "" },
   { SERVICE_LASSO_MCP_STDIO_ACTOR: "bad actor" },
   { SERVICE_LASSO_MCP_STDIO_CLIENT_ID: "" },
@@ -544,6 +545,9 @@ await rm(root, { force: true, recursive: true });
 console.log(
   JSON.stringify({
     transport: "stdio",
+    ...(process.argv[3] === "--installed-observations"
+      ? { observed: { tools: observed.tools, resources: observed.resources, templates: observed.templates } }
+      : {}),
     tools: observed.tools.length,
     resources: observed.resources.length,
     templates: observed.templates.length,
