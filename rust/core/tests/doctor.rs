@@ -755,3 +755,40 @@ fn forced_owner_loss_keeps_intent_and_completion_at_actual_commit_points() {
         }
     }
 }
+
+#[test]
+fn linked_reader_refusal_precedes_doctor_recovery_writes() {
+    let fixture = Fixture::new(json!([step("success", "block")]));
+    let mut runtime = fixture.open();
+    drop(begin_operation(&mut runtime));
+    drop(runtime);
+    let path = fixture
+        .workspace
+        .join(".service-lasso/native-state/state.json");
+    let before = fs::read(&path).unwrap();
+    let state: Value = serde_json::from_slice(&before).unwrap();
+    assert_eq!(
+        state["documents"]["doctor-runs-v1"]["a".repeat(64)]["status"],
+        "prepared"
+    );
+    let refused = Runtime::open_checked(
+        &fixture.workspace,
+        &fixture.catalog,
+        &fixture.custodian,
+        false,
+        |_| Err::<(), _>(anyhow::anyhow!("controlled linked-reader refusal")),
+    );
+    assert!(refused.is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(fixture.count(), 0);
+    let runtime = fixture.open();
+    assert_eq!(
+        runtime
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .unwrap()
+            .unwrap()
+            .status,
+        "unknown_after_crash"
+    );
+    assert_eq!(fixture.count(), 0);
+}

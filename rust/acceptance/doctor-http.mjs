@@ -11,6 +11,7 @@ import {fixture} from './http-fixtures.mjs';
 const bin=process.argv[2],nativeOnly=process.argv[3]==='--native-only';
 assert.ok(bin&&isAbsolute(bin));
 if(!nativeOnly)assert.ok(process.env.FLEET_RUST_CLIENT_PROBE,'actual typed recovery reader required');
+if(!nativeOnly)assert.ok(process.env.DOCTOR_RUST_CLIENT_PROBE,'actual consuming doctor Client required');
 const root=await mkdtemp(join(tmpdir(),'lasso-doctor-http-'));
 const token=()=>randomBytes(32).toString('hex');
 const admin=token(),observer=token(),lifecycle=token(),secrets=new Set([admin,observer,lifecycle]);
@@ -87,6 +88,18 @@ try{
     const replacement=token();secrets.add(replacement);assert.equal(await c.owner.close(),true);c.owner=null;await c.open(replacement);await request(c.origin,'/api/operator/v2/operations/'+native.operationId,undefined,404,replacement);await request(c.origin,base('api')+'execute',body,409,replacement);await request(c.origin,base('api')+'execute',body,401,admin);
     await c.close();witnessed.push('reference '+policy+' outcome, counters, private refusal, scoped replay and reopen');
   }
+  if(!nativeOnly){
+    const c=await makeCase('typed-client-success',[step('success')],false);
+    const client=process.env.DOCTOR_RUST_CLIENT_PROBE,pin=process.env.DOCTOR_RUST_CLIENT_SHA256;
+    assert.ok(isAbsolute(client)&&/^[a-f0-9]{64}$/.test(pin??''));assert.equal(createHash('sha256').update(await readFile(client)).digest('hex'),pin);assert.equal(await c.count(),0);
+    const result=spawnSync(client,['doctor-execute','api'],{env:{PATH:'',...Object.fromEntries(['SystemRoot','WINDIR','TEMP','TMP'].filter(k=>process.env[k]).map(k=>[k,process.env[k]])),FLEET_TEST_ORIGIN:c.origin,FLEET_TEST_ADMIN_TOKEN:c.credential},timeout:40000,maxBuffer:16384});
+    assert.equal(result.status,0,'actual consuming Doctor Client');for(const secret of [root,...secrets])assert.ok(!String(result.stdout).includes(secret)&&!String(result.stderr).includes(secret));
+    const proof=JSON.parse(String(result.stdout));assert.equal(proof.doctor,true);assert.equal(proof.serviceId,'api');assert.equal(proof.sameRootRead,true);assert.equal(proof.receipt.status,'succeeded');assert.equal(proof.receipt.phase,'completed');assert.equal(proof.receipt.sourceObservationFailed,false);assert.equal(proof.historyCorrelatedToOperation,false);assert.equal(proof.effectsIndependentlyVerified,false);assert.equal(proof.defaultCancellationAvailable,false);
+    assert.equal(proof.historyRowsBefore,0);assert.equal(proof.historyRowsAfter,1);assert.equal(await c.count(),1);
+    const record=Object.values((await c.snapshot()).documents['doctor-runs-v1']).find(r=>r.claim?.operationId===proof.receipt.operationId);assert.ok(record);assert.equal(record.status,'succeeded');assert.equal(record.completedSteps,1);assert.equal(record.failedSteps,0);
+    assert.equal((await request(c.origin,'/api/operator/v2/operations/'+proof.receipt.operationId)).operation.operationId,proof.receipt.operationId);
+    await c.close();witnessed.push('actual signed Rust Client consumes Doctor preview/execute and same-root receipt; controller counts one generated program, history remains uncorrelated');
+  }
   const timeout=await makeCase('timeout',[step('sleep','block',{timeoutSeconds:1})]);const timedPlan=await preview(timeout),refTimedPlan=await preview(timeout,true);assert.deepEqual(normalizedPlan(timedPlan),normalizedPlan(refTimedPlan));
   const timed=await settle(timeout,(await request(timeout.origin,base('api')+'execute',execution(timedPlan))).operation),refTimed=await settle(timeout,(await request(timeout.refOrigin,base('api')+'execute',execution(refTimedPlan),200,null)).operation,true);assert.equal(timed.status,'failed');assert.equal(timed.status,refTimed.status);assert.equal(await timeout.count(),1);assert.equal(await timeout.count(true),1);
   if(!nativeOnly){assert.deepEqual(normalizeRows((await request(timeout.origin,base('api')+'recovery?limit=25')).history.rows),normalizeRows((await request(timeout.refOrigin,base('api')+'recovery?limit=25',undefined,200,null)).history.rows));await actualReader(timeout,1);}await timeout.close();witnessed.push('actual native and reference timeout fail without successful continuation');
@@ -107,4 +120,4 @@ try{
   }
   passed=true;
 }finally{for(const c of cases)await c.close();if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained generated doctor evidence at '+root);}
-console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-doctor-http-and-reference':'native-doctor-http-reference-and-typed-reader',witnessed,limits:['generated local native programs','default public doctor cancellation flag false; Rust negotiation unadopted','implicit restart doctor and remaining backend qualification stay open']}));
+console.log(JSON.stringify({ok:true,scope:nativeOnly?'native-doctor-http-and-reference':'native-doctor-http-reference-and-typed-client',witnessed,limits:['generated local native programs','default public doctor cancellation flag false; Rust negotiation unadopted','implicit restart doctor and remaining backend qualification stay open']}));

@@ -140,3 +140,42 @@ standalone execute/cancel remains native HTTP proof. Explicit null declaration
 options refuse before launch rather than silently choosing omitted defaults.
 Implicit restart doctor semantics remain open under #2440. No empty or invented
 restart doctor history rows are accepted as proof of that follow-up.
+
+
+## Pending dependency composition
+
+Disposable signed composition f9d5c45062d47123b0d20b09563d4784a7787bcf combines
+standalone doctor, #2415, #2300 and the agreed #2425 initializer. Its real pinned
+Broker proof refuses offline admission without effects/generation writes, then
+interrupts the real Broker after one observed process and before continuation.
+The terminal failed/blocked record reports one completed/timed-out step and
+replays unchanged after Broker restart without another process. Dedicated
+`doctor-broker.mjs` requires the dependency's trusted fixture hooks; this is
+composition evidence, not an integrated issue-branch claim. Both linked-journal
+refusal tests pass with admission before doctor recovery. The actual previous
+reader at develop 556058342d112866a3d0154f00b8bfd3f6a742e5 also preserves completed
+and unresolved doctor custody across real stop/write/reopen operations. Final
+branch integration, hosted gates and postmerge qualification remain pending.
+
+Develop #2425 J1 is now integrated. Its retained reader admission runs before
+`recover_doctors`; doctor authorization and Operations/Scheduled reader state are
+carried into the actor without a second open. A controlled refusing admission
+callback leaves a real prepared doctor claim and the entire state file unchanged
+with zero process effects; a later admitted reopen records unknown custody and
+still launches nothing. This complements the separate actual malformed operator/
+workflow journal gateway tests, rather than claiming the controlled callback is
+a real journal parser. Broker and fleet integration remain disposable until their
+own protected landings; implicit lifecycle doctor authority remains #2440.
+
+The actual consuming Doctor Client is now exercised from signed public TUI
+source e0305ec529a06b8e885da06928d4dcb6ffc88ac9, immutable binary SHA256
+`a1a1ecd9934da411f2f63d1e81648c701e7f7bc5c01a860e09c866d8891639d6`.
+The default generated proof requires this client separately from the recovery
+reader and binds a dedicated successful program case. It consumes exact preview/
+execute and rereads the original receipt root; the controller independently sees
+one program invocation and its committed doctor claim. The Client still reports
+its effects as independently unverified and history as uncorrelated; neither is
+rewritten into an invented history-operation relation. Default cancellation is
+false and no frontend UI or implicit restart adoption is claimed. This passes
+against the retained immutable af487f27 dependency composition; final protected
+branch integration remains pending.
