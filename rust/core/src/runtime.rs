@@ -711,8 +711,10 @@ impl Runtime {
             !self.blocked && expected == self.revision,
             "stale Inbox generation"
         );
-        if self.inbox.transition(id, action)? {
-            self.persist("inbox_transition", None)?;
+        let mut proposed = self.inbox.clone();
+        if proposed.transition(id, action)? {
+            ensure!(proposed.available(), "Inbox capacity unavailable");
+            self.commit_inbox_change(proposed, "inbox_transition")?;
         }
         Ok(())
     }
@@ -732,10 +734,25 @@ impl Runtime {
             "{:x}",
             Sha256::digest(format!("native-inbox:producer-observation:{id}").as_bytes())
         );
-        if self.inbox.record(&identity, fact)? {
-            self.persist("inbox_observed", None)?;
+        let mut proposed = self.inbox.clone();
+        if proposed.record(&identity, fact)? {
+            ensure!(proposed.available(), "Inbox capacity unavailable");
+            self.commit_inbox_change(proposed, "inbox_observed")?;
         }
         ensure!(self.inbox.available(), "Inbox capacity unavailable");
+        Ok(())
+    }
+    fn commit_inbox_change(&mut self, proposed: inbox::Source, phase: &str) -> Result<()> {
+        let prior_saved = self.saved.clone();
+        let prior_metrics = self.metrics.clone();
+        self.admit_metrics()?;
+        let prior_inbox = std::mem::replace(&mut self.inbox, proposed);
+        if let Err(error) = self.persist(phase, None) {
+            self.saved = prior_saved;
+            self.metrics = prior_metrics;
+            self.inbox = prior_inbox;
+            return Err(error);
+        }
         Ok(())
     }
     fn inbox_fact(&mut self, domain: &str, id: &str, fact: inbox::Fact) -> Result<()> {
