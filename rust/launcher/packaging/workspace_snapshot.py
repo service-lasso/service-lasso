@@ -88,9 +88,11 @@ class Snapshotter:
             category = 'native-lease' if relative == LEASE else 'native-state-member' if LEASE.parent in relative.parents else 'workspace-member'
             try:
                 metadata = path.lstat()
+                if getattr(metadata, 'st_file_attributes', 0) & 0x400:
+                    raise OSError('redirected member')
                 if stat.S_ISDIR(metadata.st_mode):
                     continue
-                if not stat.S_ISREG(metadata.st_mode) or getattr(metadata, 'st_file_attributes', 0) & 0x400:
+                if not stat.S_ISREG(metadata.st_mode):
                     raise OSError('non-regular member')
                 if self.windows and relative == LEASE:
                     result[str(relative)] = self._lease(path, expect_held=expect_held)

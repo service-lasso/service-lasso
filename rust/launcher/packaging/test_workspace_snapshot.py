@@ -1,6 +1,8 @@
 """Controlled tests for Windows-only live lease snapshot semantics."""
 import tempfile
 import unittest
+import stat
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -58,6 +60,18 @@ class SnapshotTest(unittest.TestCase):
         self.snapshots.probe = lambda _: (True, (0, 0), None)
         with self.assertRaisesRegex(RuntimeError, 'native-lease'):
             self.snapshots.hashes()
+
+    def test_directory_reparse_is_not_skipped(self):
+        directory = self.root / 'foreign'
+        directory.mkdir()
+        original = Path.lstat
+        def reparse(path):
+            if path == directory:
+                return SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_file_attributes=0x400)
+            return original(path)
+        with patch.object(Path, 'lstat', reparse):
+            with self.assertRaisesRegex(RuntimeError, 'workspace-member'):
+                self.snapshots.hashes()
 
     def test_other_unreadable_file_is_not_skipped(self):
         original = Path.read_bytes
