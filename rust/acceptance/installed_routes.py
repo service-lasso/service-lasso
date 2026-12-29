@@ -77,7 +77,9 @@ def exercise(pins):
             call(client, "--help", False)
             command.write_bytes(original)
             archive = command.parent.parent / "source.archive"
-            archive.write_bytes(b"changed")
+            source = bytearray(read(archive, LIMIT))
+            source[-1] ^= 1
+            archive.write_bytes(source)
             call(client, "--version", False)
         require(read(launcher, LIMIT) == files[launcher.name], "launcher changed")
     except BaseException:
