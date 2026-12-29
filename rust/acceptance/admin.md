@@ -31,3 +31,10 @@ The fresh pair also requires an unavailable pristine producer before the
 first login. Each browser journey must leave a verified native metrics epoch
 and the same demo counts across restart, zero for fresh and one for populated.
 The authenticated verification reads do not replace the rendered UI checks.
+
+At develop 9339ab71, the current gateway has no bound lifetime-metrics producer
+(`rust/api/src/observability_source.rs`); it returns `source_unavailable` where
+this trial requires `producer_uninitialized`. Both catalog and staged trials
+stop at this prerequisite, before browser execution. #2318 owns metrics producer
+work. The historical catalog Dashboard timeout remains a separate failure on
+e5b692cd and does not qualify or characterize this revision.

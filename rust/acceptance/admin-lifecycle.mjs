@@ -16,6 +16,7 @@ export async function ownedLifecycle({api,admin}, priorEpoch, populated=true, af
   if(priorEpoch===undefined && !afterLogin){
     checkpoint('pristine-metrics');
     const pristine=await call('/api/metrics');
+    checkpoint('pristine-metrics',pristine);
     assert.equal(pristine.status,503);
     assert.equal(pristine.body.error,'observability_source_unavailable');
     assert.equal(pristine.body.code,'observability_source_unavailable');

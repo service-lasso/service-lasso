@@ -17,7 +17,7 @@ assert.ok(extra.length===0&&(staged?source&&isAbsolute(source):option===undefine
 const dir=await mkdtemp(join(tmpdir(),'lasso-admin-'));
 const tool=join(dir,'node_modules/playwright');
 const evidence={suite:'admin',staged,qualified:false,ok:false};
-let stage='catalog',trial;
+let stage='catalog',trial,prerequisite;
 try{
   const catalog=join(dir,'package');
   evidence.catalog=JSON.parse(execFileSync('python3',['-B',fileURLToPath(new URL('./admin-catalog.py',import.meta.url)),catalog],
@@ -46,7 +46,14 @@ try{
       if(audit)assert.deepEqual(before,audit,'login audit changed across restart');
       else assert.equal(before,null,'expected pristine login audit');
       stage='owned-lifecycle';
-      epoch=await ownedLifecycle(args,epoch,populated,false,step=>{stage=step;});
+      epoch=await ownedLifecycle(args,epoch,populated,false,(step,result)=>{
+        stage=step;
+        if(result){
+          const reason=result.body?.source?.reason;
+          prerequisite={status:Number.isInteger(result.status)?result.status:null,
+            reason:['producer_uninitialized','source_unavailable','projection_too_large'].includes(reason)?reason:'other'};
+        }
+      });
       stage='browser';
       await trial.exercise(args);
       stage='login-audit';
@@ -79,6 +86,7 @@ try{
   evidence.ok=staged||evidence.qualified;
 }catch{
   evidence.failed=stage;
+  if(stage==='pristine-metrics'&&prerequisite)evidence.prerequisite=prerequisite;
   if(trial?.failure())evidence.browserFailure=trial.failure();
   if(trial?.retain())console.error("Unconfirmed Chromium shutdown, retained",dir);
   else try{await rm(dir,{recursive:true,force:true});}catch{console.error("Admin cleanup failed at",dir);}
