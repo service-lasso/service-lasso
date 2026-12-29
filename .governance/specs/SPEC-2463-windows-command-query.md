@@ -258,3 +258,7 @@ test and dist-helper bytes and remove raw/unvalidated observation files in
 cleanup. The suite is executed once, stops on an outer diagnostic bound and
 retains any failed or unobserved result; it is not an acceptance retry or a
 repair claim.
+The serial observation runs in its own Windows job with the same 15-minute job
+limit and original checkout, Node, install, build and provenance steps. Its
+extra qualification setup consumes part of that same limit; it cannot extend
+the original job's time budget. A job cancellation is unobserved, not pass.
