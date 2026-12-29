@@ -1,6 +1,6 @@
 // Isolated generated workspace only. Restore the complete pre-write snapshot.
 import assert from 'node:assert/strict';
-import { cp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, cp, readFile, readdir, rename, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join, dirname, isAbsolute } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -52,7 +52,9 @@ const result = await runSetupAcceptance(bin, {
     const control=join(dirname(root),'metrics-snapshot-control');
     await cp(state,control,{recursive:true,errorOnExist:true,force:false});
     try {
-      await writeFile(join(control,'snapshot-mutation-control'),'changed');
+      const member=snapshot.find(([name,kind])=>kind==='file' && name!=='state.json');
+      assert.ok(member, 'expected a non-state snapshot file for mutation control');
+      await appendFile(join(control,...member[0].split('/')), 'controlled mutation');
       assert.notDeepEqual(await treeSnapshot(control),snapshot);
     } finally { await rm(control,{recursive:true,force:true}); }
     const args=[root,catalog,executable(prior,'lasso-process-custodian'),executable(prior,'lasso-api')];
