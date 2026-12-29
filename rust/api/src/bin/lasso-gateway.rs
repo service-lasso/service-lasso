@@ -1,5 +1,7 @@
 #[path = "../browser.rs"]
 mod browser;
+#[path = "../command_owner.rs"]
+mod command_owner;
 #[path = "../declarations.rs"]
 mod declarations;
 #[path = "../doctor_operations.rs"]
@@ -1010,6 +1012,7 @@ fn actor(
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
     let mut retire_at = Instant::now() + Duration::from_secs(60);
     let mut fenced = false;
+    let mut pending_commands = command_owner::Pending::default();
     let mut interrupted_read = None;
     let mut restarts = std::collections::VecDeque::new();
     let mut epoch = engine.epoch;
@@ -1018,6 +1021,7 @@ fn actor(
         if let Some(custody) = &custody
             && let Err(error) = custody.verify()
         {
+            doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             rt.shutdown()?;
             return Err(error.into());
         }
@@ -1036,6 +1040,11 @@ fn actor(
             }
             return Ok(());
         }
+        pending_commands.tick(
+            &mut rt,
+            !fenced && engine.child.try_wait()?.is_none(),
+            &doctor_auth,
+        )?;
         if Instant::now() >= next {
             doctors.tick(
                 &mut rt,
@@ -1043,10 +1052,14 @@ fn actor(
                 !fenced && engine.child.try_wait()?.is_none(),
                 &doctor_auth,
             )?;
-            if !doctors.active() {
+            if !doctors.active() && !rt.commands_pending() {
                 rt.tick()?;
             }
-            if !fenced && engine.child.try_wait()?.is_none() && !doctors.active() {
+            if !fenced
+                && engine.child.try_wait()?.is_none()
+                && !doctors.active()
+                && !rt.commands_pending()
+            {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
                     let name = &q.body["params"]["name"];
                     engine.extended
@@ -1062,7 +1075,7 @@ fn actor(
                     engine.decide(&q)
                 })?;
             }
-            if !doctors.active() && Instant::now() >= retire_at {
+            if !doctors.active() && !rt.commands_pending() && Instant::now() >= retire_at {
                 operations.retire(&mut rt)?;
                 retire_at = Instant::now() + Duration::from_secs(60);
             }
@@ -1070,6 +1083,7 @@ fn actor(
         }
         if !fenced
             && !doctors.active()
+            && !rt.commands_pending()
             && let Some(channel) = channel.as_mut()
             && channel
                 .tick(
@@ -1095,7 +1109,12 @@ fn actor(
             {
                 restarts.pop_front();
             }
-            if !fenced && !doctors.active() && restarts.len() < 5 && Instant::now() >= retry_at {
+            if !fenced
+                && !doctors.active()
+                && !rt.commands_active()
+                && restarts.len() < 5
+                && Instant::now() >= retry_at
+            {
                 if channel.as_ref().is_some_and(|c| !c.admits_restart(&path)) {
                     retry_at = Instant::now() + Duration::from_secs(1);
                     continue;
@@ -1169,35 +1188,6 @@ fn actor(
                         | "resources/templates/list"
                 )
             ));
-        if doctors.active()
-            && (call.role == Role::Admin
-                || (call.target == "/api/mcp"
-                    && matches!(
-                        call.role,
-                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
-                    )))
-            && call.method != "GET"
-            && !lasso_api::doctor::claimed(&call.target, &call.body)
-            && !readonly_rpc
-        {
-            let reply = if call.target == "/api/mcp" {
-                let id = if call.body["id"].is_i64()
-                    || call.body["id"].as_str().is_some_and(|s| s.len() <= 128)
-                {
-                    call.body["id"].clone()
-                } else {
-                    V::Null
-                };
-                (
-                    200,
-                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Doctor owner busy"}}),
-                )
-            } else {
-                (409, json!({"error":"doctor_busy"}))
-            };
-            let _ = call.reply.send(reply);
-            continue;
-        }
         let retryable = !replayed
             && !fenced
             && call.method == "GET"
@@ -1245,13 +1235,50 @@ fn actor(
             continue;
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
+        let command_route = command_owner::handles(&rt, &q);
+        if (doctors.active() || rt.commands_pending())
+            && !(command_route
+                && (!doctors.active() || call.target.starts_with("/api/native/command-runs/")))
+            && (call.role == Role::Admin
+                || (call.target == "/api/mcp"
+                    && matches!(
+                        call.role,
+                        Role::Lifecycle | Role::Configuration | Role::RuntimeAdmin | Role::Updates
+                    )))
+            && call.method != "GET"
+            && !lasso_api::doctor::claimed(&call.target, &call.body)
+            && !readonly_rpc
+        {
+            let reply = if call.target == "/api/mcp" {
+                let id = if call.body["id"].is_i64()
+                    || call.body["id"].as_str().is_some_and(|s| s.len() <= 128)
+                {
+                    call.body["id"].clone()
+                } else {
+                    V::Null
+                };
+                (
+                    200,
+                    json!({"jsonrpc":"2.0","id":id,"error":{"code":-32000,"message":"Doctor owner busy"}}),
+                )
+            } else {
+                (409, json!({"error":"doctor_busy"}))
+            };
+            let _ = call.reply.send(reply);
+            continue;
+        }
         if let Some((id, kind)) = lasso_api::doctor::select(&call.method, &call.target, &call.body)
         {
             q.body["doctorSource"] = lasso_api::doctor::capture(&rt, &q, &id, kind);
-            if kind == lasso_api::doctor::Kind::Preview && operations.effects_pending() {
+            if kind == lasso_api::doctor::Kind::Preview
+                && (operations.effects_pending() || rt.commands_pending())
+            {
                 q.body["doctorSource"]["available"] = json!(false);
                 q.body["doctorSource"]["commitment"] = V::Null;
             }
+        }
+        if command_route {
+            q.body = V::Null;
         }
         if lasso_api::fleet::route(&q).is_some() {
             q.body = json!({"fleetSource":lasso_api::fleet::capture(&rt,&q,&mut fleet_pages,&call.actor),"requestShape":lasso_api::fleet::request_shape(&call.body,matches!(lasso_api::fleet::route(&q),Some(Ok(lasso_api::fleet::Route::Execute))))});
@@ -1302,6 +1329,24 @@ fn actor(
         match engine.exchange(&q, frame) {
             Ok(d) => {
                 if !call.reply.is_closed() {
+                    if command_route {
+                        if (doctors.active() || operations.effects_pending())
+                            && !q.target.starts_with("/api/native/command-runs/")
+                        {
+                            let _ = call.reply.send((409, json!({"error":"doctor_busy"})));
+                            continue;
+                        }
+                        if d.status == 200
+                            && d.effect.is_none()
+                            && d.result == json!({"scheduledRoute":true})
+                            && q.role == Role::Admin
+                        {
+                            pending_commands.accept(&mut rt, &q, call);
+                        } else {
+                            let _ = call.reply.send((403, json!({"error":"permission_denied"})));
+                        }
+                        continue;
+                    }
                     let mut shutdown_requested = false;
                     let reply = if lasso_api::runtime_control::route(&q.method, &q.target) {
                         let expected = lasso_api::runtime_control::authorize(&q);
@@ -1482,7 +1527,7 @@ fn actor(
                         } else if expected.status != 200 {
                             (expected.status, expected.result)
                         } else {
-                            if operations.effects_pending()
+                            if (operations.effects_pending() || rt.commands_pending())
                                 && lasso_api::doctor::select(&call.method, &call.target, &call.body)
                                     .is_some_and(|(_, kind)| {
                                         matches!(

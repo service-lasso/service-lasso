@@ -17,7 +17,7 @@ pub struct Authorization {
     pub sessions: Arc<browser::Sessions>,
 }
 impl Authorization {
-    fn allows(&self, actor: &[u8; 32]) -> bool {
+    pub(super) fn allows(&self, actor: &[u8; 32]) -> bool {
         bool::from(self.admin.ct_eq(actor)) || self.sessions.role(actor) == Some(Role::Admin)
     }
 }
