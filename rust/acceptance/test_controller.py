@@ -79,7 +79,28 @@ class Receipts(unittest.TestCase):
                               for key in ("@cli", "@tui")},
                    echo=dict(cold=dict(sha256=digest, reused=False),
                              warm=dict(sha256=digest, reused=True)))
+        bins = {key: digest for key in ("lasso-gateway", "lasso-api", "lasso-process-custodian")}
+        row["echo"]["binaries"] = bins
+        row["operators"]["@tui"]["binarySha256"] = "b" * 64
+        channel = dict(closed=True, retainedPane=True, cliReads=6,
+            identities={**bins, "@cli": digest, "@tui": "b" * 64},
+            stages=[[name, i] for i, name in enumerate(("baseline", "trial-refused", "activated",
+                "recovered", "recovered-again", "rolled-back"), 1)])
+        row["channel"] = channel
         self.assertTrue(self.check(row)["ok"])
+        for change in (dict(closed=1), dict(retainedPane=False), dict(cliReads=6.0),
+                       dict(extra=True), dict(identities={**channel["identities"], "@cli": "b" * 64}),
+                       dict(stages=channel["stages"][:-1]), dict(stages=channel["stages"][::-1]),
+                       dict(stages=[["baseline", True]] + channel["stages"][1:]),
+                       dict(stages=channel["stages"][:-1] + [["rolled-back", 5]])):
+            row["channel"] = dict(channel, **change)
+            self.assertEqual(self.check(row)["error"], "invalidReceipt")
+        del row["channel"]
+        self.assertEqual(self.check(row)["error"], "invalidReceipt")
+        row["focused"] = True
+        self.assertFalse(self.check(row)["ok"])
+        row["focused"] = False
+        row["channel"] = channel
         row["echo"]["warm"]["sha256"] = "b" * 64
         self.assertFalse(self.check(row)["ok"])
         self.suite = "providers"

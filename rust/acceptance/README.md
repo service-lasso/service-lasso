@@ -84,8 +84,12 @@ cache, checks offline reuse and hashes, and selects the Rust companion from
 the verified TUI archive. It uses six unchanged CLI commands, observes a
 real TUI refresh across worker loss with the same process and service, and
 runs cold/warm Echo installation and recovery. No account, prepared operator,
-API token or pre-existing service is required. Normal full mode stays red
-until Admin, embedding, upgrade and host coverage (#2289, #2290) pass.
+API token or pre-existing service is required. Full Linux mode also holds one
+catalog TUI pane across a signed trial refusal, activation, two recoveries and
+rollback, with six fresh service observations and CLI reads alongside API and
+MCP checks. The trial uses disposable signing keys; the catalog CLI may still
+be Go. Full mode remains red until Admin, embedding, upgrade and supported-host
+coverage (#2289, #2290) pass independently.
 The contracts and full scopes use measured SDK receipts from mcp.mjs.
 Each receipt separates successful calls, resources, templates and denials.
 Only completed writes count. The runner reports missing names in
