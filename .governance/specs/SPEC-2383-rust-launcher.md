@@ -308,3 +308,14 @@ workspace authority by itself. Previous readers must refuse an unretired lane;
 clean retirement must remain compatible with them. Prove these ordering and
 refusal properties using actual worker/process lifetimes on Windows and Linux,
 including held guard, substituted locator and interrupted publication cases.
+
+Before spawning any private worker, persist a pending guard transition under the
+workspace lease. The verified worker acquires its exact generation guard before
+acknowledging readiness; only then may the owner persist the armed binding and
+admit effects. Crash in any pending or partially published transition refuses.
+Apply the same sequence to updater trials, rollback, and automatic worker
+replacement, retaining existing updater behavior. Recovery only accepts an armed
+binding with matching physical locator, an exclusively reacquired guard, and
+confirmed service-tree custody; stale, foreign, incomplete, missing, replaced,
+or legacy guard evidence remains untouched and refused. Test actual worker
+lifetimes and each transition window on Linux and Windows.
