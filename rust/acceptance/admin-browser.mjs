@@ -37,7 +37,7 @@ export async function stopBrowser(owner,grace=8000,force=4000){
 }
 export function browserTrial({chromium,startServiceAdminServer,distDir}) {
   assert.ok(isAbsolute(distDir));
-  let prior=null,retained=false;
+  let prior=null,retained=false,failure=null;
   const launches=[];
   async function exercise({api,observer}) {
     assert.match(api,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -45,14 +45,15 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
     const server=await startServiceAdminServer({
       port:0,host:'127.0.0.1',nativeSessions:true,runtimeApiBaseUrl:api,distDir,
     });
-    let owner;
+    let owner,page,responses;
+    let step="launch";
     try{
       owner=await chromium.launchServer({host:'127.0.0.1',timeout:15000});
       const browser=await chromium.connect(owner.wsEndpoint(),{timeout:10000});
-      const page=await browser.newPage();
+      page=await browser.newPage();
       page.setDefaultTimeout(12000);
       const origin='http://127.0.0.1:'+server.address().port;
-      const responses=new Map();
+      responses=new Map();
       await page.route('**/*',route=>{
         const url=new URL(route.request().url());
         return url.origin===origin?route.continue():route.abort();
@@ -61,6 +62,7 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
         const url=new URL(response.url());
         if(url.origin===origin&&required.includes(url.pathname))responses.set(url.pathname,response.status());
       });
+      step="token-form";
       await page.goto(origin);
       const field=page.locator('#local-admin-token');
       await field.waitFor({state:'visible'});
@@ -79,16 +81,21 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
         await page.getByRole('button',{name:'Continue with token',exact:true}).click();
         assert.equal((await result).status(),status);
       };
+      step="invalid-login";
       await login(credential(),401);
       assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
+      step="observer-login";
       await login(observer,200);
+      step="dashboard";
       await page.getByRole('heading',{name:'Dashboard',exact:true}).first().waitFor();
       await page.getByText('local-observer-token',{exact:true}).first().waitFor();
+      step="session-and-denial";
       const token=await page.evaluate(key=>sessionStorage.getItem(key),key);
       assert.ok(token&&token!==observer&&token!==prior,'expected fresh browser session');
       assert.equal(await check(token),200);
       assert.equal(await check(token,true),403);
       // Observe real background reads. Never replace missing requests with synthetic data.
+      step="dashboard-routes";
       const deadline=Date.now()+4500;
       while(required.some(path=>!responses.has(path)) && Date.now()<deadline)
         await page.waitForTimeout(100);
@@ -96,6 +103,7 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
       if(!prior){
         prior=token;
       }else{
+        step="logout";
         await page.locator('button[aria-haspopup="menu"]').filter({hasText:'Local instance'}).first().click();
         await page.getByRole('menuitem',{name:'Sign out'}).click();
         const revoke=page.waitForResponse(r=>r.url()===origin+'/api/runtime/auth/logout'&&r.request().method()==='POST');
@@ -104,8 +112,18 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
         await field.waitFor({state:'visible'});
         assert.equal(await check(token),401);
         assert.ok(await page.evaluate(key=>!sessionStorage.getItem(key),key));
+        step="reauthentication";
+        await login(observer,200);
+        await page.getByRole('heading',{name:'Dashboard',exact:true}).first().waitFor();
+        const renewed=await page.evaluate(key=>sessionStorage.getItem(key),key);
+        assert.ok(renewed&&renewed!==token&&renewed!==prior);
+        assert.equal(await check(renewed),200);
       }
       launches.push({dashboard:true,observerDenied:true,invalidLoginDenied:true,...evidence});
+    }catch(error){
+      failure={step,kind:error?.name==='TimeoutError'?'timeout':error?.name==='AssertionError'?'assertion':'error',
+        endpoints:dashboardEvidence(responses||new Map()).endpoints};
+      throw error;
     }finally{
       try{
         if(owner){
@@ -121,9 +139,9 @@ export function browserTrial({chromium,startServiceAdminServer,distDir}) {
       }
     }
   }
-  return {exercise,retain:()=>retained,receipt(){
+  return {exercise,retain:()=>retained,failure:()=>failure,receipt(){
     assert.equal(launches.length,2);
-    return {launches,restartRevoked:true,logoutRevoked:true,complete:launches.every(row=>!row.gaps.length)};
+    return {launches,restartRevoked:true,logoutRevoked:true,reauthenticated:true,complete:launches.every(row=>!row.gaps.length)};
   }};
 }
 

@@ -16,9 +16,11 @@ proxy. Never change the manifest or public release as a side effect of a test.
 
 For prepublication evidence append `--source /absolute/path/to/built-admin`.
 This selects the named build's runtime and UI, records file digests and
-requires the login, wrong-token, observer denial, restart and logout
+requires the login, wrong-token, observer denial, restart, logout and fresh reauthentication
 journeys. It reports each incomplete dashboard request and always returns
-qualified=false. Asset download alone cannot satisfy an installed test.
+qualified=false. On the first browser failure, the receipt reports only a fixed
+step, error class and allowlisted route statuses; it never records credentials,
+URLs, page content or exception text. Asset download alone cannot satisfy an installed test.
 
 Each invocation also starts an independent disposable workspace and requires
 a real demo launch and stop. It checks the metrics epoch and cumulative

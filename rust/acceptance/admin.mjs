@@ -70,6 +70,7 @@ try{
   evidence.ok=staged||evidence.qualified;
 }catch{
   evidence.failed=stage;
+  if(trial?.failure())evidence.browserFailure=trial.failure();
   if(trial?.retain())console.error("Unconfirmed Chromium shutdown, retained",dir);
   else try{await rm(dir,{recursive:true,force:true});}catch{console.error("Admin cleanup failed at",dir);}
 }
