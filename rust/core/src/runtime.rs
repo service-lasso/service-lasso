@@ -163,6 +163,17 @@ fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     plain(&p, true)?;
     Ok(p)
 }
+fn service_base(sl: &Path, guard_active: bool) -> Result<PathBuf> {
+    let state = sl.join("native-state");
+    if guard_active {
+        let base = state.join("services");
+        plain(&base, true)?;
+        Ok(base)
+    } else {
+        directory(&state, "services")
+    }
+}
+
 fn selection_id(m: &V) -> Result<String> {
     use sha2::{Digest, Sha256};
     let s = catalog(resolve(m, &Host::current()))?;
@@ -445,13 +456,7 @@ impl Runtime {
         );
         let retention = retention::Retention::load(&workspace, &saved.retired_segments)?;
         saved.history.verified(&workspace)?;
-        let base = if guard_active {
-            let base = sl.join("native-state/services");
-            plain(&base, true)?;
-            base
-        } else {
-            directory(&sl.join("native-state"), "services")?
-        };
+        let base = service_base(&sl, guard_active)?;
         reconcile(&base, &saved.owners, !guard_active)?;
         if guard_active && broker_profile {
             profile
@@ -1733,4 +1738,28 @@ fn validate_policy(v: &V) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod service_base_tests {
+    use super::*;
+
+    #[test]
+    fn existing_service_base_has_identical_encoded_paths_for_both_open_modes() {
+        let root = tempfile::tempdir().unwrap();
+        let sl = root.path().join(".service-lasso");
+        fs::create_dir_all(sl.join("native-state").join("services")).unwrap();
+        let ordinary = service_base(&sl, false).unwrap();
+        let supervised = service_base(&sl, true).unwrap();
+        assert_eq!(
+            ordinary.as_os_str().as_encoded_bytes(),
+            supervised.as_os_str().as_encoded_bytes()
+        );
+        for tail in ["run/demo/id", "run/demo/action-custody.lock"] {
+            assert_eq!(
+                ordinary.join(tail).as_os_str().as_encoded_bytes(),
+                supervised.join(tail).as_os_str().as_encoded_bytes()
+            );
+        }
+    }
 }

@@ -213,20 +213,8 @@ impl Runtime {
             valid_hash(owner) && valid_hash(key),
             "invalid command identity"
         );
-        let binding = self
-            .command_action_binding(service, action, input)
-            .context("command_preparation")?;
+        let binding = self.command_action_binding(service, action, input)?;
         if let Some(row) = self.commands.rows.get(key) {
-            #[cfg(debug_assertions)]
-            if std::env::var_os("LASSO_TEST_COMMAND_DIAGNOSTIC").is_some() {
-                eprintln!(
-                    "generated command replay matches: owner={} service={} action={} binding={}",
-                    row.owner == owner,
-                    row.service == service,
-                    row.action == action,
-                    row.binding == binding
-                );
-            }
             ensure!(
                 row.owner == owner
                     && row.binding == binding
