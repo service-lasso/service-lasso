@@ -157,6 +157,7 @@ def main():
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("catalog-admin", lambda: command("node", HERE / "admin.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
