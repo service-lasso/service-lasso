@@ -334,3 +334,14 @@ compatible only on unguarded lanes and never authorize crash recovery. Prove
 prior-reader refusal and clean reopening, foreign and successor evidence, held
 guard and pending/journal failures, three supervised kill cases and all #2514
 refusals, plus queue unknown-after-crash replay without duplicate effects.
+
+### Closed shutdown failure phases
+
+Generated Windows archive job 162170637571 at merge candidate `ae0ae35` reached
+canonical command-stop and returned `native_shutdown_unconfirmed` before the
+lifecycle qualification. To distinguish owner selection, service inventory,
+shutdown admission and terminal observation without weakening refusal, stderr may
+report only a closed internal failure phase. It must never print underlying error
+text, credentials, paths or service output; JSON receipts and all shutdown,
+locator, lease and stopped-checkpoint requirements remain unchanged. Native
+Windows execution must identify the phase before any correction is qualified.

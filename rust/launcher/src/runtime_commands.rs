@@ -8,6 +8,28 @@ use std::{
     process::ExitCode,
     time::{Duration, Instant},
 };
+struct StopFailure {
+    phase: &'static str,
+}
+impl std::fmt::Display for StopFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "native stop failed at {}", self.phase)
+    }
+}
+impl std::fmt::Debug for StopFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
+}
+impl std::error::Error for StopFailure {}
+fn stop_at<T>(phase: &'static str, result: Result<T>) -> Result<T> {
+    result.map_err(|_| Box::new(StopFailure { phase }) as _)
+}
+fn stop_phase(error: &(dyn std::error::Error + 'static)) -> &'static str {
+    error
+        .downcast_ref::<StopFailure>()
+        .map_or("unknown", |failure| failure.phase)
+}
 struct LaunchFailure {
     phase: &'static str,
     source: Box<dyn std::error::Error + Send + Sync>,
@@ -286,7 +308,7 @@ struct StopReceipt {
     binding: Option<NativeInstance>,
 }
 fn stop(options: &Options) -> Result<StopReceipt> {
-    match probe(options, true)? {
+    match stop_at("owner-selection", probe(options, true))? {
         Selection::Stopped(record) => Ok(StopReceipt {
             output: result(options, "already_stopped", record.as_ref(), vec![], true),
             binding: record,
@@ -296,29 +318,38 @@ fn stop(options: &Options) -> Result<StopReceipt> {
             mut channel,
             ..
         } => {
-            let services = channel.get("/api/services")?;
-            let rows = services["services"]
-                .as_array()
-                .ok_or("invalid native services")?;
-            let mut stopped = Vec::new();
-            for row in rows {
-                if row["lifecycle"]["running"] == true {
-                    stopped.push(
-                        row["id"]
-                            .as_str()
-                            .ok_or("invalid native service identity")?
-                            .to_string(),
-                    );
-                }
-            }
-            channel.request_shutdown()?;
+            let stopped = stop_at(
+                "service-inventory",
+                (|| -> Result<Vec<String>> {
+                    let services = channel.get("/api/services")?;
+                    let rows = services["services"]
+                        .as_array()
+                        .ok_or("invalid native services")?;
+                    let mut stopped = Vec::new();
+                    for row in rows {
+                        if row["lifecycle"]["running"] == true {
+                            stopped.push(
+                                row["id"]
+                                    .as_str()
+                                    .ok_or("invalid native service identity")?
+                                    .to_string(),
+                            );
+                        }
+                    }
+                    Ok(stopped)
+                })(),
+            )?;
+            stop_at("shutdown-admission", channel.request_shutdown())?;
             drop(channel);
             let deadline = Instant::now() + Duration::from_secs(30);
             while Instant::now() < deadline {
-                if crate::native_socket::shutdown_progress(
-                    &options.workspace,
-                    &options.services,
-                    &record,
+                if stop_at(
+                    "terminal-observation",
+                    crate::native_socket::shutdown_progress(
+                        &options.workspace,
+                        &options.services,
+                        &record,
+                    ),
                 )? {
                     let address = record.api.strip_prefix("http://").unwrap().parse().unwrap();
                     if std::net::TcpStream::connect_timeout(&address, Duration::from_millis(200))
@@ -332,7 +363,10 @@ fn stop(options: &Options) -> Result<StopReceipt> {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            Err("native shutdown closure unconfirmed".into())
+            stop_at(
+                "terminal-timeout",
+                Err("native shutdown closure unconfirmed".into()),
+            )
         }
     }
 }
@@ -602,7 +636,8 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
     } else if mode == "restart" {
         let receipt = match stop(&options) {
             Ok(value) => value,
-            Err(_) => {
+            Err(error) => {
+                eprintln!("native stop failed at {}", stop_phase(error.as_ref()));
                 return blocked(
                     &options,
                     mode,
@@ -660,10 +695,13 @@ pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
     };
     let (value, status) = match operation {
         Ok(value) => (value, ExitCode::SUCCESS),
-        Err(_) => (
-            result(&options, "blocked", None, vec![], false),
-            ExitCode::FAILURE,
-        ),
+        Err(error) => {
+            eprintln!("native stop failed at {}", stop_phase(error.as_ref()));
+            (
+                result(&options, "blocked", None, vec![], false),
+                ExitCode::FAILURE,
+            )
+        }
     };
     print_lifecycle(&options, &value)?;
     Ok(status)
@@ -674,6 +712,13 @@ mod tests {
     use super::*;
     fn words(values: &[&str]) -> Vec<String> {
         values.iter().map(|s| s.to_string()).collect()
+    }
+    #[test]
+    fn stop_diagnostics_do_not_expose_source_errors() {
+        let error =
+            stop_at::<()>("shutdown-admission", Err("PRIVATE-CREDENTIAL-PATH".into())).unwrap_err();
+        assert_eq!(stop_phase(error.as_ref()), "shutdown-admission");
+        assert!(!format!("{error} {error:?}").contains("PRIVATE"));
     }
     #[test]
     fn launch_diagnostics_never_format_private_source_errors() {
