@@ -37,7 +37,7 @@ async function main(){
    let split;while((split=reporterBuffer.indexOf('\n'))>=0){
     const line=reporterBuffer.slice(0,split);reporterBuffer=reporterBuffer.slice(split+1);let value;
     try{value=JSON.parse(line);}catch{stopForInvalid();return;}
-    if(value?.kind==='windows-query-suite-phase'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['kind','phase'])&&['selected_start','selected_pass','selected_fail'].includes(value.phase)){phases.push(value.phase);console.log(JSON.stringify({...value,elapsedMs:Math.round(performance.now()-started)}));}
+    if(value?.kind==='windows-query-suite-phase'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['kind','phase'])&&['selected_start','selected_pass','selected_fail'].includes(value.phase)){phases.push(value.phase);console.log(JSON.stringify({...value,reporterDeliveryElapsedMs:Math.round(performance.now()-started)}));}
     else if(value?.kind==='windows-query-suite-summary'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['failed','kind','passed'])&&Number.isSafeInteger(value.passed)&&value.passed>=0&&Number.isSafeInteger(value.failed)&&value.failed>=0){summaries.push(value);console.log(JSON.stringify(value));}
     else{stopForInvalid();return;}
    }
