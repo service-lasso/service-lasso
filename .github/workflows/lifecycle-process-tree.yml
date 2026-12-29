@@ -106,4 +106,8 @@ jobs:
       - name: Observe original serial lifecycle sequence on owned fixture
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-serial-query-instances.json
-        run: node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js tests/windows-query-serial-suite.test.js
+        shell: pwsh
+        run: |
+          node --test --test-concurrency=1 tests/windows-query-suite-transform.test.js tests/windows-query-suite-reporter.test.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node tests/windows-query-serial-suite.mjs
