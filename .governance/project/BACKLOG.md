@@ -22,6 +22,7 @@ Development #2566 under #2261 covers isolated local certificate setup in SPEC-25
 
 - #2402 · SPEC-2402 §§1–2 · Retire obsolete suspension during explicit stops and prove autostart on clean reopen.
 - #2325 · SPEC-2325 FACT-1..2 / PROOF-1 · New-root metrics provenance factory only; full lifetime producer remains #2318.
+- #2318 · SPEC-2318 MET-1..5 / COUNT-1 / TIME-1 / LOG-1 / DTO-1 / PROOF-1..4 · Durable native lifetime metrics and protected source, replay, recovery, rollback and client proof. #2340/#2348 first-claim paths and applicable platform qualification remain open.
 
 
 - #2371 · SPEC-2371 U1–U2 · Observe lifecycle flags and persisted update checks on both operator reads. Done via #2373 at 487d9bfd with postmerge proof recorded on #2371.
@@ -2271,6 +2272,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 - #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.
 
 
+- #2317 / SPEC-2317. Rehearse isolated installed and staged Chromium dashboards with real custody and restart.
 #2444 · SPEC-2444 G1–G2 · Refuse legacy writers on existing native workspaces.
 - #2677 · SPEC-2677 D1–D2 · Restore the read-only dependency group in public Rust discovery.
 - #2629 · SPEC-2629 H1–H3 · Feed Dashboard from existing owned HTTP observations.
@@ -2284,3 +2286,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 
 - #2657 · SPEC-2657-installed-sdk M1–M2 · Run the complete SDK inventory on the packaged Rust gateway under #2384.
 - #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
+
+#2339 · SPEC-2339 · Stopped Echo TUI SQLite transfer and previous-owner readback under #2285.

@@ -157,6 +157,7 @@ def main():
         check("provider-workspace-build", lambda: build("state", "--bins"))
         check("public-discovery", lambda: command("node", HERE / "discovery.mjs", BIN))
         check("browser", lambda: command("node", "rust/api/tests/browser/run.mjs", BIN))
+        check("catalog-admin", lambda: command("node", HERE / "admin.mjs", BIN))
         check("mcp-stdio", lambda: command("node", "rust/api/tests/stdio.mjs", BIN))
         check("workflow-scheduling", lambda: command(
             "cargo", "test", "--locked", "--manifest-path", "rust/workflows/Cargo.toml",
@@ -176,6 +177,8 @@ def main():
         check("store-acquisition", lambda: build("catalog", "--example", "migration_store"))
         check("openobserve-store", lambda: command(
             sys.executable, "-B", "rust/adoption/migration/openobserve.py", BIN))
+
+        check("echo-terminal", lambda: command(sys.executable, "-B", "rust/adoption/migration/echo_terminal.py", BIN))
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))
         check("localcert-store", lambda: crypto_trial("rust/adoption/migration/localcert.py"))

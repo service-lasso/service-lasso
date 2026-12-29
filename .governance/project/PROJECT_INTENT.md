@@ -16,6 +16,7 @@ Preserve default refusal, locked-store recovery, private credential custody and
 the outstanding native provisioning and packaged-client qualification gates.
 
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
+Development #2318 · SPEC-2318 MET-1..5, COUNT-1, TIME-1, LOG-1, DTO-1 and PROOF-1..4. Produce durable native lifetime metrics only from trusted observed effects; preserve unknown history, rollback fencing and unavailable sources. Cross-platform, protected recovery and open command/workflow prerequisites remain required.
 Development #2429 / SPEC-2429 M1-M3 adds shared durable operator Graph preferences with service-scoped conditional revisions.
 
 Development #2306 · SPEC-2306 R1–R3 adds a read-only redacted native Broker runtime-identity/store projection for #2300, preserving locked-vault recovery and private credential boundaries.
@@ -2006,6 +2007,7 @@ Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
 
+- #2317 / SPEC-2317. Rehearse isolated installed and staged Chromium dashboards with real custody and restart.
 #2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
 recovery reads for TUI #374; #2416 separately owns doctor execution.
 
@@ -2025,3 +2027,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
 
 - #2692 · SPEC-2692 O1–O2 · Observe bounded Linux installed executable transitions under #2384.
+
+Development #2339 extends stopped database rehearsal to the catalog Echo TUI with its own isolated data path under SPEC-2339.

@@ -5,7 +5,7 @@ mod custody;
 mod direct;
 use custody::Tree;
 use lasso_process::output::{Capture, Stream};
-use lasso_process::{read_frame, write_frame, Reply, Request, Snapshot};
+use lasso_process::{read_frame, write_frame, Reply, Request, Snapshot, StopWitness};
 use std::{
     collections::VecDeque,
     io::{self, BufReader, Read},
@@ -97,6 +97,7 @@ fn snapshot(
     let e = err.lock().unwrap();
     let window = o.combined.lock().unwrap().snapshot();
     Ok(Snapshot {
+        stop_witness: None,
         direct: None,
         output: Some(window),
         pid: tree.child().id(),
@@ -313,7 +314,10 @@ fn run() -> io::Result<()> {
                 )?;
             }
             Ok(Ok(Request::Stop)) => {
+                let before = running(&mut active.tree)?;
                 active.shutdown()?;
+                let after = active.tree.child().try_wait()?;
+                let witness = stop_witness(before, after, active.tree.stop_dispatched());
                 let deadline = Instant::now() + Duration::from_secs(2);
                 for (completion, stream) in
                     [(&out_done, Stream::Stdout), (&err_done, Stream::Stderr)]
@@ -326,6 +330,7 @@ fn run() -> io::Result<()> {
                 }
                 let mut status = snapshot_stopped(&mut active.tree, &out, &err);
                 status.running = false;
+                status.stop_witness = Some(witness);
                 write_frame(
                     &mut writer,
                     &Reply {
@@ -339,11 +344,68 @@ fn run() -> io::Result<()> {
         }
     }
 }
+// The stop response describes the primary process only after custody teardown.
+// A previously exited process keeps its observed outcome; a race is never
+// projected as a stop when the final platform status cannot distinguish it.
+fn stop_witness(
+    before: (bool, Option<i32>),
+    after: Option<std::process::ExitStatus>,
+    dispatched: bool,
+) -> StopWitness {
+    if !before.0 {
+        return match before.1 {
+            Some(0) => StopWitness::Exited,
+            Some(_) => StopWitness::Crashed,
+            None => {
+                #[cfg(unix)]
+                {
+                    StopWitness::Crashed
+                }
+                #[cfg(not(unix))]
+                {
+                    StopWitness::Ambiguous
+                }
+            }
+        };
+    }
+    let Some(status) = after else {
+        return StopWitness::Ambiguous;
+    };
+    if status.code() == Some(0) {
+        return StopWitness::Exited;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if status.signal() == Some(libc::SIGKILL) {
+            return if dispatched {
+                StopWitness::Stopped
+            } else {
+                StopWitness::Ambiguous
+            };
+        }
+        StopWitness::Crashed
+    }
+    #[cfg(not(unix))]
+    {
+        // Count the witnessed live-primary termination dispatch, not a unique sender.
+        if status.code() == Some(lasso_process::WINDOWS_STOP_EXIT_CODE as i32) {
+            if dispatched {
+                StopWitness::Stopped
+            } else {
+                StopWitness::Ambiguous
+            }
+        } else {
+            StopWitness::Crashed
+        }
+    }
+}
 fn snapshot_stopped(tree: &mut Tree, out: &Arc<Mutex<Ring>>, err: &Arc<Mutex<Ring>>) -> Snapshot {
     let o = out.lock().unwrap();
     let e = err.lock().unwrap();
     let window = o.combined.lock().unwrap().snapshot();
     Snapshot {
+        stop_witness: None,
         direct: None,
         output: Some(window),
         pid: tree.child().id(),
@@ -487,5 +549,47 @@ mod teardown_diagnostic_tests {
                 capture_failure_phase(stream, Err(mpsc::RecvTimeoutError::Disconnected)).is_some()
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod stop_witness_tests {
+    use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn accepted_missing_group_is_not_a_stop_dispatch() {
+        use std::os::unix::process::ExitStatusExt;
+        let killed = std::process::ExitStatus::from_raw(libc::SIGKILL);
+        assert_eq!(
+            stop_witness((true, None), Some(killed), false),
+            StopWitness::Ambiguous
+        );
+        assert_eq!(
+            stop_witness((true, None), Some(killed), true),
+            StopWitness::Stopped
+        );
+    }
+    #[cfg(windows)]
+    #[test]
+    fn observed_exit_one_differs_from_owned_job_dispatch() {
+        use std::os::windows::process::ExitStatusExt;
+        let code_one = std::process::ExitStatus::from_raw(1);
+        let marker = std::process::ExitStatus::from_raw(lasso_process::WINDOWS_STOP_EXIT_CODE);
+        assert_eq!(
+            stop_witness((false, Some(1)), Some(code_one), true),
+            StopWitness::Crashed
+        );
+        assert_eq!(
+            stop_witness((true, None), Some(code_one), true),
+            StopWitness::Crashed
+        );
+        assert_eq!(
+            stop_witness((true, None), Some(marker), true),
+            StopWitness::Stopped
+        );
+        assert_eq!(
+            stop_witness((true, None), Some(marker), false),
+            StopWitness::Ambiguous
+        );
     }
 }

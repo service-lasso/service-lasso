@@ -146,6 +146,19 @@ fn main() {
                 .unwrap();
             f.write_all(b"x").unwrap();
         }
+        Some("metrics-controlled") => {
+            println!("started");
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while Instant::now() < deadline {
+                if let Ok(code) = std::fs::read_to_string("end-run") {
+                    std::fs::remove_file("end-run").unwrap();
+                    eprint!("final fragment");
+                    std::process::exit(code.parse().unwrap());
+                }
+                thread::sleep(Duration::from_millis(20));
+            }
+            std::process::exit(9);
+        }
         Some("metrics-lines") => {
             for _ in 0..1001 {
                 println!("record");

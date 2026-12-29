@@ -361,7 +361,12 @@ Ordinary crash reopening, writable-catalog combinations and legacy updater
 continuations remain refused. Prior readers must not acquire a retained locator.
 Qualify with the actual generated protected Broker and metrics-interruption
 journey, negative controls and native host evidence; a fixture or mock alone is
-not proof of the protected integration.
+not proof of the protected integration. The generated metrics
+interruption and prior-reader rollback journeys explicitly select initialized
+retained-parent custody, while Fresh and unrelated setup journeys preserve their
+existing ordinary profile. They test wrong or missing parent and Broker bindings,
+ordinary reopening refusal, unchanged locator evidence, and exact pre-owner
+prior-reader recovery before allowing the bound resume.
 
 Fresh ordinary setup keeps its original exact initial vector and publishes no
 native locator; Fresh supervised admission refuses. An initialized protected
