@@ -7,8 +7,9 @@ export function gateRestartFixture(source){
  if(source.split(target).length!==2||source.split(next).length!==2)throw new Error('Unexpected suite fixture boundaries');
  const begin=source.indexOf(target),end=source.indexOf(next,begin);if(end<0)throw new Error('Unexpected suite fixture order');
  let section=source.slice(begin,end);
- const open='}, async () => {\n',close='});\n\n';
+ const newline=source.includes('\r\n')?'\r\n':'\n';
+ const open='}, async () => {'+newline,close='});'+newline+newline;
  if(section.split(open).length!==2||!section.endsWith(close))throw new Error('Unexpected suite fixture shape');
- section=section.replace(open,open+gateOpen);section=section.slice(0,-close.length)+gateClose+close;
+ section=section.replace(open,open+gateOpen.replaceAll('\n',newline));section=section.slice(0,-close.length)+gateClose.replaceAll('\n',newline)+close;
  return source.slice(0,begin)+section+source.slice(end);
 }
