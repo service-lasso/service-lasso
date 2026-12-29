@@ -204,7 +204,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      CARGO_TARGET_DIR: ${{ runner.temp }}/metrics-current-target
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_DEV_DEBUG: 0
       CARGO_PROFILE_TEST_DEBUG: 0
