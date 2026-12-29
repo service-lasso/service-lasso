@@ -5,7 +5,7 @@ import {mkdtemp,rm,mkdir,writeFile,readFile,copyFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {performance} from 'node:perf_hooks';
 import {pathToFileURL} from 'node:url';
-import {gateRestartFixture} from './windows-query-suite-transform.mjs';
+import {fixtures,gateFixture} from './windows-query-suite-transform.mjs';
 import {createQueryStream} from './windows-query-stream.mjs';
 
 const files=['tests/process-ownership.test.js','tests/lifecycle-actions.test.js','tests/lifecycle-start-concurrency.test.js','tests/start-serialization.test.js','tests/process-tree-exit-race.test.js','tests/managed-process-deadline.test.js','tests/windows-tree-inspection-diagnostics.test.js','tests/windows-tree-attempt-correlation.test.js','tests/windows-tree-control-snapshot.test.js','tests/windows-filtered-lifecycle.test.js','tests/windows-confirmed-exit.test.js','tests/real-admin-browser-rollback-fixture.test.js'];
@@ -13,8 +13,9 @@ const files=['tests/process-ownership.test.js','tests/lifecycle-actions.test.js'
 
 async function main(){
  if(process.platform!=='win32')throw new Error('Windows required');
+ const fixture=process.env.SERVICE_LASSO_QUALIFICATION_SUITE;if(!fixtures[fixture])throw new Error('Unknown fixture');
  const owned=await mkdtemp(path.join(tmpdir(),'lasso-serial-query-'));
- const installed=path.resolve('dist/runtime/process/windows-process-inspector.exe'),suite=path.resolve('tests/process-ownership.test.js');
+ const installed=path.resolve('dist/runtime/process/windows-process-inspector.exe'),suite=path.resolve(fixtures[fixture].file);
  const observations=path.join(owned,'observations');
  let originalHelper,originalSuite,primaryError,complete=false;
  try{
@@ -25,11 +26,13 @@ async function main(){
   await writeFile(source,native.replace(marker,'CommandLine = ReadCommandLineForQualification(processHandle)'));
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
   try{execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/optimize+','/main:ServiceLassoWindowsProcessInspector',`/out:${probe}`,source,path.resolve('tests/windows-command-query-probe.cs'),path.resolve('tests/windows-command-query-same-attempt.cs')],{timeout:15000,windowsHide:true});}catch{assert.fail('qualification compiler refused; no raw arguments or output emitted');}
-  await copyFile(probe,installed);await writeFile(suite,gateRestartFixture(originalSuite));
+  await copyFile(probe,installed);await writeFile(suite,gateFixture(originalSuite,fixture));
   const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_QUERY_SCOPE:'selected',SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,'suite-instances.json')};delete env.NODE_TEST_CONTEXT;delete env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;
   const started=performance.now(),phases=[],summaries=[];let reporterBuffer='',invalid=false,timedOut=false;
-  const queryStream=createQueryStream(observations,value=>console.log(JSON.stringify(value)),()=>Math.round(performance.now()-started));
-  const child=spawn(process.execPath,['--test','--test-concurrency=1',`--test-reporter=${pathToFileURL(path.resolve('tests/windows-query-suite-reporter.mjs')).href}`,...files],{env,windowsHide:true,stdio:['ignore','pipe','ignore']});
+  const queryStream=createQueryStream(observations,value=>console.log(JSON.stringify({...value,fixture})),()=>Math.round(performance.now()-started));
+  const selectedFiles=fixture==='health'?files:['tests/process-ownership.test.js','tests/registry-runtime-state.test.js'];
+  const suiteArgs=fixture==='health'?[]:['--test-force-exit'];
+  const child=spawn(process.execPath,['--test','--test-concurrency=1',...suiteArgs,`--test-reporter=${pathToFileURL(path.resolve('tests/windows-query-suite-reporter.mjs')).href}`,...selectedFiles],{env,windowsHide:true,stdio:['ignore','pipe','ignore']});
   const stopForInvalid=()=>{invalid=true;child.kill();};
   child.stdout.setEncoding('utf8');
   child.stdout.on('data',chunk=>{
@@ -37,8 +40,8 @@ async function main(){
    let split;while((split=reporterBuffer.indexOf('\n'))>=0){
     const line=reporterBuffer.slice(0,split);reporterBuffer=reporterBuffer.slice(split+1);let value;
     try{value=JSON.parse(line);}catch{stopForInvalid();return;}
-    if(value?.kind==='windows-query-suite-phase'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['kind','phase'])&&['selected_start','selected_pass','selected_fail'].includes(value.phase)){phases.push(value.phase);console.log(JSON.stringify({...value,reporterDeliveryElapsedMs:Math.round(performance.now()-started)}));}
-    else if(value?.kind==='windows-query-suite-summary'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['failed','kind','passed'])&&Number.isSafeInteger(value.passed)&&value.passed>=0&&Number.isSafeInteger(value.failed)&&value.failed>=0){summaries.push(value);console.log(JSON.stringify(value));}
+    if(value?.kind==='windows-query-suite-phase'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['fixture','kind','phase'])&&value.fixture===fixture&&['selected_start','selected_pass','selected_fail'].includes(value.phase)){phases.push(value.phase);console.log(JSON.stringify({...value,reporterDeliveryElapsedMs:Math.round(performance.now()-started)}));}
+    else if(value?.kind==='windows-query-suite-summary'&&JSON.stringify(Object.keys(value).sort())===JSON.stringify(['failed','fixture','kind','passed'])&&value.fixture===fixture&&Number.isSafeInteger(value.passed)&&value.passed>=0&&Number.isSafeInteger(value.failed)&&value.failed>=0){summaries.push(value);console.log(JSON.stringify(value));}
     else{stopForInvalid();return;}
    }
   });
@@ -50,7 +53,7 @@ async function main(){
   if(reporterBuffer.length!==0)invalid=true;
   const elapsedMs=Math.round(performance.now()-started);
   const outcome=invalid||queryStream.incomplete||timedOut||result.error||result.code===null||summaries.length!==1?'unobserved':result.code===0&&summaries[0].failed===0&&phases.includes('selected_start')&&phases.includes('selected_pass')&&queryStream.rootSeen?'passed':'failed';
-  console.log(JSON.stringify({kind:'windows-query-serial-result',qualificationOnly:true,phase:'serial_suite_process',outcome,elapsedMs,testProcessCompleted:result.code!==null&&!result.error&&!timedOut,rootObserved:queryStream.rootSeen}));
+  console.log(JSON.stringify({kind:'windows-query-serial-result',fixture,qualificationOnly:true,phase:'serial_suite_process',outcome,elapsedMs,testProcessCompleted:result.code!==null&&!result.error&&!timedOut,rootObserved:queryStream.rootSeen}));
   assert.equal(outcome,'passed','serial suite failed or was unobserved');complete=true;
  }catch(error){primaryError=error;throw error;}finally{
   const cleanupErrors=[];
