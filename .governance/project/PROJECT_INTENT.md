@@ -2048,3 +2048,5 @@ Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snap
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+
+Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
