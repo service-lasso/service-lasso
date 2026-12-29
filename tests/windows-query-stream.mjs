@@ -16,7 +16,7 @@ export function createQueryStream(directory,emit,elapsed){
      let row;try{row=JSON.parse(lines[state.lines]);}catch{throw new Error('invalid closed observation');}
      if(!row||typeof row!=='object'||Array.isArray(row)||JSON.stringify(Object.keys(row).sort())!==JSON.stringify(['architecture','heldHandleState','imageClass','query','subject'])||!['root','descendant'].includes(row.subject)||!['target_node','console_host','managed_launcher','other','unknown'].includes(row.imageClass)||!categories.has(row.query)||!['still_active_or_259','exit_query_failed','confirmed_exited','unknown'].includes(row.heldHandleState)||!['same','cross','unknown'].includes(row.architecture))throw new Error('invalid observation schema');
      state.lines++;if(row.subject==='root'&&row.query==='ok')rootSeen=true;
-     emit({kind:'windows-query-serial-row',invocation:state.invocation,ordinal:state.lines,elapsedMs:elapsed(),row});
+     emit({kind:'windows-query-serial-row',invocation:state.invocation,ordinal:state.lines,observationDeliveryElapsedMs:elapsed(),row});
     }
    }
   },
