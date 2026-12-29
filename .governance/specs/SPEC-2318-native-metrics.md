@@ -142,3 +142,19 @@ proof is tracked by #2696 (related #2409) and needs the corresponding genuine
 named-pipe enrollment/identity fixture and Windows-aware callback and
 previous-reader process handling. Linux generated
 proof or Windows ledger unit tests do not satisfy this gate.
+
+### Native Windows protected producer acceptance (#2696)
+
+- WIN-1: Run the generated protected producer journey on native Windows using
+  the actual pinned Broker, workspace-derived named pipe and current user SID;
+  preserve its enrollment and peer identity checks and existing Linux cases.
+- WIN-2: Demonstrate pristine refusal, audited first login, capacity and
+  unavailable-source refusal without effects, actual launch and stop counts,
+  restart, trusted Inbox callback, and interruption handling. Keep fixture
+  teardown bounded and credentials and private paths out of public receipts.
+- WIN-3: Build the frozen previous gateway and custodian from the documented
+  predecessor and prove refusal of newer persisted state, full snapshot restore,
+  prior-reader startup, and restoration of the newer bytes on native Windows.
+- WIN-4: Require the native Windows CI job and retain host, exact source, results,
+  and failures independently of Linux, installed and release qualification.
+  No production trust, workspace adoption, catalog or release changes are implied.

@@ -199,3 +199,50 @@ jobs:
           node rust/acceptance/metrics-interruption.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/metrics-stop-race.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
           node rust/acceptance/metrics-rollback.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+
+  metrics-producer-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build native protected metrics fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --example metrics-inbox --example metrics-stop-race
+      - name: Verify native protected producer and frozen previous reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Host: $RUNNER_OS $RUNNER_ARCH"
+          echo "Source: $(git rev-parse HEAD)"
+          metrics_prior_source="$RUNNER_TEMP/metrics-prior-source"
+          metrics_prior_target="$RUNNER_TEMP/metrics-prior-target"
+          cleanup_metrics() {
+            git worktree remove --force "$metrics_prior_source" 2>/dev/null || true
+          }
+          trap cleanup_metrics EXIT
+          git fetch --no-tags origin bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          git worktree add --detach "$metrics_prior_source" bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/metrics-first-proof.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-claim-capacity.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-inbox.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-lifecycle.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-stop-race.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
+          node rust/acceptance/metrics-rollback.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"

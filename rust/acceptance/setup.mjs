@@ -2,7 +2,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn, spawnSync, execFileSync } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 import {
   mkdtemp,
@@ -18,6 +18,13 @@ import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fixture } from "./http-fixtures.mjs";
 
+export const executable = (dir, name) => join(dir, name + (process.platform === "win32" ? ".exe" : ""));
+export const privateEnv = () => ({ ...Object.fromEntries(["SystemRoot", "TEMP", "TMP"].filter(k => process.env[k]).map(k => [k, process.env[k]])), PATH: "", TMPDIR: tmpdir() });
+function normalizeFixtureOwner(target, directory = false) {
+  if (process.platform !== "win32") return;
+  const result = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", '$ErrorActionPreference="Stop"; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User; $object=if($env:LASSO_BROKER_FIXTURE_DIRECTORY -eq "1"){[System.IO.DirectoryInfo]::new($env:LASSO_BROKER_FIXTURE_OBJECT)}else{[System.IO.FileInfo]::new($env:LASSO_BROKER_FIXTURE_OBJECT)}; $acl=$object.GetAccessControl(); $acl.SetOwner($sid); $object.SetAccessControl($acl)'], { encoding: "utf8", timeout: 10000, env: {...process.env, LASSO_BROKER_FIXTURE_OBJECT: target, LASSO_BROKER_FIXTURE_DIRECTORY: directory ? "1" : "0"} });
+  assert.equal(result.status, 0, "generated fixture owner setup failed");
+}
 export async function runSetupAcceptance(
   bin,
   { onCatalog, onBeforeInitialized, onInitialized, onStopped, onRestart, stopAfterInitialized = false, supervisedInitialized = false } = {},
@@ -38,7 +45,7 @@ export async function runSetupAcceptance(
   );
   let result;
   let stage = "initialization";
-  const gateway = join(bin, "lasso-gateway");
+  const gateway = executable(bin, "lasso-gateway");
   const parent = await mkdtemp(join(tmpdir(), "sl2300-enrollment-")),
     root = join(parent, "workspace");
   let child,
@@ -60,12 +67,11 @@ export async function runSetupAcceptance(
       [
         root,
         join(parent, "catalog"),
-        join(bin, "lasso-process-custodian"),
-        join(bin, "lasso-api"),
+        executable(bin, "lasso-process-custodian"),
+        executable(bin, "lasso-api"),
       ],
       {
-        PATH: "",
-        TMPDIR: tmpdir(),
+        ...privateEnv(),
         SERVICE_LASSO_API_TOKEN: admin,
         LASSO_MCP_CONFIG_TOKEN: config,
         LASSO_MCP_LIFECYCLE_TOKEN: lifecycle,
@@ -132,21 +138,18 @@ export async function runSetupAcceptance(
   const command = (args, env = { PATH: "" }) =>
     spawnSync(gateway, args, {
       // Rust and the reference producer derive the same socket from this root.
-      env: { ...env, TMPDIR: tmpdir() },
+      env: { ...privateEnv(), ...env },
       encoding: "utf8",
       timeout: 10000,
     });
   try {
-    assert.equal(
-      process.platform,
-      "linux",
-      "this focused producer proof currently requires Linux; Windows qualification remains open",
-    );
+    assert.ok(["linux", "win32"].includes(process.platform), "native Linux or Windows required");
+    const windows = process.platform === "win32";
     stage = "pinned-broker-acquisition";
     const peerRoot = join(parent, "peer");
     await mkdir(peerRoot, { mode: 0o700 });
     const acquired = spawnSync(
-      "python3",
+      windows ? "python" : "python3",
       [
         fileURLToPath(
           new URL("../broker/tests/acquire-reference.py", import.meta.url),
@@ -157,14 +160,14 @@ export async function runSetupAcceptance(
         encoding: "utf8",
         timeout: 110000,
         maxBuffer: 16384,
-        env: { PATH: process.env.PATH ?? "" },
+        env: { ...process.env },
       },
     );
     assert.equal(acquired.status, 0, "pinned reference Broker acquisition");
     const peer = JSON.parse(acquired.stdout);
     assert.equal(peer.release, "2026.10.15-3590178");
     const broker = peer.binary;
-    assert.equal(broker, join(peerRoot, "secretsbroker"));
+    assert.equal(broker, executable(peerRoot, "secretsbroker"));
     stage = "fresh-workspace-custody";
     assert.equal(command(["--prepare-broker-workspace", root]).status, 0);
     assert.notEqual(command(["--prepare-broker-workspace", root]).status, 0);
@@ -175,7 +178,7 @@ export async function runSetupAcceptance(
         id: "demo",
         name: "Demo",
         autostart: true,
-        executable: join(bin, "lasso-process-fixture"),
+        executable: executable(bin, "lasso-process-fixture"),
         args: ["sleep"],
       }),
     );
@@ -221,7 +224,8 @@ export async function runSetupAcceptance(
         .update(root.toLowerCase())
         .digest("hex")
         .slice(0, 24);
-    const socket = secretsBrokerUnixSocketPath(workspaceId);
+    const socket = windows ? `\\\\.\\pipe\\service-lasso-secretsbroker-${workspaceId}` : secretsBrokerUnixSocketPath(workspaceId);
+    const subject = windows ? execFileSync(join(process.env.SystemRoot, "System32", "whoami.exe"), ["/user", "/fo", "csv", "/nh"], {encoding:"utf8", timeout:5000}).match(/S-1-[0-9-]+/)[0] : String(process.getuid());
     const c = {
       version: 1,
       workspaceId,
@@ -229,8 +233,8 @@ export async function runSetupAcceptance(
       apiToken: randomBytes(32).toString("base64url"),
       launchSigningKey: randomBytes(32).toString("base64url"),
       masterKey: randomBytes(32).toString("base64url"),
-      transport: { kind: "unix-socket", socketPath: socket },
-      transportBinding: { kind: "unix-uid", subject: String(process.getuid()) },
+      transport: { kind: windows ? "windows-named-pipe" : "unix-socket", socketPath: socket },
+      transportBinding: { kind: windows ? "windows-sid" : "unix-uid", subject },
       storePath: join(dir, "store.json"),
       auditPath: join(dir, "audit.jsonl"),
       eventsPath: join(dir, "events.jsonl"),
@@ -241,8 +245,9 @@ export async function runSetupAcceptance(
       join(dir, "runtime-credentials.json"),
       c,
     );
+    normalizeFixtureOwner(dir, true);
     const env = {
-      PATH: "",
+      ...privateEnv(),
       SECRETSBROKER_MODE: "production",
       SECRETSBROKER_STATE: "ready",
       SECRETSBROKER_MASTER_KEY: c.masterKey,
@@ -258,9 +263,10 @@ export async function runSetupAcceptance(
       { env, cwd: root, encoding: "utf8", timeout: 10000 },
     );
     assert.equal(key.status, 0, "real key initialization");
+    normalizeFixtureOwner(c.storePath);
     const enrollment = {
       PATH: "",
-      LASSO_BROKER_STATUS_TARGET: "unix:" + socket,
+      LASSO_BROKER_STATUS_TARGET: (windows ? "pipe:" : "unix:") + socket,
       LASSO_BROKER_STATUS_TOKEN: c.apiToken,
     };
     brokerIdentity = {
@@ -286,7 +292,7 @@ export async function runSetupAcceptance(
     const startBroker = async () => {
       child = spawn(
         broker,
-        ["serve", "--transport", "unix-socket", "--unix-socket", socket],
+        ["serve", ...(windows ? ["--transport", "windows-named-pipe", "--named-pipe", socket, "--named-pipe-allowed-sid", subject] : ["--transport", "unix-socket", "--unix-socket", socket])],
         { env, cwd: root, stdio: "ignore" },
       );
       done = new Promise((resolve) => {
@@ -373,8 +379,8 @@ export async function runSetupAcceptance(
       [
         root,
         join(parent, "catalog"),
-        join(bin, "lasso-process-custodian"),
-        join(bin, "lasso-api"),
+        executable(bin, "lasso-process-custodian"),
+        executable(bin, "lasso-api"),
       ],
       {
         PATH: "",
@@ -417,8 +423,8 @@ export async function runSetupAcceptance(
           native = null;
           const locator=join(root,'.service-lasso/native-instance.json');
           const before=await readFile(locator);
-          const args=[root,join(parent,'catalog'),join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
-          const profile={PATH:'',TMPDIR:tmpdir(),SERVICE_LASSO_API_TOKEN:admin,LASSO_MCP_CONFIG_TOKEN:config,LASSO_MCP_LIFECYCLE_TOKEN:lifecycle,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity};
+          const args=[root,join(parent,'catalog'),executable(bin,'lasso-process-custodian'),executable(bin,'lasso-api')];
+          const profile={...privateEnv(),SERVICE_LASSO_API_TOKEN:admin,LASSO_MCP_CONFIG_TOKEN:config,LASSO_MCP_LIFECYCLE_TOKEN:lifecycle,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity};
           const deny=(input, extra={})=>{
             const rejected=spawnSync(gateway,args,{env:{...profile,...extra},input,timeout:10000});
             assert.equal(rejected.status,1); assert.equal(rejected.stdout.length,0);
@@ -540,8 +546,8 @@ export async function runSetupAcceptance(
       [
         root,
         join(parent, "catalog"),
-        join(bin, "lasso-process-custodian"),
-        join(bin, "lasso-api"),
+        executable(bin, "lasso-process-custodian"),
+        executable(bin, "lasso-api"),
       ],
       {
         PATH: "",
@@ -627,7 +633,7 @@ export async function runSetupAcceptance(
     }
     if (clean && success) await rm(parent, { recursive: true, force: true });
     else {
-      console.error("retained owned setup fixture " + parent);
+      console.error("retained owned setup fixture for investigation");
       if (!result) result = { ok: false, qualified: false };
       result.ok = false;
     }
