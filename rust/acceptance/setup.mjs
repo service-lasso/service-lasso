@@ -45,6 +45,7 @@ export async function runSetupAcceptance(
     success = false,
     brokerIdentity = {};
   const config = randomBytes(32).toString("hex"),
+    lifecycle = randomBytes(32).toString("hex"),
     admin = randomBytes(32).toString("hex"),
     observer = randomBytes(32).toString("hex");
   const launch = async () => {
@@ -61,6 +62,7 @@ export async function runSetupAcceptance(
         TMPDIR: tmpdir(),
         SERVICE_LASSO_API_TOKEN: admin,
         LASSO_MCP_CONFIG_TOKEN: config,
+        LASSO_MCP_LIFECYCLE_TOKEN: lifecycle,
         LASSO_OBSERVER_TOKEN: observer,
         LASSO_BROKER_WORKSPACE: "1",
         ...brokerIdentity,
@@ -391,7 +393,13 @@ export async function runSetupAcceptance(
     stage = "initialized-trusted-hook";
     if (onInitialized) {
       await onInitialized({
-        api, observer, admin, root,
+        api, observer, admin, root, lifecycle,
+        async interruptGateway() {
+          assert.equal(await native.interruptOwner(), true);
+          native = null;
+          api = await launch();
+          return api;
+        },
         async stopBroker() {
           assert.ok(child);
           child.kill("SIGTERM");
