@@ -53,3 +53,28 @@ Source pins must come from trusted builds. The gateway, API, custodian,
 CLI and TUI run with an empty PATH. Node runs the external SDK assertions.
 A transient signing key tests worker replacement and rollback in isolation.
 This receipt stays separate from the installed catalog and multi-host gates.
+
+## Single-executable TUI archive trial
+
+Run `python3 -B rust/acceptance/installed_suite_refusals.py "$PINS"` then
+`python3 -B rust/acceptance/installed_suite.py "$PINS"` with the Linux x64
+prerequisites above. The externally trusted JSON input has three fields.
+
+* `releases` is the prior/current archive pair used in the returning rehearsal.
+* `fixtures` is the signed channel fixture map.
+* `tui` contains path, sha256, binarySha256, version and revision from an
+  independently trusted #380 Linux development build. Do not derive these
+  pins from the archive being tested.
+
+The controller verifies the single canonical USTAR member, executes its
+identity check with an empty PATH, then passes the same digest to both
+existing trials. Receipts remain development evidence only. The current
+release path and catalog, other hosts and complete TUI functionality are
+independent gates.
+
+Run `python3 -B rust/acceptance/installed_routes.py "$PINS"` separately
+using the same pins for offline routing. It copies catalog manifests into
+a disposable root and seeds the verified-cache layout with the exact
+candidate archives. The packaged launcher must verify the cached artifacts
+before running either client. Missing entries, swapped executables and
+changed source archives must fail. No cold download is credited.
