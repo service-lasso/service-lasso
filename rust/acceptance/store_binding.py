@@ -94,17 +94,25 @@ def execute(root, binary, python=sys.executable):
             require(snapshot(root, binary) == before)
             results[name] = row
         metadata = results["migration"]
-        require(type(metadata.get("exitCode")) is int and metadata["exitCode"] == 0)
-        require(metadata.get("liveHandoverReserved") is True)
+        require(type(metadata) is dict and set(metadata) == {
+            "ok", "exitCode", "passedCases", "remainingCases", "liveHandoverReserved"})
+        require(type(metadata["exitCode"]) is int and metadata["exitCode"] == 0)
+        remaining = metadata["remainingCases"]
+        require(type(remaining) is int and remaining >= 0)
+        require(type(metadata["ok"]) is bool and metadata["ok"] == (remaining == 0))
+        require(metadata["liveHandoverReserved"] is True)
         counts = metadata.get("passedCases")
         require(type(counts) is dict and set(counts) == {"supported", "refusal-only"})
-        require(all(type(v) is int and v > 0 for v in counts.values()))
+        require(type(counts["supported"]) is int and
+                counts["supported"] >= len(migration_evidence.COMMON) + 1)
+        require(type(counts["refusal-only"]) is int and
+                counts["refusal-only"] >= len(migration_evidence.COMMON) + 2)
         for name in TRIALS:
             row = results[name]
             require(type(row) is dict and set(row) == {"exitCode", "ok", "generatedOnly", "previousReader"})
             require(type(row["exitCode"]) is int and row["exitCode"] == 0)
             require(all(row[key] is True for key in ("ok", "generatedOnly", "previousReader")))
-        results["store-binding"] = dict(ok=True, manifests=17, readers=len(READERS),
+        results["store-binding"] = dict(ok=metadata["ok"], generatedBinding=True, manifests=17, readers=len(READERS),
                                         trials=len(TRIALS), generatedOnly=True)
     except (OSError, ValueError, KeyError, TypeError, RecursionError, subprocess.SubprocessError):
         for name in ("migration", *TRIALS, "store-binding"):

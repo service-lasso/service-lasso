@@ -186,7 +186,8 @@ def main():
             else:
                 results.update(store_binding.execute(ROOT, BIN))
         except (OSError, subprocess.SubprocessError) as exc:
-            results["store-binding"] = {"ok": False, "error": type(exc).__name__}
+            for name in ("migration", *store_binding.TRIALS, "store-binding"):
+                results[name] = {"ok": False, "error": type(exc).__name__}
 
         check("portable-rollback", lambda: command("node", "rust/adoption/portable.mjs", BIN))
         check("update", lambda: crypto_trial("rust/api/tests/update.py"))

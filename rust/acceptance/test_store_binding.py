@@ -33,14 +33,24 @@ class Binding(unittest.TestCase):
              patch.object(binding.store_evidence, "execute", side_effect=effect, return_value=self.store) as run:
             result = binding.execute(self.root, self.binary)
         self.calls = [c.args[0] for c in run.call_args_list]
-        self.assertFalse(result["migration"]["ok"])
-        return result["store-binding"]["ok"]
+        return result["store-binding"].get("generatedBinding", False)
 
     def test_inventory_and_independent_gate(self):
         self.assertTrue(self.run_trials())
         self.assertEqual(self.calls, list(binding.TRIALS))
         self.metadata["passedCases"].pop("refusal-only")
         self.assertFalse(self.run_trials())
+
+    def test_partial_or_inconsistent_metadata_is_refused(self):
+        for key, bad in (("ok", True), ("remainingCases", -1),
+                         ("remainingCases", False), ("exitCode", False),
+                         ("liveHandoverReserved", False)):
+            with patch.dict(self.metadata, {key: bad}):
+                self.assertFalse(self.run_trials())
+        with patch.dict(self.metadata["passedCases"], {"supported": 1}):
+            self.assertFalse(self.run_trials())
+        with patch.dict(self.metadata, {"unexpected": True}):
+            self.assertFalse(self.run_trials())
 
     def test_other_hosts_keep_metadata_without_borrowing_store_results(self):
         with patch.object(binding.sys, "platform", "win32"), \
