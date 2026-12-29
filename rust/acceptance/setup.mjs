@@ -20,13 +20,14 @@ import { fixture } from "./http-fixtures.mjs";
 
 export async function runSetupAcceptance(
   bin,
-  { onCatalog, onInitialized, onStopped, onRestart } = {},
+  { onCatalog, onInitialized, onStopped, onRestart, stopAfterInitialized = false } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
   assert.ok(onInitialized === undefined || typeof onInitialized === "function");
   assert.ok(onRestart === undefined || typeof onRestart === "function");
   assert.ok(onStopped === undefined || typeof onStopped === "function");
+  assert.equal(typeof stopAfterInitialized, "boolean");
   const { writePrivateJson } = await import(
     new URL("../../dist/runtime/security/private-json.js", import.meta.url)
   );
@@ -412,6 +413,12 @@ export async function runSetupAcceptance(
         },
       });
       assert.ok(child);
+    }
+    if (stopAfterInitialized) {
+      assert.ok(onInitialized);
+      result = {suite: "setup-readiness", ok: true, qualified: false, hooks: {initialized: true, restart: false}};
+      success = true;
+      return result;
     }
     assert.equal(
       (await read(api, "/api/setup/bootstrap", null, "POST", {})).status,

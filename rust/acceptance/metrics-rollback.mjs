@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { cp, readFile, rename, rm } from 'node:fs/promises';
 import { join, dirname, isAbsolute } from 'node:path';
+import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { runSetupAcceptance } from './setup.mjs';
 import { fixture } from './http-fixtures.mjs';
@@ -28,7 +29,7 @@ const result = await runSetupAcceptance(bin, {
     assert.match(doc['lifecycle-v1'].metricsEpoch,/^[0-9a-f]{64}$/);
     assert.equal(doc['service-metrics-v1'].services.demo.launchCount,1);
     const args=[root,catalog,join(prior,'lasso-process-custodian'),join(prior,'lasso-api')];
-    const env={PATH:'',SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity};
+    const env={PATH:'',TMPDIR:tmpdir(),SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer,LASSO_BROKER_WORKSPACE:'1',...brokerIdentity};
     const rejected=spawnSync(join(prior,'lasso-gateway'),args,{env,timeout:20000,maxBuffer:8192});
     assert.ok(!rejected.error && rejected.status===1 && rejected.signal===null);
     assert.deepEqual(await readFile(join(state,'state.json')),settled);
