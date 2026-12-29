@@ -30,7 +30,13 @@ on:
       - rust/acceptance/discovery*.mjs
       - rust/acceptance/config*.mjs
       - rust/acceptance/fleet*.mjs
-      - src/runtime/operator/mcp.ts
+      - src/**
+      - services/@secretsbroker/**
+      - packages/**
+      - package.json
+      - package-lock.json
+      - tsconfig.json
+      - scripts/copy-runtime-assets.mjs
       - .github/workflows/rust-api.yml
   push:
     branches: [develop]
