@@ -104,6 +104,7 @@ jobs:
           node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -180,6 +181,7 @@ jobs:
           node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
 
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
