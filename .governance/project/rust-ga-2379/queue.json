@@ -1,0 +1,306 @@
+{
+  "mode": "plan-only",
+  "model": "gpt-6.1-terra",
+  "reasoning_effort": "low",
+  "max_concurrent_children": 3,
+  "base": "develop",
+  "tasks": [
+    {
+      "id": "BASE",
+      "tracker": "#2379 #2384",
+      "depends_on": [],
+      "scope": "Candidate manifest and controller",
+      "acceptance": "Reproduce the full run and map private-only changes to their owning issues and develop equivalents. Record exact pins, exclusions and failures.",
+      "status": "planned"
+    },
+    {
+      "id": "ADMIN-TRACE",
+      "tracker": "#2436",
+      "depends_on": [],
+      "scope": "Installed Admin browser harness",
+      "acceptance": "Identify the first failing catalog identity or sign-in assertion behind invalidInstalledAdminEvidence. Compare the installed archive and source UI separately.",
+      "status": "planned"
+    },
+    {
+      "id": "MIG-MAP",
+      "tracker": "#2209 #2286",
+      "depends_on": [],
+      "scope": "Previous readers and migration fixtures",
+      "acceptance": "Map three remaining data classes to prior writers, target readers, recovery and actual rollback cases. Verify originals remain intact.",
+      "status": "planned"
+    },
+    {
+      "id": "SCOPE",
+      "tracker": "#2379 #1613-reference",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "Platform scope and validators",
+      "acceptance": "Check current applicability against actual workflows. Reconcile inventory, producers, validators and retention coherently. Demonstrate refusal of a missing required host.",
+      "status": "planned"
+    },
+    {
+      "id": "RUNTIME",
+      "tracker": "#2384",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "Installed runtime inventory",
+      "acceptance": "Trace the entrypoint and children of all five products without Node or Go. Identify each remaining fallback and its owning test.",
+      "status": "planned"
+    },
+    {
+      "id": "ADMIN",
+      "tracker": "#2436 #2379",
+      "depends_on": [
+        "ADMIN-TRACE",
+        "BASE"
+      ],
+      "scope": "Installed browser authentication",
+      "acceptance": "Catalog install, fresh browser login, denial, durable audit, restart, logout and reauthentication on the real installed UI. Note the catalog-pinned Admin 2026.12.10-5af1452 fails real Chromium sign-in while staged 3b1a3be5 passes (#2317/#2436), so ADMIN depends on publishing a candidate Admin release or repinning the catalog. Owner default: publishing or repinning a candidate Admin release for qualification only is authorized; the final GA release publication decision stays separate. No source substitution.",
+      "status": "planned"
+    },
+    {
+      "id": "DATA",
+      "tracker": "#2209",
+      "depends_on": [
+        "MIG-MAP",
+        "BASE"
+      ],
+      "scope": "Service databases and files",
+      "acceptance": "Exercise supported engines, interrupted copy, restore and actual application readback. Refuse unknown data without loss.",
+      "status": "planned"
+    },
+    {
+      "id": "LEDGER",
+      "tracker": "#2286",
+      "depends_on": [
+        "MIG-MAP",
+        "BASE"
+      ],
+      "scope": "Protected state and operator history",
+      "acceptance": "Verify exclusive ownership, interruption, restart, revocation and previous-reader rollback. No duplicated effects or private data in reports.",
+      "status": "planned"
+    },
+    {
+      "id": "WRITES",
+      "tracker": "#2209",
+      "depends_on": [
+        "MIG-MAP",
+        "BASE"
+      ],
+      "scope": "Lifecycle reverse migration",
+      "acceptance": "Perform native writes, restore the prior reader and compare effects. Refuse ambiguous histories before mutation.",
+      "status": "planned"
+    },
+    {
+      "id": "AUTH",
+      "tracker": "#2248",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP authentication and permissions",
+      "acceptance": "Compare role-specific successful and refused responses, login, logout and session expiry.",
+      "status": "planned"
+    },
+    {
+      "id": "DISCOVERY",
+      "tracker": "#2248 #2623 #2584",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP discovery and security, including Audit gateway adoption (#2584)",
+      "acceptance": "Compare public runtime metadata, owner identity, stale entries and security projections. Include Audit gateway adoption (#2584). Owner default: use the existing verified registry authorities; escalate only if a new authority is genuinely required.",
+      "status": "planned"
+    },
+    {
+      "id": "CONFIG",
+      "tracker": "#2248",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP configuration",
+      "acceptance": "Prove edit, restore, replay, stale plan refusal and exact previous-reader hash.",
+      "status": "planned"
+    },
+    {
+      "id": "UPDATES",
+      "tracker": "#2248",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP updates",
+      "acceptance": "Compare check, download, install, cancellation, failure reporting and restart.",
+      "status": "planned"
+    },
+    {
+      "id": "DIAG",
+      "tracker": "#2248",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP diagnostics",
+      "acceptance": "Exercise collection, redaction, export and bounded failure behavior.",
+      "status": "planned"
+    },
+    {
+      "id": "INGRESS",
+      "tracker": "#2248",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "HTTP trusted ingress",
+      "acceptance": "Verify permitted viewer use, disabled default, expiration and replay refusal.",
+      "status": "planned"
+    },
+    {
+      "id": "BROKER",
+      "tracker": "#2266 #2585",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "Broker-backed providers",
+      "acceptance": "Exercise provision, rotation, revocation, crash recovery and refusal of foreign ownership. Owner default: Broker socket cleanup is approved only after the child process tree has exited and endpoint identity was witnessed under the existing lease (no PID or foreign-socket adoption).",
+      "status": "planned"
+    },
+    {
+      "id": "ENDPOINTS",
+      "tracker": "#2267 #2515",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "Endpoint selectors and provider environments",
+      "acceptance": "Compare aliases, dependencies, precedence, missing values and restart behavior. Include #2515: guarded reconciliation of generated configuration for ranged endpoints, and live recovery proof beyond the private staging slice merged in #2684.",
+      "status": "planned"
+    },
+    {
+      "id": "HOOKS",
+      "tracker": "#2268 #2552",
+      "depends_on": [
+        "BASE"
+      ],
+      "scope": "Durable hooks and interactive services",
+      "acceptance": "Wire phase decisions through execution. Verify health policy, blocked hooks, interrupted install, rollback, retry and isolation.",
+      "status": "planned"
+    },
+    {
+      "id": "SETUP",
+      "tracker": "#2261",
+      "depends_on": [
+        "BROKER",
+        "ENDPOINTS"
+      ],
+      "scope": "MCP provider setup",
+      "acceptance": "Exercise approval, refusal, replay and interrupted setup via both SDK transports. Verify one durable effect. #2261 was independently verified on 2026-12-27, so BASE/the coordinator should verify that evidence rather than redo #2261 work unnecessarily.",
+      "status": "planned"
+    },
+    {
+      "id": "CORE",
+      "tracker": "#2202 #2384",
+      "depends_on": [
+        "RUNTIME"
+      ],
+      "scope": "Core API and supervisor",
+      "acceptance": "Run startup, workflow, scheduling, missed runs, cancellation, restart and worker recovery without a JS or Go product fallback.",
+      "status": "planned"
+    },
+    {
+      "id": "CLI",
+      "tracker": "#2465 CLI#1 CLI#8",
+      "depends_on": [
+        "RUNTIME"
+      ],
+      "scope": "Canonical CLI",
+      "acceptance": "Compare argv, exit codes, structured output and effects. Install via catalog and verify recovery and reconnect. #2465 has an open owner hold on the I6 persistence and output contract. Owner default: keep lifecycle-v1 and previous-reader refusal unless the owner overrides, so CLI can proceed without stalling.",
+      "status": "planned"
+    },
+    {
+      "id": "MCP",
+      "tracker": "#2384",
+      "depends_on": [
+        "RUNTIME"
+      ],
+      "scope": "Installed Rust MCP",
+      "acceptance": "Run both transports against the full frozen inventory and denied operations. Prove reconnect and resume with the Node product absent.",
+      "status": "planned"
+    },
+    {
+      "id": "TUI",
+      "tracker": "TUI#375 TUI#376",
+      "depends_on": [
+        "RUNTIME"
+      ],
+      "scope": "Rust-only TUI",
+      "acceptance": "Verify single-binary archive, all seven tabs against Lab frames and interactions, live Core data, resize, terminal restoration, PTY and ConPTY reconnect.",
+      "status": "planned"
+    },
+    {
+      "id": "RECOVERY",
+      "tracker": "#2384 #2209",
+      "depends_on": [
+        "CORE",
+        "CLI",
+        "MCP",
+        "TUI",
+        "HOOKS"
+      ],
+      "scope": "Update and rollback",
+      "acceptance": "Run catalog-only clean install, interrupted update, bad artifact refusal, automatic recovery, TUI reconnect and rollback. Verify original services and data.",
+      "status": "planned"
+    },
+    {
+      "id": "INTEGRATE",
+      "tracker": "#2379",
+      "depends_on": [
+        "BASE",
+        "ADMIN-TRACE",
+        "MIG-MAP",
+        "SCOPE",
+        "RUNTIME",
+        "ADMIN",
+        "DATA",
+        "LEDGER",
+        "WRITES",
+        "AUTH",
+        "DISCOVERY",
+        "CONFIG",
+        "UPDATES",
+        "DIAG",
+        "INGRESS",
+        "BROKER",
+        "ENDPOINTS",
+        "HOOKS",
+        "SETUP",
+        "CORE",
+        "CLI",
+        "MCP",
+        "TUI",
+        "RECOVERY"
+      ],
+      "scope": "One candidate",
+      "acceptance": "Build one coherent set from reviewed sources. Run the full controller, negative receipt controls and previous-reader checks. No mixed or partial proof.",
+      "status": "planned"
+    },
+    {
+      "id": "HOSTS",
+      "tracker": "#2384 #2379",
+      "depends_on": [
+        "INTEGRATE",
+        "SCOPE"
+      ],
+      "scope": "Native client matrix",
+      "acceptance": "Run actual installed Admin, CLI, TUI, MCP, embedded and upgrade paths on every required native OS and architecture. Bind evidence to the same candidate. Default platform scope: Windows and Linux (x64 and ARM64 where the asset policy ships them), with macOS deferred and never counted as a pass.",
+      "status": "planned"
+    },
+    {
+      "id": "DECISION",
+      "tracker": "#2379",
+      "depends_on": [
+        "HOSTS"
+      ],
+      "scope": "Independent readiness review",
+      "acceptance": "Verify every required receipt, CI, rollback, risks and decision records. Produce the exact-candidate technical report for the owner.",
+      "status": "planned"
+    }
+  ]
+}
