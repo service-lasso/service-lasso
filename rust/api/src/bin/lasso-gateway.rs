@@ -1043,7 +1043,9 @@ fn actor(
                 !fenced && engine.child.try_wait()?.is_none(),
                 &doctor_auth,
             )?;
-            rt.tick()?;
+            if !doctors.active() {
+                rt.tick()?;
+            }
             if !fenced && engine.child.try_wait()?.is_none() && !doctors.active() {
                 operations.dispatch_due(&mut rt, engine.epoch, |q| {
                     let name = &q.body["params"]["name"];
@@ -1060,13 +1062,14 @@ fn actor(
                     engine.decide(&q)
                 })?;
             }
-            if Instant::now() >= retire_at {
+            if !doctors.active() && Instant::now() >= retire_at {
                 operations.retire(&mut rt)?;
                 retire_at = Instant::now() + Duration::from_secs(60);
             }
             next = Instant::now() + Duration::from_millis(250)
         }
         if !fenced
+            && !doctors.active()
             && let Some(channel) = channel.as_mut()
             && channel
                 .tick(
