@@ -2302,3 +2302,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2316: SPEC-2316 D2–D4; bind owned Inbox counts to native HTTP, with real listener and Admin evidence; parent gaps remain open.
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+- #2416 — SPEC-2416 DR1–DR5: supervised native recovery doctor execution and durable history.
