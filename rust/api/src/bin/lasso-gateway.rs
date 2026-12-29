@@ -1095,7 +1095,7 @@ fn actor(
             {
                 restarts.pop_front();
             }
-            if !fenced && restarts.len() < 5 && Instant::now() >= retry_at {
+            if !fenced && !doctors.active() && restarts.len() < 5 && Instant::now() >= retry_at {
                 if channel.as_ref().is_some_and(|c| !c.admits_restart(&path)) {
                     retry_at = Instant::now() + Duration::from_secs(1);
                     continue;
