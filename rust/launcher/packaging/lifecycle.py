@@ -1,6 +1,7 @@
 """Actual archive-bound canonical lifecycle qualification; never production admission."""
 import argparse,hashlib,http.client,json,os,queue,shutil,signal,socket,subprocess,sys,tempfile,threading,time
 from qualify import verify
+from workspace_snapshot import Snapshotter
 from pathlib import Path
 p=argparse.ArgumentParser();p.add_argument('--directory',required=True,type=Path);p.add_argument('--version',required=True);p.add_argument('--source-revision',required=True);p.add_argument('--target',required=True);p.add_argument('--archive-sha256',required=True);p.add_argument('--fixture',required=True,type=Path);a=p.parse_args()
 held=verify(a.directory,a.version,a.source_revision,a.target,a.archive_sha256)
@@ -31,17 +32,8 @@ def request(api,path,body=None):
  if body is not None:headers['content-type']='application/json'
  c.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);r=c.getresponse();data=json.loads(r.read());c.close();assert r.status==200,(r.status,data);return data
 
-def hashes():
- result={}
- for f in workspace.rglob('*'):
-  if not f.is_file():continue
-  relative=f.relative_to(workspace)
-  try:raw=f.read_bytes()
-  except OSError:
-   category='native-lease' if relative==Path('.service-lasso/native-state/lease') else 'native-state-member' if Path('.service-lasso/native-state') in relative.parents else 'workspace-member'
-   raise RuntimeError('workspace hash read failed: '+category) from None
-  result[str(relative)]=hashlib.sha256(raw).hexdigest()
- return result
+snapshots=Snapshotter(workspace)
+def hashes(expect_held=True):return snapshots.hashes(expect_held=expect_held)
 try:
  first,started,first_lines=launch('start');assert started['action']=='start'and started['outcome']=='started'and started['startedServices']==[],started
  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
@@ -96,10 +88,11 @@ try:
  stopped=invoke('stop');assert stopped.returncode==0 and json.loads(stopped.stdout)['outcome']=='already_stopped',(stopped.stdout,stopped.stderr)
  time.sleep(.05);assert first_lines.empty()and second_lines.empty(),'lifecycle stdout contains later events'
  assert not(workspace/'.service-lasso/native-instance.json').exists()and not(workspace/'.service-lasso/workspace-command.lock').exists()
- occupied=socket.socket();occupied.bind(('127.0.0.1',0));occupied.listen();port=occupied.getsockname()[1];before=hashes();refused=invoke('start',['--port',str(port),'--port-policy','fixed']);assert refused.returncode==1 and json.loads(refused.stdout)['ok']is False,(refused.stdout,refused.stderr);assert before==hashes(),'fixed-port refusal changed stopped checkpoint';occupied.close()
+ occupied=socket.socket();occupied.bind(('127.0.0.1',0));occupied.listen();port=occupied.getsockname()[1];before=hashes(False);refused=invoke('start',['--port',str(port),'--port-policy','fixed']);assert refused.returncode==1 and json.loads(refused.stdout)['ok']is False,(refused.stdout,refused.stderr);assert before==hashes(False),'fixed-port refusal changed stopped checkpoint';occupied.close()
  free=socket.socket();free.bind(('127.0.0.1',0));port=free.getsockname()[1];free.close();third,explicit,third_lines=launch('start',['--port',str(port),'--port-policy','fixed'],{**env,'SERVICE_LASSO_PORT':'invalid-env-must-be-overridden'});assert explicit['apiPort']==port
  assert invoke('stop').returncode==0;assert third.wait(timeout=15)==0
  assert not list(staging.iterdir())
+ snapshots.verify_retired_lease()
  passed=True
  report={'status':'PASS','sourceRevision':a.source_revision,'archiveSha256':a.archive_sha256,'target':a.target,'policyRecoveryStreamChecked':recovery,'fixtureDisposition':'removed-after-proof','fixture':str(home),'actualCases':['start-foreground','authenticated-already-running','observer-start-and-restart-no-mutation','invalid-env-overflow-fixed-zero-restart-preserves-owner','live-service-before-restart','bad-profile-restart-preserves-live-demo','confirmed-restart-new-instance-stops-demo','durable-autostart-disabled-preserved','confirmed-stop','single-stdout-document-including-actual-policy-recovery','valid-restart-occupied-fixed-destination-stopped-checkpoint','fixed-occupied-start-refusal-stable-checkpoint','explicit-port-overrides-invalid-env','staging-clean'],'baselineBootstrap':'not-adopted-fresh-native-policy-remains-disabled'}
 finally:

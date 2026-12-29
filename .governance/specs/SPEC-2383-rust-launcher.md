@@ -371,3 +371,15 @@ in-memory desired/owner/pending/live set under the same lease. An initialized
 supervised start first establishes a real stopped lifecycle checkpoint before
 publishing its locator and acquiring the worker guard. No absent or uncertain
 checkpoint authorizes interrupted recovery.
+
+### Windows live lease observation
+
+Hosted job 162173294061 established that the inaccessible live lifecycle hash
+member is the native workspace lease, held under Windows byte-range locking.
+For this exact zero-length file only, the generated rehearsal must observe a
+regular non-reparse single-link file with stable physical identity and size,
+and explicitly prove typed lock contention while the owner is live. After the
+confirmed owner has retired, it must acquire the same lease and read its full
+empty-content digest. Any nonempty, replaced, unlocked-while-live, malformed or
+other unreadable member remains a hard failure. The no-mutation assertions and
+all runtime lease, locator and shutdown checks remain intact.

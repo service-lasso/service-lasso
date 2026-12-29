@@ -1,0 +1,75 @@
+"""Controlled tests for Windows-only live lease snapshot semantics."""
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from workspace_snapshot import EMPTY, LEASE, Snapshotter
+
+
+class SnapshotTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.lease = self.root / LEASE
+        self.lease.parent.mkdir(parents=True)
+        self.lease.write_bytes(b'')
+        self.other = self.root / 'checkpoint.json'
+        self.other.write_bytes(b'checkpoint')
+        self.held = True
+        self.reads = []
+        def probe(path):
+            metadata = path.stat()
+            identity = (metadata.st_dev, metadata.st_ino)
+            if self.held:
+                return True, identity, None
+            self.reads.append(path)
+            return False, identity, __import__('hashlib').sha256(path.read_bytes()).hexdigest()
+        self.snapshots = Snapshotter(self.root, windows=True, probe=probe)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_held_identity_and_retired_full_digest(self):
+        first = self.snapshots.hashes()
+        self.assertTrue(first[str(LEASE)][4])
+        self.assertEqual(first[str(LEASE)][5], EMPTY)
+        self.assertEqual(first, self.snapshots.hashes())
+        with self.assertRaisesRegex(RuntimeError, 'native-lease'):
+            self.snapshots.verify_retired_lease()
+        self.held = False
+        self.snapshots.verify_retired_lease()
+        self.assertIn(self.lease, self.reads, 'retirement must read every lease byte')
+        self.assertEqual(self.snapshots.hashes(expect_held=False)[str(LEASE)][5], EMPTY)
+        with self.assertRaisesRegex(RuntimeError, 'native-lease'):
+            self.snapshots.hashes()
+
+    def test_nonempty_or_replaced_lease_refuses(self):
+        self.snapshots.hashes()
+        self.lease.write_bytes(b'private mutation')
+        with self.assertRaisesRegex(RuntimeError, 'native-lease'):
+            self.snapshots.hashes()
+        self.lease.rename(self.lease.with_name('lease.old'))
+        self.lease.write_bytes(b'')
+        with self.assertRaisesRegex(RuntimeError, 'native-lease'):
+            self.snapshots.hashes()
+
+    def test_probe_of_foreign_file_never_authorizes_lease(self):
+        self.snapshots.probe = lambda _: (True, (0, 0), None)
+        with self.assertRaisesRegex(RuntimeError, 'native-lease'):
+            self.snapshots.hashes()
+
+    def test_other_unreadable_file_is_not_skipped(self):
+        original = Path.read_bytes
+        def unreadable(path):
+            if path == self.other:
+                raise PermissionError('private path must not escape')
+            return original(path)
+        with patch.object(Path, 'read_bytes', unreadable):
+            with self.assertRaisesRegex(RuntimeError, 'workspace-member') as result:
+                self.snapshots.hashes()
+        self.assertNotIn('private', str(result.exception))
+
+
+if __name__ == '__main__':
+    unittest.main()
