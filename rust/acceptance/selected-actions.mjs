@@ -106,7 +106,7 @@ async function call(path, status, body, token = admin) {
     signal: AbortSignal.timeout(15000),
   });
   const text = await response.text();
-  assert.equal(response.status, status, `${path}: ${text}`);
+  assert.equal(response.status, status, path);
   assert.ok(
     ![
       admin,
