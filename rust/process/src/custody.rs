@@ -200,7 +200,7 @@ impl Tree {
         if self.finished {
             return Ok(());
         }
-        if unsafe { TerminateJobObject(self.job, 1) } == 0 {
+        if unsafe { TerminateJobObject(self.job, lasso_process::WINDOWS_STOP_EXIT_CODE) } == 0 {
             return Err(io::Error::last_os_error());
         }
         self.dispatch_accepted = true;

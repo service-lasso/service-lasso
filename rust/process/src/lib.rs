@@ -32,6 +32,8 @@ pub struct TcpHealth {
     pub address: SocketAddr,
     pub expected: Vec<u8>,
 }
+/// Distinguishes an owned Windows job termination from ordinary exit code 1.
+pub const WINDOWS_STOP_EXIT_CODE: u32 = 0x4c53_4f50;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum StopWitness {

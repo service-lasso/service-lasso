@@ -367,7 +367,7 @@ fn stop_witness(
     #[cfg(not(unix))]
     {
         // Count the witnessed live-primary termination dispatch, not a unique sender.
-        if status.code() == Some(1) {
+        if status.code() == Some(lasso_process::WINDOWS_STOP_EXIT_CODE as i32) {
             if dispatched {
                 StopWitness::Stopped
             } else {
@@ -501,16 +501,21 @@ mod stop_witness_tests {
     fn observed_exit_one_differs_from_owned_job_dispatch() {
         use std::os::windows::process::ExitStatusExt;
         let code_one = std::process::ExitStatus::from_raw(1);
+        let marker = std::process::ExitStatus::from_raw(lasso_process::WINDOWS_STOP_EXIT_CODE);
         assert_eq!(
             stop_witness((false, Some(1)), Some(code_one), true),
             StopWitness::Crashed
         );
         assert_eq!(
             stop_witness((true, None), Some(code_one), true),
+            StopWitness::Crashed
+        );
+        assert_eq!(
+            stop_witness((true, None), Some(marker), true),
             StopWitness::Stopped
         );
         assert_eq!(
-            stop_witness((true, None), Some(code_one), false),
+            stop_witness((true, None), Some(marker), false),
             StopWitness::Ambiguous
         );
     }
