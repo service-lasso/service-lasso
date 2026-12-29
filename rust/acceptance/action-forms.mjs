@@ -71,10 +71,10 @@ const expected = cases.map(({ manifest, setup, grants }) => {
     return { error: error.code };
   }
 });
-const trial = spawnSync(join(process.argv[2], "examples", "action-forms"), [], {
+const trial = spawnSync(join(process.argv[2], "examples", "action-forms" + (process.platform === "win32" ? ".exe" : "")), [], {
   input: JSON.stringify(cases),
   encoding: "utf8",
-  env: { PATH: "" },
+  env: { ...Object.fromEntries(["SystemRoot", "TEMP", "TMP"].filter(k => process.env[k]).map(k => [k, process.env[k]])), PATH: "" },
   timeout: 10000,
   maxBuffer: 4 * 1024 * 1024,
 });

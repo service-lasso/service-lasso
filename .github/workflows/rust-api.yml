@@ -83,13 +83,27 @@ jobs:
           path: .fleet-tui-reference
           persist-credentials: false
       - name: Load signed consuming Doctor client source
-        if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: service-lasso/service-lasso-tui
           ref: e0305ec529a06b8e885da06928d4dcb6ffc88ac9
           path: .doctor-tui-reference
           persist-credentials: false
+      - name: Prove selected forms with native Windows custody
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          selected_client_target=$(mktemp -d "$RUNNER_TEMP/selected-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$selected_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export SELECTED_PROBE=$(cygpath -w "$selected_client_target/debug/examples/contract_probe.exe")
+          export SELECTED_PROBE_SHA256=$(sha256sum "$SELECTED_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"

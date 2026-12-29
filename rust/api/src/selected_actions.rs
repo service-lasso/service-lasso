@@ -322,6 +322,10 @@ impl Operations {
     }
     pub fn setup_active(&self) -> bool {
         self.setup_run.is_some()
+            || self.records.values().any(|r| {
+                r.operation["actionId"] == "setup_step_run"
+                    && r.operation["status"] == "unknown_after_crash"
+            })
     }
     pub fn poll_selected(
         &mut self,
@@ -365,10 +369,13 @@ impl Operations {
                         });
                     }
                 }
-                finish(&mut record.operation, status);
-                self.setup_run = None;
-                self.save(rt)?;
-                ensure!(state != SetupState::Unknown, "setup cleanup uncertain");
+                if record.operation["status"] != status {
+                    finish(&mut record.operation, status);
+                    if state != SetupState::Unknown {
+                        self.setup_run = None;
+                    }
+                    self.save(rt)?;
+                }
             }
         }
         self.selected_custody.retain(|key, _| {

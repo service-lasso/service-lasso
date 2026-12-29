@@ -1254,6 +1254,7 @@ fn actor(
         if (doctors.active() || rt.commands_pending() || operations.setup_active())
             && !selected_control
             && !(command_route
+                && !operations.setup_active()
                 && (!doctors.active() || call.target.starts_with("/api/native/command-runs/")))
             && (call.role == Role::Admin
                 || (call.target == "/api/mcp"
@@ -1616,6 +1617,23 @@ fn actor(
                                 if q.role == Role::Admin {
                                     doctor_auth
                                         .with_admin(&call.actor, || {
+                                            let fresh_selected = action == "execute"
+                                                && call.body["planId"]
+                                                    .as_str()
+                                                    .is_some_and(|s| s.starts_with("selected-"))
+                                                && !operations.selected_replay(
+                                                    &q,
+                                                    &call.actor,
+                                                    &call.body,
+                                                );
+                                            if fresh_selected
+                                                && (fenced || engine.child.try_wait()?.is_some())
+                                            {
+                                                return Ok((
+                                                    503,
+                                                    json!({"error":"source_unavailable"}),
+                                                ));
+                                            }
                                             operations.operator_request(
                                                 &mut rt,
                                                 &q,

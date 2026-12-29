@@ -81,6 +81,7 @@ const setup = {
   },
 };
 let child,
+  workerPid, recovered = 0,
   api,
   done = false;
 async function start() {
@@ -88,6 +89,7 @@ async function start() {
     tool("lasso-gateway"),
     [work, catalog, tool("lasso-process-custodian"), tool("lasso-api")],
     env,
+    {onEvent(event) { if (event.event === "ready" || event.event === "recovered") { workerPid = event.pid; if (event.event === "recovered") recovered++; } }},
   );
   api = await child.ready;
 }
@@ -289,6 +291,22 @@ try {
     }
     assert.equal(row?.operation.status, "cancelled", `${service} revoked owner`);
   }
+  if (process.platform === "linux") {
+    for (const [service, formPath] of [["demo", "action-form"], ["setup", "setup-form"]]) {
+      const selectedForm = await call(services + service + "/" + formPath, 200);
+      const approval = await preview(selectedForm, "hold");
+      approval.idempotencyKey = "worker-loss-" + service;
+      const op = (await call(services + service + "/execute", 200, approval)).operation;
+      assert.equal(op.status, "running");
+      await delay(350);
+      const before = recovered, ownedPid = workerPid;
+      assert.ok(Number.isInteger(ownedPid) && ownedPid > 0);
+      process.kill(ownedPid, "SIGKILL");
+      for (let i=0; i<400 && recovered === before; i++) await delay(30);
+      assert.ok(recovered > before, "policy owner must be fully replaced after cleanup");
+      await terminal(op, "cancelled");
+    }
+  }
   assert.equal(await child.close(), true);
   child = null;
   await start();
@@ -375,7 +393,7 @@ async function lostReply() {
         }
         assert.ok(owner.kill("SIGKILL"));
         const result = await bounded(closed, 10000, null);
-        assert.ok(result && (result[1] === "SIGKILL" || result[0] > 0));
+        assert.ok(result && (result[1] === "SIGKILL" || (result[0] !== null && result[0] !== 0)));
       } else {
         const op = (await call(path, 200, lost)).operation;
         assert.equal(op.status, "unknown_after_crash");
