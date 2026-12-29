@@ -49,7 +49,7 @@ async function main(){
   clearInterval(interval);clearTimeout(timeout);schedule();await pending;
   if(reporterBuffer.length!==0)invalid=true;
   const elapsedMs=Math.round(performance.now()-started);
-  const outcome=invalid||timedOut||result.error||result.code===null||summaries.length!==1?'unobserved':result.code===0&&summaries[0].failed===0&&phases.includes('selected_start')&&phases.includes('selected_pass')&&queryStream.rootSeen?'passed':'failed';
+  const outcome=invalid||queryStream.incomplete||timedOut||result.error||result.code===null||summaries.length!==1?'unobserved':result.code===0&&summaries[0].failed===0&&phases.includes('selected_start')&&phases.includes('selected_pass')&&queryStream.rootSeen?'passed':'failed';
   console.log(JSON.stringify({kind:'windows-query-serial-result',qualificationOnly:true,phase:'serial_suite_process',outcome,elapsedMs,testProcessCompleted:result.code!==null&&!result.error&&!timedOut,rootObserved:queryStream.rootSeen}));
   assert.equal(outcome,'passed','serial suite failed or was unobserved');complete=true;
  }catch(error){primaryError=error;throw error;}finally{
