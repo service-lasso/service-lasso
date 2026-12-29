@@ -406,6 +406,15 @@ impl Runtime {
         self.revision = next?;
         Ok(())
     }
+    /// The pristine reason is valid only for the original protected vector.
+    /// Missing or altered state is unavailable, never an empty metrics ledger.
+    pub fn metrics_pristine(&self) -> bool {
+        self.broker_profile
+            && !self.blocked
+            && self.workspace.generation().ok() == Some(self.revision)
+            && self.broker_pristine()
+            && matches!(self.workspace.read(metrics::KEY), Ok(Some(value)) if value == json!({"version":1,"state":"pristine"}))
+    }
     pub fn running(&self, id: &str) -> bool {
         self.live.contains_key(id)
     }

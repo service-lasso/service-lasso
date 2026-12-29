@@ -37,6 +37,7 @@ fn generated_fresh_state_is_read_only_even_under_direct_core_calls() {
     assert!(Runtime::open(&root, &services, &custodian).is_err());
     let mut rt = Runtime::open_broker(&root, &services, &custodian, None).unwrap();
     rt.apply_startup().unwrap();
+    assert!(rt.metrics_pristine());
     let rev = rt.revision();
     for result in [
         rt.restore_release(rev, "demo"),
@@ -67,8 +68,29 @@ fn generated_fresh_state_is_read_only_even_under_direct_core_calls() {
     rt.apply_runtime(rev, RuntimeAction::StopAll, &[]).unwrap();
     assert_eq!(rt.retire_expired_operations().unwrap(), 0);
     assert_eq!(rt.revision(), rev);
+    assert!(rt.metrics_pristine());
     assert!(!rt.running("demo"));
     rt.shutdown().unwrap();
     drop(rt);
     assert_eq!(fs::read(file).unwrap(), before);
+}
+
+#[test]
+fn missing_metrics_marker_is_not_pristine() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("workspace");
+    let services = dir.path().join("catalog");
+    let custodian = Path::new(env!("CARGO_BIN_EXE_lasso-native")).with_file_name(format!(
+        "lasso-process-custodian{}",
+        std::env::consts::EXE_SUFFIX
+    ));
+    fs::create_dir_all(services.join("demo")).unwrap();
+    fs::write(
+        services.join("demo/service.json"),
+        json!({"id":"demo","name":"Demo","executable":custodian}).to_string(),
+    )
+    .unwrap();
+    drop(lasso_state::create_broker_workspace(&root).unwrap());
+    let rt = Runtime::open_broker(&root, &services, &custodian, None).unwrap();
+    assert!(!rt.metrics_pristine());
 }
