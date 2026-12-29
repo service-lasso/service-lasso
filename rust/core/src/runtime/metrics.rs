@@ -1,5 +1,5 @@
 //! Native metrics provenance. A pristine marker contains no initialized counts.
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use lasso_state::Workspace;
 use serde_json::{Value, json};
 
@@ -305,12 +305,28 @@ impl MetricsLedger {
         self.services.insert(id.into(), row);
         Ok(())
     }
+    pub fn is_unavailable(&self, id: &str) -> Result<bool> {
+        Ok(self
+            .services
+            .get(id)
+            .context("metrics source unavailable")?
+            .fault
+            .is_some())
+    }
     pub fn reserve_launch(&mut self, id: &str, restart: bool) -> Result<()> {
         let mut row = self.row(id)?;
         ensure!(
             row.current.is_none() && row.pending_restart.is_none(),
             "metrics source unavailable"
         );
+        bounded_add(row.launch_count, 1)?;
+        if restart {
+            bounded_add(row.restart_count, 1)?;
+        }
+        if row.launch_count > 0 {
+            row.archived_log_totals.add(row.current_logs)?;
+            bounded_add(row.completed_log_runs, 1)?;
+        }
         row.pending_restart = Some(restart);
         self.services.insert(id.into(), row);
         Ok(())

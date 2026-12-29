@@ -72,7 +72,12 @@ fn generated_fresh_state_is_read_only_even_under_direct_core_calls() {
     assert!(!rt.running("demo"));
     rt.shutdown().unwrap();
     drop(rt);
-    assert_eq!(fs::read(file).unwrap(), before);
+    assert_eq!(fs::read(&file).unwrap(), before);
+    let mut rt = Runtime::open_broker(&root, &services, &custodian, None).unwrap();
+    assert!(rt.record_login(true).is_err());
+    assert!(rt.metrics_pristine());
+    drop(rt);
+    assert_eq!(fs::read(&file).unwrap(), before);
 }
 
 #[test]
