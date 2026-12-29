@@ -60,7 +60,10 @@ fn main() -> Result<()> {
         .filter(|p| p.is_dir())
         .collect::<Vec<_>>();
     ensure!(dirs.len() == 1);
-    fs::write(dirs.pop().unwrap().join("end-run"), "0")?;
+    let dir = dirs.pop().unwrap();
+    let pending = dir.join("end-run.pending");
+    fs::write(&pending, "0")?;
+    fs::rename(pending, dir.join("end-run"))?;
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         if !rt.private_output("demo")?.running {

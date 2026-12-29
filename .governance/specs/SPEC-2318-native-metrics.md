@@ -90,7 +90,9 @@ source metadata and API projection integration are coordinated with the active r
 
 ## Proof and delivery
 
-- PROOF-1: Generated real services emit nonzero output and undergo actual stop,
+- PROOF-1: Controlled fixture exit requests publish complete contents atomically
+  before the service reads them, so a partial request cannot simulate a crash.
+  Generated real services emit nonzero output and undergo actual stop,
   ordinary exit, crash, explicit restart and dependency recovery. Test initialized
   empty and populated state, supervisor/API restart, lost acknowledgements/replay,
   crash boundaries, source/capacity/corruption/incompatibility refusal and legacy
