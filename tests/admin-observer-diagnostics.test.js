@@ -198,6 +198,7 @@ test("AC-4BY.2 R1 real invalid-cwd observer spawn retains failure and eventual g
 test("AC-4BY.2 R2 real invalid initial and timeout returns retain eventual observer channel readback", async () => {
   for (const route of ["invalid_initial", "timeout"]) {
     const root = await mkdtemp(path.join(os.tmpdir(), `observer-real-${route}-`));
+    let complete = false;
     try {
       const observerRoot = path.join(root, "observer"), provider = path.join(root, "provider.mjs");
       const inputs = {
@@ -304,7 +305,11 @@ test("AC-4BY.2 R2 real invalid initial and timeout returns retain eventual obser
         assert.equal(createHash("sha256").update(bytes).digest("hex"), member.sha256);
       }
       await assert.rejects(access(path.join(observerRoot, "consumer-terminal.json")), { code: "ENOENT" });
-    } finally { await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 }); }
+      complete = true;
+    } finally {
+      // Failure may leave a live detached observer; retain its owned root.
+      if (complete) await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });
+    }
   }
 });
 
