@@ -151,6 +151,10 @@ def main():
             check(Path(f"/proc/{recovered['pid']}/exe").resolve().name == hashlib.sha256(binary).hexdigest())
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(not request("/api/services/demo/stop", True)["state"]["running"])
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and Path(f"/proc/{pid}").exists():
+                time.sleep(.1)
+            check(not Path(f"/proc/{pid}").exists())
             client.stdin.close()
             check(client.wait(timeout=10) == 0)
             check(len(receipts) == 6)
