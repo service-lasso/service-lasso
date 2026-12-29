@@ -321,3 +321,31 @@ fn running_projection_keeps_current_duration_separate_from_completed_total() {
     assert_eq!(current["process"]["totalRunDurationMs"], 40);
     assert_eq!(current["process"]["currentRunDurationMs"], 10);
 }
+
+#[test]
+fn exhausted_launch_counter_refuses_before_reservation() {
+    let mut original = ledger();
+    start(&mut original, false);
+    original
+        .finished(
+            "fixture",
+            Termination::Stopped,
+            "2026-12-23T00:00:01Z",
+            Observation {
+                pid: 7,
+                counts: counts(),
+                elapsed_ms: 1,
+                complete: true,
+            },
+        )
+        .unwrap();
+    let mut value = original.document().unwrap();
+    let row = &mut value["services"]["fixture"];
+    row["launchCount"] = json!(9_007_199_254_740_991u64);
+    row["stopCount"] = json!(9_007_199_254_740_991u64);
+    row["completedLogRuns"] = json!(9_007_199_254_740_990u64);
+    let mut full = MetricsLedger::decode(value).unwrap();
+    let before = full.document().unwrap();
+    assert!(full.reserve_launch("fixture", false).is_err());
+    assert_eq!(full.document().unwrap(), before);
+}
