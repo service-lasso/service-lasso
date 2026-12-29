@@ -50,3 +50,24 @@ jobs:
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-test-instances.json
         run: node --test --test-concurrency=1 tests/process-ownership.test.js tests/lifecycle-actions.test.js tests/lifecycle-start-concurrency.test.js tests/start-serialization.test.js tests/process-tree-exit-race.test.js tests/managed-process-deadline.test.js tests/windows-tree-inspection-diagnostics.test.js tests/windows-tree-attempt-correlation.test.js tests/windows-tree-control-snapshot.test.js tests/windows-filtered-lifecycle.test.js tests/windows-confirmed-exit.test.js tests/real-admin-browser-rollback-fixture.test.js
+
+  windows-command-query-observation:
+    name: windows-command-query-observation
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build runtime
+        run: npm run build
+      - name: Observe generated managed startup without granting custody
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-command-query-instances.json
+        run: node --test tests/windows-managed-command-query.test.js
