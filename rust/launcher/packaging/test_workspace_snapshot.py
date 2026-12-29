@@ -1,5 +1,6 @@
 """Controlled tests for Windows-only live lease snapshot semantics."""
 import tempfile
+import os
 import unittest
 import stat
 from types import SimpleNamespace
@@ -78,7 +79,11 @@ class SnapshotTest(unittest.TestCase):
         first = self.snapshots.hashes()
         self.assertEqual(first[str(CUSTODY)][5], ACTIVE)
         self.assertEqual(first, self.snapshots.hashes())
+        before = custody.stat()
         custody.write_bytes(b'modified-marker-xx')
+        # Windows filesystems can coalesce rapid writes to the same timestamp.
+        # Explicitly advance it so this checks metadata change deterministically.
+        os.utime(custody, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
         self.assertNotEqual(first, self.snapshots.hashes())
         custody.write_bytes(b'')
         self.held = False
