@@ -277,3 +277,21 @@ catalog and fake custodian children, matching the earlier launcher fixture fix.
 Production path policy and every non-macOS spelling remain unchanged. Linux
 controls and strict checks are required locally; native macOS rerun remains a
 separate hosted gate, and the failed job grants no qualification.
+
+### Direct-owner Windows fixture admission
+
+The direct HTTP owner fixture must create its workspace using the same private
+workspace constructor as the gateway startup tests. This tests real Windows ACL
+admission and leaves production permission checks unchanged. Actual Windows
+execution is required before claiming the control passes.
+
+### Owner decision: crash recovery admission (2026-12-29)
+
+The owner permits automatic recovery only after verified ownership and full
+process exit. Recovery must retain refusal and evidence when identity, custody,
+complete process-tree exit or safe state cannot be established. A PID alone is
+not authority; foreign and successor locator bytes remain untouched. The queue
+crash replay must recover the interrupted operation as unknown_after_crash
+without duplicate effects. Prove verified recovery and ambiguous cases with the
+existing failure assertions intact. This decision specifies an admission outcome;
+it does not establish that existing locator or lease data proves ownership.

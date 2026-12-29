@@ -32,7 +32,11 @@ impl Fixture {
     }
     fn command(&self) -> Command {
         let catalog = self.root.as_ref().unwrap().path().join("catalog");
-        for path in [self.workspace(), catalog.clone()] {
+        let workspace = self.workspace();
+        if !workspace.exists() {
+            drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        }
+        for path in [catalog.clone()] {
             let mut builder = std::fs::DirBuilder::new();
             builder.recursive(true);
             #[cfg(unix)]
