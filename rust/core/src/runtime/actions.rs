@@ -230,6 +230,69 @@ impl Runtime {
             lease_path: Some(self.base.join("run").join(id).join("action-custody.lock")),
         };
         setup::literal_arguments(&spec)?;
+        #[cfg(debug_assertions)]
+        if let Some(directory) = std::env::var_os("LASSO_TEST_COMMAND_BINDING") {
+            use sha2::Digest;
+            let fields = [
+                ("workspace", serde_json::to_vec(&self.workspace_root)?),
+                ("inventory", serde_json::to_vec(&self.inventory.digest)?),
+                (
+                    "data_path_record",
+                    serde_json::to_vec(&self.saved.data_paths.get(id))?,
+                ),
+                (
+                    "run_directory_exists",
+                    serde_json::to_vec(&spec.cwd.exists())?,
+                ),
+                (
+                    "service_data_exists",
+                    serde_json::to_vec(&spec.cwd.join("data").exists())?,
+                ),
+                ("action", serde_json::to_vec(&action)?),
+                ("params", serde_json::to_vec(&params)?),
+                (
+                    "payload",
+                    serde_json::to_vec(&(&payload.value, &payload.metadata, reference_id))?,
+                ),
+                ("program", serde_json::to_vec(&spec.program)?),
+                ("args", serde_json::to_vec(&spec.args)?),
+                ("cwd", serde_json::to_vec(&spec.cwd)?),
+                ("env", serde_json::to_vec(&spec.env)?),
+                ("lease", serde_json::to_vec(&spec.lease_path)?),
+            ];
+            let fields: BTreeMap<_, _> = fields
+                .into_iter()
+                .map(|(name, bytes)| {
+                    (
+                        name.to_owned(),
+                        format!("{:x}", sha2::Sha256::digest(bytes)),
+                    )
+                })
+                .collect();
+            let path = PathBuf::from(directory).join(format!("{id}-{action_id}.json"));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(mut file) => {
+                    let _ = std::io::Write::write_all(&mut file, &serde_json::to_vec(&fields)?);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    if let Ok(previous) = fs::read(&path).and_then(|bytes| {
+                        serde_json::from_slice::<BTreeMap<String, String>>(&bytes)
+                            .map_err(std::io::Error::other)
+                    }) {
+                        for (name, value) in &fields {
+                            if previous.get(name) != Some(value) {
+                                eprintln!("generated command changed component: {name}");
+                            }
+                        }
+                    }
+                }
+                Err(_) => (),
+            }
+        }
         hash.update(serde_json::to_vec(&(
             &self.workspace_root,
             &self.inventory.digest,

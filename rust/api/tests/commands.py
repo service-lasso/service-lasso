@@ -71,6 +71,7 @@ def launch():
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(PATH="", SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer)
     env["LASSO_TEST_COMMAND_DIAGNOSTIC"] = "1"
+    env["LASSO_TEST_COMMAND_BINDING"] = str(root)
     env["LASSO_SUPERVISED_HTTP"] = "resume-v1" if resume_key else "start-v1"
     owner_key = secrets.token_bytes(32)
     owner = subprocess.Popen([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
