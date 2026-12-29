@@ -27,7 +27,7 @@ test('actual Windows managed startup records same-attempt command queries', {ski
    const bareCaller=iteration>24,apiCaller=iteration>12&&!bareCaller,generationCaller=iteration>18&&!bareCaller,serviceId=bareCaller?'launch-bare-artifact-esm-service':generationCaller?'provider-service':'command-query-service';
    const {tempRoot,servicesRoot,workspaceRoot}=await makeTempServicesRoot('service-lasso-command-query-start-');let clean=false,apiServer,primaryError;
    try{
-    if(apiCaller)resetLifecycleState();
+    if(apiCaller||bareCaller)resetLifecycleState();
     const {serviceRoot}=await writeExecutableFixtureService(servicesRoot,serviceId,generationCaller?{captureEnvKeys:['SERVICE_ID'],captureEnvFileRelativePath:'./runtime/provider-env.json'}:{});
     let markerPath,handle;if(bareCaller){const scriptPath=path.join(serviceRoot,'runtime','server.js');markerPath=path.join(serviceRoot,'runtime','bare-artifact-esm.marker');await writeFile(scriptPath,`import { writeFile } from \"node:fs/promises\";\nawait writeFile(${JSON.stringify(markerPath)}, JSON.stringify({ pid: process.pid }), \"utf8\");\nsetInterval(() => {}, 1000);`);const manifestPath=path.join(serviceRoot,'service.json'),manifest=JSON.parse(await readFile(manifestPath,'utf8'));manifest.executable=path.basename(process.execPath,path.extname(process.execPath));manifest.args=[path.relative(serviceRoot,scriptPath)];await writeFile(manifestPath,JSON.stringify(manifest,null,2));}
     if(apiCaller){if(!generationCaller){const stateRoot=path.join(serviceRoot,'.state');await mkdir(stateRoot,{recursive:true});await writeFile(path.join(stateRoot,'install.json'),JSON.stringify({installed:true}),'utf8');await writeFile(path.join(stateRoot,'config.json'),JSON.stringify({configured:true}),'utf8');}apiServer=await startApiServer({port:0,servicesRoot,workspaceRoot});if(generationCaller){for(const action of ['install','config']){const response=await fetch(`${apiServer.url}/api/services/${serviceId}/${action}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({confirm:true})});await response.json();assert.equal(response.status,200,`provider ${action} failed`);}}}const [service]=await discoverServices(servicesRoot);
@@ -44,13 +44,13 @@ test('actual Windows managed startup records same-attempt command queries', {ski
     console.log(JSON.stringify({kind:'windows-command-query-same-attempt',iteration,caller:bareCaller?'bare-executable-start':generationCaller?'dependency-provider-start':apiCaller?'api-initial-start':'direct-managed-start',qualificationOnly:true,managedStartSucceeded:!failed,invocations}));
     // A separate native observation never grants admission or hides a real failure.
     assert.equal(failed,false,'actual managed startup refused; closed native observation retained');
-    if(bareCaller){let marker;const deadline=Date.now()+5000;while(Date.now()<deadline){try{marker=JSON.parse(await readFile(markerPath,'utf8'));break;}catch(error){if(error?.code!=='ENOENT')throw error;await new Promise(resolve=>setTimeout(resolve,25));}}assert.ok(marker&&Number.isInteger(marker.pid)&&marker.pid>0,'bare fixture marker unavailable');assert.ok(marker.pid!==handle.pid,'bare fixture target must differ from launcher');}
+    if(bareCaller){let marker;const deadline=Date.now()+5000;while(Date.now()<deadline){try{marker=JSON.parse(await readFile(markerPath,'utf8'));break;}catch(error){if(error?.code!=='ENOENT')assert.fail('bare fixture marker could not be read');await new Promise(resolve=>setTimeout(resolve,25));}}assert.ok(marker&&Number.isInteger(marker.pid)&&marker.pid>0,'bare fixture marker unavailable');assert.ok(marker.pid!==handle.pid,'bare fixture target must differ from launcher');}
     await apiServer?.stop();apiServer=undefined;await stopAllManagedProcesses();clean=true;
    }catch(error){primaryError=error;throw error;}finally{
     setManagedProcessEnrollmentHookForTests(null);const cleanupErrors=[];
     try{await apiServer?.stop();}catch(error){cleanupErrors.push(error);}
     try{await stopAllManagedProcesses();}catch(error){cleanupErrors.push(error);}
-    if(apiCaller)resetLifecycleState();
+    if(apiCaller||bareCaller)resetLifecycleState();
     if(clean&&cleanupErrors.length===0)await rm(tempRoot,{recursive:true,force:true});
     if(cleanupErrors.length)throw new AggregateError([...(primaryError?[primaryError]:[]),...cleanupErrors],'Windows query cohort or owned cleanup failed');
    }
