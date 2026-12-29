@@ -8,6 +8,8 @@ mod broker;
 mod io;
 mod json;
 mod legacy;
+mod native_guard;
+pub use native_guard::acquire_worker_guard;
 mod native_instance;
 pub use native_instance::{
     NativeInstance, native_catalog_id, native_lease_available, native_possession_message,
