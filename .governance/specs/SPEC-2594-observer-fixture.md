@@ -12,3 +12,8 @@ Delay the isolated observer between activation and timer installation to
 reproduce the old failure, then verify both routes against the same delay.
 Require actual activation, unresolved identity, eventual channel close and
 no consumer terminal. Repeat the normal test and complete diagnostics.
+
+## T3 · Failure custody
+Only remove the generated fixture root after complete observer channel readback
+and all assertions pass. If setup, activation validation, release or readback
+fails, retain the owned root and do not signal a PID or claim process cleanup.
