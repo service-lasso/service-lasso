@@ -97,12 +97,13 @@ jobs:
           npm ci
           npm run build
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
-          selected_client_target=$(mktemp -d "$RUNNER_TEMP/selected-client-target-XXXXXX")
-          CARGO_TARGET_DIR="$selected_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          selected_client_target=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/selected-client-target-XXXXXX")
+          selected_client_target_native=$(cygpath -w "$selected_client_target")
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
           selected_probe_unix="$selected_client_target/debug/examples/contract_probe.exe"
-          test -f "$selected_probe_unix"
-          export SELECTED_PROBE_SHA256=$(sha256sum "$selected_probe_unix" | cut -d ' ' -f1)
-          [[ "$SELECTED_PROBE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          if ! test -f "$selected_probe_unix"; then echo "selected-client-probe-missing" >&2; exit 1; fi
+          export SELECTED_PROBE_SHA256=$(sha256sum < "$selected_probe_unix" | cut -d ' ' -f1)
+          if ! [[ "$SELECTED_PROBE_SHA256" =~ ^[a-f0-9]{64}$ ]]; then echo "selected-client-digest-invalid" >&2; exit 1; fi
           export SELECTED_PROBE=$(cygpath -w "$selected_probe_unix")
           node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
