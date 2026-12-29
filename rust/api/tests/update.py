@@ -177,7 +177,7 @@ def main():
                     operators.close()
         if operators is not None:
             check(operators.initial == operators.identities())
-            print(json.dumps(dict(stages=operators.observed, identities=operators.initial,
+            print(json.dumps(dict(stages=operators.observed, identities=operators.initial, host=host,
                                   retainedPane=True, cliReads=len(receipts), closed=True)))
 
 

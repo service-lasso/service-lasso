@@ -56,6 +56,9 @@ try {
     const trial=execFileSync(python,['-B','rust/api/tests/update.py',bin,
       operators['@cli'].command,operators['@tui'].command],options);
     channel=JSON.parse(trial.trim().split('\n').pop());
+    const hosts={x64:'linux-x86_64',arm64:'linux-aarch64'};
+    assert.ok(Object.hasOwn(hosts,process.arch),'unsupported Linux architecture');
+    assert.equal(channel.host,hosts[process.arch]);
     for(const id of ['@cli','@tui'])assert.equal(channel.identities[id],operators[id].binarySha256);
     for(const id of ['lasso-gateway','lasso-api','lasso-process-custodian']){
       const hash=createHash('sha256');

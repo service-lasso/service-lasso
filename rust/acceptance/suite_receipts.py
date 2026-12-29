@@ -1,6 +1,8 @@
 """Validate process-local suite results without publishing raw subprocess data."""
 import hashlib
 import json
+import platform
+import sys
 import re
 import subprocess
 import threading
@@ -74,9 +76,12 @@ def verify_channel(value):
     channel = value["channel"]
     stages = ("baseline", "trial-refused", "activated", "recovered", "recovered-again", "rolled-back")
     require(isinstance(channel, dict) and set(channel) == {
-        "cliReads", "retainedPane", "closed", "identities", "stages"})
+        "cliReads", "retainedPane", "closed", "identities", "stages", "host"})
     require(channel["closed"] is True and channel["retainedPane"] is True
             and type(channel["cliReads"]) is int and channel["cliReads"] == len(stages))
+    require(sys.platform == "linux" and type(channel["host"]) is str
+            and channel["host"] in {"linux-x86_64", "linux-aarch64"}
+            and channel["host"] == "linux-" + platform.machine())
     bins = value["echo"]["binaries"]
     require(isinstance(bins, dict) and set(bins) == {"lasso-gateway", "lasso-api", "lasso-process-custodian"})
     require(all(isinstance(v, str) and re.fullmatch("[0-9a-f]{64}", v) for v in bins.values()))
