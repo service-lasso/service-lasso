@@ -190,3 +190,8 @@ and identifies that process as the observation phase. Classify a completed
 passing test, a completed failed test and an unobserved result separately; a
 spawn error, signal or incomplete outcome cannot become a pass. Do not infer a
 more precise lifecycle phase from invocation grouping.
+
+D9's test runner uses a narrow reporter that discards test stdout, stderr and
+error details and emits only the allowlisted named test's closed pass/fail
+outcome. Missing or malformed reporter output is unobserved. This prevents raw
+child output from being collected by the parent diagnostic process.
