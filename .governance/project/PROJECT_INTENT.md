@@ -2004,6 +2004,7 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 ### #2370 · Rust Lab TUI delivery
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
+- #2317 / SPEC-2317. Rehearse isolated installed and staged Chromium dashboards with real custody and restart.
 #2415 maps SPEC-2415 FLEET1–FLEET4 to native runtime operator actions and truthful
 recovery reads for TUI #374; #2416 separately owns doctor execution.
 
