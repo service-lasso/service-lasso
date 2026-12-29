@@ -22,3 +22,8 @@ binding. Existing lifecycle, scheduling and authorization contracts remain in fo
   runtime PATH, plus unchanged lifecycle and scheduling gates on Linux and Windows.
   Record exact candidate and repeat scoped proof after protected develop merge.
   Source tests, hosted platform and installed qualification remain distinct.
+
+- I5: For the observed unrelated Windows lifecycle start failure, retain a
+  bounded test-only closed diagnostic at the existing assertion. Preserve its
+  original expected status, timing and custody, and expose no raw response.
+  Run the focused case and original hosted suite; preserve both prior failures.
