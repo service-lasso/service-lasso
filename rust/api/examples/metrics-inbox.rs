@@ -9,12 +9,17 @@ use sha2::{Digest, Sha256};
 use std::{fs, path::PathBuf, time::Duration};
 
 fn probe(target: &str, token: &str) -> Result<()> {
-    let socket = target
-        .strip_prefix("unix:")
-        .ok_or_else(|| anyhow!("private socket"))?;
+    let (socket, pipe) = if let Some(socket) = target.strip_prefix("unix:") {
+        (Some(socket), None)
+    } else if let Some(pipe) = target.strip_prefix("pipe:") {
+        (None, Some(pipe))
+    } else {
+        return Err(anyhow!("private endpoint"));
+    };
     let client = Client::new(
         resolve(Options {
-            socket: Some(socket),
+            socket,
+            pipe,
             ..Default::default()
         })
         .map_err(|_| anyhow!("endpoint"))?,

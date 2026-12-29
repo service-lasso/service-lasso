@@ -2,12 +2,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
-import { runSetupAcceptance } from './setup.mjs';
+import { runSetupAcceptance, executable, privateEnv } from './setup.mjs';
 const bin=process.argv[2]; let epoch;
 function run(root,catalog,mode,env={}) {
-  const result=spawnSync(join(bin,'examples/metrics-inbox'),[root,catalog,join(bin,'lasso-process-custodian'),mode],{env:{PATH:'',TMPDIR:tmpdir(),...env},encoding:'utf8',timeout:30000,maxBuffer:8192});
+  const result=spawnSync(executable(bin,'examples/metrics-inbox'),[root,catalog,executable(bin,'lasso-process-custodian'),mode],{env:{...privateEnv(),...env},encoding:'utf8',timeout:30000,maxBuffer:8192});
   if(result.status!==0) console.error(`trusted ${mode} callback failed: status=${result.status} error=${result.stderr.trim()}`);
   assert.equal(result.status,0,`trusted ${mode} callback failed`);
   return result.stdout.trim();
