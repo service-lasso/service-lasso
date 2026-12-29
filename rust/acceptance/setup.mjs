@@ -240,6 +240,7 @@ export async function runSetupAcceptance(
       eventsPath: join(dir, "events.jsonl"),
       wrapperPath: join(dir, "master-key-wrapper.json"),
     };
+    stage = "protected-broker-credentials";
     await writePrivateJson(
       join(root, ".service-lasso"),
       join(dir, "runtime-credentials.json"),
@@ -257,12 +258,14 @@ export async function runSetupAcceptance(
       SECRETSBROKER_AUDIT_PATH: c.auditPath,
       SECRETSBROKER_EVENTS_PATH: c.eventsPath,
     };
+    stage = "protected-broker-key-initialize";
     const key = spawnSync(
       broker,
       ["key", "initialize", "--store", c.storePath, "--audit", c.auditPath],
       { env, cwd: root, encoding: "utf8", timeout: 10000 },
     );
     assert.equal(key.status, 0, "real key initialization");
+    stage = "protected-broker-store-owner";
     normalizeFixtureOwner(c.storePath);
     const enrollment = {
       PATH: "",
@@ -277,6 +280,7 @@ export async function runSetupAcceptance(
       join(root, ".service-lasso/native-state/state.json"),
       "utf8",
     );
+    stage = "protected-broker-absent-refusal";
     assert.notEqual(
       command(["--enroll-broker-workspace", root], enrollment).status,
       0,
@@ -338,7 +342,9 @@ export async function runSetupAcceptance(
       }
       assert.ok(ready, "real Broker ready");
     };
+    stage = "protected-broker-ready";
     await startBroker();
+    stage = "protected-broker-wrong-token-refusal";
     assert.notEqual(
       command(["--enroll-broker-workspace", root], {
         ...enrollment,
