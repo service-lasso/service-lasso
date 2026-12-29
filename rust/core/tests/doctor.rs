@@ -80,6 +80,31 @@ fn begin(runtime: &mut Runtime) -> DoctorRun {
         )
         .unwrap()
 }
+fn begin_operation(runtime: &mut Runtime) -> DoctorRun {
+    let binding = runtime.doctor_binding("fixture").unwrap();
+    let generation = runtime.revision();
+    let claim = lasso_native::runtime::DoctorClaim {
+        request: "c".repeat(64),
+        plan_id: format!("doctor-plan-{}", "d".repeat(32)),
+        operation_id: format!("doctor-operation-{}", "e".repeat(32)),
+        correlation_id: "f".repeat(32),
+        definition_revision: runtime.inventory.digest.clone(),
+        generation,
+        epoch: 1,
+        expires_at: (chrono::Utc::now() + chrono::TimeDelta::days(1))
+            .to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
+    };
+    runtime
+        .begin_doctor_operation(
+            generation,
+            "fixture",
+            &binding,
+            &"a".repeat(64),
+            &"b".repeat(64),
+            claim,
+        )
+        .unwrap()
+}
 fn finish(runtime: &mut Runtime, run: &mut DoctorRun) -> lasso_native::runtime::DoctorResult {
     let end = Instant::now() + Duration::from_secs(10);
     loop {
@@ -95,7 +120,7 @@ fn actual_native_success_and_failure_policies_are_durable_and_private() {
     for (policy, status, count, blocked) in [
         ("block", "failed", 1, true),
         ("warn", "succeeded", 2, false),
-        ("ignore", "succeeded", 2, false),
+        ("continue", "succeeded", 2, false),
     ] {
         let fixture = Fixture::new(json!([step("failure", policy), step("success", "block")]));
         let mut runtime = fixture.open();
@@ -105,6 +130,12 @@ fn actual_native_success_and_failure_policies_are_durable_and_private() {
         assert_eq!(result.blocked, blocked);
         assert_eq!(result.failed_steps, 1);
         assert_eq!(fixture.count(), count);
+        let history = runtime.recovery_history("fixture");
+        assert_eq!(history.as_array().unwrap().len(), 1);
+        assert_eq!(history[0]["kind"], "doctor");
+        assert_eq!(history[0]["stepSummary"]["total"], count);
+        assert_eq!(history[0]["stepSummary"]["failed"], 1);
+        assert_eq!(history[0]["ok"], status == "succeeded");
         let text = serde_json::to_string(&result).unwrap();
         assert!(!text.contains("PRIVATE") && !text.contains("doctor-fixture"));
         assert!(
@@ -205,6 +236,7 @@ fn changed_native_program_and_unsupported_inputs_refuse_before_launch() {
         json!({"args":["input.txt"]}),
         json!({"timeoutSeconds":0}),
         json!({"callerCommand":"injected"}),
+        json!({"failurePolicy":"ignore"}),
     ] {
         manifest = original.clone();
         for (key, value) in unsupported.as_object().unwrap() {
@@ -269,7 +301,7 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     for complete in [true, false] {
         let fixture = Fixture::new(json!([step("success", "block")]));
         let mut runtime = fixture.open();
-        let mut run = begin(&mut runtime);
+        let mut run = begin_operation(&mut runtime);
         if complete {
             assert_eq!(finish(&mut runtime, &mut run).status, "succeeded");
         }
@@ -290,6 +322,9 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
                 "unknown_after_crash"
             }
         );
+        if !complete {
+            assert!(reopened.recovery_history("fixture").is_null());
+        }
         assert_eq!(fixture.count(), usize::from(complete));
         if complete {
             reopened.shutdown().unwrap();
@@ -325,7 +360,7 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     declaration["env"] = json!({"DOCTOR_TEST_ADDRESS":address.to_string()});
     let fixture = Fixture::new(json!([declaration]));
     let mut runtime = fixture.open();
-    let mut run = begin(&mut runtime);
+    let mut run = begin_operation(&mut runtime);
     assert!(runtime.poll_doctor(&mut run).unwrap().is_none());
     let end = Instant::now() + Duration::from_secs(5);
     while TcpStream::connect(address).is_err() {
@@ -366,4 +401,346 @@ fn old_reader_writes_preserve_completed_and_unresolved_doctor_intent() {
     assert!(reopened.doctor_binding("fixture").is_err());
     assert_eq!(fixture.count(), 1);
     drop(reopened);
+}
+
+static FAILED_STATE: OnceLock<PathBuf> = OnceLock::new();
+static FINAL_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+fn fail_final_commit(phase: &str) {
+    use std::sync::atomic::Ordering;
+    if phase == "doctor_finalizing" {
+        FINAL_ARMED.store(true, Ordering::SeqCst);
+    }
+    if phase == "doctor_persistence:CandidateSynced" && FINAL_ARMED.swap(false, Ordering::SeqCst) {
+        fs::create_dir(FAILED_STATE.get().unwrap().join("journal.json")).unwrap();
+    }
+}
+#[test]
+fn real_failed_final_write_never_replays_uncommitted_success() {
+    let fixture = Fixture::new(json!([step("success", "block")]));
+    let mut runtime = fixture.open();
+    let mut run = begin(&mut runtime);
+    let state = fixture.workspace.join(".service-lasso/native-state");
+    FAILED_STATE.set(state.clone()).unwrap();
+    runtime.observe(fail_final_commit);
+    let end = Instant::now() + Duration::from_secs(10);
+    loop {
+        match runtime.poll_doctor(&mut run) {
+            Err(_) => break,
+            Ok(None) => {
+                assert!(Instant::now() < end);
+                thread::sleep(Duration::from_millis(10));
+            }
+            Ok(Some(_)) => panic!("uncommitted terminal result escaped"),
+        }
+    }
+    assert_eq!(fixture.count(), 1);
+    assert!(
+        !runtime
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .is_ok_and(|r| r.is_some_and(|r| r.status == "succeeded"))
+    );
+    assert!(runtime.poll_doctor(&mut run).is_err());
+    assert!(runtime.doctor_binding("fixture").is_err());
+    drop(run);
+    drop(runtime);
+    fs::remove_dir(state.join("journal.json")).unwrap();
+    let reopened = fixture.open();
+    assert_eq!(
+        reopened
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .unwrap()
+            .unwrap()
+            .status,
+        "unknown_after_crash"
+    );
+    assert!(reopened.doctor_binding("fixture").is_err());
+    assert_eq!(fixture.count(), 1);
+}
+
+#[test]
+fn terminal_record_and_total_workspace_capacity_are_reserved_before_admission() {
+    for document_limit in [true, false] {
+        let fixture = Fixture::new(json!([step("success", "block")]));
+        let mut runtime = fixture.open();
+        if document_limit {
+            let mut run = begin(&mut runtime);
+            finish(&mut runtime, &mut run);
+        }
+        runtime.shutdown().unwrap();
+        drop(runtime);
+        let mut workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        if document_limit {
+            let mut ledger = workspace.read("doctor-runs-v1").unwrap().unwrap();
+            let mut template = ledger.as_object().unwrap().values().next().unwrap().clone();
+            template["serviceId"] = json!("f".repeat(128));
+            for n in 0..128u64 {
+                let key = format!("{n:064x}");
+                ledger[&key] = template.clone();
+                if serde_json::to_vec(&ledger).unwrap().len() > 65_536 {
+                    ledger.as_object_mut().unwrap().remove(&key);
+                    break;
+                }
+            }
+            template["serviceId"] = json!("f");
+            let final_key = "e".repeat(64);
+            ledger[&final_key] = template;
+            if serde_json::to_vec(&ledger).unwrap().len() > 65_536 {
+                ledger.as_object_mut().unwrap().remove(&final_key);
+            }
+            assert!(
+                ledger.as_object().unwrap().len() < 128,
+                "exercise byte quota rather than record quota"
+            );
+            workspace
+                .commit(
+                    workspace.generation().unwrap(),
+                    vec![lasso_state::Change::put("doctor-runs-v1", ledger)],
+                )
+                .unwrap();
+        } else {
+            let mut projected = workspace.snapshot().unwrap();
+            projected.generation += 1;
+            let mut chunks = vec!["x".repeat(2048); 120];
+            projected
+                .documents
+                .insert("doctor-quota-fixture".into(), json!(chunks));
+            let mut remaining =
+                lasso_state::MAX_NATIVE_BYTES - 128 - serde_json::to_vec(&projected).unwrap().len();
+            for chunk in &mut chunks {
+                let added = remaining.min(4096 - chunk.len());
+                chunk.push_str(&"x".repeat(added));
+                remaining -= added;
+            }
+            assert_eq!(remaining, 0);
+            workspace
+                .commit(
+                    workspace.generation().unwrap(),
+                    vec![lasso_state::Change::put(
+                        "doctor-quota-fixture",
+                        json!(chunks),
+                    )],
+                )
+                .unwrap();
+        }
+        drop(workspace);
+        let mut runtime = fixture.open();
+        let before = runtime.revision();
+        let count = fixture.count();
+        let binding = runtime.doctor_binding("fixture").unwrap();
+        assert!(
+            runtime
+                .begin_doctor(
+                    before,
+                    "fixture",
+                    &binding,
+                    &"f".repeat(64),
+                    &"b".repeat(64)
+                )
+                .is_err()
+        );
+        assert_eq!(runtime.revision(), before);
+        assert_eq!(fixture.count(), count);
+    }
+}
+
+#[test]
+fn repeated_programs_share_preflight_digest_budget_and_distinct_bytes_are_bounded() {
+    let fixture = Fixture::new(json!(vec![step("success", "block"); 32]));
+    let mut runtime = fixture.open();
+    assert!(runtime.doctor_binding("fixture").is_ok());
+    assert_eq!(fixture.count(), 0);
+    runtime.shutdown().unwrap();
+    drop(runtime);
+    let path = fixture.service.join("service.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let mut declarations = Vec::new();
+    for name in ["program-one", "program-two"] {
+        let binary = fixture.service.join(name);
+        fs::copy(program(), &binary).unwrap();
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&binary)
+            .unwrap()
+            .set_len(20 * 1024 * 1024)
+            .unwrap();
+        let mut declaration = step("success", "block");
+        declaration["command"] = json!(binary);
+        declarations.push(declaration);
+    }
+    manifest["doctor"]["steps"] = json!(declarations);
+    fs::write(path, manifest.to_string()).unwrap();
+    let mut runtime = fixture.open();
+    assert!(runtime.doctor_binding("fixture").is_err());
+    assert_eq!(fixture.count(), 0);
+    runtime.shutdown().unwrap();
+}
+
+#[test]
+fn contradictory_terminal_counts_and_nonhex_binding_fail_closed_on_reopen() {
+    let fixture = Fixture::new(json!([step("success", "block")]));
+    let mut runtime = fixture.open();
+    let mut run = begin(&mut runtime);
+    finish(&mut runtime, &mut run);
+    runtime.shutdown().unwrap();
+    drop(runtime);
+    let original = {
+        let workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        workspace.read("doctor-runs-v1").unwrap().unwrap()
+    };
+    for changes in [
+        json!({"completedSteps":0}),
+        json!({"status":"failed","blocked":false}),
+        json!({"status":"prepared"}),
+        json!({"binding":format!("doctor-{}","z".repeat(64))}),
+    ] {
+        let mut document = original.clone();
+        for (key, value) in changes.as_object().unwrap() {
+            document[&"a".repeat(64)][key] = value.clone();
+        }
+        let mut workspace = lasso_state::Workspace::open(&fixture.workspace).unwrap();
+        workspace
+            .commit(
+                workspace.generation().unwrap(),
+                vec![lasso_state::Change::put("doctor-runs-v1", document)],
+            )
+            .unwrap();
+        drop(workspace);
+        assert!(Runtime::open(&fixture.workspace, &fixture.catalog, &fixture.custodian).is_err());
+        assert_eq!(fixture.count(), 1);
+    }
+}
+
+fn pause_crash_worker(phase: &str) {
+    use std::sync::atomic::Ordering;
+    static FINALIZING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if phase == "doctor_finalizing" {
+        FINALIZING.store(true, Ordering::SeqCst);
+    }
+    let target = std::env::var("DOCTOR_CRASH_PHASE").unwrap();
+    if phase == target
+        && (!phase.starts_with("doctor_persistence:") || FINALIZING.load(Ordering::SeqCst))
+    {
+        let root = PathBuf::from(std::env::var_os("DOCTOR_CRASH_ROOT").unwrap());
+        fs::write(root.join("paused"), phase).unwrap();
+        loop {
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+#[test]
+fn interrupted_doctor_worker() {
+    let Some(root) = std::env::var_os("DOCTOR_CRASH_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    assert!(root.is_absolute());
+    assert_eq!(
+        fs::read(root.join("DOCTOR-CRASH-FIXTURE")).unwrap(),
+        b"generated-doctor-crash-v1\n"
+    );
+    let custodian = PathBuf::from(std::env::var_os("DOCTOR_CRASH_CUSTODIAN").unwrap());
+    let mut runtime =
+        Runtime::open(&root.join("workspace"), &root.join("catalog"), &custodian).unwrap();
+    runtime.observe(pause_crash_worker);
+    let mut run = begin(&mut runtime);
+    finish(&mut runtime, &mut run);
+    panic!("requested crash seam was not observed");
+}
+#[test]
+fn forced_owner_loss_keeps_intent_and_completion_at_actual_commit_points() {
+    use std::{
+        net::{TcpListener, TcpStream},
+        process::Stdio,
+    };
+    for phase in [
+        "doctor_prepared",
+        "doctor_launch_intent",
+        "doctor_task_admitted",
+        "doctor_persistence:CandidateSynced",
+        "doctor_persistence:JournalSynced",
+        "doctor_persistence:Published",
+    ] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        drop(listener);
+        let mut declaration = step(
+            if phase == "doctor_task_admitted" {
+                "tree"
+            } else {
+                "success"
+            },
+            "block",
+        );
+        declaration["timeoutSeconds"] = json!(30);
+        declaration["env"] = json!({"DOCTOR_TEST_ADDRESS":address.to_string()});
+        let fixture = Fixture::new(json!([declaration]));
+        let root = fixture._root.path();
+        fs::write(
+            root.join("DOCTOR-CRASH-FIXTURE"),
+            b"generated-doctor-crash-v1\n",
+        )
+        .unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "interrupted_doctor_worker", "--nocapture"])
+            .env("DOCTOR_CRASH_ROOT", root)
+            .env("DOCTOR_CRASH_PHASE", phase)
+            .env("DOCTOR_CRASH_CUSTODIAN", &fixture.custodian)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while !root.join("paused").exists() {
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "crash worker exited before {phase}"
+            );
+            assert!(Instant::now() < deadline, "crash seam deadline {phase}");
+            thread::sleep(Duration::from_millis(10));
+        }
+        if phase == "doctor_task_admitted" {
+            while TcpStream::connect(address).is_err() {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        if phase == "doctor_task_admitted" {
+            let end = Instant::now() + Duration::from_secs(8);
+            while TcpStream::connect(address).is_ok() {
+                assert!(
+                    Instant::now() < end,
+                    "custodian did not tear down descendant after creator loss"
+                );
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        let mut reopened = fixture.open();
+        let result = reopened
+            .doctor_result(&"a".repeat(64), &"b".repeat(64))
+            .unwrap()
+            .unwrap();
+        let committed = phase == "doctor_persistence:Published";
+        assert_eq!(
+            result.status,
+            if committed {
+                "succeeded"
+            } else {
+                "unknown_after_crash"
+            },
+            "{phase}"
+        );
+        assert_eq!(
+            fixture.count(),
+            usize::from(!matches!(phase, "doctor_prepared" | "doctor_launch_intent")),
+            "{phase}"
+        );
+        if committed {
+            reopened.shutdown().unwrap();
+        } else {
+            assert!(reopened.doctor_binding("fixture").is_err());
+        }
+    }
 }

@@ -9,6 +9,7 @@ mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod doctor;
 pub mod fleet;
 mod history;
 mod mcp;
@@ -139,6 +140,9 @@ impl Query {
         }
         if runtime_control::route(&self.method, &self.target) {
             return Ok(runtime_control::authorize(self));
+        }
+        if let Some(decision) = doctor::decide(self) {
+            return Ok(decision);
         }
         if matches!(
             self.role,
