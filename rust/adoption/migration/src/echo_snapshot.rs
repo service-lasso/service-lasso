@@ -61,7 +61,11 @@ fn checked_snapshot(path: &Path, native: bool, terminal: bool) -> Result<Vec<u8>
 #[cfg(target_os = "linux")]
 pub(super) fn archive(root: &Path, native_phase: bool, terminal: bool) -> Result<()> {
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-    let _custody = if terminal { Some(echo::terminal_custody(root)?) } else { None };
+    let _custody = if terminal {
+        Some(echo::terminal_custody(root)?)
+    } else {
+        None
+    };
     let native = root.join("native");
     let mut backup = root.join("backup");
     let mut legacy = root.join("legacy");
