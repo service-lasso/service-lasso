@@ -340,7 +340,6 @@ impl Operations {
                 let _ = rt.cancel_selected_setup();
             }
         }
-        self.reconcile_selected(rt)?;
         if let Some(key) = self.setup_run.clone() {
             use lasso_native::runtime::SetupState;
             let state = rt.advance_selected_setup();

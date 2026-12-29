@@ -1045,6 +1045,7 @@ fn actor(
             !fenced && engine.child.try_wait()?.is_none(),
             &doctor_auth,
         )?;
+        operations.reconcile_selected(&mut rt)?;
         if Instant::now() >= next {
             operations.poll_selected(
                 &mut rt,
@@ -1123,6 +1124,7 @@ fn actor(
             if !fenced
                 && !doctors.active()
                 && !rt.commands_active()
+                && !operations.setup_active()
                 && restarts.len() < 5
                 && Instant::now() >= retry_at
             {

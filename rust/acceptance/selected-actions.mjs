@@ -304,6 +304,9 @@ try {
       process.kill(ownedPid, "SIGKILL");
       for (let i=0; i<400 && recovered === before; i++) await delay(30);
       assert.ok(recovered > before, "policy owner must be fully replaced after cleanup");
+      const state = JSON.parse(await readFile(join(work, ".service-lasso/native-state/state.json"), "utf8"));
+      const record = Object.values(state.documents["operator-operations-v1"]).find(r => r.operation.operationId === op.operationId);
+      assert.equal(record?.operation.status, "cancelled", "replacement must follow settled cancellation");
       await terminal(op, "cancelled");
     }
   }
