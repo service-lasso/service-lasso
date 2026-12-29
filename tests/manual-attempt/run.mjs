@@ -31,7 +31,7 @@ async function main(){
   const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_SCOPE:'selected',SERVICE_LASSO_QUALIFICATION_ATTEMPT_DIR:directory,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,'suite-instances.json')};delete env.NODE_TEST_CONTEXT;delete env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;
   const started=performance.now(),phases=[],summaries=[];let invalid=false,reporterBuffer='';
   const stream=createAttemptStream(directory,fixture,value=>console.log(JSON.stringify(value)),()=>Math.round(performance.now()-started));
-  const selectedFiles=fixture==='health'?lifecycle:['tests/process-ownership.test.js','tests/registry-runtime-state.test.js'],extra=fixture==='health'?[]:['--test-force-exit'];
+  const selectedFiles=fixture==='finalizer'?['tests/process-ownership.test.js','tests/registry-runtime-state.test.js']:lifecycle,extra=fixture==='finalizer'?['--test-force-exit']:[];
   const watcher=watch(directory);
   const child=spawn(process.execPath,['--test','--test-concurrency=1',...extra,`--test-reporter=${pathToFileURL(path.resolve('tests/windows-query-suite-reporter.mjs')).href}`,...selectedFiles],{env,windowsHide:true,stdio:['ignore','pipe','ignore']});
   child.stdout.setEncoding('utf8');child.stdout.on('data',chunk=>{

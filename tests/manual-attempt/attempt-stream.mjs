@@ -4,7 +4,7 @@ const reasons=new Set(['root_command_partial_copy','descendant_command_partial_c
 const phases=new Set(['initial_tree_inspection','stabilized_tree_inspection']);
 const ordinal=value=>Number.isInteger(value)&&value>=1&&value<=1000;
 export function createAttemptStream(directory,fixture,emit,elapsed){
- if(!['health','finalizer'].includes(fixture))throw new Error('invalid fixture');
+ if(!['health','finalizer','root-exit'].includes(fixture))throw new Error('invalid fixture');
  const seen=new Set(),workers=new Map();let incomplete=false,attemptCount=0,terminalCount=0;
  return {
   get incomplete(){return incomplete;},get attemptCount(){return attemptCount;},get terminalCount(){return terminalCount;},

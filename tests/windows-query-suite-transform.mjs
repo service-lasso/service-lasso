@@ -2,6 +2,7 @@
 export const fixtures={
  health:{file:'tests/lifecycle-actions.test.js',title:'start blocks on a failed required healthchecks item and names the check id',next:'enabled crash restart policy starts service again through readiness'},
  finalizer:{file:'tests/process-ownership.test.js',title:'whole-runtime shutdown reports safe service, pid, and finalization phase on failure',next:'whole-runtime shutdown classifies an unverifiable finalizer without retaining identity details'},
+ 'root-exit':{file:'tests/process-ownership.test.js',title:'managed Windows enrollment rejects and contains a root that exits during initial tree capture',next:'whole-runtime shutdown waits for a pending managed finalizer before cleanup'},
 };
 export const gateOpen="  const previousQualificationObservation = process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;\n  try {\n    process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED = '1';\n";
 export const gateClose="  } finally {\n    if (previousQualificationObservation === undefined) delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;\n    else process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED = previousQualificationObservation;\n  }\n";
