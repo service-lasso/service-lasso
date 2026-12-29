@@ -64,6 +64,23 @@ class StoreReceipts(unittest.TestCase):
                                  dict(ok=False, exitCode=0, error="invalidStoreReceipt"))
             self.assertFalse(stores.validate(name, raw, 1)["ok"])
 
+    def test_terminal_hashes_and_recovery_cannot_be_substituted(self):
+        name = "echo-terminal"
+        row = self.rows[name]
+        for changes in (dict(originalSha256=row["returnedSha256"]),
+                        dict(catalogSha256="x" * 64), dict(refusals=4),
+                        dict(interruptedImportRecovered=False),
+                        dict(controllerDeathRefused=False)):
+            self.refuse(name, dict(row, **changes))
+
+    def test_silent_process_exit_is_not_a_receipt(self):
+        import pathlib
+        import sys
+        result = stores.suite_receipts.collect_receipt(
+            [sys.executable, "-c", "pass"], pathlib.Path.cwd(),
+            lambda raw, code: stores.validate("startup-handover", raw, code))
+        self.assertEqual(result, dict(ok=False, exitCode=0, error="invalidStoreReceipt"))
+
     def test_driver_identity_and_interpreter(self):
         import pathlib
         import sys
