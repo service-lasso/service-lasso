@@ -1,5 +1,7 @@
-"""Offline catalog reuse only. No private inputs, network acquisition or public pins."""
+"""Cold local archive install and verified offline reuse. No private inputs, network acquisition or public pins."""
 import json
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -26,24 +28,21 @@ def provision(home, role, pin, files):
     provider = home / "services" / role
     provider.mkdir(parents=True)
     (provider / "service.json").write_text(json.dumps(manifest))
-    selection = dict(service_id=role, version=version, host=dict(platform="linux", arch="x64"),
-                     platform_key=platform, repo=repo, tag=version, asset_name=source.name,
-                     archive_type="tar.gz", asset_url=url, sha256=pin["sha256"],
-                     checksum_asset=entry["checksum"]["assetName"], command=entry["command"], args=[])
-    key = digest(json.dumps(selection, separators=(",", ":")).encode())
-    active = home / "workspace" / ".service-lasso-operators" / key
-    payload = active / "payload"
-    payload.mkdir(parents=True)
-    active.parent.chmod(0o700)
-    command = payload / ("service-lassoctl" if role == "@cli" else NAME)
-    for name, data in files.items():
-        (payload / name).write_bytes(data)
-    command.chmod(0o700)
-    (active / "source.archive").write_bytes(blob)
-    receipt = dict(selection=selection, sha256=pin["sha256"], size=len(blob),
-                   root=str(payload), command=str(command), args=[], reused=False,
-                   files={k: digest(v) for k, v in files.items()})
-    (active / "receipt.json").write_text(json.dumps(receipt))
+    (home / "workspace" / ".service-lasso-operators").mkdir(mode=0o700, parents=True, exist_ok=True)
+    (provider / "candidate.archive").write_bytes(blob)
+    name = "cold::install_operator"
+    result = subprocess.run(
+        ["cargo", "test", "--locked", "--manifest-path", "rust/catalog/Cargo.toml",
+         "--lib", name, "--", "--ignored", "--exact", "--format", "pretty", "--color", "never"],
+        cwd=CATALOG.parent, timeout=900, check=True, text=True, stdout=subprocess.PIPE,
+        env=dict(os.environ, LASSO_COLD_HOME=str(home), LASSO_COLD_OPERATOR=role))
+    require(result.stdout.splitlines().count(f"test {name} ... ok") == 1, "cold install receipt")
+    command = Path(read(provider / "installed-path", 8192).decode())
+    cache = home / "workspace" / ".service-lasso-operators"
+    require(command.parent.parent.parent == cache and command.parent.name == "payload"
+            and command.name == entry["command"].removeprefix("./"), "installer path")
+    require(read(command, LIMIT) == files[command.name], "installed client bytes")
+    require(read(command.parent.parent / "source.archive", LIMIT) == blob, "source archive")
     return command
 
 
@@ -51,8 +50,9 @@ def exercise(pins):
     current = pins["releases"]["current"]
     files = verify(current)
     tui = extract(pins["tui"])
-    with tempfile.TemporaryDirectory(prefix="installed-routes-") as temp:
-        root = Path(temp)
+    root = Path(tempfile.mkdtemp(prefix="installed-routes-")).resolve()
+    temp = str(root)
+    try:
         launcher = root / "service-lasso"
         launcher.write_bytes(files[launcher.name])
         launcher.chmod(0o500)
@@ -80,7 +80,11 @@ def exercise(pins):
             archive.write_bytes(b"changed")
             call(client, "--version", False)
         require(read(launcher, LIMIT) == files[launcher.name], "launcher changed")
-    return dict(qualified=False, scope="linux-x64-offline-routing",
+    except BaseException:
+        print("Private operator evidence retained at", root, file=sys.stderr)
+        raise
+    shutil.rmtree(root)
+    return dict(qualified=False, scope="linux-x64-local-archive-routing", coldInstalls=2,
                 versionChecks=2, helpChecks=2, refusals=6)
 
 
