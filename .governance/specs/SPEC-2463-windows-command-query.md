@@ -283,3 +283,29 @@ records at 209372 ms, demonstrating buffered event delivery: those values are
 reporter delivery timestamps, not precise fixture phase boundaries. Name this
 field accordingly. This instrumented pass does not resolve the retained failure
 or establish a mechanism.
+
+## D12 · The two original callers in their own serial suite contexts
+
+Historical job 160579544557 at 476ff0e5 failed the healthchecks API test during
+initial tree inspection (51 attempts / 50 retries); its terminal helper had not
+exited or completed. Job 160578072206 at 3aa36878 failed the direct finalizer
+fixture's initial startup (53 / 52); its terminal helper exited and closed stdio
+but had not completed the result. Neither retained an attempt-matched
+held-handle/architecture pair. Both selected test bodies are byte-identical
+(modulo line endings) to current develop. D9's provider and bare tests are
+other callers; D11 observed a later restart fixture, although it ran the serial
+lifecycle suite. None supplied query observations for these two originals.
+
+Run each once in its original distinct suite context with unchanged assertions,
+file arguments, ordering, concurrency and 15-minute job limit. The health case
+uses the lifecycle process-tree job's 12 files and original provenance step.
+The finalizer case uses Runtime generation lanes' `--test-concurrency=1
+--test-force-exit` process-ownership and registry-runtime-state files; the
+original log entered process-ownership first and reported the target at ordinal
+59. Do not equate the two job contexts. Each generated fixture alone enables
+its process-local qualification observer; stream validated closed query rows
+and reporter delivery events with a fixed caller label. Preserve earlier tests,
+original startup/cleanup budgets, privacy, no cached evidence and all control
+and custody gates. A timeout, missing/incomplete row or incomplete original test
+is unobserved. These instrumented jobs do not replace uninstrumented gates and
+cannot themselves establish a repair.
