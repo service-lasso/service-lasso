@@ -76,6 +76,8 @@ try{
   };
   Object.assign(evidence,await journey(false));
   evidence.populated=await journey(true);
+  stage='dashboard-completeness';
+  assert.ok(evidence.complete,'fresh dashboard incomplete');
   assert.ok(evidence.populated.complete,'populated dashboard incomplete');
   assert.equal(await digest(proxy),evidence.proxy);
   assert.equal(await digest(join(distDir,'index.html')),evidence.html);
