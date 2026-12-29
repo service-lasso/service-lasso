@@ -21,6 +21,18 @@ test('original Windows callers retain their assertions under same-attempt qualif
   original=await readFile(installed);
   const source=path.join(owned,'inspector.cs'),probe=path.join(owned,'inspector.exe'),observations=path.join(owned,'observations');
   await mkdir(observations);
+  // The outer node:test worker sets this variable; a nested CLI must be a fresh runner.
+  for(const caller of callers){
+   const fixture=path.join(owned,`${caller.name}-reporter-preflight.mjs`);
+   await writeFile(fixture,`import test from 'node:test'; test(${JSON.stringify(caller.title)},()=>{});`);
+   const env={...process.env,SERVICE_LASSO_QUALIFICATION_CALLER:caller.name};delete env.NODE_TEST_CONTEXT;
+   const started=performance.now();
+   const result=spawnSync(process.execPath,['--test',`--test-reporter=${pathToFileURL(path.resolve('tests/windows-original-caller-reporter.mjs')).href}`,`--test-name-pattern=^${caller.title}$`,fixture],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096,timeout:180000});
+   const expected=JSON.stringify({kind:'original-caller-outcome',caller:caller.name,outcome:'passed'});
+   const passed=!result.error&&result.status===0&&result.stdout?.trim()===expected;
+   console.log(JSON.stringify({kind:'windows-original-caller-preflight',caller:caller.name,phase:'reporter_preflight',outcome:passed?'passed':'unobserved',elapsedMs:Math.round(performance.now()-started)}));
+   assert.ok(passed,'generated reporter preflight unobserved');
+  }
   const native=await readFile(path.resolve('src/runtime/process/windows-process-inspector.cs'),'utf8'),marker='CommandLine = ReadCommandLine(processHandle)';
   assert.equal(native.split(marker).length,2,'expected one exact native query call');
   await writeFile(source,native.replace(marker,'CommandLine = ReadCommandLineForQualification(processHandle)'));
@@ -30,7 +42,7 @@ test('original Windows callers retain their assertions under same-attempt qualif
   for(const caller of callers){
    for(let iteration=1;iteration<=6;iteration++){
     for(const name of await readdir(observations))await rm(path.join(observations,name),{force:true});
-    const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_CALLER:caller.name,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,`${caller.name}-${iteration}-instances.json`)};
+    const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_CALLER:caller.name,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,`${caller.name}-${iteration}-instances.json`)};delete env.NODE_TEST_CONTEXT;
     const started=performance.now();
     const result=spawnSync(process.execPath,['--test',`--test-reporter=${pathToFileURL(path.resolve('tests/windows-original-caller-reporter.mjs')).href}`,`--test-name-pattern=^${caller.title}$`,caller.file],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096,timeout:180000});
     const elapsedMs=Math.round(performance.now()-started);
