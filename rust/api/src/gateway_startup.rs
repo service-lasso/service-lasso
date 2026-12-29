@@ -1,5 +1,5 @@
 //! Local launcher controls. These never enter request/policy dispatch.
-use anyhow::{Result, bail, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use std::{path::PathBuf, sync::mpsc};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,14 +77,23 @@ impl Startup {
         Ok((paths, value))
     }
     pub async fn bind(self) -> Result<tokio::net::TcpListener> {
-        let bind = |port| tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port));
+        self.bind_with(|port| tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)))
+            .await
+    }
+
+    async fn bind_with<T, F, Fut>(self, mut bind: F) -> Result<T>
+    where
+        F: FnMut(u16) -> Fut,
+        Fut: std::future::Future<Output = std::io::Result<T>>,
+    {
         match bind(self.port).await {
             Ok(listener) => return Ok(listener),
             Err(error)
                 if self.policy == Policy::Fixed
                     || error.kind() != std::io::ErrorKind::AddrInUse =>
             {
-                return Err(error.into());
+                return Err(error)
+                    .with_context(|| format!("initial gateway bind on port {}", self.port));
             }
             Err(_) => (),
         }
@@ -101,7 +110,10 @@ impl Startup {
                 match bind(port as u16).await {
                     Ok(listener) => return Ok(listener),
                     Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => (),
-                    Err(error) => return Err(error.into()),
+                    Err(error) => {
+                        return Err(error)
+                            .with_context(|| format!("fallback gateway bind on port {port}"));
+                    }
                 }
             }
         }
@@ -225,5 +237,63 @@ mod tests {
                 .await
                 .is_err()
         );
+    }
+    #[tokio::test]
+    async fn deterministic_order_and_fail_closed_bind_errors() {
+        use std::{cell::RefCell, io};
+        let startup = Startup {
+            autostart: false,
+            port: 65534,
+            policy: Policy::Preferred,
+        };
+        let attempted = RefCell::new(Vec::new());
+        let selected = startup
+            .bind_with(|port| {
+                attempted.borrow_mut().push(port);
+                std::future::ready(if port == 4000 {
+                    Ok(port)
+                } else {
+                    Err(io::ErrorKind::AddrInUse.into())
+                })
+            })
+            .await
+            .unwrap();
+        assert_eq!(selected, 4000);
+        assert_eq!(*attempted.borrow(), [65534, 65535, 4000]);
+
+        for (policy, fail_at, raw) in [
+            (Policy::Fixed, 65534, 10013),
+            (Policy::Preferred, 65534, 10013),
+            (Policy::Preferred, 65535, 10013),
+            (Policy::Preferred, 65535, 10022),
+        ] {
+            let attempted = RefCell::new(Vec::new());
+            let error = Startup { policy, ..startup }
+                .bind_with(|port| {
+                    attempted.borrow_mut().push(port);
+                    std::future::ready::<io::Result<u16>>(Err(if port == fail_at {
+                        io::Error::from_raw_os_error(raw)
+                    } else {
+                        io::ErrorKind::AddrInUse.into()
+                    }))
+                })
+                .await
+                .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().raw_os_error(),
+                Some(raw)
+            );
+            let stage = if fail_at == 65534 {
+                "initial"
+            } else {
+                "fallback"
+            };
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{stage} gateway bind on port {fail_at}"))
+            );
+            assert_eq!(attempted.borrow().last(), Some(&fail_at));
+        }
     }
 }

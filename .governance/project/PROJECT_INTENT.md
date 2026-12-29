@@ -1,6 +1,6 @@
 # Project Intent
 
-Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
 
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
 
@@ -2045,3 +2045,5 @@ Development #2339 extends stopped database rehearsal to the catalog Echo TUI wit
 Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snapshot to the authenticated native dashboard projection without read-time initialization. Missing or invalid producers remain unavailable; broader Inbox, Admin and dashboard qualification remains open.
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.

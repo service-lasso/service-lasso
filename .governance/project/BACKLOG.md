@@ -1,6 +1,6 @@
 # Backlog
 
-Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
+Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
 
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
 
@@ -2301,3 +2301,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2316: SPEC-2316 D2–D4; bind owned Inbox counts to native HTTP, with real listener and Admin evidence; parent gaps remain open.
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
+
+Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
