@@ -42,6 +42,7 @@ async function main(){
   const queryStream=createQueryStream(observations,value=>console.log(JSON.stringify({...value,fixture})),()=>Math.round(performance.now()-started));
   const selectedFiles=fixture==='health'?files:['tests/process-ownership.test.js','tests/registry-runtime-state.test.js'];
   const suiteArgs=fixture==='health'?[]:['--test-force-exit'];
+  const watcher=watch(observations);
   const child=spawn(process.execPath,['--test','--test-concurrency=1',...suiteArgs,`--test-reporter=${pathToFileURL(path.resolve('tests/windows-query-suite-reporter.mjs')).href}`,...selectedFiles],{env,windowsHide:true,stdio:['ignore','pipe','ignore']});
   const stopForInvalid=()=>{invalid=true;reporterBuffer='';};
   child.stdout.setEncoding('utf8');
@@ -58,7 +59,7 @@ async function main(){
   });
   let pending=Promise.resolve();
   const schedule=()=>{if(!invalid)pending=pending.then(()=>invalid?undefined:queryStream.drain()).catch(()=>{stopForInvalid();});};
-  let delay;const watcher=watch(observations,()=>{if(!invalid){clearTimeout(delay);delay=setTimeout(schedule,100);}});watcher.on('error',()=>{stopForInvalid();});
+  let delay;watcher.on('change',()=>{if(!invalid){clearTimeout(delay);delay=setTimeout(schedule,100);}});watcher.on('error',()=>{stopForInvalid();});
   const result=await new Promise(resolve=>{let settled=false;const finish=(code,signal,error)=>{if(!settled){settled=true;resolve({code,signal,error});}};child.once('error',error=>finish(null,null,error));child.once('close',(code,signal)=>finish(code,signal,null));});
   watcher.close();clearTimeout(delay);schedule();await pending;
   if(reporterBuffer.length!==0)invalid=true;
