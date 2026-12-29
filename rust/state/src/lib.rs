@@ -365,7 +365,12 @@ impl Workspace {
     }
 
     pub fn snapshot(&self) -> Result<Snapshot> {
+        self.snapshot_with_final_read(|| {})
+    }
+
+    fn snapshot_with_final_read(&self, before_final_read: impl FnOnce()) -> Result<Snapshot> {
         let (raw, head) = self.recovered_head()?;
+        before_final_read();
         if io::read(&self.state, "state.json")? != raw {
             return Err(Error::Corrupt);
         }
@@ -653,5 +658,32 @@ impl Workspace {
             return Err(Error::Corrupt);
         }
         Ok(bytes)
+    }
+}
+
+#[cfg(test)]
+mod final_read_tests {
+    use super::*;
+
+    #[test]
+    fn changed_state_between_recovery_and_final_read_refuses_snapshot() {
+        let root = tempfile::tempdir().unwrap();
+        let mut workspace = Workspace::open(root.path()).unwrap();
+        workspace
+            .commit(0, vec![Change::put("entry", serde_json::json!("before"))])
+            .unwrap();
+        let state = root.path().join(".service-lasso/native-state/state.json");
+        let original = std::fs::read(&state).unwrap();
+        let mut changed = original.clone();
+        changed.push(b' ');
+        let result =
+            workspace.snapshot_with_final_read(|| std::fs::write(&state, &changed).unwrap());
+        assert!(matches!(result, Err(Error::Corrupt)));
+        assert_eq!(std::fs::read(&state).unwrap(), changed);
+        std::fs::write(&state, &original).unwrap();
+        assert_eq!(
+            workspace.read("entry").unwrap(),
+            Some(serde_json::json!("before"))
+        );
     }
 }
