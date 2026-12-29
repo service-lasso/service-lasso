@@ -15,6 +15,8 @@ enrollment and public setup readiness from protected identity/store evidence.
 Preserve default refusal, locked-store recovery, private credential custody and
 the outstanding native provisioning and packaged-client qualification gates.
 
+Development #2347 · SPEC-2347 requires strict current-run generated store and startup previous-reader receipts without expanding live or host qualification.
+
 Development #2325 · SPEC-2325 FACT-1..2 / PROOF-1. Expose a read-only generation-zero provenance factory as a prerequisite of native metrics #2318.
 Development #2701 · SPEC-2318 PROOF-1. Publish controlled fixture exit requests atomically for reliable natural-exit proof.
 Development #2318 · SPEC-2318 MET-1..5, COUNT-1, TIME-1, LOG-1, DTO-1 and PROOF-1..4. Produce durable native lifetime metrics only from trusted observed effects; preserve unknown history, rollback fencing and unavailable sources. Cross-platform, protected recovery and open command/workflow prerequisites remain required.
