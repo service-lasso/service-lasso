@@ -37,6 +37,7 @@ class MatrixTest(unittest.TestCase):
     self.assertEqual(aggregate(root,self.revision,self.run,self.attempt)['status'],'PASS')
     path=root/'core-launcher-linux-x64'/'candidate.json'; candidate=json.loads(path.read_text());candidate['productionAdmission']=0;path.write_text(json.dumps(candidate))
     with self.assertRaises(ValueError):aggregate(root,self.revision,self.run,self.attempt)
+    candidate['productionAdmission']=False;path.write_text(json.dumps(candidate))
     path=root/'core-launcher-linux-x64'/'lifecycle.json';path.write_text('{}')
     with self.assertRaises(ValueError):aggregate(root,self.revision,self.run,self.attempt)
 if __name__=='__main__':unittest.main()
