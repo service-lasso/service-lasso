@@ -1010,33 +1010,33 @@ export async function inspectWindowsProcessTree(
         } catch {
           // Independent observers cannot suppress other acquired diagnostics.
         }
-        try {
-          const receipt = (error as { windowsCommandPartialCopyReceipt?: unknown }).windowsCommandPartialCopyReceipt;
-          if (observedRetry === "root_command_partial_copy" || observedRetry === "descendant_command_partial_copy") {
-            lastCommandPartialCopyReceipt = receipt && typeof receipt === "object"
-              ? receipt as unknown as ParsedWindowsCommandPartialCopyReceipt
-              : null;
-            lastCommandPartialCopyAttempt = entered && lastCommandPartialCopyReceipt ? attempt : null;
+        if (observedRetry === "root_command_partial_copy" || observedRetry === "descendant_command_partial_copy") {
+          lastCommandPartialCopyReceipt = null;
+          lastCommandPartialCopyAttempt = null;
+          try {
+            const receipt = (error as { windowsCommandPartialCopyReceipt?: unknown }).windowsCommandPartialCopyReceipt;
+            if (entered && receipt && typeof receipt === "object") {
+              const held = (receipt as ParsedWindowsCommandPartialCopyReceipt).heldHandleState;
+              const architecture = (receipt as ParsedWindowsCommandPartialCopyReceipt).architectureRelation;
+              if ((held === "still_active_or_259" || held === "exit_query_failed") &&
+                  (architecture === "same" || architecture === "cross" || architecture === "unknown")) {
+                lastCommandPartialCopyReceipt = { heldHandleState: held, architectureRelation: architecture };
+                lastCommandPartialCopyAttempt = attempt;
+              }
+            }
+          } catch {
+            // Hostile diagnostic access must not replace the original failure.
           }
-        } catch {
-          // Hostile diagnostic access must not replace the original failure.
         }
       }
       // Keep only the latest completed failure. Incomplete later invocations
       // cannot lend their progress to this independently identified receipt.
       if (entered && lastNativeProgressAttempt === attempt && (lastNativeProgress as WindowsNativeSnapshotProgress | null)?.resultCompletedAt != null) {
         previousCompleted = null;
-        try {
-          const held = lastCommandPartialCopyReceipt?.heldHandleState;
-          const architecture = lastCommandPartialCopyReceipt?.architectureRelation;
-          if ((observedRetry === "root_command_partial_copy" || observedRetry === "descendant_command_partial_copy") &&
-              lastCommandPartialCopyAttempt === attempt && attempts <= 1000 &&
-              (held === "still_active_or_259" || held === "exit_query_failed") &&
-              (architecture === "same" || architecture === "cross" || architecture === "unknown")) {
-            previousCompleted = { attempt: attempts, reason: observedRetry, held, architecture };
-          }
-        } catch {
-          // A hostile diagnostic observer cannot replace the original error.
+        if ((observedRetry === "root_command_partial_copy" || observedRetry === "descendant_command_partial_copy") &&
+            lastCommandPartialCopyAttempt === attempt && lastCommandPartialCopyReceipt && attempts <= 1000) {
+          previousCompleted = { attempt: attempts, reason: observedRetry,
+            held: lastCommandPartialCopyReceipt.heldHandleState, architecture: lastCommandPartialCopyReceipt.architectureRelation };
         }
       }
       const earlierCompleted = entered && lastNativeProgressAttempt === attempt &&

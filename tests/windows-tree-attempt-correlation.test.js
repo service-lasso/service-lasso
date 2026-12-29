@@ -297,6 +297,35 @@ test("AC-4BH.3a previous completed projection requires a closed distinct earlier
     assert.deepEqual(Object.keys(projected).sort(), baseKeys);
     assert.doesNotMatch(JSON.stringify(projected), /private/);
   }
-  assert.deepEqual(projectWindowsTreeInspectionMetadata({ ...input,
-    get windowsTreeInspectionPreviousCompletedReason() { throw new Error("private"); } }), {});
+  assert.deepEqual(Object.keys(projectWindowsTreeInspectionMetadata({ ...input,
+    get windowsTreeInspectionPreviousCompletedReason() { throw new Error("private"); } })).sort(), baseKeys);
+  for (const value of [undefined, null, "false", 0]) {
+    const projected = projectWindowsTreeInspectionMetadata({ ...input, windowsTreeInspectionNativeResultCompleted: value });
+    assert.deepEqual(Object.keys(projected).sort(), baseKeys);
+    assert.deepEqual(projectWindowsTreeInspectionMetadata(projected), projected);
+  }
+});
+
+
+test("AC-4BH.3a current receipt observers are read once and never revisited by later attempts", async () => {
+  let heldReads = 0, architectureReads = 0, calls = 0;
+  const first = new Error("Native Windows process-tree inspection failed.");
+  Object.defineProperties(first, {
+    windowsNativeInspectionFailure: { value: "descendant_command_partial_copy" },
+    windowsCommandPartialCopyReceipt: { value: {
+      get heldHandleState() { if (++heldReads > 1) throw new Error("private-stale"); return "still_active_or_259"; },
+      get architectureRelation() { if (++architectureReads > 1) throw new Error("private-stale"); return "same"; },
+    } },
+  });
+  const terminal = new Error("private-terminal");
+  await assert.rejects(inspectWindowsProcessTree(root, {
+    deadlineMs: Date.now() + 1000,
+    runCommand: async () => { if (++calls === 1) throw first; throw terminal; },
+  }), error => {
+    assert.equal(error, terminal);
+    assert.deepEqual(Object.keys(windowsTreeInspectionFailureMetadata(error)).sort(), baseKeys);
+    return true;
+  });
+  assert.equal(heldReads, 1);
+  assert.equal(architectureReads, 1);
 });
