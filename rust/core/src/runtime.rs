@@ -210,7 +210,15 @@ impl Runtime {
         admit: impl FnOnce(&Self) -> Result<T>,
     ) -> Result<(Self, T)> {
         custody.admitted(root)?;
-        Self::open_profile(root, services, custodian, writable, Some(custody), None, admit)
+        Self::open_profile(
+            root,
+            services,
+            custodian,
+            writable,
+            Some(custody),
+            None,
+            admit,
+        )
     }
     /// Acquire and validate linked journal readers under the native lease
     /// before any desired service is recovered. The caller keeps their leases.

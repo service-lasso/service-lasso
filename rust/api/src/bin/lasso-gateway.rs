@@ -589,7 +589,11 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("entropy"))?;
     let request_id = format!("{:032x}", u128::from_be_bytes(bytes));
     let mut services = Vec::new();
-    if (call.method == "GET" && matches!(call.target.split('?').next(), Some("/api/health" | "/api/operator/v2/health-check-samples")))
+    if (call.method == "GET"
+        && matches!(
+            call.target.split('?').next(),
+            Some("/api/health" | "/api/operator/v2/health-check-samples")
+        ))
         || lasso_api::runtime_control::route(&call.method, &call.target)
     {
         // Health and history reads do not trigger fresh service checks.
@@ -1562,7 +1566,10 @@ async fn main() -> Result<()> {
             lasso_api::scheduled::Scheduled::open(rt)
         };
         let (mut rt, scheduled) = if broker_profile {
-            ensure!(custody.is_none(), "unsupported Broker profile with command custody");
+            ensure!(
+                custody.is_none(),
+                "unsupported Broker profile with command custody"
+            );
             ensure!(
                 !writable && args.len() == 4,
                 "unsupported Broker profile combination"
