@@ -49,7 +49,12 @@ def keyboard(args, home, env, custody, image):
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
         until = time.monotonic() + 10
-        while proc.poll() is None and time.monotonic() < until:
+        while time.monotonic() < until:
+            # WNOWAIT keeps even an exited session leader unreaped: its PID
+            # cannot be recycled before an unobserved group is drained.
+            exited = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            if exited is not None:
+                raise ValueError("unobserved terminal")
             pids = children(proc.pid)
             if pids:
                 pid, = pids
@@ -66,7 +71,15 @@ def keyboard(args, home, env, custody, image):
         return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
     finally:
         try:
-            if proc.poll() is None:
+            if "terminal" not in custody.handles:
+                # The leader has never been reaped on this path, so this
+                # process-group ID cannot have been recycled.
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.wait(timeout=10)
+            elif proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGKILL)
                 proc.wait(timeout=10)
         finally:
@@ -81,6 +94,10 @@ def keyboard(args, home, env, custody, image):
                 except ProcessLookupError:
                     pass
                 raise ValueError("forced terminal cleanup")
+
+
+def require_live(handle):
+    require(not select.select([handle], [], [], 0)[0], "original service exited")
 
 
 def visit(root, installed, tui, fixture, cols, rows, hashes, earlier, custody):
@@ -140,6 +157,8 @@ def visit(root, installed, tui, fixture, cols, rows, hashes, earlier, custody):
         require(same(decode(trial.stdout), expected), "keyboard receipt")
         after = request(port, admin, "/api/dashboard/services/demo")
         require(after["service"]["runtimeHealth"]["pid"] == pid, "owner changed")
+        require(read(data / "effects", 16) == b"x", "expected exactly one append")
+        require_live(custody.handles["service"])
         request(port, admin, "/api/services/demo/stop", {"confirm": True})
     finally:
         owner.stdin.close()
