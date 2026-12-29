@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
+
 Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
 
 Development #2523 under #2379 covers Echo store inventory in SPEC-2523 I1-I2.
