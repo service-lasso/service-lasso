@@ -18,6 +18,8 @@ pub enum Outcome {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Run {
+    #[serde(skip)]
+    reload_owner: Option<(u32, u64)>,
     pub service: String,
     pub action: String,
     owner: String,
@@ -155,9 +157,25 @@ impl Runtime {
                 .rows
                 .get_mut(key)
                 .context("missing command claim")?;
+            let lost = row.reload_owner.is_some_and(|(pid, launch)| {
+                self.saved.launches.get(&row.service) != Some(&launch)
+                    || self.saved.owners.get(&row.service) != Some(&pid)
+                    || !self.live.get_mut(&row.service).is_some_and(|r| {
+                        r.process.status().is_ok_and(|s| s.running && s.pid == pid)
+                    })
+            });
+            if lost {
+                row.reload_owner = Some((0, 0));
+                task.request_cancel();
+            }
             match task.poll() {
                 Ok(TaskState::Running) => continue,
                 Ok(TaskState::Terminal(out)) => {
+                    if row.reload_owner == Some((0, 0)) && out.completion() == Completion::Exited {
+                        row.outcome = Outcome::Uncertain;
+                        done.push(key.clone());
+                        continue;
+                    }
                     let timing = out.timing();
                     if let (Some(start), Some(end)) = (timing.began_at_ms, timing.finished_at_ms) {
                         row.started = Some(start);
@@ -236,6 +254,11 @@ impl Runtime {
             key.into(),
             Run {
                 owner: owner.into(),
+                reload_owner: if input.origin == CommandOrigin::Reload {
+                    Some(self.reload_identity(service)?)
+                } else {
+                    None
+                },
                 service: service.into(),
                 action: action.into(),
                 binding: binding.clone(),
@@ -255,6 +278,9 @@ impl Runtime {
             self.materialize(service, &cfg)?;
             let (current, spec, timeout) = self.prepare_command(service, action, input)?;
             ensure!(current == binding, "command changed");
+            if input.origin == CommandOrigin::Reload {
+                self.reload_owner(service)?;
+            }
             Ok(OwnedTask::start(&self.custodian, spec, timeout)?)
         };
         match launch() {

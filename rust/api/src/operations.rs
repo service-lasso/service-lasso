@@ -133,7 +133,7 @@ impl Record {
                     && (cancellable(v)
                         || matches!(
                             v["actionId"].as_str(),
-                            Some("declared_action_run" | "setup_step_run")
+                            Some("declared_action_run" | "setup_step_run" | "service_reload")
                         ))
             }
             Some("running") => v["phase"] == "preflight" && v["outcome"].is_null(),
@@ -178,7 +178,7 @@ impl Record {
             && v["correlationId"].as_str().is_some_and(|s| hex(s, 32))
             && (v["actionId"] == "queue_plan_execute"
                 || v["actionId"] == "config_patch"
-                || v["actionId"] == "declared_action_run"
+                || selected_actions::service_reload::command(&v["actionId"])
                 || v["actionId"].as_str().and_then(verb).is_some())
             && !service.is_empty()
             && service.len() <= 256
@@ -592,13 +592,19 @@ impl Operations {
         let command = p.command.clone();
         let action = if let Some((name, bound)) = &command {
             if q.role != lasso_api::Role::Admin
-                || v["actionId"] != "declared_action_run"
-                || selected_actions::check(rt, id, name, false).ok().as_ref() != Some(bound)
+                || !selected_actions::service_reload::command(&v["actionId"])
+                || (if v["actionId"] == "service_reload" {
+                    selected_actions::service_reload::admitted(rt, id).ok()
+                } else {
+                    selected_actions::check(rt, id, name, false).ok()
+                })
+                .as_ref()
+                    != Some(bound)
                 || v["expectedRevision"] != q.digest
             {
                 return Ok(reject(409, "binding_stale"));
             }
-            "declared_action_run".to_owned()
+            v["actionId"].as_str().unwrap().to_owned()
         } else if patch.is_some() {
             if q.role != lasso_api::Role::Admin
                 || v["actionId"] != "config_patch"
@@ -667,7 +673,7 @@ impl Operations {
         if queue.is_some() {
             operation["operationId"] = json!(format!("queue-operation-{}", nonce()?));
         }
-        if command.is_some() || selected_setup {
+        if (command.is_some() && action != "service_reload") || selected_setup {
             operation["cancellationSupported"] = json!(true);
         }
         if deferred {

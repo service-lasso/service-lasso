@@ -107,6 +107,12 @@ jobs:
           export SELECTED_PROBE=$(cygpath -w "$selected_probe_unix")
           node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          reload_probe_unix="$selected_client_target/debug/examples/reload_client.exe"
+          export RELOAD_PROBE_SHA256=$(sha256sum < "$reload_probe_unix" | cut -d ' ' -f1)
+          export RELOAD_PROBE=$(cygpath -w "$reload_probe_unix")
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
@@ -184,6 +190,11 @@ jobs:
           export SELECTED_PROBE_SHA256="$DOCTOR_RUST_CLIENT_SHA256"
           node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          export RELOAD_PROBE="$doctor_client_target/debug/examples/reload_client"
+          export RELOAD_PROBE_SHA256=$(sha256sum "$RELOAD_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
 

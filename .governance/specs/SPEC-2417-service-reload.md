@@ -5,7 +5,7 @@ Active under #2417, #2413, #2340, #2248 and #2379. SPEC-2202 R5–R7.
 ## L1 · Availability
 
 Match the v2 service_reload lifecycle binding for an admitted declared reload
-on a running service. Preserve reload_action_not_declared and service_not_running.
+on a running service. Keep reload_action_not_declared and service_not_running internal. Map both to the public dependency_blocked status and bind the public definition revision.
 Refuse unverifiable executable, permission, input and owner state. Keep fleet
 reload and restart separate. No auto-enable based only on declaration presence.
 
