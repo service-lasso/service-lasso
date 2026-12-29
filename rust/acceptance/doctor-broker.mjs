@@ -32,6 +32,8 @@ const result=await runSetupAcceptance(bin,{
     const execution=plan=>({planId:plan.planId,expectedRevision:plan.expectedRevision,idempotencyKey:randomBytes(32).toString('hex'),confirmationId:plan.confirmation.id,confirmationResponse:plan.confirmation.phraseKey});
     const plan=await preview(),before=(await snapshot()).generation;
     await stopBroker();
+    const offline=await call(base+'recovery?limit=25');assert.equal(offline.doctor.availability.available,false);assert.equal(offline.doctor.expectedRevision,null);
+    await call(base+'preview',{actionId:'service_recovery_doctor',definitionRevision:definition,expectedRevision:definition},422);
     await call(base+'execute',execution(plan),409);
     assert.equal(await count(),0);assert.equal((await snapshot()).generation,before);
     await startBroker();

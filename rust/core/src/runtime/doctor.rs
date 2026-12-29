@@ -573,6 +573,7 @@ fn declared_cwd(root: &Path, raw: Option<&str>) -> Result<PathBuf> {
 
 impl Runtime {
     pub fn doctor_binding(&self, id: &str) -> Result<String> {
+        self.broker_effect_allowed()?;
         ensure!(
             !self
                 .doctor_ledger()?
