@@ -319,3 +319,7 @@ existing 15-minute hosted job bound. Retain the private owned test checkout,
 helper and observations on every outcome until the dedicated disposable runner
 is torn down. Do not upload raw state or claim that runner teardown proves a
 process-tree drain. A forced job cancellation may prevent a terminal result.
+A manual `original-cases` workflow selection runs only these two diagnostic jobs
+so prior successful cohorts are not repeated. Pull-request runs retain all
+existing original and diagnostic jobs; this selection is never an acceptance
+or protected-check bypass.
