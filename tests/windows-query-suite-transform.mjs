@@ -1,6 +1,6 @@
 // Qualification-only transformation. All original test statements remain intact.
-export const gateOpen="  const qualificationGate = process.env.SERVICE_LASSO_QUALIFICATION_QUERY_GATE;\n  if (!qualificationGate) throw new Error('Qualification gate unavailable');\n  try {\n    await writeFile(qualificationGate, 'enabled');\n";
-export const gateClose="  } finally {\n    try { await rm(qualificationGate, { force: true }); } catch { process.exit(1); }\n  }\n";
+export const gateOpen="  const previousQualificationObservation = process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;\n  try {\n    process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED = '1';\n";
+export const gateClose="  } finally {\n    if (previousQualificationObservation === undefined) delete process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;\n    else process.env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED = previousQualificationObservation;\n  }\n";
 export function gateRestartFixture(source){
  const target='test("API restart persists stopped state when ordinary replacement enrollment fails", {';
  const next='test("managed unexpected root exit terminates the remaining verified process tree",';

@@ -17,8 +17,8 @@ internal static partial class ServiceLassoWindowsProcessInspector
         {
             try
             {
-                string gate = Environment.GetEnvironmentVariable("SERVICE_LASSO_QUALIFICATION_QUERY_GATE");
-                if (!String.IsNullOrEmpty(gate) && !File.Exists(gate)) throw new InvalidOperationException();
+                string scope = Environment.GetEnvironmentVariable("SERVICE_LASSO_QUALIFICATION_QUERY_SCOPE");
+                if (scope == "selected" && Environment.GetEnvironmentVariable("SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED") != "1") throw new InvalidOperationException();
                 string directory = Environment.GetEnvironmentVariable("SERVICE_LASSO_QUALIFICATION_QUERY_DIR");
                 if (String.IsNullOrEmpty(directory)) throw new InvalidOperationException();
                 StringBuilder image = new StringBuilder(32768);

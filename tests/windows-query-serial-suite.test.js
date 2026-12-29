@@ -14,7 +14,7 @@ const categories=new Set(['ok','command_size','command_query','command_bounds','
 test('serial lifecycle suite observes only generated restart fixture queries',{skip:process.platform!=='win32'},async()=>{
  const owned=await mkdtemp(path.join(tmpdir(),'lasso-serial-query-'));
  const installed=path.resolve('dist/runtime/process/windows-process-inspector.exe'),suite=path.resolve('tests/process-ownership.test.js');
- const observations=path.join(owned,'observations'),gate=path.join(owned,'query-gate');
+ const observations=path.join(owned,'observations');
  let originalHelper,originalSuite,primaryError,complete=false;
  try{
   originalHelper=await readFile(installed);originalSuite=await readFile(suite,'utf8');await mkdir(observations);
@@ -25,7 +25,7 @@ test('serial lifecycle suite observes only generated restart fixture queries',{s
   const compiler=path.join(process.env.WINDIR,'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
   try{execFileSync(compiler,['/nologo','/target:exe','/platform:anycpu','/optimize+','/main:ServiceLassoWindowsProcessInspector',`/out:${probe}`,source,path.resolve('tests/windows-command-query-probe.cs'),path.resolve('tests/windows-command-query-same-attempt.cs')],{timeout:15000,windowsHide:true});}catch{assert.fail('qualification compiler refused; no raw arguments or output emitted');}
   await copyFile(probe,installed);await writeFile(suite,gateRestartFixture(originalSuite));
-  const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_QUERY_GATE:gate,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,'suite-instances.json')};delete env.NODE_TEST_CONTEXT;
+  const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_QUERY_SCOPE:'selected',SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,'suite-instances.json')};delete env.NODE_TEST_CONTEXT;delete env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;
   const started=performance.now();
   const result=spawnSync(process.execPath,['--test','--test-concurrency=1',`--test-reporter=${pathToFileURL(path.resolve('tests/windows-query-suite-reporter.mjs')).href}`,...files],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096,timeout:900000});
   const elapsedMs=Math.round(performance.now()-started),records=[];
@@ -37,7 +37,7 @@ test('serial lifecycle suite observes only generated restart fixture queries',{s
   }
   const summary=records.filter(x=>x.kind==='windows-query-suite-summary');
   const phases=records.filter(x=>x.kind==='windows-query-suite-phase').map(x=>x.phase);
-  const outcome=result.error||result.status===null||summary.length!==1?'unobserved':result.status===0&&summary[0].failed===0&&phases.includes('selected_pass')?'passed':'failed';
+  const outcome=result.error||result.status===null||summary.length!==1?'unobserved':result.status===0&&summary[0].failed===0&&phases.includes('selected_start')&&phases.includes('selected_pass')?'passed':'failed';
   const invocations=[];
   for(const name of await readdir(observations)){
    assert.ok(/^[a-f0-9]{32}\.jsonl$/.test(name),'invalid observation file name');
@@ -53,7 +53,6 @@ test('serial lifecycle suite observes only generated restart fixture queries',{s
   assert.equal(outcome,'passed','serial suite failed or was unobserved');complete=true;
  }catch(error){primaryError=error;throw error;}finally{
   const cleanupErrors=[];
-  try{await rm(gate,{force:true});}catch(error){cleanupErrors.push(error);}
   try{await rm(observations,{recursive:true,force:true});}catch(error){cleanupErrors.push(error);}
   try{if(originalSuite!==undefined)await writeFile(suite,originalSuite);}catch(error){cleanupErrors.push(error);}
   try{if(originalHelper!==undefined)await writeFile(installed,originalHelper);}catch(error){cleanupErrors.push(error);}

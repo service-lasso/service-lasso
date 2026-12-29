@@ -245,14 +245,14 @@ suite and selected-test phase outcomes; stdout, stderr, paths and error details
 are discarded. Do not use its result as the uninstrumented lifecycle gate.
 
 For privacy the qualification helper must emit no query observations unless a
-private gate is active. A mechanically transformed temporary copy of the
-original `process-ownership.test.js` activates that gate only around the named
-generated restart fixture and removes it in an outer finally; all original
-statements, assertions, deadlines, order and other fixtures remain present. The
-helper must never omit or substitute production evidence: the gate affects only
-qualification logging. If gate cleanup cannot be assured, terminate the owned
-test process rather than observe subsequent tests; classify such a run as
-unobserved with custody unproved. Query groups may remain incomplete due to
+child-only flag is active. A mechanically transformed temporary copy of the
+original `process-ownership.test.js` sets that flag only around the named
+generated restart fixture and restores it in an outer finally. Node test files
+use separate processes, so a worker exit cannot propagate the flag to another
+file. All original statements, assertions, deadlines, order and other fixtures
+remain present. The helper must never omit or substitute production evidence:
+the flag affects only qualification logging. A forced test-process termination
+is unobserved with custody unproved. Query groups may remain incomplete due to
 instrumentation and helper timing and do not grant custody. Restore original
 test and dist-helper bytes and remove raw/unvalidated observation files in
 cleanup. The suite is executed once, stops on an outer diagnostic bound and
