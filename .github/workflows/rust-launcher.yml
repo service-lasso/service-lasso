@@ -31,6 +31,8 @@ jobs:
       matrix:
         include:
           - {os: ubuntu-latest, target: linux-x64, triple: x86_64-unknown-linux-gnu, suffix: ''}
+          - {os: ubuntu-24.04-arm, target: linux-arm64, triple: aarch64-unknown-linux-gnu, suffix: ''}
+          - {os: windows-11-arm, target: win32-arm64, triple: aarch64-pc-windows-msvc, suffix: '.exe'}
           - {os: windows-latest, target: win32-x64, triple: x86_64-pc-windows-msvc, suffix: '.exe'}
     defaults:
       run:
@@ -38,7 +40,16 @@ jobs:
     steps:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+      - name: Pin native toolchain and validate host
+        env:
+          REVISION: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          rustup toolchain install 1.99.0 --profile minimal --component clippy --component rustfmt
+          rustup default 1.99.0
+          python3 -B -m unittest discover -s rust/launcher/packaging -p 'test_*.py'
+          python3 -B rust/launcher/packaging/matrix.py preflight --directory "$RUNNER_TEMP" --revision "$REVISION" --run '${{ github.run_id }}' --attempt '${{ github.run_attempt }}' --target '${{ matrix.target }}' --runner '${{ matrix.os }}' --triple '${{ matrix.triple }}' --suffix='${{ matrix.suffix }}'
       - name: Locked source and startup checks
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/core2383-check-target
@@ -61,6 +72,9 @@ jobs:
         run: |
           PIN=$(python3 -c 'import json,os; print(json.load(open(os.environ["RUNNER_TEMP"]+"/core2383-package/candidate.json"))["sha256"])')
           python3 -B rust/launcher/packaging/lifecycle.py --directory "$RUNNER_TEMP/core2383-package" --source-revision "$(git rev-parse HEAD)" --version "0.1.0-dev.$(git rev-parse --short=7 HEAD)" --target '${{ matrix.target }}' --archive-sha256 "$PIN" --fixture "$RUNNER_TEMP/core2383-product-target/${{ matrix.triple }}/release/lasso-process-fixture${{ matrix.suffix }}" > "$RUNNER_TEMP/core2383-package/lifecycle.json"
+      - name: Bind successful host receipt
+        run: |
+          python3 -B rust/launcher/packaging/matrix.py host --directory "$RUNNER_TEMP/core2383-package" --revision "$(git rev-parse HEAD)" --run '${{ github.run_id }}' --attempt '${{ github.run_attempt }}' --target '${{ matrix.target }}' --runner '${{ matrix.os }}' --triple '${{ matrix.triple }}' --suffix='${{ matrix.suffix }}' > "$RUNNER_TEMP/core2383-package/receipt.json"
       - name: Retain generated qualification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -72,5 +86,23 @@ jobs:
             ${{ runner.temp }}/core2383-package/*.tar.gz
             ${{ runner.temp }}/core2383-package/qualification.json
             ${{ runner.temp }}/core2383-package/lifecycle.json
+            ${{ runner.temp }}/core2383-package/receipt.json
           if-no-files-found: error
           retention-days: 14
+
+  matrix-evidence:
+    name: Complete native launcher evidence
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: core-launcher-*
+          path: ${{ runner.temp }}/launcher-evidence
+      - name: Refuse incomplete or mismatched evidence
+        run: |
+          python3 -B rust/launcher/packaging/matrix.py aggregate --directory "$RUNNER_TEMP/launcher-evidence" --revision '${{ github.event.pull_request.head.sha || github.sha }}' --run '${{ github.run_id }}' --attempt '${{ github.run_attempt }}'

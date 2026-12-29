@@ -45,3 +45,13 @@ Interrupt only the exact child worker of this rehearsal's held launcher and
 gateway, after verifying ancestry and executable identity with an open
 pidfd. Require a newer epoch and verified replacement, then compare the
 original receipt and live service PID. No signal to records or foreign PIDs.
+
+## Q5. Four-host launcher candidate matrix (#2705)
+
+The source-built launcher candidate gate requires native Linux and Windows x64
+and ARM64 runs on the same checked-out revision. Each native compiler host and
+image target must match the runner, locked toolchain, archive manifest and SHA.
+Require actual startup, archive-owner and lifecycle success and a complete set
+of exactly four same-run receipts; reject missing, duplicate, stale, mixed,
+failed or substituted receipts. Darwin is deferred, never a passing row. This
+source-built evidence does not satisfy Q1–Q4 installed release qualification.
