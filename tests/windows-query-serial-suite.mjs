@@ -39,7 +39,7 @@ async function main(){
   await copyFile(probe,installed);assert.ok((await readFile(installed)).equals(helperBytes),'qualification helper changed');await writeFile(suite,gateFixture(originalSuite,fixture));
   const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_QUERY_SCOPE:'selected',SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,'suite-instances.json')};delete env.NODE_TEST_CONTEXT;delete env.SERVICE_LASSO_QUALIFICATION_QUERY_ENABLED;
   const started=performance.now(),phases=[],summaries=[];let reporterBuffer='',invalid=false;
-  const queryStream=createQueryStream(observations,value=>console.log(JSON.stringify({...value,fixture})),()=>Math.round(performance.now()-started));
+  const queryStream=createQueryStream(observations,value=>{if(value.row.query!=='command_partial_copy')throw new Error('unexpected query category');console.log(JSON.stringify({...value,fixture}));},()=>Math.round(performance.now()-started));
   const selectedFiles=fixture==='health'?files:['tests/process-ownership.test.js','tests/registry-runtime-state.test.js'];
   const suiteArgs=fixture==='health'?[]:['--test-force-exit'];
   const watcher=watch(observations);
@@ -65,8 +65,10 @@ async function main(){
   if(reporterBuffer.length!==0)invalid=true;
   const elapsedMs=Math.round(performance.now()-started);
   const outcome=suiteOutcome({invalid,incomplete:queryStream.incomplete,code:result.code,error:result.error,summaries,phases,rootSeen:queryStream.rootSeen,requireRoot:false});
-  console.log(JSON.stringify({kind:'windows-query-serial-result',fixture,qualificationOnly:true,phase:'serial_suite_process',outcome,elapsedMs,testProcessCompleted:result.code!==null&&!result.error,failureObservation:invalid||queryStream.incomplete?'unobserved':queryStream.rowCount?'captured_partial_copy':'not_observed'}));
+  const failureObservation=invalid||queryStream.incomplete?'unobserved':queryStream.rowCount?'captured_partial_copy':'not_observed';
+  console.log(JSON.stringify({kind:'windows-query-serial-result',fixture,qualificationOnly:true,phase:'serial_suite_process',outcome,elapsedMs,testProcessCompleted:result.code!==null&&!result.error,failureObservation}));
   assert.equal(outcome,'passed','serial suite failed or was unobserved');
+  assert.equal(failureObservation,'not_observed','partial-copy observed or observation incomplete');
  }finally{
   console.log(JSON.stringify({kind:'windows-query-disposition',disposition:'retained_until_hosted_runner_teardown',descendantDrain:'unproved'}));
  }
