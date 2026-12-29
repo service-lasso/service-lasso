@@ -23,7 +23,9 @@ def inputs(pins):
     for name, pin in {**pins["fixtures"], TUI: pins["tui"]}.items():
         require(pin.keys() == {"path", "sha256"}, "input fields")
         data = read(Path(pin["path"]), LIMIT)
-        require(digest(data) == pin["sha256"] and data[:6] == b"\x7fELF\x02\x01"
+        require(digest(data) == pin["sha256"] and len(data) >= 64
+                and data[:6] == b"\x7fELF\x02\x01"
+                and int.from_bytes(data[16:18], "little") in (2, 3)
                 and data[18:20] == b"\x3e\0", "native input")
         files[name] = data
     require(len(set(map(digest, files.values()))) == len(files), "duplicate candidate")
