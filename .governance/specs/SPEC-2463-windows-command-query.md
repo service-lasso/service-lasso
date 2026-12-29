@@ -268,3 +268,9 @@ runs. It assigns an arbitrary per-run invocation ordinal without exposing the
 private file name or a process identity. Incomplete or invalid rows never emit;
 missing later output remains unobserved. Polling and qualification I/O may
 change timing and cannot establish a production fix.
+
+Run 52505363184 job 162437494076 failed before the serial suite because its
+transform regression expected LF fragments against a CRLF Windows checkout.
+The test oracle must use the input's actual newline convention and separately
+verify both LF and CRLF. The original failed job remains failed; no selected
+fixture or native query observation occurred in that serial job.
