@@ -227,7 +227,10 @@ pub(super) fn transfer(
     const OWNER: &[&str] = &["echo.sqlite", "state.json", "echo.log"];
     inventory(&legacy, OWNER)?;
     // The HTTP catalog also materializes two setup files. Neither crosses owners.
-    let mut runtime = vec!["echo.sqlite", "echo.migration-pending"];
+    let mut runtime = vec!["echo.sqlite"];
+    if !returning {
+        runtime.push("echo.migration-pending");
+    }
     if returning {
         runtime.extend(["state.json", "echo.log"]);
     }
@@ -248,7 +251,6 @@ pub(super) fn transfer(
         if returning {
             &[
                 "echo.sqlite",
-                "echo.migration-pending",
                 "echo-observation-legacy.json",
                 "echo-observation-native.json",
             ]
