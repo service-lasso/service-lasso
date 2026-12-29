@@ -2053,3 +2053,5 @@ Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
 
 SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
+
+SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the reviewed #2519 prerequisite without taking ownership of #2520.
