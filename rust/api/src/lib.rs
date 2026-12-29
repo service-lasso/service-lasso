@@ -1,4 +1,5 @@
 //! Private policy protocol. No raw headers, process environment or workspace paths.
+pub mod action_forms;
 pub mod action_requests;
 pub mod action_responses;
 mod audit;
@@ -9,6 +10,7 @@ mod dependencies;
 mod dependency_http;
 mod diagnostics;
 pub mod discovery;
+pub mod doctor;
 pub mod fleet;
 mod history;
 mod mcp;
@@ -140,6 +142,9 @@ impl Query {
         if runtime_control::route(&self.method, &self.target) {
             return Ok(runtime_control::authorize(self));
         }
+        if let Some(decision) = doctor::decide(self) {
+            return Ok(decision);
+        }
         if matches!(
             self.role,
             Role::McpReader
@@ -168,7 +173,7 @@ impl Query {
             let (status, v) = mcp::respond(self);
             return Ok(self.response(status, v));
         }
-        if scheduled::route(self) {
+        if scheduled::route(self) || self.target.starts_with("/api/native/command-runs/") {
             return Ok(if self.role == Role::Admin {
                 self.response(200, json!({"scheduledRoute":true}))
             } else {

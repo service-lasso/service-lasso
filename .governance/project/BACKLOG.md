@@ -2249,6 +2249,8 @@ Core #2179 maps SPEC-2179 host pins to complete published host coverage under GA
 
 #2328 · SPEC-2328 §§1–3 · Require both production-format trial receipts for #2209 qualification.
 Core #2323 maps SPEC-2323 sections 1–3 to retired Echo snapshot custody and automated reverse-reader checks under #2285.
+Core #2413 maps SPEC-2413 A1-A3 to guarded operator forms and actual declared command custody under #2340.
+
 Core #2268 maps SPEC-2268 A–B to readiness policy, launch isolation and interactive behavior under #2252.
 
 Core #2343 maps SPEC-2343 to OpenObserve local disk rollback under #2285.
@@ -2272,6 +2274,7 @@ Core #2381 maps SPEC-2381 S1-S3 to native schedule recurrence, authority and dur
 
 - #2415 · SPEC-2415 FLEET1–FLEET4 · Native fleet operator bridge and recovery reads;
   doctor execution remains unavailable pending #2416.
+Core #2417 maps SPEC-2417 L1-L3 to a live service reload and durable receipt through #2340 and #2413.
 
 - #2366 · SPEC-2366-certificates CV1–CV2 · Verify bounded local certificate metadata across Core and Rust Infrastructure. Done via #2369 at d37db355 with postmerge proof recorded on #2366.
 
@@ -2305,6 +2308,14 @@ Development #2672 under #2466 covers private generated preview observations in S
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 
+- #2416 — SPEC-2416 DR1–DR5: supervised native recovery doctor execution and durable history.
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1–T2; fixture prerequisite composed for #2416 from signed c03d2385, with #2595 retaining ownership.
+
+Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1–S2; signed edd69506 is composed as a #2416 verification prerequisite with #2520 retaining its owner.
+
+- #2718 — SPEC-2718 I1–I4: integrate #2340 command custody with the supervised
+  Doctor and gateway; retain their original proof and platform obligations.

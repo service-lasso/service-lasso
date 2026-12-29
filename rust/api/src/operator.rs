@@ -55,7 +55,7 @@ pub fn route(q: &Query) -> Option<(String, &str)> {
         return None;
     }
     match (q.method.as_str(), action) {
-        ("GET", "lifecycle-availability" | "config-form")
+        ("GET", "lifecycle-availability" | "config-form" | "action-form" | "setup-form")
         | ("POST", "preview" | "execute" | "config-preview") => Some((id, action)),
         _ => None,
     }

@@ -100,7 +100,7 @@ try {
       if(output.includes('PROVIDER=consumer'))break;
       await new Promise(resolve=>setTimeout(resolve,30));
     }
-    assert.match(output,/PROVIDER=consumer/);
+    assert.match(output,/PROVIDER=consumer/,`missing consumer output for ${id}`);
     assert.equal((await call('stop',consumer)).running,false);
   }
   child.stdin.end();

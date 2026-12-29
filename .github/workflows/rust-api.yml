@@ -3,7 +3,10 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/doctor-*.mjs
       - rust/acceptance/operations.mjs
+      - rust/acceptance/action-forms.mjs
+      - rust/acceptance/selected-*.mjs
       - rust/acceptance/metrics-*.mjs
       - rust/acceptance/setup.mjs
       - rust/acceptance/operation-evidence*.mjs
@@ -68,6 +71,9 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: 22
+      - name: Prove terminal commands, cancellation, owner loss and replay
+        shell: bash
+        run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
       - name: Load actual typed fleet client proof source
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -76,6 +82,39 @@ jobs:
           ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
           path: .fleet-tui-reference
           persist-credentials: false
+      - name: Load signed consuming Doctor client source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: e0305ec529a06b8e885da06928d4dcb6ffc88ac9
+          path: .doctor-tui-reference
+          persist-credentials: false
+      - name: Prove selected forms with native Windows custody
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
+          selected_client_target=$(mktemp -d "$(cygpath -u "$RUNNER_TEMP")/selected-client-target-XXXXXX")
+          selected_client_target_native=$(cygpath -w "$selected_client_target")
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          selected_probe_unix="$selected_client_target/debug/examples/contract_probe.exe"
+          if ! test -f "$selected_probe_unix"; then echo "selected-client-probe-missing" >&2; exit 1; fi
+          export SELECTED_PROBE_SHA256=$(sha256sum < "$selected_probe_unix" | cut -d ' ' -f1)
+          if ! [[ "$SELECTED_PROBE_SHA256" =~ ^[a-f0-9]{64}$ ]]; then echo "selected-client-digest-invalid" >&2; exit 1; fi
+          export SELECTED_PROBE=$(cygpath -w "$selected_probe_unix")
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$selected_client_target_native" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          reload_probe_unix="$selected_client_target/debug/examples/reload_client.exe"
+          export RELOAD_PROBE_SHA256=$(sha256sum < "$reload_probe_unix" | cut -d ' ' -f1)
+          export RELOAD_PROBE=$(cygpath -w "$reload_probe_unix")
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -141,6 +180,24 @@ jobs:
           export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
           export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
           node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
+          doctor_client_target=$(mktemp -d "$RUNNER_TEMP/doctor-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export DOCTOR_RUST_CLIENT_PROBE="$doctor_client_target/debug/examples/contract_probe"
+          export DOCTOR_RUST_CLIENT_SHA256=$(sha256sum "$DOCTOR_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/doctor-http.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/doctor-broker.mjs "$CARGO_TARGET_DIR/debug"
+          export SELECTED_PROBE="$DOCTOR_RUST_CLIENT_PROBE"
+          export SELECTED_PROBE_SHA256="$DOCTOR_RUST_CLIENT_SHA256"
+          node rust/acceptance/action-forms.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-actions.mjs "$CARGO_TARGET_DIR/debug"
+          cp rust/acceptance/reload-client.rs .doctor-tui-reference/rust/crates/lasso-core/examples/reload_client.rs
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example reload_client
+          export RELOAD_PROBE="$doctor_client_target/debug/examples/reload_client"
+          export RELOAD_PROBE_SHA256=$(sha256sum "$RELOAD_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/service-reload.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/selected-setup-fault.mjs "$CARGO_TARGET_DIR/debug"
+
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"
@@ -221,6 +278,7 @@ jobs:
           set -euo pipefail
           npm ci
           npm run build
+          node --test rust/acceptance/setup-stage.test.mjs
           cargo build --locked --manifest-path rust/process/Cargo.toml --bins
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --example metrics-inbox --example metrics-stop-race
       - name: Verify native protected producer and frozen previous reader

@@ -1934,6 +1934,8 @@ journeys and composes their read disclosure and mutation availability with the
 existing canonical guarded owners. Actual private-stack TUI proof follows the
 source tests and reviewed merge.
 
+Development #2413 / SPEC-2413 A1-A3 binds v2 setup and action forms to native preflight and supervised effects.
+
 Development #2038 limits the native first-custody and hard-crash qualification suites to Linux and Windows. General macOS runtime tests continue to run.
 
 Development #2064 / AC-7G.2064 authenticates bundled release metadata reads
@@ -2010,6 +2012,8 @@ Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled action
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
+Development #2417 / SPEC-2417 L1-L3 executes the declared reload only for the confirmed native service owner.
+
 ### #2366 · Certificate validity
 Track public local provider validity in Infrastructure under SPEC-2366-certificates CV1–CV2.
 
@@ -2049,6 +2053,15 @@ Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snap
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 
+SPEC-2416 DR1–DR5 governs standalone supervised recovery doctor execution and durable redacted history; implicit restart authority remains with #2440.
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
+
+SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the reviewed #2519 prerequisite without taking ownership of #2520.
+
+Development #2718 integrates command custody and standalone Doctor under
+SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
+reload and workflow command leaves remain separate work.

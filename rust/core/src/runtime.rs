@@ -6,16 +6,21 @@ pub use control::{
 mod accounting;
 mod actions;
 mod control;
+mod service_reload;
 mod worker_guard;
 pub use worker_guard::WorkerGuard;
+pub mod commands;
 pub(crate) mod http_history;
 pub use actions::{CommandInput, CommandOrigin, supported_run_permissions};
+mod doctor;
+pub use doctor::{DoctorClaim, DoctorResult, DoctorRun};
 #[cfg(all(test, target_os = "linux", target_arch = "x86_64"))]
 mod generated_config;
 pub mod inbox;
 pub mod metrics;
 mod orchestration;
 mod setup;
+pub use setup::SetupState;
 pub mod terminal;
 
 mod releases;
@@ -67,6 +72,12 @@ struct Saved {
     metrics_epoch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     login_audit: Option<login::Journal>,
+    #[serde(
+        default,
+        rename = "actionsEpoch",
+        skip_serializing_if = "Option::is_none"
+    )]
+    actions_epoch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     queue: Option<queue::Queue>,
     // Old readers reject this field instead of forgetting archived idempotency keys.
@@ -118,6 +129,7 @@ pub struct Runtime {
     metrics: Option<metrics::MetricsLedger>,
     broker_profile: bool,
     broker_probe: Option<BrokerProbe>,
+    commands: commands::Journal,
     retention: retention::Retention,
     pub inventory: Inventory,
     workspace: Workspace,
@@ -137,6 +149,7 @@ pub struct Runtime {
     retry: BTreeMap<String, Instant>,
     fresh_startup: bool,
     deferred_reconciliation: bool,
+    setup_task: Option<setup::SelectedSetup>,
     blocked: bool,
     observer: fn(&str),
     // Retain catalog custody until all live service handles have been dropped.
@@ -153,6 +166,17 @@ fn directory(root: &Path, name: &str) -> Result<PathBuf> {
     plain(&p, true)?;
     Ok(p)
 }
+fn service_base(sl: &Path, guard_active: bool) -> Result<PathBuf> {
+    let state = sl.join("native-state");
+    if guard_active {
+        let base = state.join("services");
+        plain(&base, true)?;
+        Ok(base)
+    } else {
+        directory(&state, "services")
+    }
+}
+
 fn selection_id(m: &V) -> Result<String> {
     use sha2::{Digest, Sha256};
     let s = catalog(resolve(m, &Host::current()))?;
@@ -435,13 +459,7 @@ impl Runtime {
         );
         let retention = retention::Retention::load(&workspace, &saved.retired_segments)?;
         saved.history.verified(&workspace)?;
-        let base = if guard_active {
-            let base = sl.join("native-state/services");
-            plain(&base, true)?;
-            base
-        } else {
-            directory(&sl.join("native-state"), "services")?
-        };
+        let base = service_base(&sl, guard_active)?;
         reconcile(&base, &saved.owners, !guard_active)?;
         if guard_active && broker_profile {
             profile
@@ -461,8 +479,10 @@ impl Runtime {
                 inbox = inbox::Source::load(None);
             }
         }
+        let commands = commands::Journal::open(&workspace, &saved)?;
         let restored_metrics = accounting::restore(&workspace, &saved).ok().flatten();
         let mut runtime = Self {
+            commands,
             metrics: restored_metrics,
             broker_profile,
             broker_probe: profile.flatten(),
@@ -489,6 +509,7 @@ impl Runtime {
             failed_launches: BTreeSet::new(),
             retry: BTreeMap::new(),
             deferred_reconciliation: continuation.is_some(),
+            setup_task: None,
             blocked: false,
             observer: |_| {},
         };
@@ -530,6 +551,9 @@ impl Runtime {
         Ok((runtime, readers))
     }
     fn finish_startup_reconciliation(&mut self) -> Result<()> {
+        let unresolved_doctor = self.recover_doctors()?;
+        self.recover_commands()?;
+        let unresolved_command = self.commands_pending();
         self.reconcile_releases()?;
         self.saved.owners.clear();
         self.audit_projection()?;
@@ -538,7 +562,10 @@ impl Runtime {
         }
         self.persist("preflight_reconciliation", None)?;
         let desired = self.saved.desired.clone();
-        for id in desired {
+        for id in desired
+            .into_iter()
+            .filter(|_| !unresolved_doctor && !unresolved_command)
+        {
             if !self
                 .inventory
                 .order(&id)?
@@ -549,6 +576,9 @@ impl Runtime {
             }
         }
         self.persist("generation_committed", None)?;
+        if unresolved_doctor {
+            self.blocked = true;
+        }
         Ok(())
     }
     /// Receives durable phase names, never manifest or service data.
@@ -947,7 +977,18 @@ impl Runtime {
         Ok(())
     }
     pub fn recovery_history(&self, id: &str) -> V {
-        self.history.recovery(id)
+        let Ok(doctor) = self.doctor_history(id) else {
+            return V::Null;
+        };
+        let mut rows = self
+            .history
+            .recovery(id)
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        rows.extend(doctor);
+        rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));
+        json!(rows)
     }
     pub fn update_status(&self, id: &str) -> V {
         self.history.update_status(id)
@@ -1266,11 +1307,15 @@ impl Runtime {
         if self.broker_profile && self.live.is_empty() && self.workspace.read(KEY)?.is_none() {
             return Ok(());
         }
+        let setup_cleanup = self.drain_setup();
+        let cleanup = self.stop_commands();
         self.saved.desired.clear();
         self.persist("stopping", None)?;
         for key in self.order.clone().into_iter().rev() {
             self.terminate(&key)?;
         }
+        cleanup?;
+        setup_cleanup?;
         self.persist("stopped", None)
     }
 }
@@ -1617,26 +1662,28 @@ fn reconcile(base: &Path, owners: &BTreeMap<String, u32>, create: bool) -> Resul
     for e in fs::read_dir(run)? {
         let service = e?.path();
         plain(&service, true)?;
-        let lock = service.join("custody.lock");
-        match fs::symlink_metadata(&lock) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e.into()),
-            Ok(_) => plain(&lock, false)?,
-        }
-        let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
-        loop {
-            match file.try_lock() {
-                Ok(()) => break,
-                Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
-                    thread::sleep(Duration::from_millis(20))
-                }
-                Err(e) => bail!("custody not released: {e}"),
+        for name in ["custody.lock", "action-custody.lock"] {
+            let lock = service.join(name);
+            match fs::symlink_metadata(&lock) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(e) => return Err(e.into()),
+                Ok(_) => plain(&lock, false)?,
             }
+            let file = fs::OpenOptions::new().read(true).write(true).open(&lock)?;
+            loop {
+                match file.try_lock() {
+                    Ok(()) => break,
+                    Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                        thread::sleep(Duration::from_millis(20))
+                    }
+                    Err(e) => bail!("custody not released: {e}"),
+                }
+            }
+            ensure!(
+                file.metadata()?.len() == 0,
+                "unconfirmed previous service tree teardown"
+            );
         }
-        ensure!(
-            file.metadata()?.len() == 0,
-            "unconfirmed previous service tree teardown"
-        );
     }
     Ok(())
 }
@@ -1697,4 +1744,28 @@ fn validate_policy(v: &V) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod service_base_tests {
+    use super::*;
+
+    #[test]
+    fn existing_service_base_has_identical_encoded_paths_for_both_open_modes() {
+        let root = tempfile::tempdir().unwrap();
+        let sl = root.path().join(".service-lasso");
+        fs::create_dir_all(sl.join("native-state").join("services")).unwrap();
+        let ordinary = service_base(&sl, false).unwrap();
+        let supervised = service_base(&sl, true).unwrap();
+        assert_eq!(
+            ordinary.as_os_str().as_encoded_bytes(),
+            supervised.as_os_str().as_encoded_bytes()
+        );
+        for tail in ["run/demo/id", "run/demo/action-custody.lock"] {
+            assert_eq!(
+                ordinary.join(tail).as_os_str().as_encoded_bytes(),
+                supervised.join(tail).as_os_str().as_encoded_bytes()
+            );
+        }
+    }
 }

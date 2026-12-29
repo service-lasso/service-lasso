@@ -46,7 +46,7 @@ impl Operations {
             _ => false,
         };
         if !patch {
-            return self.http_handle(rt, q, id, action, actor);
+            return self.selected_request(rt, q, id, action, actor, body);
         }
         let mut scoped = q.clone();
         scoped.binding = format!(
@@ -127,6 +127,7 @@ impl Operations {
                 patch: Some(patch),
                 force: false,
                 setup: None,
+                command: None,
                 deadline: Instant::now() + Duration::from_secs(300),
                 binding: q.binding.clone(),
                 revision: q.revision,
