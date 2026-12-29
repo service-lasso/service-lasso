@@ -352,3 +352,12 @@ qualification build's exact hash and preflight result, and preserve the original
 serial suite contexts, deadlines, closed output and hosted-runner retention.
 A successful suite with no captured failure is `failure_not_observed`, not
 proof that no failure occurred or that the observer caught every possible event.
+D13 reports the completed original suite result separately from its failure
+observation: the suite may pass with zero rows, while failure observation is
+`not_observed` and never inferred absent. A partial or invalid sidecar is
+`unobserved`. Unlike D12, D13 does not require a successful root-query row,
+because producing one would require instrumenting a successful query. Watch the
+private directory for changes and drain only on a failure-side write, with a
+final drain at process close; no periodic successful-query I/O is introduced.
+The controlled preflight exercises the observer directly and does not prove
+that a future actual failure reaches it.
