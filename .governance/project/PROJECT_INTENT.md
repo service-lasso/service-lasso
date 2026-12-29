@@ -2023,3 +2023,5 @@ Development #2672 under #2466 covers private generated preview observations in S
 - #2658 · SPEC-2658-installed-transports T1–T2 · Require same-extraction REST, viewer, HTTP SDK and stdio SDK observations under #2384.
 
 - #2692 · SPEC-2692 O1–O2 · Observe bounded Linux installed executable transitions under #2384.
+
+Development #2339 extends stopped database rehearsal to the catalog Echo TUI with its own isolated data path under SPEC-2339.
