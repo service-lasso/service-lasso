@@ -1,6 +1,9 @@
 # Supervised native recovery doctor (#2416)
 
 Development under #2379, #2248, #2415 and TUI #374; SPEC-2202 R4–R7.
+This issue owns standalone execution only. #2440 owns implicit restart doctor
+hooks and their separately reviewed lifecycle authority; existing launch gates
+continue to refuse those declarations until that integration is proved.
 Source contracts are the actual TypeScript doctor declaration/execution/history,
 operator preview/execute/read/cancel routes, and actual typed client reader.
 
@@ -129,3 +132,11 @@ immutable actual Rust client, pending disposable composition with #2415. Current
 native startup still refuses implicit doctor-bearing lifecycle policy. Integrated
 restart doctor semantics, Broker/every-effect fences (#2300), linked journal
 ordering (#2425), full typed frontend adoption and broader hosts remain open.
+
+Disposable composition with #2415 now passes actual recovery grants and committed
+block/warn/continue/timeout history through the immutable typed Rust reader at
+25f7e699de516c08dd041f8439554858f649f8ef. This proves read adoption only;
+standalone execute/cancel remains native HTTP proof. Explicit null declaration
+options refuse before launch rather than silently choosing omitted defaults.
+Implicit restart doctor semantics remain open under #2440. No empty or invented
+restart doctor history rows are accepted as proof of that follow-up.
