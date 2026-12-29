@@ -2319,3 +2319,5 @@ Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1�
 
 - #2718 — SPEC-2718 I1–I4: integrate #2340 command custody with the supervised
   Doctor and gateway; retain their original proof and platform obligations.
+
+Development #2730 under #2554 updates the archive dependency pin in SPEC-2730 A1-A2.
