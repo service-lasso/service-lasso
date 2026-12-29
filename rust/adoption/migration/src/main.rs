@@ -196,10 +196,17 @@ fn run() -> Result<()> {
     #[cfg(target_os = "linux")]
     if matches!(
         args[2].as_str(),
-        "archive-echo-legacy" | "archive-echo-native"
+        "archive-echo-legacy"
+            | "archive-echo-native"
+            | "archive-echo-tui-legacy"
+            | "archive-echo-tui-native"
     ) {
         ensure!(args.len() == 3, "unexpected snapshot arguments");
-        return echo_snapshot::archive(&root, args[2] == "archive-echo-native");
+        return echo_snapshot::archive(
+            &root,
+            args[2].ends_with("-native"),
+            args[2].starts_with("archive-echo-tui-"),
+        );
     }
     let legacy = root.join("legacy");
     let native = root.join("native");

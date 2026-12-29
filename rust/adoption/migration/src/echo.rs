@@ -5,7 +5,7 @@ use rusqlite::{Connection, OpenFlags};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
-fn terminal_custody(root: &Path) -> Result<fs::File> {
+pub(super) fn terminal_custody(root: &Path) -> Result<fs::File> {
     let source = root.join("legacy/echo-tui");
     safe(&source, true)?;
     let source_metadata = fs::metadata(&source)?;
