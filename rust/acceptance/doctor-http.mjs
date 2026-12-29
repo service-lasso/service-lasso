@@ -40,7 +40,7 @@ async function makeCase(name,steps,reference=true,otherPlain=false){
   execFileSync(join(bin,'examples/update-http-fixture'),[workspace],{stdio:'inherit'});
   const referenceWorkspace=join(home,'reference-workspace'),referenceCatalog=join(home,'reference-catalog');
   await mkdir(referenceWorkspace,{mode:0o700});
-  for(const folder of [catalog,referenceCatalog])for(const id of ['api','other']){await mkdir(join(folder,id),{recursive:true});await writeFile(join(folder,id,'service.json'),JSON.stringify({id,name:id,description:'Generated native doctor acceptance',executable:otherPlain&&id==='other'?join(bin,'lasso-process-fixture'):program,args:otherPlain&&id==='other'?['sleep']:['success'],...(otherPlain&&id==='other'?{}:{doctor:{enabled:true,steps}})}));}
+  for(const folder of [catalog,referenceCatalog])for(const id of ['api','other']){await mkdir(join(folder,id),{recursive:true});await writeFile(join(folder,id,'service.json'),JSON.stringify({id,name:id,description:'Generated native doctor acceptance',executable:program,args:otherPlain&&id==='other'?['controlled']:['success'],...(otherPlain&&id==='other'?{restartPolicy:{enabled:true,onCrash:true,maxAttempts:1,backoffSeconds:0}}:{doctor:{enabled:true,steps}})}));}
   const env={...process.env,HOME:home,USERPROFILE:home,XDG_CONFIG_HOME:home,XDG_STATE_HOME:home,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:join(home,'instances.json'),SERVICE_LASSO_HOST_PORT_REGISTRY_PATH:join(home,'ports.json')};
   const c={home,workspace,catalog,referenceCatalog,owner:null,refOwner:null,origin:null,refOrigin:null,credential:admin,
     async open(credential=admin){this.credential=credential;this.owner=fixture(join(bin,'lasso-gateway'),[workspace,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')],{...env,PATH:'',SERVICE_LASSO_API_TOKEN:credential,LASSO_OBSERVER_TOKEN:observer,LASSO_MCP_LIFECYCLE_TOKEN:lifecycle});this.origin=await this.owner.ready;nativeOrigins.add(this.origin);},
@@ -104,6 +104,20 @@ try{
   const timed=await settle(timeout,(await request(timeout.origin,base('api')+'execute',execution(timedPlan))).operation),refTimed=await settle(timeout,(await request(timeout.refOrigin,base('api')+'execute',execution(refTimedPlan),200,null)).operation,true);assert.equal(timed.status,'failed');assert.equal(timed.status,refTimed.status);assert.equal(await timeout.count(),1);assert.equal(await timeout.count(true),1);
   if(!nativeOnly){assert.deepEqual(normalizeRows((await request(timeout.origin,base('api')+'recovery?limit=25')).history.rows),normalizeRows((await request(timeout.refOrigin,base('api')+'recovery?limit=25',undefined,200,null)).history.rows));await actualReader(timeout,1);}await timeout.close();witnessed.push('actual native and reference timeout fail without successful continuation');
   const drift=await makeCase('drift',[step('success')],false);const driftPlan=await preview(drift),driftBody=execution(driftPlan);await appendFile(program,'changed');await request(drift.origin,base('api')+'execute',driftBody,409);assert.equal(await drift.count(),0);await writeFile(program,programBytes);await drift.close();witnessed.push('changed native program refused before process launch');
+  if(process.platform==='linux'){
+    const c=await makeCase('doctor-retry-serialization',[step('sleep','block',{timeoutSeconds:3})],false,true);
+    await request(c.origin,'/api/services/other/start',{confirm:true});
+    const run=join(c.workspace,'.service-lasso/native-state/services/run/other');
+    const {readdir}=await import('node:fs/promises');
+    const dirs=(await readdir(run,{withFileTypes:true})).filter(entry=>entry.isDirectory());assert.equal(dirs.length,1);const cwd=join(run,dirs[0].name);
+    const plan=await preview(c);let op=(await request(c.origin,base('api')+'execute',execution(plan))).operation;
+    const deadline=Date.now()+12000;while(await c.count()===0){assert.ok(Date.now()<deadline);await delay(10);}
+    await writeFile(join(cwd,'crash'),'fixture crash');await delay(700);
+    assert.equal((await c.snapshot()).documents['lifecycle-v1'].launches.other,1,'retry held during doctor');
+    await rm(join(cwd,'crash'));op=await settle(c,op);assert.equal(op.status,'failed');
+    while((await c.snapshot()).documents['lifecycle-v1'].launches.other!==2){assert.ok(Date.now()<deadline,'retry resumes after doctor');await delay(30);}
+    await c.close();witnessed.push('actual crashed service retry waits for timed doctor and resumes after settlement');
+  }
   for(const revoke of [false,true]){
     const address={host:'127.0.0.1',port:await port()};const c=await makeCase(revoke?'revoked-session':'native-cancel',[step('tree','block',{timeoutSeconds:15,env:{DOCTOR_TEST_ADDRESS:address.host+':'+address.port}}),step('success')],false,true);
     let credential=admin,otherCredential=observer;

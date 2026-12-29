@@ -39,6 +39,10 @@ fn main() {
                 thread::sleep(Duration::from_millis(10));
             }
         }
+        "controlled" => loop {
+            if std::path::Path::new("crash").exists() { std::process::exit(7); }
+            thread::sleep(Duration::from_millis(10));
+        },
         "sleep" => loop {
             thread::sleep(Duration::from_millis(10));
         },
