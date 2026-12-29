@@ -327,3 +327,28 @@ Query-row timestamps are parent observation delivery times after filesystem
 polling, not native query execution timestamps; label them accordingly. A row
 may be delivered after a buffered selected-pass reporter event without implying
 that its query occurred after the test completed.
+
+## D13 · Failure-only qualification observer
+
+D12's per-success synchronous file writes and poller can perturb the same race
+being studied. Neither D12 success nor its selected phase delivery timestamps
+exclude the intermittent defect. The historical last-retry category belongs to
+an earlier completed retry: each terminal helper result was incomplete, so no
+held-handle or architecture receipt may be attached to that terminal attempt.
+
+For a distinct original-caller diagnostic, compile a test-only mechanically
+transformed copy of the exact native source. Leave successful command-query
+calls and their path untouched. Only after the original invalid-operation catch
+has rejected confirmed exit, and only for the existing root/descendant
+`command_partial_copy` exit code, record closed image class, held-handle state,
+architecture and subject for that actual still-held handle. Logging errors may
+never change the original exception or guard. The selected generated fixture's
+process-local flag remains the sole observation authority. Perform a separate
+controlled-fault preflight against an actual self-owned helper handle: a normal
+successful native inspection must create no observation and a deliberately
+injected failure code must produce one valid closed observation. This preflight
+is instrumentation proof only, never native defect reproduction. Record the
+qualification build's exact hash and preflight result, and preserve the original
+serial suite contexts, deadlines, closed output and hosted-runner retention.
+A successful suite with no captured failure is `failure_not_observed`, not
+proof that no failure occurred or that the observer caught every possible event.
