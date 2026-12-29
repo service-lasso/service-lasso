@@ -2303,6 +2303,11 @@ Development #2672 under #2466 covers private generated preview observations in S
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 
+- #2416 — SPEC-2416 DR1–DR5: supervised native recovery doctor execution and durable history.
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1–T2; fixture prerequisite composed for #2416 from signed c03d2385, with #2595 retaining ownership.
+
+Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1–S2; signed edd69506 is composed as a #2416 verification prerequisite with #2520 retaining its owner.

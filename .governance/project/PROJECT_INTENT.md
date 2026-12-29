@@ -2047,6 +2047,11 @@ Development #2316 · SPEC-2316 D2–D4 binds the existing owned Inbox count snap
 
 Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 
+SPEC-2416 DR1–DR5 governs standalone supervised recovery doctor execution and durable redacted history; implicit restart authority remains with #2440.
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
+
+SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
+
+SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the reviewed #2519 prerequisite without taking ownership of #2520.

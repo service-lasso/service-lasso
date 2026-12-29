@@ -3,6 +3,7 @@ on:
   pull_request:
     branches: [develop]
     paths: &inputs
+      - rust/acceptance/doctor-*.mjs
       - rust/acceptance/operations.mjs
       - rust/acceptance/metrics-*.mjs
       - rust/acceptance/setup.mjs
@@ -76,6 +77,14 @@ jobs:
           ref: 21a83223dbbe294a5f7acc42b4e734b4903c233e
           path: .fleet-tui-reference
           persist-credentials: false
+      - name: Load signed consuming Doctor client source
+        if: runner.os == 'Linux'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: e0305ec529a06b8e885da06928d4dcb6ffc88ac9
+          path: .doctor-tui-reference
+          persist-credentials: false
       - name: Prove native action scheduling, restart and denials
         shell: bash
         run: node rust/acceptance/scheduled-api.mjs "$CARGO_TARGET_DIR/debug"
@@ -141,6 +150,13 @@ jobs:
           export FLEET_RUST_CLIENT_PROBE="$fleet_client_target/debug/examples/contract_probe"
           export FLEET_RUST_CLIENT_SHA256=$(sha256sum "$FLEET_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
           node rust/acceptance/fleet.mjs "$CARGO_TARGET_DIR/debug"
+          doctor_client_target=$(mktemp -d "$RUNNER_TEMP/doctor-client-target-XXXXXX")
+          CARGO_TARGET_DIR="$doctor_client_target" cargo build --locked --manifest-path .doctor-tui-reference/rust/Cargo.toml -p lasso-core --example contract_probe
+          export DOCTOR_RUST_CLIENT_PROBE="$doctor_client_target/debug/examples/contract_probe"
+          export DOCTOR_RUST_CLIENT_SHA256=$(sha256sum "$DOCTOR_RUST_CLIENT_PROBE" | cut -d ' ' -f1)
+          node rust/acceptance/doctor-http.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/doctor-broker.mjs "$CARGO_TARGET_DIR/debug"
+
           node rust/api/tests/stdio.mjs "$CARGO_TARGET_DIR/debug"
           node rust/acceptance/http-continuity.mjs "$CARGO_TARGET_DIR/debug"
           node rust/api/tests/client.mjs "$CARGO_TARGET_DIR/debug"

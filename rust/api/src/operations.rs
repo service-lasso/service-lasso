@@ -227,6 +227,15 @@ pub struct Operations {
     records: BTreeMap<String, Record>,
 }
 impl Operations {
+    pub fn effects_pending(&self) -> bool {
+        self.reserved.is_some()
+            || self.records.values().any(|record| {
+                matches!(
+                    record.operation["status"].as_str(),
+                    Some("queued" | "running" | "unknown_after_crash")
+                )
+            })
+    }
     pub fn load(rt: &Runtime) -> Result<Self> {
         Self::decode(rt.operations()?)
     }
