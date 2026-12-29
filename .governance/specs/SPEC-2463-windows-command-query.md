@@ -195,3 +195,10 @@ D9's test runner uses a narrow reporter that discards test stdout, stderr and
 error details and emits only the allowlisted named test's closed pass/fail
 outcome. Missing or malformed reporter output is unobserved. This prevents raw
 child output from being collected by the parent diagnostic process.
+
+The outer original-test process has a 180-second qualification bound, above its
+unchanged product deadlines. A timeout, signal or spawn error is unobserved and
+stops the cohort. Forced test-runner termination may prevent its fixture cleanup;
+therefore retain the owned diagnostic directory and report that custody is not
+proved until the disposable hosted runner is destroyed. Never report that path
+as a passing observation or use it to justify process control on another host.
