@@ -54,6 +54,8 @@ def assess(name, value, code):
             require(type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest))
             digests.append(digest)
         require(digests[0] != digests[1])
+        # The driver injects this pinned release archive hash into its fixture catalog.
+        require(digests[2] == "1ef3c0e61e7450d3eadfbbb62e87ecd50693b964b82e304fae014ce93425b078")
     # JSON equality preserves distinctions that Python equality loses (true, 1, 1.0).
     require(json.dumps(row, sort_keys=True, allow_nan=False) ==
             json.dumps(EXPECTED[name], sort_keys=True))

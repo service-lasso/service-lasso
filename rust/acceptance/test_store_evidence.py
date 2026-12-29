@@ -14,7 +14,7 @@ class StoreReceipts(unittest.TestCase):
                                           returned={"restored": 7, "digest": "b"*64})
 
         self.rows["echo-terminal"].update(originalSha256="a"*64, returnedSha256="b"*64,
-                                          catalogSha256="c"*64)
+                                          catalogSha256="1ef3c0e61e7450d3eadfbbb62e87ecd50693b964b82e304fae014ce93425b078")
 
     def refuse(self, name, data, code=0):
         with self.assertRaises((ValueError, KeyError)):
@@ -68,7 +68,7 @@ class StoreReceipts(unittest.TestCase):
         name = "echo-terminal"
         row = self.rows[name]
         for changes in (dict(originalSha256=row["returnedSha256"]),
-                        dict(catalogSha256="x" * 64), dict(refusals=4),
+                        dict(catalogSha256="c" * 64), dict(catalogSha256="x" * 64), dict(refusals=4),
                         dict(interruptedImportRecovered=False),
                         dict(controllerDeathRefused=False)):
             self.refuse(name, dict(row, **changes))
