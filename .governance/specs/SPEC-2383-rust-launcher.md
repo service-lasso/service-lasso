@@ -295,3 +295,16 @@ crash replay must recover the interrupted operation as unknown_after_crash
 without duplicate effects. Prove verified recovery and ambiguous cases with the
 existing failure assertions intact. This decision specifies an admission outcome;
 it does not establish that existing locator or lease data proves ownership.
+
+Recovery design constraint: the owner must durably bind its exact locator to an
+exclusive generation-specific lifetime guard before publication. The matched
+private worker must retain that guard for its full lifetime; recovery requires
+exclusive reacquisition under the workspace lease, the unchanged exact locator
+and binding, and the existing successful service custody teardown proofs before
+any locator retirement or reconciliation. Missing, mismatched, malformed or
+partially published binding, a still-held guard, dirty custody marker, or changed
+locator refuses without altering the evidence. The guard grants no process or
+workspace authority by itself. Previous readers must refuse an unretired lane;
+clean retirement must remain compatible with them. Prove these ordering and
+refusal properties using actual worker/process lifetimes on Windows and Linux,
+including held guard, substituted locator and interrupted publication cases.

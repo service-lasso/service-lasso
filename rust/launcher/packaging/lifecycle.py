@@ -31,7 +31,17 @@ def request(api,path,body=None):
  if body is not None:headers['content-type']='application/json'
  c.request('POST'if body is not None else'GET',path,None if body is None else json.dumps(body),headers);r=c.getresponse();data=json.loads(r.read());c.close();assert r.status==200,(r.status,data);return data
 
-def hashes():return {str(f.relative_to(workspace)):hashlib.sha256(f.read_bytes()).hexdigest()for f in workspace.rglob('*')if f.is_file()}
+def hashes():
+ result={}
+ for f in workspace.rglob('*'):
+  if not f.is_file():continue
+  relative=f.relative_to(workspace)
+  try:raw=f.read_bytes()
+  except OSError:
+   category='native-lease' if relative==Path('.service-lasso/native-state/lease') else 'native-state-member' if Path('.service-lasso/native-state') in relative.parents else 'workspace-member'
+   raise RuntimeError('workspace hash read failed: '+category) from None
+  result[str(relative)]=hashlib.sha256(raw).hexdigest()
+ return result
 try:
  first,started,first_lines=launch('start');assert started['action']=='start'and started['outcome']=='started'and started['startedServices']==[],started
  assert request(started['apiUrl'],'/api/dashboard')['summary']['servicesRunning']==0
