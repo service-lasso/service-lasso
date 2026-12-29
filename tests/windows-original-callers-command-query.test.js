@@ -29,13 +29,14 @@ test('original Windows callers retain their assertions under same-attempt qualif
   for(const caller of callers){
    for(let iteration=1;iteration<=6;iteration++){
     for(const name of await readdir(observations))await rm(path.join(observations,name),{force:true});
-    const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,`${caller.name}-${iteration}-instances.json`)};
+    const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_CALLER:caller.name,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,`${caller.name}-${iteration}-instances.json`)};
     const started=performance.now();
-    const result=spawnSync(process.execPath,['--test',`--test-name-pattern=^${caller.title}$`,caller.file],{env,encoding:'utf8',windowsHide:true,maxBuffer:5*1024*1024});
+    const result=spawnSync(process.execPath,['--test',`--test-reporter=${path.resolve('tests/windows-original-caller-reporter.mjs')}`,`--test-name-pattern=^${caller.title}$`,caller.file],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096});
     const elapsedMs=Math.round(performance.now()-started);
-    const output=typeof result.stdout==='string'?result.stdout:'';
-    const matched=output.includes(`# Subtest: ${caller.title}`)&&/^# pass 1\s*$/m.test(output)&&/^# fail 0\s*$/m.test(output);
-    const outcome=result.error||result.status===null?'unobserved':result.status===0&&matched?'passed':'failed';
+    const output=typeof result.stdout==='string'?result.stdout.trim():'';
+    const passRecord=JSON.stringify({kind:'original-caller-outcome',caller:caller.name,outcome:'passed'});
+    const failRecord=JSON.stringify({kind:'original-caller-outcome',caller:caller.name,outcome:'failed'});
+    const outcome=result.error||result.status===null?'unobserved':result.status===0&&output===passRecord?'passed':result.status!==0&&output===failRecord?'failed':'unobserved';
     const invocations=[];
     for(const name of await readdir(observations)){
      assert.ok(/^[a-f0-9]{32}\.jsonl$/.test(name),'invalid observation file name');
@@ -48,7 +49,7 @@ test('original Windows callers retain their assertions under same-attempt qualif
     }
     if(outcome==='passed')assert.ok(invocations.some(rows=>rows.some(row=>row.subject==='root'&&row.query==='ok')),'original caller requires an observed root query');
     console.log(JSON.stringify({kind:'windows-original-caller-query',caller:caller.name,iteration,qualificationOnly:true,phase:'original_test_process',outcome,elapsedMs,invocations}));
-    assert.equal(outcome,'passed','original caller failed or outcome was unobserved; raw output discarded');
+    assert.equal(outcome,'passed','original caller failed or outcome was unobserved');
    }
   }
   complete=true;
