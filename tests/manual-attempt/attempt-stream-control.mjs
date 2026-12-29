@@ -22,3 +22,12 @@ test('terminal records keep stale reason and incomplete current attempt separate
   const bad={...terminal('e'.repeat(32)),resultCompleted:true};await writeFile(path.join(dir,`${bad.namespace}-terminal-1-2.json`),JSON.stringify(bad)+'\n');await assert.rejects(stream.drain(),/invalid terminal/);
  }finally{await rm(dir,{recursive:true,force:true});}
 });
+test('root-exit scope emits only its fixed caller label',async()=>{
+ const dir=await mkdtemp(path.join(tmpdir(),'lasso-root-exit-stream-'));
+ try{
+  const ns='f'.repeat(32),rows=[],stream=createAttemptStream(dir,'root-exit',row=>rows.push(row),()=>1);
+  const row={kind:'windows-tree-completed-partial',inspection:1,attempt:1,phase:'initial_tree_inspection',reason:'descendant_command_partial_copy',held:null,architecture:null,namespace:ns};
+  await writeFile(path.join(dir,`${ns}-attempt-1-1.json`),JSON.stringify(row)+'\n');await stream.drain();
+  assert.equal(rows.length,1);assert.equal(rows[0].fixture,'root-exit');assert.equal('namespace' in rows[0],false);
+ }finally{await rm(dir,{recursive:true,force:true});}
+});
