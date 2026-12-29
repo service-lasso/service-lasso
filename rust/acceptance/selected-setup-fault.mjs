@@ -22,7 +22,7 @@ async function start(resume){
  const lines=createInterface({input:child.stdout});const ready=await bounded(Promise.race([once(lines,'line'),closed.then(()=>[])]),20000,[]);assert.ok(ready[0],errors);
  return {child,closed,lines,api:JSON.parse(ready[0]).api};
 }
-async function call(api,path,body,status=200){const r=await fetch(api+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});const t=await r.text();assert.equal(r.status,status,t);return JSON.parse(t).data;}
+async function call(api,path,body,status=200){const r=await fetch(api+path,{method:body?'POST':'GET',headers:{authorization:'Bearer '+token,...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:AbortSignal.timeout(10000)});const t=await r.text();assert.equal(r.status,status,path);return JSON.parse(t).data;}
 let owner=await start(false), clean=false;
 try {
  const base='/api/operator/v2/services/setup/', form=await call(owner.api,base+'setup-form');
