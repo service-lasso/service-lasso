@@ -14,7 +14,7 @@ def validate_receipts(rows,revision,run,attempt):
  for r in rows:
   target=r['target']; runner,triple,suffix=HOSTS[target]; c=r['candidate']; q=r['qualification']; l=r['lifecycle']; pin=c['sha256']; version='0.1.0-dev.'+revision[:7]
   if (r['runner'],r['triple'],r['suffix'],r['observed'],r['compilerHost'],r['compilerVersion'],r['revision'],r['run'],r['attempt'])!=(runner,triple,suffix,target,triple,TOOLCHAIN,revision,run,attempt):raise ValueError('host_identity')
-  if c.get('classification')!='generated-core-distribution-qualification' or c.get('productionAdmission') is not False or c.get('schemaVersion')!=1 or not re.fullmatch(r'[0-9a-f]{64}',pin) or (c['sourceRevision'],c['target'],c['version'],c['archive'])!=(revision,target,version,f'service-lasso-{version}-{target}.tar.gz'):raise ValueError('candidate_identity')
+  if c.get('classification')!='generated-core-distribution-qualification' or c.get('productionAdmission') is not False or type(c.get('schemaVersion')) is not int or c['schemaVersion']!=1 or not re.fullmatch(r'[0-9a-f]{64}',pin) or (c['sourceRevision'],c['target'],c['version'],c['archive'])!=(revision,target,version,f'service-lasso-{version}-{target}.tar.gz'):raise ValueError('candidate_identity')
   if (q['sourceRevision'],q['target'],q['archiveSha256'])!=(revision,target,pin) or any(q.get(k) is not True for k in ('actualGateway','actualCustodianService','emptyPath')):raise ValueError('qualification_failed')
   if q.get('classification')!='generated-native-core-distribution-qualification' or q.get('productionAdmission') is not False or q.get('teardown')!=TEARDOWN or q.get('componentStagingCleanAfter')!=['normal','early-error','signal'] or type(q.get('tamperedComponentRefusals')) is not int or q['tamperedComponentRefusals']!=3:raise ValueError('qualification_cases')
   if l.get('actualCases')!=CASES or l.get('fixtureDisposition')!='removed-after-proof':raise ValueError('lifecycle_cases')
@@ -42,7 +42,7 @@ def aggregate(directory,revision,run,attempt):
   if path.name!='core-launcher-'+row['target']:raise ValueError('artifact_identity')
  validate_receipts(rows,revision,run,attempt)
  for path,row in zip(dirs,rows):
-  if any(read(path/(name+'.json'))!=row[name] for name in ('candidate','qualification','lifecycle')):raise ValueError('standalone_receipt_mismatch')
+  if any(json.dumps(read(path/(name+'.json')),sort_keys=True,allow_nan=False)!=json.dumps(row[name],sort_keys=True,allow_nan=False) for name in ('candidate','qualification','lifecycle')):raise ValueError('standalone_receipt_mismatch')
   c=row['candidate']; held=verify(path,c['version'],revision,row['target'],c['sha256'])
   provenance=decode(held['core-provenance.json'][0]); manifest=decode(held['core-components.json'][0]); target=row['target']; triple=HOSTS[target][1]
   host_name={'linux-x64':'linux-x86_64','linux-arm64':'linux-aarch64','win32-x64':'windows-x86_64','win32-arm64':'windows-aarch64'}[target]

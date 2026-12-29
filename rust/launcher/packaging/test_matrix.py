@@ -19,7 +19,7 @@ class MatrixTest(unittest.TestCase):
   for records in (self.receipts[:-1],self.receipts+[self.receipts[0]],self.receipts[:-1]+[self.receipts[0]]):
    with self.assertRaises(ValueError):self.check(records)
  def test_false_stale_foreign_and_mismatch(self):
-  for section,key,value in [('', 'observed','darwin-x64'),('', 'compilerHost','x86_64-unknown-linux-gnu'),('', 'compilerVersion','1.98.0'),('', 'run','124'),('', 'attempt','2'),('candidate','productionAdmission',True),('candidate','sourceRevision','c'*40),('candidate','sha256','c'*64),('qualification','teardown',[]),('qualification','productionAdmission',True),('qualification','tamperedComponentRefusals',True),('qualification','actualGateway',False),('lifecycle','actualCases',[]),('lifecycle','policyRecoveryStreamChecked',1),('lifecycle','status','FAIL'),('lifecycle','policyRecoveryStreamChecked',False)]:
+  for section,key,value in [('', 'observed','darwin-x64'),('', 'compilerHost','x86_64-unknown-linux-gnu'),('', 'compilerVersion','1.98.0'),('', 'run','124'),('', 'attempt','2'),('candidate','schemaVersion',True),('candidate','productionAdmission',True),('candidate','sourceRevision','c'*40),('candidate','sha256','c'*64),('qualification','teardown',[]),('qualification','productionAdmission',True),('qualification','tamperedComponentRefusals',True),('qualification','actualGateway',False),('lifecycle','actualCases',[]),('lifecycle','policyRecoveryStreamChecked',1),('lifecycle','status','FAIL'),('lifecycle','policyRecoveryStreamChecked',False)]:
    records=copy.deepcopy(self.receipts); row=records[1]; (row[section] if section else row)[key]=value
    with self.assertRaises(ValueError):self.check(records)
  def test_aggregate_requires_matching_standalone_documents(self):
@@ -35,6 +35,8 @@ class MatrixTest(unittest.TestCase):
     return {'core-components.json':(json.dumps({'host':host}).encode(),0),'core-provenance.json':(json.dumps({'host':host,'triple':HOSTS[target][1]}).encode(),0)}
    with patch('matrix.verify',side_effect=archive):
     self.assertEqual(aggregate(root,self.revision,self.run,self.attempt)['status'],'PASS')
+    path=root/'core-launcher-linux-x64'/'candidate.json'; candidate=json.loads(path.read_text());candidate['productionAdmission']=0;path.write_text(json.dumps(candidate))
+    with self.assertRaises(ValueError):aggregate(root,self.revision,self.run,self.attempt)
     path=root/'core-launcher-linux-x64'/'lifecycle.json';path.write_text('{}')
     with self.assertRaises(ValueError):aggregate(root,self.revision,self.run,self.attempt)
 if __name__=='__main__':unittest.main()
