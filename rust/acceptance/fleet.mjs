@@ -226,8 +226,8 @@ try{
   assert.equal(referenceDoctor.availability.available,true);
   assert.equal(declaredDoctor.availability.available,true);
   assert.equal(declaredDoctor.availability.reasonCode,null);
-  const recovery=await request('/api/operator/v2/services/api/recovery?limit=25');
-  assert.equal(declaredDoctor.expectedRevision,recovery.definitionRevision);
+  const configuredRecovery=await request('/api/operator/v2/services/api/recovery?limit=25');
+  assert.equal(declaredDoctor.expectedRevision,configuredRecovery.definitionRevision);
   assert.ok(typeof declaredDoctor.expectedRevision==='string'&&declaredDoctor.expectedRevision.length>0);
   for(const field of ['id','requiredProfile','requiredScopes','confirmationPolicy','bindingRequirements'])assert.deepEqual(declaredDoctor[field],referenceDoctor[field]);
   witnessed.push('configured doctor available with exact revision and reference grant shape');
