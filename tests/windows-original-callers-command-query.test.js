@@ -31,7 +31,7 @@ test('original Windows callers retain their assertions under same-attempt qualif
     for(const name of await readdir(observations))await rm(path.join(observations,name),{force:true});
     const env={...process.env,SERVICE_LASSO_QUALIFICATION_QUERY_DIR:observations,SERVICE_LASSO_QUALIFICATION_CALLER:caller.name,SERVICE_LASSO_INSTANCE_REGISTRY_PATH:path.join(owned,`${caller.name}-${iteration}-instances.json`)};
     const started=performance.now();
-    const result=spawnSync(process.execPath,['--test',`--test-reporter=${path.resolve('tests/windows-original-caller-reporter.mjs')}`,`--test-name-pattern=^${caller.title}$`,caller.file],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096});
+    const result=spawnSync(process.execPath,['--test',`--test-reporter=${path.resolve('tests/windows-original-caller-reporter.mjs')}`,`--test-name-pattern=^${caller.title}$`,caller.file],{env,encoding:'utf8',windowsHide:true,stdio:['ignore','pipe','ignore'],maxBuffer:4096,timeout:180000});
     const elapsedMs=Math.round(performance.now()-started);
     const output=typeof result.stdout==='string'?result.stdout.trim():'';
     const passRecord=JSON.stringify({kind:'original-caller-outcome',caller:caller.name,outcome:'passed'});
@@ -48,7 +48,7 @@ test('original Windows callers retain their assertions under same-attempt qualif
      }invocations.push(rows);
     }
     if(outcome==='passed')assert.ok(invocations.some(rows=>rows.some(row=>row.subject==='root'&&row.query==='ok')),'original caller requires an observed root query');
-    console.log(JSON.stringify({kind:'windows-original-caller-query',caller:caller.name,iteration,qualificationOnly:true,phase:'original_test_process',outcome,elapsedMs,invocations}));
+    console.log(JSON.stringify({kind:'windows-original-caller-query',caller:caller.name,iteration,qualificationOnly:true,phase:'original_test_process',outcome,elapsedMs,fixtureCustody:outcome==='unobserved'?'not_proven':'original_test_completed',invocations}));
     assert.equal(outcome,'passed','original caller failed or outcome was unobserved');
    }
   }
