@@ -411,7 +411,20 @@ fn send(host: &str, path: &str, token: &str, extra: &str, body: &str, status: u1
     };
     write!(socket,"{verb} {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{auth}{extra}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
     let mut out = String::new();
-    socket.read_to_string(&mut out).unwrap();
+    socket.read_to_string(&mut out).unwrap_or_else(|error| {
+        let route = match path.split('?').next().unwrap_or_default() {
+            "/api/runtime/settings/startup" => "startup-settings",
+            "/api/runtime/auth/local" => "local-auth",
+            "/api/services/demo/start" => "service-start",
+            "/api/services" => "services-read",
+            "/api/operator/v2/services/demo/logs" => "service-logs",
+            _ => "other",
+        };
+        panic!(
+            "gateway response read failed: route={route} verb={verb} expected={status} kind={:?}",
+            error.kind()
+        )
+    });
     if path == "/api/runtime/settings/startup" && status == 200 {
         assert!(
             out.to_ascii_lowercase()
