@@ -54,7 +54,7 @@ jobs:
   windows-command-query-observation:
     name: windows-command-query-observation
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -71,3 +71,7 @@ jobs:
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-command-query-instances.json
         run: node --test tests/windows-managed-command-query.test.js
+      - name: Observe same-attempt queries on generated owned fixtures
+        env:
+          SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-command-query-same-attempt-instances.json
+        run: node --test tests/windows-managed-command-query-same-attempt.test.js
