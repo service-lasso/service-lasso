@@ -364,8 +364,8 @@ that a future actual failure reaches it.
 
 ## D14 · Natural root-exit fixture recurrence
 
-At #2719 head `9c4e8d8d`, Windows lifecycle job 162566323891's later
-attempt failed test 99, `managed Windows enrollment rejects and contains a root
+At #2719 head `9c4e8d8d`, Windows lifecycle job 162575846677
+failed test 99, `managed Windows enrollment rejects and contains a root
 that exits during initial tree capture`: the initial inspection hit a deadline
 before its intended post-release root-exit hook. It recorded 54 attempts / 53
 retries and last retry `descendant_command_partial_copy`; the terminal helper
