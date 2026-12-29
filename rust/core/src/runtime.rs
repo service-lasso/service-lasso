@@ -940,8 +940,11 @@ impl Runtime {
             match terminal::Process::start(&self.custodian, spec, &self.inventory.services[id]) {
                 Ok(process) => process,
                 Err(error) => {
-                    if let Some(m) = &mut self.metrics {
-                        m.launch_failed(id, metrics::LaunchFailure::Uncertain)?;
+                    if tracked {
+                        self.metrics
+                            .as_mut()
+                            .context("metrics source unavailable")?
+                            .launch_failed(id, metrics::LaunchFailure::Uncertain)?;
                     }
                     return Err(error);
                 }
