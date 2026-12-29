@@ -3,6 +3,7 @@ from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import fcntl
+import echo_inventory
 import os
 from pathlib import Path
 import pty
@@ -234,6 +235,7 @@ try:
         assert migrate(capture) == {"archived": True, "owner": "legacy"}
     assert old.read_bytes() == retired and old.stat().st_mode & 0o077 == 0
     migrate("echo-import", "no configured Echo")
+    controls = echo_inventory.challenge(migrate, "echo-tui-import", legacy, backup, runtime, False)
     # Interrupt after the durable backup staging write, then recover it unchanged.
     with subprocess.Popen([bins / "lasso-migration-rehearsal", root, "echo-tui-import", "RestoreStaged"],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env={"PATH": ""}) as interrupted:
@@ -289,6 +291,7 @@ try:
     assert current.read_bytes() == generated and current.stat().st_mode & 0o077 == 0
     accepted = rows(runtime / "echo.sqlite")
     assert len(accepted) > len(history) and accepted[:len(history)] == history
+    controls += echo_inventory.challenge(migrate, "echo-tui-return", runtime, backup, returned, True)
     (backup / "echo.sqlite").write_bytes(b"changed")
     migrate("echo-tui-return", "source or backup drift")
     assert not (returned / "echo.sqlite").exists()
@@ -369,7 +372,7 @@ try:
     assert (root / "echo-tui-writer").exists()
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, service="echo-tui", imported=len(history), returned=len(accepted),
-                          previousOwnerRows=len(after), retiredSnapshots=2, snapshotRefusals=8, refusals=10,
+                          previousOwnerRows=len(after), inventoryRefusals=controls, retiredSnapshots=2, snapshotRefusals=8, refusals=10,
                           previousOwnerReadback=True, originalSha256=sha256(original).hexdigest(),
                           returnedSha256=restored["digest"], catalogSha256=pin,
                           interruptedImportRecovered=True, controllerDeathRefused=True, qualified=False)))
