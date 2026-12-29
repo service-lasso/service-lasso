@@ -123,3 +123,22 @@ Historical diagnostic workflow 52064933595 passed at b23b940d on Windows and Lin
 ## Boundary correction
 
 One history-search command inadvertently included all local refs, contrary to the development branch boundary. Its output is excluded from evidence and decisions. Subsequent history inspection is restricted to explicit origin/develop and this issue branch. No branch was fetched, compared, based, merged, or targeted from the prohibited ref.
+
+## D6 · Same-attempt qualification observer
+
+If the pre-guard probe remains clean, a separate qualification-only helper may
+be compiled from a mechanically transformed copy of the exact candidate C#
+source: wrap only its command query at the original call site, recording closed
+subject, image class, query category, held-handle state and architecture from
+the same held handle and actual query. The generated helper runs exclusively in
+an isolated test build against generated owned fixtures. The production guard
+still consumes its original output and exit status; no cached query, omitted
+live member, changed budget or admission path is allowed. Observer I/O is
+best-effort, errors must not affect the guard, and observations cannot authorize
+control. Validate the complete closed schema before retaining any output, never
+retain command lines, paths, process IDs or unrelated identities, and restore
+all test build artifacts and environment in cleanup. Describe the observer's
+possible timing effects; an observed pass is not a repair. The helper is a test
+artifact, not a replacement shipped binary. Any subsequent shipped native
+change still requires the official compiler/provenance path and exact native
+acceptance.
