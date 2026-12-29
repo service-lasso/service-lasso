@@ -184,3 +184,9 @@ and validated grouped query rows. Restore helper bytes and environment, remove
 unvalidated observations even on failure, and retain no command, path, PID or
 raw child output. Instrumentation may change timing; successes do not qualify a
 repair, while any refusal remains a failure and must not be retried away.
+
+Each D9 result records the elapsed time of the bounded original-test process
+and identifies that process as the observation phase. Classify a completed
+passing test, a completed failed test and an unobserved result separately; a
+spawn error, signal or incomplete outcome cannot become a pass. Do not infer a
+more precise lifecycle phase from invocation grouping.
