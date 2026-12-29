@@ -32,8 +32,18 @@ pub struct TcpHealth {
     pub address: SocketAddr,
     pub expected: Vec<u8>,
 }
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StopWitness {
+    Stopped,
+    Exited,
+    Crashed,
+    Ambiguous,
+}
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_witness: Option<StopWitness>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub direct: Option<DirectStatus>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

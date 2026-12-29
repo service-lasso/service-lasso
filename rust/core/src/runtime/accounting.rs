@@ -120,13 +120,25 @@ impl Runtime {
                 }
             };
             if let Some(m) = &mut self.metrics {
-                let result = state
-                    .as_ref()
-                    .context("terminal output accounting unavailable")
-                    .and_then(|state| sample(state, r.since, true))
-                    .and_then(|obs| m.finished(id, kind, &now(), obs));
-                if result.is_err() {
-                    m.mark_service_unavailable(id, Fault::IncompleteOutput)?;
+                use lasso_process::StopWitness;
+                let witnessed = state.as_ref().and_then(|state| match state.stop_witness {
+                    Some(StopWitness::Stopped) => Some(Termination::Stopped),
+                    Some(StopWitness::Exited) => Some(Termination::Exited),
+                    Some(StopWitness::Crashed) => Some(Termination::Crashed),
+                    Some(StopWitness::Ambiguous) | None => None,
+                });
+                match witnessed {
+                    Some(observed) if kind == Termination::Stopped || kind == observed => {
+                        let result = state
+                            .as_ref()
+                            .context("terminal output accounting unavailable")
+                            .and_then(|state| sample(state, r.since, true))
+                            .and_then(|observation| m.finished(id, observed, &now(), observation));
+                        if result.is_err() {
+                            m.mark_service_unavailable(id, Fault::IncompleteOutput)?;
+                        }
+                    }
+                    _ => m.mark_service_unavailable(id, Fault::AmbiguousTermination)?,
                 }
             }
         }

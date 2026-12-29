@@ -57,6 +57,12 @@ source metadata and API projection integration are coordinated with the active r
   twice. Reserve durable intent before process effects and co-commit terminal
   accounting with lifecycle completion. Ambiguous launch/termination/recovery
   makes required source unavailable instead of guessing a count or termination.
+  A supervisory stop is counted at the observed action boundary: the primary was
+  live immediately before a successful owned group/job termination dispatch,
+  the final primary status matches that dispatch, and complete custody release
+  is confirmed. This is not a claim about a unique signal sender. Accepted
+  ESRCH is not successful dispatch. Preserve an already observed natural exit
+  or crash, and refuse missing or ambiguous stop witnesses rather than guessing.
 - TIME-1: Use monotonic observed ownership intervals for current/terminal durations.
   Persist terminal and cumulative completed durations; wall timestamps are only
   informational. Hard owner death cannot manufacture a terminal time from wall

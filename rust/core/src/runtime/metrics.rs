@@ -30,6 +30,7 @@ pub enum Termination {
 pub enum Fault {
     Interrupted,
     UncertainLaunch,
+    AmbiguousTermination,
     IncompleteOutput,
     Capacity,
     CounterOverflow,

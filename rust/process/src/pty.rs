@@ -85,6 +85,7 @@ impl Pty {
         let tree = Tree {
             child: cmd.spawn()?,
             signaled: false,
+            dispatch_accepted: false,
             finished: false,
         };
         let capture = Arc::new(Mutex::new(Buffer::default()));
