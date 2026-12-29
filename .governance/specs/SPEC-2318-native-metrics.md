@@ -122,3 +122,12 @@ restart, dependency and worker crashes, then interrupt only the owned fixture
 gateway. Require the original epoch and an unavailable interrupted row following
 reopen. Include #2402 so an explicitly stopped one-shot cannot suppress later
 autostart. Coverage in a composed build is not installed-client qualification.
+
+### Windows proof dependency
+
+PROOF-2 remains required on Windows. The generated protected controller currently
+uses a Unix-domain Broker socket, unix-uid binding and process.getuid(), while
+the trusted callback example accepts only a unix: target. A Windows producer
+proof needs the corresponding genuine named-pipe enrollment/identity fixture and
+Windows-aware callback and previous-reader process handling. Linux generated
+proof or Windows ledger unit tests do not satisfy this gate.

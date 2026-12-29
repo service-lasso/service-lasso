@@ -4,6 +4,8 @@ on:
     branches: [develop]
     paths: &inputs
       - rust/acceptance/operations.mjs
+      - rust/acceptance/metrics-*.mjs
+      - rust/acceptance/setup.mjs
       - rust/acceptance/operation-evidence*.mjs
       - rust/acceptance/scheduled-api.mjs
       - rust/acceptance/queue-reviews.mjs
@@ -147,3 +149,45 @@ jobs:
           /usr/bin/python3 rust/api/tests/isolation.py "$CARGO_TARGET_DIR/debug"
           /usr/bin/python3 rust/api/tests/update.py "$CARGO_TARGET_DIR/debug"
           node rust/adoption/portable.mjs "$CARGO_TARGET_DIR/debug"
+
+  metrics-producer-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/rust/api/target
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Build generated protected metrics fixtures
+        run: |
+          npm ci
+          npm run build
+          cargo build --locked --manifest-path rust/process/Cargo.toml --bins
+          cargo build --locked --manifest-path rust/api/Cargo.toml --bins --example metrics-inbox
+      - name: Verify observed effects, refusal, recovery and prior reader
+        shell: bash
+        run: |
+          set -euo pipefail
+          metrics_prior_source=$(mktemp -d "$RUNNER_TEMP/metrics-prior-source-XXXXXX")
+          metrics_prior_target=$(mktemp -d "$RUNNER_TEMP/metrics-prior-target-XXXXXX")
+          cleanup_metrics() {
+            git worktree remove --force "$metrics_prior_source" 2>/dev/null || true
+            rm -rf "$metrics_prior_target"
+          }
+          trap cleanup_metrics EXIT
+          git fetch --no-tags origin bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          git worktree add --detach "$metrics_prior_source" bec9ecf842aeb8dfa947bad3a93762b5c250938c
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/process/Cargo.toml" --bins
+          CARGO_TARGET_DIR="$metrics_prior_target" cargo build --locked --manifest-path "$metrics_prior_source/rust/api/Cargo.toml" --bins
+          node rust/acceptance/metrics-first-proof.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-claim-capacity.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-inbox.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-lifecycle.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-interruption.mjs "$CARGO_TARGET_DIR/debug"
+          node rust/acceptance/metrics-rollback.mjs "$CARGO_TARGET_DIR/debug" "$metrics_prior_target/debug"
