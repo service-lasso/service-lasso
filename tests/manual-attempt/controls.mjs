@@ -7,15 +7,15 @@ import {spawnSync} from 'node:child_process';
 import {instrumentIdentity,instrumentSupervisor} from './instrument.mjs';
 async function main(){
 const repository=process.argv[2];assert.ok(repository&&path.isAbsolute(repository));
-const owned=await mkdtemp(path.join(repository,'.lasso-attempt-controls-')); 
+const owned=await mkdtemp(path.join(repository,'.lasso-attempt-controls-'));
 try{
  await cp(path.join(repository,'dist'),path.join(owned,'dist'),{recursive:true});
  await writeFile(path.join(owned,'package.json'),'{"type":"module"}');
  const identity=path.join(owned,'dist/runtime/process/identity.js'),supervisor=path.join(owned,'dist/runtime/execution/supervisor.js');
  const sinkUrl=new URL('./attempt-sink.mjs',import.meta.url).href;
  const oldIdentity=await readFile(identity,'utf8'),oldSupervisor=await readFile(supervisor,'utf8');
- for(const source of [oldIdentity,oldIdentity.replaceAll('\n','\r\n')])assert.ok(instrumentIdentity(source,sinkUrl).includes('qualificationObserve'));
- for(const source of [oldSupervisor,oldSupervisor.replaceAll('\n','\r\n')])assert.ok(instrumentSupervisor(source).includes('qualificationPhase')); 
+ for(const source of [oldIdentity.replace(/\r?\n/g,'\n'),oldIdentity.replace(/\r?\n/g,'\r\n')])assert.ok(instrumentIdentity(source,sinkUrl).includes('qualificationObserve'));
+ for(const source of [oldSupervisor.replace(/\r?\n/g,'\n'),oldSupervisor.replace(/\r?\n/g,'\r\n')])assert.ok(instrumentSupervisor(source).includes('qualificationPhase'));
  await writeFile(identity,instrumentIdentity(oldIdentity,sinkUrl));await writeFile(supervisor,instrumentSupervisor(oldSupervisor));
  const sink=await import(sinkUrl),{inspectWindowsProcessTree}=await import(pathToFileURL(identity).href);
  const output=path.join(owned,'output');await mkdir(output);
