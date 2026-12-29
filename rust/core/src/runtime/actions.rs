@@ -18,6 +18,7 @@ pub fn supported_run_permissions(declared: Option<&V>) -> bool {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CommandOrigin {
     Manual,
+    Reload,
     Schedule,
 }
 #[derive(Clone, Copy)]
@@ -98,7 +99,8 @@ impl Runtime {
             }
         }
         ensure!(
-            action.get("manualOnly") != Some(&json!(true)) || origin == CommandOrigin::Manual,
+            action.get("manualOnly") != Some(&json!(true))
+                || matches!(origin, CommandOrigin::Manual | CommandOrigin::Reload),
             "manual_only_action"
         );
         ensure!(
@@ -230,6 +232,11 @@ impl Runtime {
             lease_path: Some(self.base.join("run").join(id).join("action-custody.lock")),
         };
         setup::literal_arguments(&spec)?;
+        if origin == CommandOrigin::Reload {
+            ensure!(action_id == "reload", "invalid reload command");
+            hash.update(b"service-reload:");
+            hash.update(serde_json::to_vec(&self.reload_identity(id)?)?);
+        }
         hash.update(serde_json::to_vec(&(
             &self.workspace_root,
             &self.inventory.digest,
@@ -241,7 +248,7 @@ impl Runtime {
             &payload.metadata,
             reference_id,
             confirmed,
-            origin == CommandOrigin::Manual,
+            matches!(origin, CommandOrigin::Manual | CommandOrigin::Reload),
             &spec,
             seconds,
         ))?);
@@ -269,7 +276,7 @@ fn bind_environment(
         (
             "SERVICE_LASSO_RUN_SOURCE",
             match origin {
-                CommandOrigin::Manual => "manual",
+                CommandOrigin::Manual | CommandOrigin::Reload => "manual",
                 CommandOrigin::Schedule => "scheduler",
             },
         ),

@@ -6,6 +6,7 @@ pub use control::{
 mod accounting;
 mod actions;
 mod control;
+mod service_reload;
 mod worker_guard;
 pub use worker_guard::WorkerGuard;
 pub mod commands;

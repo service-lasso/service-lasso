@@ -4,6 +4,8 @@ use super::*;
 use lasso_api::action_forms::{build, selection};
 use lasso_native::runtime::{CommandInput, CommandOrigin, commands::Outcome};
 
+#[path = "service_reload.rs"]
+pub(super) mod service_reload;
 fn input(params: &V) -> CommandInput<'_> {
     CommandInput {
         params,
@@ -54,12 +56,15 @@ impl Operations {
         actor: &[u8; 32],
         body: &V,
     ) -> Result<Reply> {
+        if action == "lifecycle-availability" && q.role == lasso_api::Role::Admin {
+            return Ok(service_reload::grants(rt, q, id));
+        }
         let binding = scope(q, actor);
         let selected = match action {
             "action-form" | "setup-form" => true,
             "preview" => matches!(
                 body["actionId"].as_str(),
-                Some("declared_action_run" | "setup_step_run")
+                Some("declared_action_run" | "setup_step_run" | "service_reload")
             ),
             "execute" => body["planId"]
                 .as_str()
@@ -158,6 +163,9 @@ impl Operations {
             return Ok(reject(400, "invalid_request"));
         }
         let kind = body["actionId"].as_str().unwrap();
+        if kind == service_reload::ACTION {
+            return self.preview_reload(rt, &scoped, id);
+        }
         let Some(name) = selection(kind, &body["input"]) else {
             return Ok(reject(400, "invalid_request"));
         };
@@ -231,7 +239,7 @@ impl Operations {
     pub fn reconcile_selected(&mut self, rt: &mut Runtime) -> Result<()> {
         let mut changed = false;
         for (key, r) in &mut self.records {
-            if r.operation["actionId"] != "declared_action_run"
+            if !service_reload::command(&r.operation["actionId"])
                 || r.operation["status"] != "running"
             {
                 continue;
@@ -263,9 +271,15 @@ impl Operations {
         name: &str,
         approved: &str,
     ) -> Result<Reply> {
-        if check(rt, id, name, false).ok().as_deref() != Some(approved)
+        let empty = json!({});
+        let request = if self.records[key].operation["actionId"] == service_reload::ACTION {
+            service_reload::input(&empty)
+        } else {
+            input(&empty)
+        };
+        if rt.command_action_binding(id, name, request).ok().as_deref() != Some(approved)
             || rt
-                .claim_command(&q.binding[5..], key, id, name, input(&json!({})))
+                .claim_command(&q.binding[5..], key, id, name, request)
                 .is_err()
         {
             finish(&mut self.records.get_mut(key).unwrap().operation, "failed");
@@ -284,7 +298,7 @@ impl Operations {
             r.operation["operationId"] == id
                 && matches!(
                     r.operation["actionId"].as_str(),
-                    Some("declared_action_run" | "setup_step_run")
+                    Some("declared_action_run" | "setup_step_run" | "service_reload")
                 )
         })
     }
@@ -298,7 +312,7 @@ impl Operations {
             r.binding == binding
                 && matches!(
                     r.operation["actionId"].as_str(),
-                    Some("declared_action_run" | "setup_step_run")
+                    Some("declared_action_run" | "setup_step_run" | "service_reload")
                 )
         })
     }
@@ -310,7 +324,7 @@ impl Operations {
     ) -> Option<(String, String)> {
         let binding = scope(q, actor);
         let operation = &reply.1["data"]["operation"];
-        if operation["actionId"] != "declared_action_run" || operation["status"] != "running" {
+        if !service_reload::command(&operation["actionId"]) || operation["status"] != "running" {
             return None;
         }
         self.records

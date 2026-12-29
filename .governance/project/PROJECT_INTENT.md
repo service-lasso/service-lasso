@@ -2010,6 +2010,8 @@ Development #2381 / SPEC-2381 S1-S3 binds native recurrence and scheduled action
 
 SPEC-2329 binds interactive Linux process proofs to a private terminal owner under the existing custodian.
 
+Development #2417 / SPEC-2417 L1-L3 executes the declared reload only for the confirmed native service owner.
+
 ### #2366 · Certificate validity
 Track public local provider validity in Infrastructure under SPEC-2366-certificates CV1–CV2.
 
