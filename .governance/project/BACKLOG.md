@@ -2311,3 +2311,6 @@ Development #2542 under #2384 covers installed TUI recovery and offline cache tr
 Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1–T2; fixture prerequisite composed for #2416 from signed c03d2385, with #2595 retaining ownership.
 
 Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1–S2; signed edd69506 is composed as a #2416 verification prerequisite with #2520 retaining its owner.
+
+- #2718 — SPEC-2718 I1–I4: integrate #2340 command custody with the supervised
+  Doctor and gateway; retain their original proof and platform obligations.

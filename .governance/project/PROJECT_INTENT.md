@@ -2055,3 +2055,7 @@ Development #2542 under #2384 covers installed TUI recovery and offline cache tr
 SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
 
 SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the reviewed #2519 prerequisite without taking ownership of #2520.
+
+Development #2718 integrates command custody and standalone Doctor under
+SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
+reload and workflow command leaves remain separate work.
