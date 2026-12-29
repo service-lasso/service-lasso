@@ -81,6 +81,18 @@ class StoreReceipts(unittest.TestCase):
             lambda raw, code: stores.validate("startup-handover", raw, code))
         self.assertEqual(result, dict(ok=False, exitCode=0, error="invalidStoreReceipt"))
 
+    def test_crypto_fallback_validates_with_venv_interpreter(self):
+        import run as controller
+        with patch.object(controller.importlib.util, "find_spec", return_value=None), \
+             patch.object(controller.tempfile, "TemporaryDirectory") as temp, \
+             patch.object(controller, "command") as command, \
+             patch.object(controller.store_evidence, "execute", return_value={"ok": True}) as execute:
+            temp.return_value.__enter__.return_value = "/tmp/receipt-venv"
+            result = controller.crypto_trial("rust/adoption/migration/localcert.py", "localcert-store")
+            self.assertEqual(result, {"ok": True})
+            self.assertEqual(str(execute.call_args.args[3]), "/tmp/receipt-venv/bin/python")
+            self.assertEqual(command.call_count, 2)
+
     def test_driver_identity_and_interpreter(self):
         import pathlib
         import sys
