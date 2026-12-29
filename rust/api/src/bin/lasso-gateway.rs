@@ -1340,8 +1340,26 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"scheduledRoute":true})
                             && q.role == Role::Admin
+                            && !fenced
+                            && engine.child.try_wait()?.is_none()
                         {
-                            pending_commands.accept(&mut rt, &q, call);
+                            let actor = call.actor;
+                            let mut call = Some(call);
+                            if doctor_auth
+                                .with_admin(&actor, || {
+                                    pending_commands.accept(
+                                        &mut rt,
+                                        &q,
+                                        call.take().expect("owned call"),
+                                    );
+                                })
+                                .is_none()
+                            {
+                                let _ = call
+                                    .expect("unadmitted call")
+                                    .reply
+                                    .send((403, json!({"error":"permission_denied"})));
+                            }
                         } else {
                             let _ = call.reply.send((403, json!({"error":"permission_denied"})));
                         }
