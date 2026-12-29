@@ -78,4 +78,4 @@ jobs:
       - name: Exercise unchanged original callers with same-attempt observation
         env:
           SERVICE_LASSO_INSTANCE_REGISTRY_PATH: ${{ runner.temp }}/service-lasso-original-query-instances.json
-        run: node --test tests/windows-original-callers-command-query.test.js
+        run: node --test --test-concurrency=1 tests/windows-original-caller-reporter.test.js tests/windows-original-callers-command-query.test.js
