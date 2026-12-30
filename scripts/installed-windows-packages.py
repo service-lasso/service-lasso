@@ -1,6 +1,8 @@
 """Native Windows development package and cold-cache preflight, not journey qualification."""
 import hashlib
 import json
+import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -17,6 +19,15 @@ import installed_windows_inputs as inputs
 def run(sources, output, host):
     require = recipe["require"]
     require(host in ("win32-x64", "win32-arm64"), "host")
+    source_revision = os.environ.get("TEST_SOURCE_SHA", "")
+    run_id, attempt = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", "")
+    require(re.fullmatch(r"[0-9a-f]{40}", source_revision) and re.fullmatch(r"[1-9][0-9]*", run_id)
+            and re.fullmatch(r"[1-9][0-9]*", attempt), "test and run identities")
+    def recipe_unchanged():
+        require(recipe["run"](RECIPE, "git", "rev-parse", "HEAD") == source_revision
+                and not recipe["run"](RECIPE, "git", "status", "--porcelain", "--untracked-files=all"),
+                "test source identity")
+    recipe_unchanged()
     native = json.loads(subprocess.check_output([sys.executable, "-B", RECIPE / "scripts/installed-windows-host.py", host], text=True))
     require(native["target"] == host, "host identity")
     expected = {**recipe["REVISIONS"], **recipe["PREVIOUS"]}
@@ -45,6 +56,7 @@ def run(sources, output, host):
             require(hashlib.sha256(command.read_bytes()).hexdigest() == current[role]["binarySha256"]
                     and hashlib.sha256(archive.read_bytes()).hexdigest() == current[role]["sha256"], "cold identity")
         sources_unchanged()
+        recipe_unchanged()
         for pin in [*current.values(), *previous.values()]:
             require(recipe["pin"](Path(pin["path"]))["sha256"] == pin["sha256"], "archive drift")
     except BaseException:
@@ -52,6 +64,7 @@ def run(sources, output, host):
         raise
     shutil.rmtree(home)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
+                testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
                 hashes={"current": {k: v["sha256"] for k, v in current.items()},
                         "prior": {k: v["sha256"] for k, v in previous.items()}}, coldInstalls=2,
                 remaining=["installed-cli-rest-mcp-tui", "replacement-continuity-reconnect", "interrupted-upgrade-rollback"])

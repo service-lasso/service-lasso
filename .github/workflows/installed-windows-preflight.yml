@@ -63,6 +63,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           path: recipe
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
@@ -101,6 +102,7 @@ jobs:
       - name: Verify native packages and cold catalog installs
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/catalog-target
+          TEST_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: pwsh
         run: |
           python -B recipe/scripts/installed-windows-packages.py sources "$env:RUNNER_TEMP/packages" ${{ matrix.target }} | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/packages.json"
