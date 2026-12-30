@@ -2073,3 +2073,7 @@ Development #2463 fixture-owned command-query lifetime observation is governed b
 Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
 
 Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
+
+SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
+Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
+until their separately owned authority is delivered.
