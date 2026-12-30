@@ -49,7 +49,9 @@ impl Journal {
             .count()
     }
     pub(super) fn open(ws: &Workspace, saved: &Saved) -> Result<Self> {
-        let document = ws.read(JOURNAL)?;
+        Self::decode(ws.read(JOURNAL)?, saved)
+    }
+    fn decode(document: Option<V>, saved: &Saved) -> Result<Self> {
         let (value, seal) = match (document, &saved.actions_epoch) {
             (None, None) => return Ok(Self::default()),
             (Some(value), Some(seal)) => (value, seal),
@@ -303,4 +305,18 @@ impl Runtime {
         }
         Ok(())
     }
+}
+
+/// Validate the committed command journal without recovery or authorization.
+pub fn inspect_settled(snapshot: &lasso_state::Snapshot) -> Result<()> {
+    let saved: Saved = snapshot
+        .documents
+        .get(KEY)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let journal = Journal::decode(snapshot.documents.get(JOURNAL).cloned(), &saved)?;
+    ensure!(journal.reserved() == 0, "unsettled command");
+    Ok(())
 }
