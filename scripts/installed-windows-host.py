@@ -56,7 +56,7 @@ def verify(target):
     hosts = re.findall(r"^host: (\S+)$", result.stdout, re.MULTILINE)
     if hosts != [triple]:
         raise ValueError("foreign compiler host")
-    return {"target": target, "processMachine": machine, "nativeMachine": machine, "rustHost": triple}
+    return {"target": target, "processMachine": 0, "nativeMachine": machine, "rustHost": triple}
 
 
 if __name__ == "__main__":
