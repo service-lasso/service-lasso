@@ -470,3 +470,17 @@ state_fixture preparation and the later full Core examples needed elsewhere.
 Prove real cold missing-input denial, then preparation replacing an actual stale
 Core binary and full unattended restart execution with stable candidate bytes.
 No candidate build or source write is allowed in a parent's shared target.
+
+## Current develop integration boundary (2026-12-31)
+
+The staged Broker consumer #2338 and prepared checkout #2517 remain open. This
+slice preserves the current refusal of Broker-declared service policies before
+reading executable or environment inputs and before persisting or executing any
+Doctor or restart effect. It does not substitute plain environment for a Broker
+consumer. Prove that denial and unchanged bytes/effects, and separately exercise
+the landed #2300 actual Broker credential and effect fences for otherwise eligible
+plain generated services. Prepared checkout remains governed by its existing
+fail-closed admission; no new checkout authority is inferred. Earlier composition
+checkpoints above are historical and do not establish either dependency on this
+candidate. All issue acceptance remains required; unsupported dependent scopes
+remain explicitly separate and open.
