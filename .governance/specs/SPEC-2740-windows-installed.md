@@ -1,0 +1,30 @@
+# Development · #2740 · Native Windows installed journeys
+
+## W1 · Identity and isolation
+On genuine Windows x64 and ARM64 hosts, independently verify the observed host,
+compiler and PE machine types, exact source identities and unchanged hashes for
+prior and current Core and CLI archives, TUI archive, drivers and catalog inputs.
+Use generated disposable roots and the Rust cold catalog installer. Bind every
+receipt to the same pin set and exact test source and hosted run. A development
+catalog projection is not public catalog admission or release qualification.
+
+## W2 · Installed operations and custody
+From the installed Rust dispatcher and verified images, prove successful and
+denied CLI, REST and MCP operations, and real keyboard-driven attached TUI
+behavior. Prove worker replacement, service continuity, reconnect, interrupted
+upgrade and rollback, including prior/current/prior identity and preserved data.
+Before automatically recovering a deliberately terminated worker, verify its
+product ownership and observe complete process exit; PID alone is insufficient.
+Never touch live workspaces, publish a catalog, use emulation as native proof,
+or introduce Node or Go product runtime dependencies.
+
+## W3 · Evidence and outstanding cases
+A closed verifier must reject missing, altered, mixed, partial and spoofed
+receipts using negative controls. Preserve independent Linux journeys and
+historical evidence. Record separately the exact native x64 and ARM64 results,
+including unavailable or failed cases; neither routing-only receipts nor source
+checks qualify installed journeys. Reconcile the authenticated ConPTY concerns
+of #1522, Windows startup investigation #2463 and owner-exit recovery #2742
+against direct evidence without weakening their existing gates. A blocked case
+remains unqualified. The four-host single-candidate qualification remains a
+separate requirement.
