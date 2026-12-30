@@ -470,6 +470,13 @@ fn partial_journal_staging_is_non_authoritative_after_actual_process_death() {
     assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
     let partial = fs::read(native(&root, "candidate.json")).unwrap();
     assert!(!partial.is_empty());
+    assert!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(native(&root, "candidate.json"))
+            .is_err()
+    );
+    assert_eq!(fs::read(native(&root, "candidate.json")).unwrap(), partial);
     assert!(serde_json::from_slice::<serde_json::Value>(&partial).is_err());
     assert!(!native(&root, "journal.json").exists());
     kill(&mut writer);

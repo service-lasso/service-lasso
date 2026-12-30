@@ -172,7 +172,7 @@ fn create_with_delete(
             &mut status_block,
             ptr::null(),
             FILE_ATTRIBUTE_NORMAL,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            FILE_SHARE_READ | if delete { 0 } else { FILE_SHARE_WRITE },
             FILE_CREATE,
             FILE_OPEN_REPARSE_POINT
                 | FILE_SYNCHRONOUS_IO_NONALERT
