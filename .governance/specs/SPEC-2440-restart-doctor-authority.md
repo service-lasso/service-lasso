@@ -484,3 +484,12 @@ fail-closed admission; no new checkout authority is inferred. Earlier compositio
 checkpoints above are historical and do not establish either dependency on this
 candidate. All issue acceptance remains required; unsupported dependent scopes
 remain explicitly separate and open.
+
+### Offline inspector boundary
+
+The current `operator-workflow-v1` offline inspector cannot validate the new
+restart/Doctor linkage. Until a separately qualified inspector can validate all
+linked journals, it must refuse any workspace containing a restart journal before
+reporting inspection success. Preserve ordinary pre-existing workspace inspection,
+read-only behavior, and previous-reader refusal. Prove prepared and completed
+restart workspaces are fenced with exact unchanged bytes and no selection authority.
