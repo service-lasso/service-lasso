@@ -2082,3 +2082,7 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
 Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
 until their separately owned authority is delivered.
+
+Development #2742 diagnoses the intermittent Windows supervised command recovery
+readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scenario
+and independently observe owned process exit; retain the unresolved root cause.

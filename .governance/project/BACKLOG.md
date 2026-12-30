@@ -2336,3 +2336,7 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 Development #2440 maps SPEC-2440 RD1–RD5 to explicit restart-bound Doctor
 preflight, durable custody and unchanged-reference proof. #2338 Broker consumer
 and #2517 prepared checkout remain separate, unsupported boundaries.
+
+- #2742 — SPEC-2742 W1–W3: diagnose Windows command recovery readiness, retain the
+  original unwrapped proof, independently observe owned process exit and preserve
+  the unresolved historical root cause until direct evidence establishes it.
