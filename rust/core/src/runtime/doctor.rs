@@ -251,6 +251,9 @@ impl Runtime {
             vec![Change::put(KEY, value)],
             |phase| {
                 let name = match phase {
+                    lasso_state::CommitPhase::CandidateRestaged => {
+                        "doctor_persistence:CandidateRestaged"
+                    }
                     lasso_state::CommitPhase::CandidateSynced => {
                         "doctor_persistence:CandidateSynced"
                     }

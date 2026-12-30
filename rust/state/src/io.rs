@@ -266,6 +266,26 @@ pub(crate) fn write_new(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     sync_dir(dir)
 }
 
+// Publish the staged journal without replacing an unexpected existing entry.
+#[cfg(target_os = "linux")]
+pub(crate) fn publish_journal(dir: &Dir) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let directory = dir.try_clone()?.into_std_file();
+    let result = unsafe {
+        libc::renameat2(
+            directory.as_raw_fd(),
+            c"candidate.json".as_ptr(),
+            directory.as_raw_fd(),
+            c"journal.json".as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    sync_dir(dir)
+}
+
 pub(crate) fn remove(dir: &Dir, name: &str) -> Result<()> {
     match dir.symlink_metadata(name) {
         Ok(meta) if regular(&meta) => dir.remove_file(name)?,

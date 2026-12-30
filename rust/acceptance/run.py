@@ -147,6 +147,8 @@ def main():
     def check(name, fn):
         try:
             results[name] = {"ok": True, "evidence": fn()}
+        except restart_inputs.NativeRestartFailure as exc:
+            results[name] = {"ok": False, "error": "NativeRestartFailure", "stage": "native", "nativeFailure": exc.classification}
         except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
             # Never mirror arbitrary response bodies or command environments.
             results[name] = {"ok": False, "error": type(exc).__name__}
