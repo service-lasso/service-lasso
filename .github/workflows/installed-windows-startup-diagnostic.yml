@@ -4,6 +4,7 @@ on:
     branches: [feature/2740-windows-installed]
     paths:
       - scripts/windows-startup-diagnostic.py
+      - scripts/windows-startup-case.py
       - .github/workflows/installed-windows-startup-diagnostic.yml
 permissions:
   contents: read

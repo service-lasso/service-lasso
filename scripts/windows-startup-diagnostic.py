@@ -59,101 +59,52 @@ def compare(sources, output, target):
         inputs.native(path.read_bytes(), target)
     fixture_sha, state_sha = digest(fixture), digest(state_tool)
     def case(kind):
-        home = Path(tempfile.mkdtemp(prefix="installed-routes-", dir=Path.home())).resolve()
-        job = None; held = None
+        prefix = "installed-routes-" if kind in ("root-name", "combined-home-temp") else "native-core-proof-"
+        home = Path(tempfile.mkdtemp(prefix=prefix, dir=Path.home())).resolve()
+        config = dict(case=kind, home=str(home), core=str(core), fixture=str(fixture), state=str(state_tool),
+                      staged=str(bins), version=pin["version"], launcherSha=hashes["service-lasso.exe"])
+        env = dict(os.environ, WIN_STARTUP_CASE=json.dumps(config))
+        job = None
         try:
-            services, workspace = home / "services", home / "workspace"
-            demo = services / "demo"; demo.mkdir(parents=True)
-            (demo / "service.json").write_text(json.dumps(dict(id="demo", name="demo", executable=str(fixture), args=["sleep"])))
-            for role in ("@cli", "@tui"):
-                directory = services / role; directory.mkdir()
-                (directory / "service.json").write_bytes((core / "services" / role / "service.json").read_bytes())
-            if kind == "private-created":
-                helper_env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "TEMP", "TMP") if k in os.environ}
-                helper_env["PATH"] = ""
-                result = subprocess.run([str(state_tool), str(workspace), "create"], cwd=home, env=helper_env,
-                                        capture_output=True, timeout=30)
-                require(result.returncode == 0, "private workspace creation")
-            else:
-                workspace.mkdir()
-            (workspace / ".service-lasso-operators").mkdir()
-            token, observer = secrets.token_hex(32), secrets.token_hex(32)
-            env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATHEXT") if k in os.environ}
-            env.update(PATH="", HOME=str(home), USERPROFILE=str(home), TEMP=str(home), TMP=str(home),
-                       SERVICE_LASSO_API_TOKEN=token, LASSO_OBSERVER_TOKEN=observer, LASSO_MCP_READ_TOKEN=secrets.token_hex(32))
-            launcher = bins / "service-lasso.exe"
-            job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
-                            "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            owner = job.process; events = queue.Queue(); error_class = []
-            def stdout():
-                try:
-                    while True:
-                        line = owner.stdout.readline(8193)
-                        if not line:
-                            break
-                        events.put(line)
-                finally:
-                    events.put(None)
-            def stderr():
-                generic = b"Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release."
-                found = other = False; length = 0
-                while True:
-                    line = owner.stderr.readline(8193)
-                    if not line:
-                        break
-                    length += len(line)
-                    if line.strip() == generic:
-                        found = True
-                    else:
-                        other = True
-                error_class.append("oversize" if length > 65536 else "other" if other else "generic-refusal" if found else "empty")
-            out_thread = threading.Thread(target=stdout, daemon=True); err_thread = threading.Thread(target=stderr, daemon=True)
-            out_thread.start(); err_thread.start()
+            script = RECIPE / "scripts/windows-startup-case.py"
+            job = OwnedJob([sys.executable, "-I", "-B", str(script)], cwd=home, env=env,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
+                stdout, stderr = job.process.communicate(timeout=150)
+                if job.process.returncode == 0 and not stderr and 0 < len(stdout) <= 8192:
+                    row = json.loads(stdout)
+                    require(set(row) == {"case", "readiness", "health", "launcherIdentity", "ownerExitCode",
+                                        "stderrClasses", "readersClosed", "innerTree"} and row["case"] == kind
+                            and row["readiness"] in {"ready", "output-eof", "timeout", "invalid-frame-or-health"}
+                            and row["health"] in {"passed", "failed", "unavailable"}
+                            and row["launcherIdentity"] in {"held", "unobserved"}
+                            and (row["ownerExitCode"] is None or type(row["ownerExitCode"]) is int)
+                            and type(row["readersClosed"]) is bool
+                            and row["innerTree"] in {"not-applicable", "empty", "unconfirmed"}, "case receipt")
+                    allowed = {"launcher-refusal", "nonportable-component", "catalog-identity", "catalog-name",
+                               "catalog-admission", "state-corrupt", "unsafe-path", "access-denied", "address-in-use",
+                               "missing-file", "permission-denied", "workspace-journal", "credential-identity",
+                               "other", "oversize", "empty", "unavailable"}
+                    require(type(row["stderrClasses"]) is list and set(row["stderrClasses"]) <= allowed, "stderr classes")
+                else:
+                    row = dict(case=kind, readiness="case-failed", health="unavailable", launcherIdentity="unobserved",
+                               ownerExitCode=None, stderrClasses=["unavailable"], readersClosed=False, innerTree="unconfirmed")
                 try:
-                    held = Held(owner.pid, launcher, hashes["service-lasso.exe"])
-                except (OSError, ValueError):
-                    held = None
-                try:
-                    line = events.get(timeout=40)
-                    if line is None:
-                        readiness = "output-eof"
-                    else:
-                        value = json.loads(line)
-                        url = urlsplit(value["api"])
-                        require(len(line) <= 8192 and token.encode() not in line and url.scheme == "http"
-                                and url.hostname == "127.0.0.1" and url.port and not (url.path or url.query or url.fragment), "ready frame")
-                        readiness = "ready"
-                except queue.Empty:
-                    readiness = "timeout"
-                except (ValueError, KeyError, TypeError):
-                    readiness = "invalid-frame"
-                owner.stdin.close()
-                try:
-                    code = owner.wait(timeout=40)
-                except subprocess.TimeoutExpired:
-                    code = None
-                try:
-                    job.wait_empty([held] if held else [], 15); job.close(); job = None
-                    tree = "empty"
+                    job.wait_empty([], 15); job.close(); job = None
+                    row["outerTree"] = "empty"
                 except BaseException:
-                    job.abort([held] if held else []); job = None
-                    tree = "forced-cleanup"
-                out_thread.join(timeout=5); err_thread.join(timeout=5)
-                require(not out_thread.is_alive() and not err_thread.is_alive(), "reader closure")
-                owner.stdout.close(); owner.stderr.close()
-                return dict(workspace=kind, readiness=readiness, launcherIdentity="held" if held else "unobserved", ownerExitCode=code,
-                            stderrClass=error_class[0] if error_class else "unavailable", tree=tree)
+                    job.abort([]); job = None
+                    row["outerTree"] = "forced-cleanup"
+                return row
             finally:
                 if job is not None:
-                    job.abort([held] if held else [])
-                if held:
-                    held.close()
+                    job.abort([]); job = None
         finally:
             if job is None:
                 shutil.rmtree(home)
-    rows = [case("inherited-cache"), case("private-created")]
+    rows = [case(name) for name in ("control", "owned-job", "catalog", "workspace-existing", "inherited-cache",
+                                    "private-workspace", "private-cache", "mcp", "temp-root", "workspace-name", "root-name",
+                                    "combined", "combined-home-temp")]
     require(digest(fixture) == fixture_sha and digest(state_tool) == state_sha
             and recipe["run"](core, "git", "rev-parse", "HEAD") == source
             and not recipe["run"](core, "git", "status", "--porcelain", "--untracked-files=all")
@@ -162,7 +113,7 @@ def compare(sources, output, target):
     return dict(qualified=False, scope="native-windows-startup-diagnostic", target=target, host=native,
                 testSourceRevision=test_source, coreRevision=source, coreArchive=pin["sha256"],
                 fixture=fixture_sha, stateFixture=state_sha, runId=os.environ["GITHUB_RUN_ID"],
-                runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], catalog="checked-in-no-installed-archives",
+                runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], catalog="checked-in-roles-no-installed-archives",
                 cases=rows, fixtureDisposition="generated-roots-removed-after-job-exit")
 
 
