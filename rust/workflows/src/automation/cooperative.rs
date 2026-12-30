@@ -46,6 +46,9 @@ impl Binding {
     }
 }
 impl Run {
+    pub fn is_family_root(&self) -> bool {
+        self.id == self.origin
+    }
     pub fn binding(&self) -> Option<&Binding> {
         self.cooperative.as_ref()
     }

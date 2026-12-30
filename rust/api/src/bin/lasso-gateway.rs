@@ -1310,6 +1310,13 @@ fn actor(
                 && !doctors.active()
                 && !restart_doctors.active()
                 && !operations.setup_active()
+                && scheduled
+                    .cooperative_replay(&rt, &q, call.key.as_deref(), &call.body)
+                    .is_some())
+            && !(rt.commands_pending()
+                && !doctors.active()
+                && !restart_doctors.active()
+                && !operations.setup_active()
                 && call.method == "POST"
                 && call.target.starts_with("/api/native/v3/workflows/")
                 && call.target.ends_with("/cancel"))
@@ -1547,7 +1554,20 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"scheduledRoute":true})
                         {
-                            scheduled.handle(&mut rt, &q, call.key.as_deref())
+                            if rt.commands_pending() {
+                                if let Some(id) = scheduled.cooperative_replay(
+                                    &rt,
+                                    &q,
+                                    call.key.as_deref(),
+                                    &call.body,
+                                ) {
+                                    (202, json!({"runId":id}))
+                                } else {
+                                    scheduled.handle(&mut rt, &q, call.key.as_deref())
+                                }
+                            } else {
+                                scheduled.handle(&mut rt, &q, call.key.as_deref())
+                            }
                         } else {
                             (d.status, d.result)
                         }

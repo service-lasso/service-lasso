@@ -80,6 +80,66 @@ fn tree(rt: &Runtime, s: &V, p: &PlannedAction) -> lasso_workflows::Result<()> {
     Ok(())
 }
 impl Scheduled {
+    /// Return an already admitted matching run without mutating either journal.
+    pub fn cooperative_replay(
+        &self,
+        rt: &Runtime,
+        q: &Query,
+        key: Option<&str>,
+        body: &V,
+    ) -> Option<String> {
+        if q.role != Role::Admin
+            || q.method != "POST"
+            || body["confirm"] != true
+            || body
+                .as_object()?
+                .keys()
+                .any(|k| !matches!(k.as_str(), "confirm" | "params" | "scheduleId"))
+            || body.get("params").is_some_and(|p| p != &json!({}))
+        {
+            return None;
+        }
+        let segments: Vec<_> = q
+            .target
+            .strip_prefix("/api/native/v3/workflows/")?
+            .split('/')
+            .collect();
+        let ["services", raw, "actions", action, "runs"] = segments.as_slice() else {
+            return None;
+        };
+        let id = raw.replace("%40", "@");
+        let manifest = rt.inventory.services.get(&id)?;
+        let owner = format!("{:x}", Sha256::digest(q.binding.as_bytes()));
+        let family = if let Some(schedule) = body.get("scheduleId") {
+            let schedule = schedule.as_str().filter(|v| identifier(v))?;
+            format!(
+                "{:x}",
+                Sha256::digest(
+                    serde_json::to_vec(&("coop-family", &owner, &id, action, &json!(schedule)))
+                        .ok()?
+                )
+            )
+        } else {
+            key?.to_owned()
+        };
+        self.engine
+            .runs()
+            .iter()
+            .find(|run| {
+                run.is_family_root()
+                    && run.key == family
+                    && run
+                        .binding()
+                        .is_some_and(|b| b.owner == owner && b.stored.is_none())
+                    && run.action_id == *action
+                    && run.service["manifest"] == *manifest
+                    && run.service["ownerBinding"] == q.binding
+                    && run.service["scheduleId"]
+                        == body.get("scheduleId").cloned().unwrap_or(V::Null)
+                    && run.parameters == json!({})
+            })
+            .map(|r| r.id.clone())
+    }
     pub fn coverage(&self) -> Result<Coverage> {
         Self::coverage_for(&self.engine)
     }
