@@ -27,3 +27,14 @@ observer must not wait for a reader or change the underlying operation's result.
 
 The classifier test uses synthetic lifetimes only; it does not establish that
 native handles, transport, timing, non-inheritance or cleanup satisfy the spec.
+
+The forced composition also sends two pipe canaries through the bootstrap's
+fixture-only inherited handle list. The bootstrap marks them non-inheritable,
+closes its copies after creating the pinned managed child, and signals readiness.
+The parent observes the corresponding closed pipe ends, then acknowledges on
+the private section. Before publishing its frame, the asynchronous worker
+rechecks that the original held child handle is still live and has the same
+private lifetime. Thus a match requires the child to have remained live through
+the canary observation. The actual section/event flags and their absence from
+the exact managed-child whitelist are separately checked; the canaries do not
+independently prove the identity of those actual endpoints.

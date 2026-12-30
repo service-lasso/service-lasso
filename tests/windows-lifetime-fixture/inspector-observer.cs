@@ -37,7 +37,7 @@ internal static partial class ServiceLassoWindowsProcessInspector
         bool sectionPrivate = SetHandleInformation(fixtureSection, 1, 0);
         bool notificationPrivate = SetHandleInformation(fixtureNotification, 1, 0);
         if (!sectionPrivate || !notificationPrivate) return;
-        fixtureView = MapViewOfFile(fixtureSection, 6, 0, 0, new UIntPtr(144));
+        fixtureView = MapViewOfFile(fixtureSection, 6, 0, 0, new UIntPtr(152));
     }
 
     private static int FixtureForcedQuery(IntPtr processHandle, IntPtr information, int informationLength, out int returnLength)

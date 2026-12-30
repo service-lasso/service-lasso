@@ -15,15 +15,21 @@ export function generateBootstrap(source) {
   source = replaceOnce(source, "int wmain(void) {\n", "int wmain(int argc, wchar_t **argv) {\n");
   source = replaceOnce(source, "  control->originalChild = processInformation;\n", `  control->originalChild = processInformation;
   /* Verify the exact list passed by this composition before publishing. */
-  int fixtureListOkay = control->standardHandleCount == 3;
+  DWORD fixtureSectionFlags = 0, fixtureNotificationFlags = 0;
+  int fixtureListOkay = control->standardHandleCount == 3 && fixtureSection != fixtureNotification &&
+    GetHandleInformation(fixtureSection, &fixtureSectionFlags) && GetHandleInformation(fixtureNotification, &fixtureNotificationFlags) &&
+    !(fixtureSectionFlags & HANDLE_FLAG_INHERIT) && !(fixtureNotificationFlags & HANDLE_FLAG_INHERIT);
   for (DWORD fixtureIndex = 0; fixtureIndex < 3 && fixtureListOkay; ++fixtureIndex) {
     fixtureListOkay = control->standardHandleList[fixtureIndex] == control->standardCopies[fixtureIndex] &&
+      control->standardHandleList[fixtureIndex] != fixtureSection && control->standardHandleList[fixtureIndex] != fixtureNotification &&
+      control->standardHandleList[fixtureIndex] != fixtureCanaryRead && control->standardHandleList[fixtureIndex] != fixtureCanaryWrite &&
       control->standardOriginals[fixtureIndex] != fixtureSection &&
-      control->standardOriginals[fixtureIndex] != fixtureNotification;
+      control->standardOriginals[fixtureIndex] != fixtureNotification &&
+      control->standardOriginals[fixtureIndex] != fixtureCanaryRead && control->standardOriginals[fixtureIndex] != fixtureCanaryWrite;
   }
   if (created && fixtureListOkay) FixtureBootstrapObserve(processInformation.hProcess);
 `);
-  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  if (argc < 4 || wcscmp(argv[1], L\"--fixture-transport\") != 0) return 1;\n  FixtureBootstrapStart(argv[2], argv[3]);\n  int result = argc == 6 && wcscmp(argv[4], L\"--fixture-whitelist-control\") == 0 ? FixtureWhitelistControl(&invocation, argv[5]) : argc == 4 ? RunBootstrapInvocation(&invocation) : 1;\n  FixtureBootstrapFinish();\n  return result;\n");
+  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  if (argc < 6 || wcscmp(argv[1], L\"--fixture-transport\") != 0) return 1;\n  FixtureBootstrapStart(argv[2], argv[3], argv[4], argv[5]);\n  int result = argc == 8 && wcscmp(argv[6], L\"--fixture-whitelist-control\") == 0 ? FixtureWhitelistControl(&invocation, argv[7]) : argc == 6 ? RunBootstrapInvocation(&invocation) : 1;\n  FixtureBootstrapFinish();\n  return result;\n");
   return source;
 }
 
