@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import queue
+import re
 import secrets
 import shutil
 import socket
@@ -149,6 +150,28 @@ def request(path, key=None, data=None, status=200, token=admin, drop=False):
     finally:
         if not drop:
             conn.close()
+
+
+def live_snapshot(directory):
+    """Compare all durable bytes; Windows cannot read held zero-byte leases."""
+    result = {}
+    for path in directory.rglob("*"):
+        relative = path.relative_to(directory).as_posix()
+        if path.is_dir():
+            result[relative] = ("directory",)
+            continue
+        try:
+            result[relative] = ("bytes", path.read_bytes())
+        except PermissionError:
+            permitted = (relative in ("lease", "workflows/owner.lock") or
+                         re.fullmatch(r"worker-guard-[0-9a-f]{64}", relative) is not None)
+            if os.name != "nt" or not permitted:
+                raise
+            stat = path.stat()
+            assert stat.st_size == 0
+            result[relative] = ("locked-empty", stat.st_dev, stat.st_ino, stat.st_size,
+                                stat.st_mtime_ns, stat.st_ctime_ns)
+    return result
 
 
 def until(fn):
@@ -299,15 +322,23 @@ try:
     assert not listening() and effects.read_bytes() == b"x"
     launch(resume=True)
     assert view(lost)["error"] == "interrupted_effect"
-    durable_before = {str(p.relative_to(state)): p.read_bytes() for p in state.rglob("*") if p.is_file()}
+    durable_before = live_snapshot(state)
     assert submit("abort", "lost", status=202)["runId"] == lost
     submit("abort", "different", status=409)
     request(prefix + "services/demo/actions/abort/runs", "lost", dict(body, params={"different": True}), status=409)
     submit("abort", "lost", token=observer, status=403)
-    assert {str(p.relative_to(state)): p.read_bytes() for p in state.rglob("*") if p.is_file()} == durable_before
+    assert live_snapshot(state) == durable_before
     time.sleep(0.7)
     assert not listening() and effects.read_bytes() == b"x"
     stop(uncertain=True)
+    for relative, evidence in durable_before.items():
+        if evidence[0] == "locked-empty":
+            path = state / relative
+            if path.exists():
+                assert path.read_bytes() == b""
+            else:
+                # The worker guard can be retired by the owner's shutdown.
+                assert re.fullmatch(r"worker-guard-[0-9a-f]{64}", relative)
     if previous:
         work.rename(root / "post-migration")
         saved.rename(work)
