@@ -45,3 +45,11 @@ test("synthetic reused process number with a different creation time refuses", (
   key.fill(0); first.fill(0); same.fill(0); reused.fill(0);
   input.bootstrap[0].fill(0); input.inspector[0].fill(0);
 });
+
+test("fixture frame implementations share the specified synthetic vector", () => {
+  const key = Buffer.alloc(32, 1), invocation = Buffer.alloc(16, 2);
+  const tag = syntheticLifetime(key, 42, 100n);
+  const actual = frame(1, invocation, key, tag);
+  assert.equal(actual.toString("hex"), "534c4631010202020202020202020202020202020254ee913fb91c8979760d5835002393da25051baef3601ce8ff58dedabcc586f5070233e9bb2bc44ed6e3583d139ea12c1fc757a8463d8608c021520cd4b08631");
+  key.fill(0); invocation.fill(0); tag.fill(0); actual.fill(0);
+});
