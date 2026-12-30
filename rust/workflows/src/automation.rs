@@ -448,7 +448,12 @@ impl Engine {
         })
     }
     pub fn open(directory: &Path) -> Result<Self> {
-        Self::open_checked(directory, |_| Ok(()))
+        Self::open_checked(directory, |engine| {
+            if engine.ledger.version >= 4 {
+                return Err(error("workflow_storage", "linked owner admission required"));
+            }
+            Ok(())
+        })
     }
     /// Admit linked owner state before persisting interrupted-effect recovery.
     pub fn open_checked(directory: &Path, admit: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {

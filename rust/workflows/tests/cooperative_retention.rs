@@ -20,7 +20,7 @@ fn mixed_retirement_preserves_proof_across_interrupted_owner_commit() {
     let path = std::env::temp_dir().join(format!("lasso-2464-{}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let path = path.join("ledger");
-    let mut e = Engine::open(&path).unwrap();
+    let mut e = Engine::open_checked(&path, |_| Ok(())).unwrap();
     let service = json!({"manifest":{"id":"demo","actions":{"task":{"mode":"command"}}}});
     let binding = Binding {
         epoch: "a".repeat(64),
@@ -67,7 +67,7 @@ fn mixed_retirement_preserves_proof_across_interrupted_owner_commit() {
         assert_eq!(result.is_err(), interrupted);
         if interrupted || n % 75 == 0 {
             drop(e);
-            e = Engine::open(&path).unwrap();
+            e = Engine::open_checked(&path, |_| Ok(())).unwrap();
             if let Some(h) = &seal {
                 let proofs = e.coverage_floors().unwrap();
                 let chain = proofs.values().next().unwrap();
@@ -97,7 +97,7 @@ fn mixed_retirement_preserves_proof_across_interrupted_owner_commit() {
         .unwrap();
     assert_eq!(id, "run-1052");
     drop(e);
-    let e = Engine::open(&path).unwrap();
+    let e = Engine::open_checked(&path, |_| Ok(())).unwrap();
     assert_eq!(e.runs().last().unwrap().id, id);
     drop(e);
     fs::remove_dir_all(path.parent().unwrap()).unwrap();
@@ -120,7 +120,7 @@ fn two_owned_families_and_an_unbound_recurrence_keep_separate_floors() {
     let root = std::env::temp_dir().join(format!("lasso-mixed-2464-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     let p = root.join("ledger");
-    let mut e = Engine::open(&p).unwrap();
+    let mut e = Engine::open_checked(&p, |_| Ok(())).unwrap();
     let policy = Policy {
         concurrency_policy: ConcurrencyPolicy::SkipIfRunning,
         failure_policy: FailurePolicy::Record,
@@ -173,7 +173,7 @@ fn two_owned_families_and_an_unbound_recurrence_keep_separate_floors() {
         .unwrap();
         if n == 35 {
             drop(e);
-            e = Engine::open(&p).unwrap();
+            e = Engine::open_checked(&p, |_| Ok(())).unwrap();
         }
     }
     assert_eq!(old.0, 70);
@@ -183,7 +183,7 @@ fn two_owned_families_and_an_unbound_recurrence_keep_separate_floors() {
         e.cancel(id).unwrap();
     }
     drop(e);
-    let mut e = Engine::open(&p).unwrap();
+    let mut e = Engine::open_checked(&p, |_| Ok(())).unwrap();
     for (family, proof) in e.coverage_floors().unwrap() {
         assert_eq!(floors.get(&family), proof.first());
     }

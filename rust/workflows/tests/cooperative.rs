@@ -132,7 +132,7 @@ fn submit(e: &mut Engine) -> String {
 fn pending_is_not_success_or_recurrence_and_prior_reader_refuses() {
     let w = Work::new();
     let mut d = Driver::new(&w);
-    let mut e = Engine::open(&w.dir()).unwrap();
+    let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
     let id = submit(&mut e);
     let mut cursor = 0;
     for _ in 0..5 {
@@ -155,18 +155,18 @@ fn pending_is_not_success_or_recurrence_and_prior_reader_refuses() {
     assert_eq!(e.runs().len(), 2);
     drop(e);
     assert!(previous::Engine::open(&w.dir()).is_err());
-    let mut e = Engine::open(&w.dir()).unwrap();
+    let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
     e.cancel(&id).unwrap();
     assert_eq!(e.runs()[1].status, Status::Cancelled);
     drop(e);
-    Engine::open(&w.dir()).unwrap();
+    Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
 }
 #[test]
 fn cancellation_and_revocation_wait_for_cleanup() {
     for revoke in [false, true] {
         let w = Work::new();
         let mut d = Driver::new(&w);
-        let mut e = Engine::open(&w.dir()).unwrap();
+        let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
         let id = submit(&mut e);
         let mut cursor = 0;
         e.tick_cooperative(0, &mut cursor, &mut d).unwrap();
@@ -192,7 +192,7 @@ fn cancellation_and_revocation_wait_for_cleanup() {
             }
         );
         drop(e);
-        Engine::open(&w.dir()).unwrap();
+        Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
     }
 }
 #[test]
@@ -200,7 +200,7 @@ fn ambiguous_or_interrupted_claim_never_retries_or_recurs() {
     for crash in [false, true] {
         let w = Work::new();
         let mut d = Driver::new(&w);
-        let mut e = Engine::open(&w.dir()).unwrap();
+        let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
         let id = submit(&mut e);
         let mut cursor = 0;
         e.tick_cooperative(0, &mut cursor, &mut d).unwrap();
@@ -209,7 +209,7 @@ fn ambiguous_or_interrupted_claim_never_retries_or_recurs() {
             e.tick_cooperative(0, &mut cursor, &mut d).unwrap();
         }
         drop(e);
-        let mut e = Engine::open(&w.dir()).unwrap();
+        let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
         assert_eq!(submit(&mut e), id);
         assert_eq!(e.runs()[0].error.as_deref(), Some("interrupted_effect"));
         assert!(
@@ -225,7 +225,7 @@ fn ambiguous_or_interrupted_claim_never_retries_or_recurs() {
 fn definite_retry_is_opt_in_and_epoch_and_owner_are_bound() {
     let w = Work::new();
     let mut d = Driver::new(&w);
-    let mut e = Engine::open(&w.dir()).unwrap();
+    let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
     submit(&mut e);
     for b in [
         Binding {
@@ -266,7 +266,7 @@ fn definite_retry_is_opt_in_and_epoch_and_owner_are_bound() {
 #[test]
 fn stripped_binding_changed_owner_and_version_downgrade_refuse_before_dispatch() {
     let w = Work::new();
-    let mut e = Engine::open(&w.dir()).unwrap();
+    let mut e = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
     submit(&mut e);
     e.submit_with_policy(
         "ordinary",
@@ -300,7 +300,34 @@ fn stripped_binding_changed_owner_and_version_downgrade_refuse_before_dispatch()
             serde_json::to_vec(&bad).unwrap(),
         )
         .unwrap();
-        assert!(Engine::open(&w.dir()).is_err());
+        assert!(Engine::open_checked(&w.dir(), |_| Ok(())).is_err());
         assert_eq!(w.read(), bad);
     }
+}
+
+#[test]
+fn unchecked_and_rejected_linked_admission_never_recover_or_mutate() {
+    let w = Work::new();
+    let mut driver = Driver::new(&w);
+    let mut engine = Engine::open(&w.dir()).unwrap();
+    submit(&mut engine);
+    engine.tick_cooperative(0, &mut 0, &mut driver).unwrap();
+    drop(engine);
+    let ledger = w.dir().join("ledger.json");
+    let before = fs::read(&ledger).unwrap();
+    assert!(Engine::open(&w.dir()).is_err());
+    assert_eq!(fs::read(&ledger).unwrap(), before);
+    assert!(
+        Engine::open_checked(&w.dir(), |_| Err(error(
+            "mismatch",
+            "owner coverage mismatch"
+        )))
+        .is_err()
+    );
+    assert_eq!(fs::read(&ledger).unwrap(), before);
+    let engine = Engine::open_checked(&w.dir(), |_| Ok(())).unwrap();
+    assert_eq!(
+        engine.runs()[0].error.as_deref(),
+        Some("interrupted_effect")
+    );
 }
