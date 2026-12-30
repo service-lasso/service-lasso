@@ -131,7 +131,8 @@ try {
     $comparison = $null
     if ($after.Count -eq 1 -and -not ($after[0].Attributes -band [IO.FileAttributes]::ReparsePoint)) {
       $compiled = Join-Path $after[0].FullName 'windows-managed-launcher-native.exe'
-      if ([IO.File]::Exists($compiled)) {
+      $compiledItem = Get-Item -LiteralPath $compiled -Force -ErrorAction SilentlyContinue
+      if ($null -ne $compiledItem -and -not $compiledItem.PSIsContainer -and -not ($compiledItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         [byte[]]$bytes = [IO.File]::ReadAllBytes($compiled)
         if ($bytes.Length -ge 512) {
           $pe = [BitConverter]::ToInt32($bytes, 0x3c)
