@@ -2065,3 +2065,5 @@ SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the re
 Development #2718 integrates command custody and standalone Doctor under
 SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
 reload and workflow command leaves remain separate work.
+
+Development #2463 fixture-owned command-query lifetime observation is governed by SPEC-2463-fixture-lifetime F1–F2; diagnostic evidence is not repair or qualification.

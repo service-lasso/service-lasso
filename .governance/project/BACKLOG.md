@@ -2319,3 +2319,5 @@ Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1�
 
 - #2718 — SPEC-2718 I1–I4: integrate #2340 command custody with the supervised
   Doctor and gateway; retain their original proof and platform obligations.
+
+- #2463 — SPEC-2463-fixture-lifetime F1–F2: fixture-owned native command-query lifetime observation; retain unresolved startup repair.
