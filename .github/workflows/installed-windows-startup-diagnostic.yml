@@ -1,0 +1,51 @@
+name: Native Windows startup diagnostic
+on:
+  push:
+    branches: [feature/2740-windows-installed]
+    paths:
+      - scripts/windows-startup-diagnostic.py
+      - .github/workflows/installed-windows-startup-diagnostic.yml
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          path: recipe
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso
+          ref: fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c
+          path: sources/core
+          persist-credentials: false
+      - name: Compare generated workspace startup
+        env:
+          TEST_SOURCE_SHA: ${{ github.sha }}
+        shell: pwsh
+        run: |
+          python -B recipe/scripts/windows-startup-diagnostic.py sources "$env:RUNNER_TEMP/startup" ${{ matrix.target }} | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/startup.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-startup-diagnostic-${{ matrix.target }}
+          path: ${{ runner.temp }}/startup.json
+          if-no-files-found: error
+          retention-days: 14
