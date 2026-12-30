@@ -2090,3 +2090,5 @@ readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scena
 and independently observe owned process exit; retain the unresolved root cause.
 
 Development #2723 · SPEC-2202 R1.2723: repair interrupted Linux native journal publication without weakening existing custody, reader, receipt or refusal guarantees; native Windows and macOS follow-up is #2751.
+
+Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.

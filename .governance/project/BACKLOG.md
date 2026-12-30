@@ -2342,3 +2342,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2742 — SPEC-2742 W1–W3: diagnose Windows command recovery readiness, retain the
   original unwrapped proof, independently observe owned process exit and preserve
   the unresolved historical root cause until direct evidence establishes it.
+
+- #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
