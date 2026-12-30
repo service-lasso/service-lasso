@@ -2066,4 +2066,4 @@ Development #2718 integrates command custody and standalone Doctor under
 SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
 reload and workflow command leaves remain separate work.
 
-Development #2730 under #2554 updates the archive dependency pin in SPEC-2730 A1-A2.
+Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
