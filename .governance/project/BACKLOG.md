@@ -2321,3 +2321,5 @@ Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1â€
   Doctor and gateway; retain their original proof and platform obligations.
 
 Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1â€“A2, superseding the vulnerable 8.1.6 candidate.
+
+Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.

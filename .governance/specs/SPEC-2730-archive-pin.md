@@ -11,3 +11,12 @@ On the exact candidate run a clean locked install, production audit, build and
 existing archive security/refusal tests. Preserve failure observations and
 verify after protected integration. This does not establish release readiness,
 publication or installed platform coverage.
+
+## A3 · Documentation tooling prerequisite (#2733)
+Resolve the current high-severity documentation tooling audit finding through a
+maintained, compatible dependency solution. Preserve both audit policies and
+all existing documentation consumers; do not suppress advisories or force a
+downgrade. The candidate must pass a clean locked installation, production and
+tooling audits, real Docusaurus static generation and Mermaid browser consumer
+qualification, archive security/refusal tests, independent review and exact
+postmerge verification. Record failures and any unavailable upstream fix.
