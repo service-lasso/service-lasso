@@ -237,7 +237,10 @@ def execute(home, output, sources, pin, host, inputs):
                 if terminal_job.process.returncode != 0:
                     allowed = {"launcher exited before terminal identity", "native terminal identity unavailable",
                                "terminal capture limit", "terminal credential disclosure", "terminal exited before observation",
-                               "terminal observation deadline", "terminal exit deadline", "terminal exit or restoration",
+                               "terminal observation deadline", "terminal deadline demo", "terminal deadline current",
+                   "terminal deadline reload", "terminal deadline confirmation-prompt", "terminal deadline succeeded",
+                   "terminal deadline fresh-inventory", "terminal deadline confirmation-phrase", "terminal deadline predicate",
+                   "terminal exit deadline", "terminal exit or restoration",
                                "ConPTY reader did not join", "process image path", "process image bytes or lifetime",
                                "not a live direct child", "changed child ancestry", "recovery handshake", "AssertionError", "OSError",
                                "TimeoutError", "KeyError", "other"}

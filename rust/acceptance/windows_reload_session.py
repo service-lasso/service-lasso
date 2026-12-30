@@ -92,7 +92,7 @@ class Session:
         if self.token.encode() in self.data:
             raise ValueError("terminal credential disclosure")
 
-    def wait(self, predicate):
+    def wait(self, predicate, label="predicate"):
         deadline = time.monotonic() + 12
         while time.monotonic() < deadline:
             self.pump()
@@ -100,10 +100,14 @@ class Session:
                 return
             if not self.proc.isalive() or self.terminal.exited(0):
                 raise ValueError("terminal exited before observation")
-        raise ValueError("terminal observation deadline")
+        raise ValueError("terminal deadline " + label)
 
     def text(self, value):
-        self.wait(lambda: value in "\n".join(rendered_screen(self.data, *self.size)))
+        labels = {"demo": "demo", "Current": "current", "Reload": "reload",
+                  "Type the exact": "confirmation-prompt", "succeeded": "succeeded",
+                  "Fresh Core inventory": "fresh-inventory"}
+        self.wait(lambda: value in "\n".join(rendered_screen(self.data, *self.size)),
+                  labels.get(value, "confirmation-phrase"))
 
     def send(self, value):
         self.proc.write(value.decode("utf-8"))
