@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2746 under #2463 maps the isolated Windows lifetime fixture to SPEC-2746 L1-L3.
+
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
 
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
