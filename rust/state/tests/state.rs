@@ -426,3 +426,33 @@ fn journal_publication_does_not_replace_unexpected_entry() {
     assert!(Workspace::open(root.path()).is_err());
     assert_eq!(fs::read(&journal).unwrap(), b"foreign");
 }
+
+#[test]
+fn interrupted_commit_preserves_committed_receipt_segments() {
+    for phase in [
+        "CandidateSynced",
+        "JournalSynced",
+        #[cfg(target_os = "linux")]
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        let receipt = b"retained operation receipt";
+        let id = state.stage_receipts(receipt).unwrap();
+        state
+            .commit(0, vec![Change::put("retired-segments", json!([id]))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit", phase);
+        kill(&mut writer);
+        let reopened = Workspace::open(root.path()).unwrap();
+        assert_eq!(
+            reopened.read("retired-segments").unwrap(),
+            Some(json!([id]))
+        );
+        assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
+    }
+}
