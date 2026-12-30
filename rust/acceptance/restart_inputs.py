@@ -261,7 +261,7 @@ def execute(root, binary):
         http = receipt(run(["node", root / "rust/acceptance/restart-doctor-http.mjs", binary], root, env),
                        {"nativeRestart": True, "plainRestartPreserved": True, "initialStopped": True,
                         "liveReplacement": True, "readReplayReopen": True, "doctorInvocations": 4, "nativeShutdownSettled": True,
-                        "sessionRevocation": True, "ordinaryStartRefused": True,
+                        "sessionRevocation": True, "crossTargetRefused": True, "ordinaryStartRefused": True,
                         "publicCancellationAvailable": False, "referenceCompared": True, "actualClients": True, "brokerLossVerified": False})
         STAGE = "reference-histories"
         histories = receipt(run(["node", root / "rust/acceptance/restart-doctor-reference.mjs", binary], root, env),

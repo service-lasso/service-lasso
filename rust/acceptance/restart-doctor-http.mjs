@@ -23,6 +23,7 @@ await writeFile(join(catalog,'api/service.json'),JSON.stringify({id:'api',name:'
 const args=[workspace,catalog,join(bin,'lasso-process-custodian'),join(bin,'lasso-api')];
 const env={PATH:'',TMPDIR:tmpdir(),HOME:root,SERVICE_LASSO_API_TOKEN:admin,LASSO_OBSERVER_TOKEN:observer};
 await writeFile(join(catalog,'api/continue'),'owned fixture gate');
+await mkdir(join(catalog,'other'));await writeFile(join(catalog,'other/service.json'),JSON.stringify({id:'other',name:'Other Doctor target',description:'Generated cross-target refusal',executable:program,args:['sleep'],doctor:{enabled:true,steps:[{name:'preflight',command:program,args:['gate'],timeoutSeconds:5,failurePolicy:'block'}]}}));await writeFile(join(catalog,'other/continue'),'owned fixture gate');
 await mkdir(join(catalog,'plain'));await writeFile(join(catalog,'plain/service.json'),JSON.stringify({id:'plain',name:'Plain native regression',executable:program,args:['sleep']}));
 let owner,origin,passed=false;
 const secrets=[admin,observer];
@@ -50,7 +51,7 @@ try{
  const plainOperation=await settle((await call(plainBase+'execute',execution(plainPlan,'plain-restart-regression'))).operation);assert.equal(plainOperation.status,'succeeded');
  const plainSaved=JSON.parse(await readFile(join(workspace,'.service-lasso/native-state/state.json'))).documents['lifecycle-v1'];assert.equal(plainSaved.launches.plain,2);assert.notEqual(plainSaved.owners.plain,originalPlain);
  await call('/api/services/plain/stop',{confirm:true});
- await call('/api/services/api/config',{confirm:true});assert.equal(await count(),0);
+ await call('/api/services/api/config',{confirm:true});await call('/api/services/other/config',{confirm:true});assert.equal(await count(),0);
  await call('/api/services/api/start',{confirm:true},409);assert.equal(await count(),0);
  let actualClients=false;
  const rust=process.env.RESTART_RUST_PREVIEW_PROBE,cli=process.env.RESTART_CLI_PREVIEW_PROBE;
@@ -81,6 +82,14 @@ try{
  for(let n=0;n<2;n++){
   const plan=await call(base+'preview',{...body,input:{}});assert.deepEqual(plan.effects,['restart_runtime']);assert.match(plan.confirmation.phraseKey,/^confirm service-restart [a-f0-9]{32}$/);
   const execute=execution(plan,'restart-'+n);
+  if(n===1){
+   const statePath=join(workspace,'.service-lasso/native-state/state.json'),before=await readFile(statePath);
+   await call('/api/operator/v2/services/other/execute',execute,409);
+   assert.deepEqual(await readFile(statePath),before,'cross-target refusal changed durable state');
+   const saved=JSON.parse(before).documents['lifecycle-v1'];assert.equal(saved.owners.api,priorPid);assert.equal(saved.launches.api,1);assert.equal(saved.owners.other,undefined);
+   assert.equal(await count(),1);await assert.rejects(readFile(join(catalog,'other/doctor-invocations')),{code:'ENOENT'});
+   assert.equal((await call('/api/services')).services.find(s=>s.id==='api').lifecycle.running,true);
+  }
   await call(base+'execute',{...execute,confirmationResponse:'wrong'},409);
   const operation=(await call(base+'execute',execute)).operation;assert.equal(operation.cancellationSupported,false);
   const result=await settle(operation);assert.equal(result.status,'succeeded');assert.equal(await count(),n+1);
@@ -146,5 +155,5 @@ try{
    }
  }finally{try{await refCall('/api/services/api/stop',{confirm:true});}finally{await close();}}
  passed=true;
- console.log(JSON.stringify({nativeRestart:true,plainRestartPreserved:true,initialStopped:true,liveReplacement:true,readReplayReopen:true,doctorInvocations:4,sessionRevocation:true,nativeShutdownSettled:true,ordinaryStartRefused:true,publicCancellationAvailable:false,referenceCompared:true,actualClients,brokerLossVerified:false}));
+ console.log(JSON.stringify({nativeRestart:true,plainRestartPreserved:true,initialStopped:true,liveReplacement:true,readReplayReopen:true,doctorInvocations:4,sessionRevocation:true,crossTargetRefused:true,nativeShutdownSettled:true,ordinaryStartRefused:true,publicCancellationAvailable:false,referenceCompared:true,actualClients,brokerLossVerified:false}));
 }finally{if(owner)await close();if(passed)await rm(root,{recursive:true,force:true});else console.error('Retained private restart proof',root);}
