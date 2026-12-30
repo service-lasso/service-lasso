@@ -480,3 +480,67 @@ fn partial_journal_staging_is_non_authoritative_after_actual_process_death() {
         Some(json!({"value":"old"}))
     );
 }
+
+#[cfg(windows)]
+#[test]
+#[ignore = "requires pinned prior native state-fixture in LASSO_PRIOR_STATE_FIXTURE"]
+fn pinned_prior_reader_recovers_actual_killed_windows_writer() {
+    let prior = std::env::var_os("LASSO_PRIOR_STATE_FIXTURE").expect("prior reader path");
+    for phase in [
+        "CandidatePartial",
+        "CandidateSynced",
+        "JournalSynced",
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state
+            .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        let receipt = b"retained operation receipt";
+        let id = state.stage_receipts(receipt).unwrap();
+        state
+            .commit(1, vec![Change::put("retired-segments", json!([id]))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit", phase);
+        assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+        kill(&mut writer);
+        let result = Command::new(&prior)
+            .arg(root.path())
+            .arg("inspect")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "prior reader failed at {phase}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let reopened = Workspace::open(root.path()).unwrap();
+        let published = matches!(phase, "Published" | "Accepted" | "Cleaned");
+        assert_eq!(
+            reopened.generation().unwrap(),
+            if published { 3 } else { 2 },
+            "{phase}"
+        );
+        assert_eq!(
+            reopened.read("service").unwrap(),
+            Some(json!({"value":if published {"new"} else {"old"}}))
+        );
+        assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
+    }
+    let root = temp();
+    drop(Workspace::open(root.path()).unwrap());
+    let journal = native(&root, "journal.json");
+    write(&journal, b"{incomplete").unwrap();
+    let result = Command::new(&prior)
+        .arg(root.path())
+        .arg("inspect")
+        .output()
+        .unwrap();
+    assert!(!result.status.success());
+    assert_eq!(fs::read(journal).unwrap(), b"{incomplete");
+}

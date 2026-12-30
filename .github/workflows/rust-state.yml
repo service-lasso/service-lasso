@@ -35,8 +35,24 @@ jobs:
           node --version
       - name: Check formatting
         run: cargo fmt --manifest-path rust/state/Cargo.toml --check
+      - name: Check out pinned previous reader
+        if: runner.os == 'Windows'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 556058342d112866a3d0154f00b8bfd3f6a742e5
+          path: prior-state-reader
+          persist-credentials: false
+      - name: Build pinned previous reader
+        if: runner.os == 'Windows'
+        run: cargo build --locked --manifest-path prior-state-reader/rust/state/Cargo.toml --bin state-fixture
       - name: Native lease, kill, crash and reopen proofs
         run: cargo test --locked --manifest-path rust/state/Cargo.toml -- --nocapture
+      - name: Verify prior reader after actual Windows process death
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader/rust/state/target/debug/state-fixture.exe"
+          cargo test --locked --manifest-path rust/state/Cargo.toml --test state pinned_prior_reader_recovers_actual_killed_windows_writer -- --ignored --exact --nocapture
       - name: Build actual reference readers
         run: |
           npm ci
