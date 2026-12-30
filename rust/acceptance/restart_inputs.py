@@ -131,7 +131,13 @@ def native_failure(stdout):
 
 
 def run(args, root, env, *, native=False):
-    result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
+    try:
+        result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.SubprocessError) as error:
+        if native:
+            category = "build_or_runner" if isinstance(error, OSError) else "unknown"
+            raise NativeRestartFailure({"category": category, "cases": []}) from None
+        raise
     if result.returncode:
         if native:
             raise NativeRestartFailure(native_failure(result.stdout))
