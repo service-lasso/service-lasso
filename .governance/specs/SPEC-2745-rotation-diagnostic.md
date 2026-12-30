@@ -17,6 +17,9 @@ messages, request/response bodies, values, paths, identifiers or trace metadata.
 No additional HTTP request, process open, file read, retry, deadline extension,
 product helper change or alteration to the normal success path is authorized.
 Attach the projection only to the unchanged original status assertion.
+Report terminal outcome separately from the most recent allowlisted non-terminal
+failed or blocked trace phase; scan only a fixed-size tail and explicitly mark
+truncated coverage. A terminal event must not hide the underlying phase.
 
 ## D2 · Meaningful proof and unresolved cause
 

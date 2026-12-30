@@ -33,6 +33,7 @@ export function projectRotationExecuteFailure(body, brokerCalls, lifecycle, mana
     responseShape: "unavailable", errorCode: "unavailable", operationPhase: "unavailable",
     operationOutcome: "unavailable", operationFailureCode: "unavailable", brokerCalls: ["unavailable"],
     lifecycleRunning: "unavailable", managed: "unavailable", tracePhase: "unavailable", traceStatus: "unavailable",
+    traceTerminalStatus: "unavailable", traceFailurePhase: "unavailable", traceFailureStatus: "unavailable", traceCoverage: "unavailable",
   };
   try {
     if (typeof body === "string") {
@@ -66,6 +67,19 @@ export function projectRotationExecuteFailure(body, brokerCalls, lifecycle, mana
       const last = events[events.length - 1];
       result.tracePhase = category(last?.phase, tracePhases);
       result.traceStatus = category(last?.status, traceStatuses);
+      const start = Math.max(0, events.length - 64);
+      result.traceCoverage = start === 0 ? "complete" : "truncated";
+      for (let index = events.length - 1; index >= start; index -= 1) {
+        const event = events[index];
+        if (event?.phase === "terminal_outcome" && result.traceTerminalStatus === "unavailable") {
+          result.traceTerminalStatus = category(event.status, traceStatuses);
+        }
+        if (result.traceFailurePhase === "unavailable" && event?.phase !== "terminal_outcome" &&
+            tracePhases.has(event?.phase) && (event?.status === "failed" || event?.status === "blocked")) {
+          result.traceFailurePhase = event.phase;
+          result.traceFailureStatus = event.status;
+        }
+      }
     }
   } catch {
     // Observational failure must not replace the original status assertion.

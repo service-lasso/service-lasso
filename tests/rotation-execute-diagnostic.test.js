@@ -16,7 +16,30 @@ test("projects only closed categories from a real-shaped execute failure", () =>
   assert.equal(actual.managed, "yes");
   assert.equal(actual.tracePhase, "process_spawn");
   assert.equal(actual.traceStatus, "failed");
+  assert.equal(actual.traceFailurePhase, "process_spawn");
+  assert.equal(actual.traceFailureStatus, "failed");
+  assert.equal(actual.traceCoverage, "complete");
   assert.equal(JSON.stringify(actual).includes(sentinel), false);
+});
+
+test("terminal outcome does not hide the bounded preceding failure phase", () => {
+  for (const phase of ["process_spawn", "health_check"]) {
+    const lifecycle = { runtime: { startTrace: { current: { events: [
+      { phase, status: "failed", message: "private-sentinel-2745" },
+      { phase: "terminal_outcome", status: "failed" },
+    ] } } } };
+    const result = projectRotationExecuteFailure('{}', [], lifecycle, false);
+    assert.equal(result.tracePhase, "terminal_outcome");
+    assert.equal(result.traceTerminalStatus, "failed");
+    assert.equal(result.traceFailurePhase, phase);
+    assert.equal(result.traceFailureStatus, "failed");
+    assert.equal(result.traceCoverage, "complete");
+    assert.equal(JSON.stringify(result).includes("private-sentinel-2745"), false);
+  }
+  const events = [{ phase: "process_spawn", status: "failed" }, ...Array.from({ length: 64 }, () => ({ phase: "health_check", status: "completed" }))];
+  const result = projectRotationExecuteFailure('{}', [], { runtime: { startTrace: { current: { events } } } }, false);
+  assert.equal(result.traceCoverage, "truncated");
+  assert.equal(result.traceFailurePhase, "unavailable");
 });
 
 test("closed operation, malformed, oversized and unrecognized inputs refuse arbitrary data", () => {
