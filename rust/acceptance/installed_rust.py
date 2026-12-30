@@ -148,8 +148,9 @@ def run_cli(args, home, env, routes, *, timeout=20):
     # be recycled; the pidfd supplies an authoritative exit observation.
     client = subprocess.Popen(args, cwd=home, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               env=env, start_new_session=True)
-    handle = os.pidfd_open(client.pid)
+    handle = None
     try:
+        handle = os.pidfd_open(client.pid)
         if routes is not None:
             from installed_recovery import children
             deadline = time.monotonic() + min(timeout, 10)
@@ -173,25 +174,37 @@ def run_cli(args, home, env, routes, *, timeout=20):
         stdout, stderr = client.communicate(timeout=timeout)
         return subprocess.CompletedProcess(args, client.returncode, stdout, stderr)
     except BaseException:
-        # The original leader is still unreaped on this path. Its private
-        # session/group remains reserved until wait, even if it already exited.
-        # Capture handles for every member before signaling, so a closed pipe
-        # cannot masquerade as process exit. The unreaped group leader pins the
-        # group identity while /proc is inspected and the signal is sent.
         handles = []
+        uncertain = False
+        # waitid with WNOWAIT checks ownership without reaping. In particular,
+        # communicate may have reaped during interruption; never signal a group
+        # after losing the leader that reserved its identity.
         try:
-            for entry in Path('/proc').iterdir():
-                if not entry.name.isdecimal():
-                    continue
-                try:
-                    pid = int(entry.name)
-                    if os.getpgid(pid) == client.pid and pid != client.pid:
-                        handles.append(os.pidfd_open(pid))
-                except ProcessLookupError:
-                    continue
-            os.killpg(client.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+            os.waitid(os.P_PID, client.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+            owned = True
+        except ChildProcessError:
+            owned = False
+            uncertain = True
+        if owned:
+            try:
+                for entry in Path('/proc').iterdir():
+                    if not entry.name.isdecimal():
+                        continue
+                    try:
+                        pid = int(entry.name)
+                        if os.getpgid(pid) == client.pid and pid != client.pid:
+                            handles.append(os.pidfd_open(pid))
+                    except ProcessLookupError:
+                        continue
+            except OSError:
+                uncertain = True
+            # Signal even if inventory failed; the unreaped leader pins the ID.
+            try:
+                os.killpg(client.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError:
+                uncertain = True
         try:
             client.communicate(timeout=5)
             with selectors.DefaultSelector() as selector:
@@ -208,9 +221,12 @@ def run_cli(args, home, env, routes, *, timeout=20):
         finally:
             for child_handle in handles:
                 os.close(child_handle)
+        if uncertain:
+            raise RuntimeError("CLI teardown unconfirmed")
         raise
     finally:
-        os.close(handle)
+        if handle is not None:
+            os.close(handle)
 
 
 def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody, routes=None):
