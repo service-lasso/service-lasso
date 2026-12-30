@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2464 / #2348 under #2379 maps cooperative command coverage to SPEC-2464 C1-C3.
+
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
 
 Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
