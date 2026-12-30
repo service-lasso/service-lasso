@@ -6,6 +6,9 @@ from pathlib import Path
 
 import installed_windows_inputs as inputs
 
+REMAINING = ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed", "tui-disconnect-reconnect",
+             "signed-channel-operator-continuity", "remaining-interruption-rollback-matrix", "four-host-single-candidate"]
+
 
 def require(value, reason):
     if not value:
@@ -44,11 +47,12 @@ def identity(pins, output, target, revisions):
             directory = output / (role if label == "current" else "before-" + role)
             require(Path(pin["path"]).parent.samefile(directory), "pin output directory")
     expected_hashes = {label: {k: v["sha256"] for k, v in pair.items()} for label, pair in pins.items()}
-    launcher = None
+    launcher = worker = None
     for label, pair in pins.items():
         core = inputs.core({k: pair["core"][k] for k in ("path", "sha256", "revision", "version")}, target)
         if label == "current":
             launcher = core["service-lasso.exe"]
+            worker = core["lasso-api.exe"]
         cli = {k: pair["cli"][k] for k in ("path", "sha256", "revision", "version")}
         actual_cli = inputs.client(cli, target, "cli")
         if "binarySha256" in pair["cli"]:
@@ -60,19 +64,19 @@ def identity(pins, output, target, revisions):
         binary = stream.read(inputs.LIMIT + 1)
     require(0 < len(binary) <= inputs.LIMIT, "fixture bounds")
     inputs.native(binary, target)
-    return expected_hashes, hashlib.sha256(binary).hexdigest(), launcher
+    return expected_hashes, hashlib.sha256(binary).hexdigest(), launcher, worker
 
 
 def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     require(type(row) is dict and set(row) == {"qualified", "scope", "host", "sources", "testSourceRevision",
-            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "remaining"}, "receipt fields")
+            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "interruptedUpdate", "remaining"}, "receipt fields")
     require(row["qualified"] is False and row["scope"] == "windows-development-package-preflight"
             and row["testSourceRevision"] == source and row["runId"] == run_id and row["runAttempt"] == attempt
             and row["sources"] == revisions, "receipt identity")
     machine, triple = {"win32-x64": (0x8664, "x86_64-pc-windows-msvc"),
                        "win32-arm64": (0xAA64, "aarch64-pc-windows-msvc")}[target]
     require(same(row["host"], dict(target=target, processMachine=0, nativeMachine=machine, rustHost=triple)), "native host")
-    expected_hashes, fixture_hash, launcher, signed_files = identity
+    expected_hashes, fixture_hash, launcher, worker, signed_files, interrupted_files = identity
     require(same(row["hashes"], expected_hashes), "archive binding")
     current = pins["current"]
     keyboard = row["keyboardReload"]
@@ -90,7 +94,8 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
             and same(keyboard["recovery"], dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                                 retainedTerminal=True, postRecoveryKeyboard=True))
             and same(keyboard["gatewayRecovery"], dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                                       retainedData=True, noReplay=True)), "journey results")
+                                                       retainedData=True, noReplay=True, clientCacheUnchanged=True,
+                                                       cliReconnected=expected_cli[0])), "journey results")
     signed = row["signedUpdate"]
     require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",
             "testSha256", "fixture", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
@@ -102,9 +107,22 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
                                   "activated", "recovered", "recovered", "rolled_back"], "signed stages")
     require(same({k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}, signed_files),
             "signed fixture identity")
+    interrupted = row["interruptedUpdate"]
+    require(type(interrupted) is dict and set(interrupted) == {"qualified", "scope", "coreArchive", "source",
+            "testSource", "baseline", "candidate", "holdSource", "stateFixture", "trialRecorded", "candidateOwned",
+            "priorJobEmpty", "baselineRestored", "retainedData", "noReplay", "remaining"}, "interruption fields")
+    require(interrupted["qualified"] is False and interrupted["scope"] == target + "-packaged-gateway-interrupted-trial"
+            and interrupted["coreArchive"] == current["core"]["sha256"] and interrupted["source"] == current["core"]["revision"]
+            and interrupted["testSource"] == source and interrupted["baseline"] == worker
+            and same({k: interrupted[k] for k in ("candidate", "holdSource", "stateFixture")}, interrupted_files)
+            and interrupted["candidate"] != worker and interrupted["remaining"] == ["signed-channel-operator-continuity",
+                "full-interruption-matrix"]
+            and same({k: interrupted[k] for k in ("trialRecorded", "candidateOwned", "priorJobEmpty", "baselineRestored",
+                                                  "retainedData", "noReplay")},
+                     dict(trialRecorded=True, candidateOwned=True, priorJobEmpty=True, baselineRestored=True,
+                          retainedData=True, noReplay=True)), "interruption evidence")
     require(type(row["coldInstalls"]) is int and row["coldInstalls"] == 2
-            and row["remaining"] == ["remaining-cli-rest-mcp-tui-cases", "signed-channel-and-interrupted-upgrade-rollback",
-                                      "four-host-single-candidate"], "remaining scope")
+            and row["remaining"] == REMAINING, "remaining scope")
 
 
 def signed_identity(signed, output, target):
@@ -121,8 +139,22 @@ def signed_identity(signed, output, target):
     return {k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}
 
 
+def interrupted_identity(interrupted, output, target):
+    source = Path(__file__).with_name("fixtures") / "hold_update.rs"
+    require(hashlib.sha256(source.read_bytes()).hexdigest() == interrupted["holdSource"], "hold source identity")
+    for path, expected in ((output / "drivers/debug/hold-update.exe", interrupted["candidate"]),
+                           (output / "drivers/debug/state-fixture.exe", interrupted["stateFixture"])):
+        with path.open("rb") as stream:
+            binary = stream.read(inputs.LIMIT + 1)
+        require(0 < len(binary) <= inputs.LIMIT and hashlib.sha256(binary).hexdigest() == expected,
+                "interruption fixture identity")
+        inputs.native(binary, target)
+    return {k: interrupted[k] for k in ("candidate", "holdSource", "stateFixture")}
+
+
 def controls(row, pins, output, target, source, run_id, attempt, revisions):
-    bound = (*identity(pins, output, target, revisions), signed_identity(row["signedUpdate"], output, target))
+    bound = (*identity(pins, output, target, revisions), signed_identity(row["signedUpdate"], output, target),
+             interrupted_identity(row["interruptedUpdate"], output, target))
     validate(row, pins, target, source, run_id, attempt, revisions, bound)
     changes = [lambda x: x.update(qualified=0), lambda x: x.update(runId="0"),
                lambda x: x.update(testSourceRevision="0" * 40), lambda x: x["host"].update(target="other"),
@@ -138,7 +170,12 @@ def controls(row, pins, output, target, source, run_id, attempt, revisions):
                lambda x: x["keyboardReload"]["recovery"].update(oldWorkerExited=False),
                lambda x: x["keyboardReload"]["gatewayRecovery"].update(priorJobEmpty=False),
                lambda x: x["signedUpdate"].update(coreArchive="0" * 64),
+               lambda x: x["signedUpdate"].update(testPath="other"),
                lambda x: x["signedUpdate"]["stages"].pop(),
+               lambda x: x.pop("interruptedUpdate"),
+               lambda x: x["interruptedUpdate"].update(priorJobEmpty=False),
+               lambda x: x["interruptedUpdate"].update(candidate="0" * 64),
+               lambda x: x["interruptedUpdate"].update(testSource="0" * 40),
                lambda x: x.update(coldInstalls=True), lambda x: x["remaining"].clear()]
     for change in changes:
         altered = deepcopy(row)

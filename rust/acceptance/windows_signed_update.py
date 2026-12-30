@@ -70,6 +70,7 @@ def run(home, output, sources, pin, host, inputs):
                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     proc = job.process
     owner = None
+    primary = None
     try:
         owner = Held(proc.pid, test, test_sha)
         stdout, stderr = proc.communicate(timeout=240)
@@ -93,10 +94,27 @@ def run(home, output, sources, pin, host, inputs):
                     coreArchive=pin["core"]["sha256"], testPath=str(test), testSha256=test_sha, fixture=fixture_sha,
                     recoveryFixture=recovery_sha, stages=stages,
                     remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"])
+    except BaseException as error:
+        allowed = {"signed native test", "signed update stage order", "changed signed image", "changed signed fixture"}
+        reason = (str(error) if isinstance(error, ValueError) and str(error) in allowed
+                  else "test-timeout" if isinstance(error, subprocess.TimeoutExpired) else "other")
+        primary = dict(stage="test-execution", reason=reason)
+        raise
     finally:
-        try:
-            if job is not None:
+        cleanup = []
+        if job is not None:
+            try:
                 job.abort([owner] if owner else [])
-        finally:
-            if owner:
+                cleanup.append("forced-job-cleanup")
+            except BaseException:
+                cleanup.append("forced-cleanup-unconfirmed")
+        if owner:
+            try:
                 owner.close()
+            except OSError:
+                cleanup.append("handle-close-failed")
+        if primary is not None or cleanup:
+            diagnostic = dict(primary=primary, cleanup=cleanup, fixtureDisposition="ephemeral-not-exported")
+            (output / "signed-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+        if primary is None and cleanup:
+            raise ValueError("owned signed test cleanup failed")

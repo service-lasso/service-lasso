@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from windows_process_handles import Held, child, parents
 from windows_owned_job import OwnedJob
 import windows_installed_cli
+import windows_diagnostics
 
 
 def require(value, message):
@@ -59,7 +60,13 @@ def execute(home, output, sources, pin, host, inputs):
                                        pin["tui"]["revision"] + ":rust/tests/" + name], timeout=15)
         require(0 < len(raw) < 262144, "TUI test source")
         (tests / name).write_bytes(raw)
-    services, workspace = home / "services", home / "workspace"
+    services, workspace = home / "services", home / "runtime-workspace"
+    client_workspace = home / "workspace"
+    require(client_workspace.is_dir() and client_workspace != workspace, "separate client workspace")
+    client_cache = client_workspace / ".service-lasso-operators"
+    require(client_cache.is_dir(), "cold client cache")
+    cache_before = {str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()}
+    require(cache_before, "empty cold client cache")
     demo = services / "demo"
     demo.mkdir()
     action = dict(mode="command", nativeSubcommandsSha256=fixture_sha, requiresConfirmation=True,
@@ -72,18 +79,43 @@ def execute(home, output, sources, pin, host, inputs):
                SERVICE_LASSO_API_TOKEN=token, LASSO_OBSERVER_TOKEN=observer, LASSO_MCP_READ_TOKEN=mcp)
     job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
                     "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
-                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     owner = job.process
-    lines = queue.Queue()
-    def reader():
-        for line in owner.stdout:
-            lines.put(line)
-    thread = threading.Thread(target=reader, daemon=True)
-    thread.start()
+    def readers(process):
+        events, errors = queue.Queue(), []
+        def read_stdout():
+            try:
+                while True:
+                    line = process.stdout.readline(8193)
+                    if not line:
+                        break
+                    events.put(line)
+            finally:
+                events.put(None)
+        def read_stderr():
+            generic = b"Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release."
+            found, other, length = False, False, 0
+            while True:
+                line = process.stderr.readline(8193)
+                if not line:
+                    break
+                length += len(line)
+                if line.strip() == generic:
+                    found = True
+                else:
+                    other = True
+            errors.append("oversize" if length > 65536 else "other" if other else "generic-refusal" if found else "empty")
+        stdout_thread = threading.Thread(target=read_stdout, daemon=True)
+        stderr_thread = threading.Thread(target=read_stderr, daemon=True)
+        stdout_thread.start(); stderr_thread.start()
+        return events, errors, stdout_thread, stderr_thread
+    lines, errors, thread, error_thread = readers(owner)
     handles = []
+    stage, primary = "startup", None
     try:
         line = lines.get(timeout=40)
-        require(len(line) <= 8192 and token.encode() not in line, "readiness frame")
+        require(line is not None, "readiness-eof")
+        require(len(line) <= 8192 and line.endswith(b"\n") and token.encode() not in line, "readiness frame")
         ready = json.loads(line)
         url = urlsplit(ready["api"])
         require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and
@@ -118,6 +150,7 @@ def execute(home, output, sources, pin, host, inputs):
                 return json.loads(raw)
             finally:
                 connection.close()
+        stage = "clients"
         require(request("/api/health")["status"] == "ok", "REST read")
         request("/api/services/demo/start", {"confirm": True}, observer, 403)
         def rpc(method, params):
@@ -154,6 +187,7 @@ def execute(home, output, sources, pin, host, inputs):
         data = run / "data"
         (data / "first").write_bytes(b"ok")
         require(not (data / "effects").exists(), "unexpected prior effect")
+        stage = "keyboard-recovery"
         results = []
         for columns, rows in ((80, 24), (120, 36)):
             if (data / "effects").exists():
@@ -232,28 +266,30 @@ def execute(home, output, sources, pin, host, inputs):
         # Crash only the verified direct gateway while its owned launcher is
         # still held. Do not reopen until the entire prior Job is empty and
         # every observed process handle has signalled exit.
+        stage = "gateway-crash"
         gateway.stop_child(launcher_held)
         require(gateway.exited(10000), "old gateway exit")
         owner.stdin.close()
         require(owner.wait(timeout=40) != 0, "crashed gateway reported success")
         job.wait_empty(handles, 30)
         job.close(); job = None
-        thread.join(timeout=5)
-        require(not thread.is_alive(), "prior gateway event reader")
-        owner.stdout.close()
+        thread.join(timeout=5); error_thread.join(timeout=5)
+        require(not thread.is_alive() and not error_thread.is_alive(), "prior gateway event reader")
+        owner.stdout.close(); owner.stderr.close()
         for handle in reversed(handles):
             handle.close()
         handles.clear()
         require((data / "first").read_bytes() == b"ok" and (data / "effects").read_bytes() == b"x",
                 "pre-reopen data")
         # This new launch is deliberately sequenced after the proven empty job.
+        stage = "reopen"
         job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
                         "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
-                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         owner = job.process
-        lines = queue.Queue()
-        thread = threading.Thread(target=reader, daemon=True); thread.start()
+        lines, errors, thread, error_thread = readers(owner)
         line = lines.get(timeout=40)
+        require(line is not None, "reopen readiness eof")
         require(len(line) <= 8192 and token.encode() not in line, "reopen readiness frame")
         reopened = json.loads(line)
         url = urlsplit(reopened["api"])
@@ -281,30 +317,60 @@ def execute(home, output, sources, pin, host, inputs):
         reopened_demo, = [row for row in snapshot if row["id"] == "demo"]
         require(reopened_demo["lifecycle"]["running"] is False and (data / "first").read_bytes() == b"ok"
                 and (data / "effects").read_bytes() == b"x", "reopened data or replay")
+        require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
+                "cold client cache changed")
+        require(digest(cli_file) == pin["cli"]["binarySha256"] and digest(tui_file) == pin["tui"]["binarySha256"],
+                "reopened client identity")
+        cli_reopened = windows_installed_cli.exercise(home, launcher, digest(launcher), cli_file,
+                                                     pin["cli"]["binarySha256"], reopened["api"], env, token, denied=False)
+        require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
+                "cold client cache changed after reconnect")
         return dict(qualified=False, scope=host + "-installed-keyboard-reload", runs=results,
                     coreArchive=pin["core"]["sha256"], tuiArchive=pin["tui"]["sha256"], fixture=fixture_sha,
                     cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
                     recovery=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                   retainedTerminal=True, postRecoveryKeyboard=True),
                     gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                         retainedData=True, noReplay=True))
+                                         retainedData=True, noReplay=True, clientCacheUnchanged=True, cliReconnected=cli_reopened))
+    except BaseException as error:
+        primary = windows_diagnostics.primary(stage, error)
+        raise
     finally:
+        cleanup = []
+        owner_code = None
         if job is not None:
-            owner.stdin.close()
-        try:
             try:
-                if job is not None:
-                    require(owner.wait(timeout=40) == 0, "gateway shutdown")
-                    job.wait_empty(handles, 15)
-                    job.close(); job = None
-            finally:
-                if job is not None:
-                    job.abort(handles)
-        finally:
+                if owner.stdin and not owner.stdin.closed:
+                    owner.stdin.close()
+                owner_code = owner.wait(timeout=40)
+                if owner_code != 0:
+                    cleanup.append("owner-exit-nonzero")
+            except (OSError, subprocess.TimeoutExpired):
+                cleanup.append("owner-exit-unconfirmed")
             try:
-                thread.join(timeout=5)
-                require(not thread.is_alive(), "gateway event reader still active")
-                owner.stdout.close()
-            finally:
-                for handle in reversed(handles):
-                    handle.close()
+                job.wait_empty(handles, 15)
+                job.close(); job = None
+            except BaseException:
+                cleanup.append("tree-exit-unconfirmed")
+                if job is not None:
+                    try:
+                        job.abort(handles); job = None
+                        cleanup.append("forced-job-cleanup")
+                    except BaseException:
+                        cleanup.append("forced-cleanup-unconfirmed")
+        thread.join(timeout=5); error_thread.join(timeout=5)
+        if thread.is_alive() or error_thread.is_alive():
+            cleanup.append("reader-exit-unconfirmed")
+        else:
+            owner.stdout.close(); owner.stderr.close()
+        for handle in reversed(handles):
+            try:
+                handle.close()
+            except OSError:
+                cleanup.append("handle-close-failed")
+        if primary is not None or cleanup:
+            diagnostic = windows_diagnostics.receipt(primary, cleanup, owner_code,
+                                                     errors[0] if errors else "unavailable")
+            (output / "launcher-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+        if primary is None and cleanup:
+            raise ValueError("owned cleanup failed")

@@ -6,6 +6,8 @@ on:
       - scripts/installed-windows-host.py
       - scripts/installed-windows-packages.py
       - scripts/verify-native-conpty.py
+      - scripts/verify-native-signing.py
+      - scripts/requirements-windows-update-signing.txt
       - scripts/verify-windows-installed.py
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
@@ -17,10 +19,17 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_diagnostics.py
+      - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
       - rust/acceptance/windows_reload_session.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_interrupted_update.py
+      - rust/acceptance/windows_update_signing.py
+      - rust/acceptance/test_windows_update_signing.py
+      - rust/acceptance/fixtures/hold_update.rs
       - rust/acceptance/windows_journey_receipt.py
       - rust/acceptance/test_windows_journey_receipt.py
       - .github/workflows/installed-windows-preflight.yml
@@ -30,6 +39,8 @@ on:
       - scripts/installed-windows-host.py
       - scripts/installed-windows-packages.py
       - scripts/verify-native-conpty.py
+      - scripts/verify-native-signing.py
+      - scripts/requirements-windows-update-signing.txt
       - scripts/verify-windows-installed.py
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
@@ -41,10 +52,17 @@ on:
       - rust/acceptance/windows_owned_job.py
       - rust/acceptance/test_windows_owned_job.py
       - rust/acceptance/windows_reload_controller.py
+      - rust/acceptance/windows_diagnostics.py
+      - rust/acceptance/test_windows_diagnostics.py
       - rust/acceptance/windows_installed_cli.py
       - rust/acceptance/windows_reload_session.py
       - rust/acceptance/windows_reload_driver.py
+      - rust/acceptance/test_windows_reload_capture.py
       - rust/acceptance/windows_signed_update.py
+      - rust/acceptance/windows_interrupted_update.py
+      - rust/acceptance/windows_update_signing.py
+      - rust/acceptance/test_windows_update_signing.py
+      - rust/acceptance/fixtures/hold_update.rs
       - rust/acceptance/windows_journey_receipt.py
       - rust/acceptance/test_windows_journey_receipt.py
       - .github/workflows/installed-windows-preflight.yml
@@ -74,6 +92,10 @@ jobs:
         run: python -B rust/acceptance/test_installed_windows_inputs.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
+      - name: Exercise closed failure diagnostics
+        run: python -B rust/acceptance/test_windows_diagnostics.py
+      - name: Exercise private replay capture controls
+        run: python -B rust/acceptance/test_windows_reload_capture.py
       - name: Exercise receipt schema controls
         run: python -B rust/acceptance/test_windows_journey_receipt.py
       - name: Exercise held Windows process controls
@@ -152,18 +174,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -B recipe/scripts/verify-native-conpty.py ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -m pip install --require-hashes --only-binary=:all: --no-deps -r recipe/scripts/requirements-windows-update-signing.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -B recipe/scripts/verify-native-signing.py ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -B recipe/rust/acceptance/test_windows_update_signing.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -B recipe/scripts/installed-windows-packages.py sources "$env:RUNNER_TEMP/packages" ${{ matrix.target }} | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/packages.json"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & "$env:RUNNER_TEMP/conpty/Scripts/python.exe" -I -B recipe/scripts/verify-windows-installed.py "$env:RUNNER_TEMP/packages.json" "$env:RUNNER_TEMP/packages" ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Retain bounded cold-install failure diagnostics
+      - name: Retain closed failure diagnostics
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: windows-cold-failure-${{ matrix.target }}
           path: |
-            ${{ runner.temp }}/packages/cold-diagnostic.txt
+            ${{ runner.temp }}/packages/package-diagnostic.json
+            ${{ runner.temp }}/packages/launcher-diagnostic.json
             ${{ runner.temp }}/packages/keyboard-diagnostic.json
+            ${{ runner.temp }}/packages/interrupted-diagnostic.json
+            ${{ runner.temp }}/packages/signed-diagnostic.json
           if-no-files-found: ignore
           retention-days: 14
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

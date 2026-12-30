@@ -2,7 +2,7 @@
 from copy import deepcopy
 import unittest
 
-from windows_journey_receipt import validate
+from windows_journey_receipt import REMAINING, validate
 
 
 class Receipt(unittest.TestCase):
@@ -15,7 +15,8 @@ class Receipt(unittest.TestCase):
                          prior=dict(core=dict(sha256="5" * 64), cli=dict(sha256="6" * 64)))
         self.hashes = {k: {role: pin["sha256"] for role, pin in pair.items()} for k, pair in self.pins.items()}
         self.signed_files = dict(testPath="fixture/windows_update-test.exe", testSha256="9" * 64, recoveryFixture="a" * 64)
-        self.bound = (self.hashes, "7" * 64, "8" * 64, self.signed_files)
+        self.interrupted_files = dict(candidate="c" * 64, holdSource="d" * 64, stateFixture="e" * 64)
+        self.bound = (self.hashes, "7" * 64, "8" * 64, "f" * 64, self.signed_files, self.interrupted_files)
         runs = [dict(action="service_reload", status="succeeded", executePosts=1, nativeKeyboard=True,
                      terminalRestored=True, columns=c, rows=r) for c, r in ((80, 24), (120, 36))]
         cli = [dict(launcher="8" * 64, cli="3" * 64, denied=value) for value in (False, True)]
@@ -29,17 +30,27 @@ class Receipt(unittest.TestCase):
                         rest=["read", "denied"], mcp=["read", "denied"], recovery=dict(oldWorkerExited=True,
                         replacement=True, serviceContinuity=True, retainedTerminal=True, postRecoveryKeyboard=True),
                         gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                             retainedData=True, noReplay=True)),
+                                             retainedData=True, noReplay=True, clientCacheUnchanged=True, cliReconnected=cli[0])),
                         signedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-signed-update",
                         source="b" * 40, coreArchive="1" * 64, **self.signed_files, fixture="7" * 64,
                         stages=["ready", "available", "activated", "available", "rolled_back", "available",
                                 "activated", "recovered", "recovered", "rolled_back"],
                         remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"]),
-                        remaining=["remaining-cli-rest-mcp-tui-cases", "signed-channel-and-interrupted-upgrade-rollback",
-                                   "four-host-single-candidate"])
+                        interruptedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-interrupted-trial",
+                        coreArchive="1" * 64, source="b" * 40, testSource=self.source, baseline="f" * 64,
+                        **self.interrupted_files, trialRecorded=True, candidateOwned=True, priorJobEmpty=True,
+                        baselineRestored=True, retainedData=True, noReplay=True,
+                        remaining=["signed-channel-operator-continuity", "full-interruption-matrix"]),
+                        remaining=REMAINING.copy())
 
     def check(self, row):
         validate(row, self.pins, self.target, self.source, self.run, self.attempt, self.revisions, self.bound)
+
+    def test_producer_and_verifier_share_explicit_missing_cases(self):
+        self.assertEqual(REMAINING, ["remaining-cli-rest-mcp-tui-cases", "prior-current-prior-installed",
+                                    "tui-disconnect-reconnect", "signed-channel-operator-continuity",
+                                    "remaining-interruption-rollback-matrix", "four-host-single-candidate"])
+        self.assertEqual(self.row["remaining"], REMAINING)
 
     def test_closed_result(self):
         self.check(self.row)
@@ -50,7 +61,13 @@ class Receipt(unittest.TestCase):
                    lambda r: r["hashes"]["current"].update(core="5" * 64),
                    lambda r: r["keyboardReload"]["runs"][0].update(nativeKeyboard=1),
                    lambda r: r["keyboardReload"]["cli"][1].update(denied=False),
-                   lambda r: r["keyboardReload"]["mcp"].pop()]
+                   lambda r: r["keyboardReload"]["mcp"].pop(),
+                   lambda r: r["keyboardReload"]["gatewayRecovery"].update(priorJobEmpty=False),
+                   lambda r: r["signedUpdate"].update(testSha256="0" * 64),
+                   lambda r: r["signedUpdate"].update(testPath="other"),
+                   lambda r: r["signedUpdate"]["stages"].pop(),
+                   lambda r: r["interruptedUpdate"].update(priorJobEmpty=False),
+                   lambda r: r["interruptedUpdate"].update(candidate="0" * 64)]
         for change in changes:
             row = deepcopy(self.row)
             change(row)

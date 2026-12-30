@@ -19,6 +19,8 @@ sys.path.insert(0, str(RECIPE / "rust/acceptance"))
 import installed_windows_inputs as inputs
 import windows_reload_controller
 import windows_signed_update
+import windows_interrupted_update
+from windows_journey_receipt import REMAINING
 
 
 def run(sources, output, host):
@@ -44,8 +46,23 @@ def run(sources, output, host):
                     "source identity")
     sources_unchanged()
     output.mkdir(mode=0o700)
-    current = recipe["packages"](sources, output, host)
-    previous = {role: recipe["build"](sources, output, "before-" + role, host) for role in ("core", "cli")}
+    def phase(label, operation):
+        try:
+            return operation()
+        except BaseException as error:
+            kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
+            reason = type(error).__name__ if type(error).__name__ in kinds else "other"
+            diagnostic = dict(phase=label, reason=reason, fixtureDisposition="ephemeral-not-exported")
+            if isinstance(error, subprocess.CalledProcessError):
+                raw = error.stdout or b""
+                if isinstance(raw, str):
+                    raw = raw.encode("utf-8", "replace")
+                diagnostic["capturedOutputSha256"] = hashlib.sha256(raw).hexdigest()
+            (output / "package-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
+            raise
+    current = phase("build-current", lambda: recipe["packages"](sources, output, host))
+    previous = phase("build-prior", lambda: {role: recipe["build"](sources, output, "before-" + role, host)
+                                               for role in ("core", "cli")})
     pins_raw = json.dumps(dict(current=current, prior=previous), sort_keys=True).encode()
     (output / "pins.json").write_bytes(pins_raw)
     for pair in (current, previous):
@@ -59,36 +76,35 @@ def run(sources, output, host):
     home = Path(tempfile.mkdtemp(prefix="installed-routes-", dir=Path.home())).resolve()
     try:
         for role in ("cli", "tui"):
-            try:
-                command, archive = recipe["install"](sources / "core", home, host, role, current[role])
-            except subprocess.CalledProcessError as error:
-                # This test receives only generated catalog/archive inputs and no credentials.
-                # Keep bounded installer diagnostics even when the job cannot emit a receipt.
-                diagnostic = (error.stdout or "")[:32768].replace(str(home), "<generated-root>")
-                (output / "cold-diagnostic.txt").write_text(diagnostic, encoding="utf-8")
-                raise
+            command, archive = phase("cold-" + role,
+                                     lambda: recipe["install"](sources / "core", home, host, role, current[role]))
             require(hashlib.sha256(command.read_bytes()).hexdigest() == current[role]["binarySha256"]
                     and hashlib.sha256(archive.read_bytes()).hexdigest() == current[role]["sha256"], "cold identity")
-        keyboard = windows_reload_controller.execute(home, output, sources, current, host, inputs)
-        signed = windows_signed_update.run(home, output, sources, current, host, inputs)
+        keyboard = phase("installed-journey", lambda: windows_reload_controller.execute(home, output, sources, current, host, inputs))
+        signed = phase("signed-update", lambda: windows_signed_update.run(home, output, sources, current, host, inputs))
+        interrupted = phase("interrupted-update", lambda: windows_interrupted_update.run(home, output, sources, current, host, inputs))
         sources_unchanged()
         recipe_unchanged()
         require((output / "pins.json").read_bytes() == pins_raw, "pin set drift")
         for pin in [*current.values(), *previous.values()]:
             require(recipe["pin"](Path(pin["path"]))["sha256"] == pin["sha256"], "archive drift")
     except BaseException:
-        print("Retained generated preflight root:", home, file=sys.stderr)
+        print("Generated failure fixture remains ephemeral and is not exported.", file=sys.stderr)
         raise
     shutil.rmtree(home)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
                 testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
-                keyboardReload=keyboard, signedUpdate=signed,
+                keyboardReload=keyboard, signedUpdate=signed, interruptedUpdate=interrupted,
                 hashes={"current": {k: v["sha256"] for k, v in current.items()},
                         "prior": {k: v["sha256"] for k, v in previous.items()}}, coldInstalls=2,
-                remaining=["remaining-cli-rest-mcp-tui-cases", "signed-channel-and-interrupted-upgrade-rollback", "four-host-single-candidate"])
+                remaining=REMAINING.copy())
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 4:
         raise SystemExit("source root, fresh output and native host required")
-    print(json.dumps(run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(), sys.argv[3])))
+    try:
+        print(json.dumps(run(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).absolute(), sys.argv[3])))
+    except BaseException:
+        print("Native Windows development run failed; see closed diagnostics.", file=sys.stderr)
+        raise SystemExit(1)
