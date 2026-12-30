@@ -66,9 +66,55 @@ def decode(text):
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
 
 
-def run(args, root, env):
+NATIVE_CASES = frozenset({
+    "real_initial_configuration_runs_no_doctor_and_ordinary_launch_stays_refused",
+    "initial_and_live_restarts_use_owned_preflight_and_committed_linkage",
+    "block_warn_continue_and_timeout_have_truthful_native_outcomes",
+    "invalid_configuration_and_revoked_original_authority_execute_nothing",
+    "authority_expiry_crossing_preflight_cannot_stop_or_launch",
+    "actual_workspace_capacity_refuses_restart_before_parent_or_child_effects",
+    "native_stopped_control_rejects_unresolved_restart_custody",
+    "broker_declared_service_is_refused_before_program_reads_or_effects",
+    "revoked_at_stop_intent_retains_real_original_owner_without_replay",
+    "revoked_at_doctor_launch_intent_refuses_process_effect",
+})
+
+
+class NativeRestartFailure(RuntimeError):
+    def __init__(self, classification):
+        super().__init__("native restart test failed")
+        self.classification = classification
+
+
+def native_failure(stdout):
+    # Parse only a bounded harness receipt. Never return arbitrary subprocess text.
+    if not isinstance(stdout, str) or len(stdout) > 1_048_576:
+        return {"category": "unknown", "cases": []}
+    lines = stdout.splitlines()
+    failed = set()
+    unknown = False
+    for line in lines:
+        match = re.fullmatch(r"test ([a-z_]+) \.\.\. FAILED", line)
+        if match:
+            name = match.group(1)
+            if name in NATIVE_CASES:
+                failed.add(name)
+            else:
+                unknown = True
+    if unknown:
+        return {"category": "unknown", "cases": []}
+    if failed:
+        return {"category": "known_cases", "cases": sorted(failed)}
+    if any(re.fullmatch(r"running [0-9]+ tests?", line) for line in lines):
+        return {"category": "unknown", "cases": []}
+    return {"category": "build_or_runner", "cases": []}
+
+
+def run(args, root, env, *, native=False):
     result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
     if result.returncode:
+        if native:
+            raise NativeRestartFailure(native_failure(result.stdout))
         # Subprocess errors may contain private fixture material; retain only the stage externally.
         raise RuntimeError("restart subprocess refused: " + Path(str(args[0])).name + " " + " ".join(str(a) for a in args if str(a) in ("restart_doctor", "minimum_reader", "restart_doctor_range", "--ignored", "--nocapture")))
     return result.stdout
@@ -235,7 +281,7 @@ def execute(root, binary):
         command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
                    "--test", "restart_doctor"]
         STAGE = "native"
-        native = run(command, root, env)
+        native = run(command, root, env, native=True)
         if "10 passed" not in native:
             raise ValueError("native restart tests missing")
         STAGE = "reader-and-crash"
@@ -294,6 +340,9 @@ if __name__ == "__main__":
         raise SystemExit("expected candidate binary directory")
     try:
         print(json.dumps(execute(Path(__file__).resolve().parents[2], sys.argv[1])))
+    except NativeRestartFailure as error:
+        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "nativeFailure": error.classification}))
+        raise SystemExit(1)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
         print(json.dumps({"ok": False, "error": type(error).__name__, "stage": STAGE}))
         raise SystemExit(1)

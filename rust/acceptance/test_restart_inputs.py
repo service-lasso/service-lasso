@@ -80,6 +80,19 @@ class Admission(unittest.TestCase):
             with self.assertRaises(ValueError):
                 proof.receipt(json.dumps(value), required)
 
+    def test_native_failure_emits_only_bounded_closed_case_names(self):
+        name = "native_stopped_control_rejects_unresolved_restart_custody"
+        secret = "private-path-secret-2750"
+        result = proof.native_failure(f"running 10 tests\ntest {name} ... FAILED\n{secret}")
+        self.assertEqual(result, {"category": "known_cases", "cases": [name]})
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(proof.native_failure(""), {"category": "build_or_runner", "cases": []})
+        self.assertEqual(proof.native_failure("running 10 tests\ntest private_secret ... FAILED"),
+                         {"category": "unknown", "cases": []})
+        self.assertEqual(proof.native_failure("running 10 tests\nFAILED " + secret),
+                         {"category": "unknown", "cases": []})
+        self.assertEqual(proof.native_failure("x" * 1_048_577), {"category": "unknown", "cases": []})
+
     def test_rejects_ambiguous_or_oversized_receipt(self):
         for value in ['{"ok":true,"ok":false}', '{"n":NaN}', ' ' * 262145]:
             with self.assertRaises(ValueError):
