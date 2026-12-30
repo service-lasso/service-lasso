@@ -144,6 +144,7 @@ try{
   const lockModule=pathToFileURL(path.join(build,'runtime/security/cross-process-file-lock.js')).href;
   const {withCrossProcessFileLock}=await import(lockModule);
   const lock=path.join(generated.workspace,'.service-lasso/mcp/operations.json.lock');
+  native('restore-operator',1);
   native('snapshot',1); // No reference writer exclusion.
   let recheckClaims;
   await withCrossProcessFileLock(lock,async()=>{
@@ -152,6 +153,7 @@ try{
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
     const source=await verifySnapshot({root,companion,native,generated,members,build,digest});
+    report.checks.push('interrupted native operator return, exclusive publication and Broker exclusion');
     report.checks.push("interrupted member prefix and staged publication restart, exact protected readback, revocation and ledger continuity");
     await assert.rejects(exerciseReturn({root,source:root,members,digest,generated,build}),/verified return required/);
     await exerciseReturn({root,source,members,digest,generated,build});
