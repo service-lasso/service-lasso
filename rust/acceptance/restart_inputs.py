@@ -114,7 +114,7 @@ def native_failure(stdout):
         return unknown
     seen, failed = {}, []
     for line in block:
-        match = re.fullmatch(r"test ([a-z_]+) \.\.\. (ok|FAILED|ignored)", line)
+        match = re.fullmatch(r"test ([a-z_]+) \.\.\. (ok|FAILED|ignored)(?:, [^\r\n]{1,200})?", line)
         if not match:
             return unknown
         name, status = match.groups()

@@ -87,7 +87,7 @@ class Admission(unittest.TestCase):
         for name in sorted(proof.NATIVE_CASES):
             lines.append(f"test {name} ... {'FAILED' if name in failed else 'ok'}")
         for name in sorted(proof.NATIVE_IGNORED_CASES):
-            lines.append(f"test {name} ... ignored")
+            lines.append(f"test {name} ... ignored, requires explicit private fixture")
         return "\n".join(lines) + "\n\nfailures:\n"
 
     def test_native_failure_emits_only_bounded_closed_case_names(self):
