@@ -317,6 +317,13 @@ fn unchecked_and_rejected_linked_admission_never_recover_or_mutate() {
     let before = fs::read(&ledger).unwrap();
     assert!(Engine::open(&w.dir()).is_err());
     assert_eq!(fs::read(&ledger).unwrap(), before);
+    let lock = w.dir().join("owner.lock");
+    let held = w.0.join("held-lock");
+    fs::rename(&lock, &held).unwrap();
+    assert!(Engine::open(&w.dir()).is_err());
+    assert!(!lock.exists());
+    assert_eq!(fs::read(&ledger).unwrap(), before);
+    fs::rename(&held, &lock).unwrap();
     assert!(
         Engine::open_checked(&w.dir(), |_| Err(error(
             "mismatch",

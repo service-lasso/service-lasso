@@ -282,6 +282,9 @@ impl Runtime {
         ensure!(self.commands.reserved() == 0, "command cleanup uncertain");
         Ok(())
     }
+    pub fn has_workflow_coverage(&self) -> bool {
+        self.commands.coverage.epoch.is_some()
+    }
     pub fn verify_coverage(&self, ledger: &Coverage) -> Result<()> {
         self.commands.verify_coverage(ledger)
     }

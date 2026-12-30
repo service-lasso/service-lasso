@@ -365,7 +365,7 @@ impl Engine {
         Self::inspect_with(directory, |_| ())
     }
     pub fn inspect_with<T>(directory: &Path, inspect: impl FnOnce(&Self) -> T) -> Result<T> {
-        let engine = Self::read_locked(directory, false)?;
+        let engine = Self::read_locked(directory, false, true)?;
         if engine.ledger.runs.iter().any(|run| {
             matches!(run.status, Status::Pending | Status::Running)
                 || run.error.as_deref() == Some("interrupted_effect")
@@ -377,7 +377,7 @@ impl Engine {
         }
         Ok(inspect(&engine))
     }
-    fn read_locked(directory: &Path, create: bool) -> Result<Self> {
+    fn read_locked(directory: &Path, create: bool, refuse_pending: bool) -> Result<Self> {
         let directory = std::path::absolute(directory)
             .map_err(|_| error("workflow_storage", "invalid directory"))?;
         physical(&directory)?;
@@ -413,7 +413,7 @@ impl Engine {
         lease
             .try_lock()
             .map_err(|_| error("workflow_busy", "another workflow owner holds the ledger"))?;
-        if !create && private_file(&directory.join("ledger.next"))? {
+        if refuse_pending && private_file(&directory.join("ledger.next"))? {
             return Err(error("workflow_storage", "pending publication"));
         }
         let path = directory.join("ledger.json");
@@ -448,16 +448,37 @@ impl Engine {
         })
     }
     pub fn open(directory: &Path) -> Result<Self> {
-        Self::open_checked(directory, |engine| {
+        let admit = |engine: &Self| {
             if engine.ledger.version >= 4 {
                 return Err(error("workflow_storage", "linked owner admission required"));
             }
             Ok(())
-        })
+        };
+        if directory.join("ledger.json").exists() {
+            Self::open_existing_checked(directory, admit)
+        } else {
+            Self::open_checked(directory, admit)
+        }
     }
     /// Admit linked owner state before persisting interrupted-effect recovery.
     pub fn open_checked(directory: &Path, admit: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {
-        let mut engine = Self::read_locked(directory, true)?;
+        Self::recover_after_admission(Self::read_locked(directory, true, false)?, admit)
+    }
+    /// Require the existing workflow lease and ledger before linked admission.
+    pub fn open_existing_checked(
+        directory: &Path,
+        admit: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Self> {
+        let engine = Self::read_locked(directory, false, false)?;
+        if !private_file(&engine.path)? {
+            return Err(error("workflow_storage", "missing linked ledger"));
+        }
+        Self::recover_after_admission(engine, admit)
+    }
+    fn recover_after_admission(
+        mut engine: Self,
+        admit: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Self> {
         admit(&engine)?;
         let mut changed = false;
         for run in &mut engine.ledger.runs {

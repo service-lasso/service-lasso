@@ -211,15 +211,19 @@ pub struct Scheduled {
 }
 impl Scheduled {
     pub fn open(rt: &Runtime) -> Result<Self> {
-        let engine = Engine::open_checked(
-            &rt.workspace_root()
-                .join(".service-lasso/native-state/workflows"),
-            |engine| {
-                Self::coverage_for(engine)
-                    .and_then(|c| rt.verify_coverage(&c))
-                    .map_err(|_| denied("workflow coverage mismatch"))
-            },
-        )
+        let directory = rt
+            .workspace_root()
+            .join(".service-lasso/native-state/workflows");
+        let admit = |engine: &Engine| {
+            Self::coverage_for(engine)
+                .and_then(|c| rt.verify_coverage(&c))
+                .map_err(|_| denied("workflow coverage mismatch"))
+        };
+        let engine = if rt.has_workflow_coverage() {
+            Engine::open_existing_checked(&directory, admit)
+        } else {
+            Engine::open_checked(&directory, admit)
+        }
         .map_err(|e| anyhow::anyhow!("{}", e.code))?;
         Ok(Self { engine, cursor: 0 })
     }

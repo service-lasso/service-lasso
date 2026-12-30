@@ -250,10 +250,21 @@ try:
         assert (
             check.returncode
             and b'"ready"' not in check.stdout
-            and b"coverage mismatch" in check.stderr
+            and (b"coverage mismatch" in check.stderr or b"workflow_storage" in check.stderr)
         ), check.stderr
     ledger.write_bytes(current)
     ledger.chmod(0o600)
+    # Linked command coverage must not create missing workflow custody paths.
+    for missing in (ledger.parent / "owner.lock", ledger.parent):
+        held = root / "temporarily-held"
+        missing.rename(held)
+        def tree():
+            return {str(p.relative_to(work)): (None if p.is_dir() else p.read_bytes()) for p in work.rglob("*")}
+        before = tree()
+        check = subprocess.run([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")], env=env, cwd=root, input=b"", capture_output=True, timeout=12)
+        assert check.returncode and b'"ready"' not in check.stdout
+        assert tree() == before and not missing.exists()
+        held.rename(missing)
     if previous:
         bin_dir = previous
         check = subprocess.run(
