@@ -35,14 +35,24 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $bootstrapper = Join-Path $env:RUNNER_TEMP 'vs-buildtools-2022.exe'
-          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $bootstrapper
+          # The original rebuild receipt predates 17.14.42. Microsoft's fixed
+          # 17.14.41 installer is the latest release preceding that receipt.
+          Invoke-WebRequest -Uri 'https://download.visualstudio.microsoft.com/download/pr/bc92e2cb-33de-4a0c-995d-efa817f16b16/37bb0fb429d163ecebd272a865d11a37b906d152bef960da2ddb29c2e2fd6eeb/vs_BuildTools.exe' -OutFile $bootstrapper
+          $bootstrapperHash = (Get-FileHash -LiteralPath $bootstrapper -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($bootstrapperHash -cne '37bb0fb429d163ecebd272a865d11a37b906d152bef960da2ddb29c2e2fd6eeb') { throw 'fixture_toolchain_bootstrapper_hash_invalid' }
           $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
-          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') { throw 'fixture_toolchain_signature_invalid' }
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)' -or $signature.SignerCertificate.Issuer -notmatch '(^|,\s*)CN=Microsoft Code Signing PCA 2024(,|$)') { throw 'fixture_toolchain_signature_invalid' }
+          [ordered]@{ bootstrapperSha256 = $bootstrapperHash; signatureStatus = [string]$signature.Status; signer = $signature.SignerCertificate.Subject; issuer = $signature.SignerCertificate.Issuer; selectedRelease = '17.14.41' } | ConvertTo-Json -Compress | Write-Output
           $install = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
-          $process = Start-Process -FilePath $bootstrapper -ArgumentList @('--quiet', '--wait', '--norestart', '--nocache', '--installPath', ('"' + $install + '"'), '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended') -PassThru
+          $process = Start-Process -FilePath $bootstrapper -ArgumentList @('--quiet', '--wait', '--norestart', '--nocache', '--installPath', ('"' + $install + '"'), '--channelUri', 'https://aka.ms/vs/17/release/channel', '--installChannelUri', 'https://aka.ms/vs/17/release/525981922_-560036080/channel', '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended') -PassThru
           if (-not $process.WaitForExit(1200000)) { throw 'fixture_toolchain_install_timeout' }
           if ($process.ExitCode -ne 0) { throw 'fixture_toolchain_install_failed' }
           $process.Dispose()
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+          $instances = @(& $vswhere -all -products '*' -format json | ConvertFrom-Json)
+          $selected = @($instances | Where-Object { $_.installationPath -ceq $install })
+          if ($selected.Count -ne 1 -or $selected[0].catalog.productDisplayVersion -cne '17.14.41') { throw 'fixture_toolchain_release_mismatch' }
+          Write-Output 'fixture_toolchain_release=17.14.41'
       - name: Verify native fixture and pinned tools
         shell: pwsh
         run: ./tests/windows-lifetime-fixture/run-native.ps1

@@ -117,6 +117,17 @@ try {
   $sourcePath = Join-Path $repo 'src/runtime/execution/windows-managed-launcher-native-bootstrap.c'
   $managedPath = Join-Path $repo 'src/runtime/execution/windows-managed-launcher-managed.exe'
   $expected = Get-Content -LiteralPath (Join-Path $repo 'src/runtime/execution/windows-managed-launcher-native.provenance.json') -Raw | ConvertFrom-Json
+  [ordered]@{
+    phase = 'selected_toolchain'
+    vcToolsDirectoryVersion = $environment.VCToolsVersion
+    windowsSdkVersion = $environment.WindowsSDKVersion
+    compiler = Get-ClosedFileIdentity $cl
+    linker = Get-ClosedFileIdentity (Join-Path $environment.VCToolsInstallDir 'bin/Hostx64/x64/link.exe')
+    cFrontEnd = Get-ClosedFileIdentity (Join-Path $environment.VCToolsInstallDir 'bin/Hostx64/x64/c1.dll')
+    staticCrt = Get-ClosedFileIdentity (Join-Path $environment.VCToolsInstallDir 'lib/x64/libcmt.lib')
+    staticVcRuntime = Get-ClosedFileIdentity (Join-Path $environment.VCToolsInstallDir 'lib/x64/libvcruntime.lib')
+    staticUcrt = Get-ClosedFileIdentity (Join-Path $environment.WindowsSdkDir ('Lib/' + $environment.WindowsSDKVersion + '/ucrt/x64/libucrt.lib'))
+  } | ConvertTo-Json -Depth 4 -Compress | Write-Output
   $verifierTemp = Join-Path $owned 'verifier-temp'
   [IO.Directory]::CreateDirectory($verifierTemp) | Out-Null
   $originalTemp = [Environment]::GetEnvironmentVariable('TEMP', [EnvironmentVariableTarget]::Process)
