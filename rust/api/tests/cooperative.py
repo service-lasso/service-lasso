@@ -265,6 +265,25 @@ try:
         assert check.returncode and b'"ready"' not in check.stdout
         assert tree() == before and not missing.exists()
         held.rename(missing)
+    # Inverse mismatch: an existing cooperative ledger but no command epoch.
+    statefile, accepted = state / "state.json", state / "accepted.json"
+    original_state, original_accepted = statefile.read_bytes(), accepted.read_bytes()
+    changed = json.loads(original_state)
+    changed["documents"].pop("command-runs-v1")
+    changed["documents"]["lifecycle-v1"].pop("actionsEpoch")
+    altered = json.dumps(changed, separators=(",", ":")).encode()
+    statefile.write_bytes(altered)
+    accepted.write_bytes(altered)
+    lock = ledger.parent / "owner.lock"
+    held = root / "inverse-held-lock"
+    lock.rename(held)
+    before = tree()
+    check = subprocess.run([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")], env=env, cwd=root, input=b"", capture_output=True, timeout=12)
+    assert check.returncode and b'"ready"' not in check.stdout
+    assert tree() == before and not lock.exists()
+    held.rename(lock)
+    statefile.write_bytes(original_state)
+    accepted.write_bytes(original_accepted)
     if previous:
         bin_dir = previous
         check = subprocess.run(

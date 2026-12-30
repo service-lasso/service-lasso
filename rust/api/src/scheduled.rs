@@ -219,7 +219,7 @@ impl Scheduled {
                 .and_then(|c| rt.verify_coverage(&c))
                 .map_err(|_| denied("workflow coverage mismatch"))
         };
-        let engine = if rt.has_workflow_coverage() {
+        let engine = if rt.has_workflow_coverage() || directory.join("ledger.json").exists() {
             Engine::open_existing_checked(&directory, admit)
         } else {
             Engine::open_checked(&directory, admit)
