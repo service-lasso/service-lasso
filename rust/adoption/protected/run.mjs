@@ -1,4 +1,5 @@
 import {challengeHistory} from "./continuity.mjs";
+import {checkClaims} from './claims.mjs';
 // No source-workspace argument: generates every protected fixture itself.
 import {exerciseReturn} from './operator-replay.mjs';
 import assert from 'node:assert/strict';
@@ -25,8 +26,8 @@ const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const report={schemaVersion:'service-lasso.protected-handover-evidence.v1',host:process.platform,arch:process.arch,focused,qualification:false,checks:[],binaries:{},referenceModules:{},remainingGroups:['native protected reference workspace adoption/enrollment','native local auth and revocation translation','native active/completed receipt and replay translation','protected restoration and interrupted restore recovery','Windows protected handover execution']};
 let generated,success=false;
 async function bounded(promise,milliseconds,message){let timer;try{return await Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(message)),milliseconds);})]);}finally{clearTimeout(timer);}}
-function native(command='preflight',status=0){
-  const r=spawnSync(companion,[root,command],{env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:1048576});
+function native(command='preflight',status=0,input){
+  const r=spawnSync(companion,[root,command],{input,env:{PATH:''},encoding:'utf8',timeout:10000,maxBuffer:1048576});
   assert.equal(r.error,undefined);
   for(const value of generated?.secrets??[])assert.ok(!(r.stdout+r.stderr).includes(value),'raw generated credential in native projection');
   assert.equal(r.status,status,r.stderr);
@@ -144,7 +145,10 @@ try{
   const {withCrossProcessFileLock}=await import(lockModule);
   const lock=path.join(generated.workspace,'.service-lasso/mcp/operations.json.lock');
   native('snapshot',1); // No reference writer exclusion.
+  let recheckClaims;
   await withCrossProcessFileLock(lock,async()=>{
+    recheckClaims=await checkClaims({root,native,members,digest});
+    report.checks.push('native replay binds unique claims and receipts, denies conflicts and never dispatches');
     const contender=spawnSync(process.execPath,['--input-type=module','-e',`import {withCrossProcessFileLock} from ${JSON.stringify(lockModule)}; await withCrossProcessFileLock(${JSON.stringify(lock)},async()=>{}, {timeoutMs:100});`],{cwd:root,env:{PATH:'',HOME:path.join(root,'home')},encoding:'utf8',timeout:3000,maxBuffer:65536});
     assert.equal(contender.status,1);assert.match(contender.stderr,/protected file lock is unavailable/);
     const source=await verifySnapshot({root,companion,native,generated,members,build,digest});
@@ -153,6 +157,7 @@ try{
     await exerciseReturn({root,source,members,digest,generated,build});
     report.checks.push('verified return operator restart, once-only terminal replay, fresh dispatch and expired claim settlement');
   });report.checks.push('actual reference cross-process ledger lock contention');
+  recheckClaims();
   const credential=path.join(generated.workspace,'.service-lasso/secretsbroker/runtime-credentials.json');
   const original=await readFile(credential);
   try{
