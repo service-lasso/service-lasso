@@ -22,19 +22,17 @@ internal static partial class ServiceLassoWindowsProcessInspector
     private static uint fixtureProcessId;
     private static ulong fixtureCreationTime;
 
-    private static IntPtr FixtureConsumeHandle(string name)
+    private static IntPtr FixtureConsumeHandle(string value)
     {
-        string value = Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Process);
-        Environment.SetEnvironmentVariable(name, null, EnvironmentVariableTarget.Process);
         ulong raw;
         if (String.IsNullOrEmpty(value) || !UInt64.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out raw) || raw == 0 || (IntPtr.Size == 4 && raw > UInt32.MaxValue)) return IntPtr.Zero;
         return new IntPtr(unchecked((long)raw));
     }
 
-    private static void FixtureInspectorStart()
+    private static void FixtureInspectorStart(string section, string notification)
     {
-        fixtureSection = FixtureConsumeHandle("SL_2746_SECTION");
-        fixtureNotification = FixtureConsumeHandle("SL_2746_NOTIFY");
+        fixtureSection = FixtureConsumeHandle(section);
+        fixtureNotification = FixtureConsumeHandle(notification);
         if (fixtureSection == IntPtr.Zero || fixtureNotification == IntPtr.Zero) return;
         bool sectionPrivate = SetHandleInformation(fixtureSection, 1, 0);
         bool notificationPrivate = SetHandleInformation(fixtureNotification, 1, 0);
@@ -107,9 +105,9 @@ internal static partial class ServiceLassoWindowsProcessInspector
 
     // Called after the original decision; this extra wait is fixture timing,
     // never a claim about an uninstrumented inspection or its deadlines.
-    private static void FixtureInspectorFinish()
+    private static void FixtureInspectorFinish(bool forced)
     {
-        if (fixtureThread != null && !fixtureThread.Join(1000))
+        if (fixtureThread != null && !fixtureThread.Join(forced ? 1000 : 0))
         {
             Marshal.WriteInt32(fixtureView, 140, -1);
             return;

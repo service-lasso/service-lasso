@@ -23,8 +23,8 @@ static int FixtureWhitelistControl(ConptyControl *control, const wchar_t *target
   SecureZeroMemory(command, sizeof(command));
   if (!created) return 1;
   waitResult = WaitForSingleObject(process.hProcess, 5000);
-  if (waitResult != WAIT_OBJECT_0) WaitForSingleObject(process.hProcess, INFINITE);
-  if (waitResult != WAIT_OBJECT_0 || !GetExitCodeProcess(process.hProcess, &code)) code = 1;
+  if (waitResult != WAIT_OBJECT_0) return 1; /* Unknown custody; scoped runner retains the fixture. */
+  if (!GetExitCodeProcess(process.hProcess, &code)) code = 1;
   if (!CloseHandle(process.hThread)) code = 1;
   if (!CloseHandle(process.hProcess)) code = 1;
   return code == 0 && !control->releaseFailed && !control->allocationReleaseFailed ? 0 : 1;

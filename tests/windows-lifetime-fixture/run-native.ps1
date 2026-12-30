@@ -7,8 +7,9 @@ $owned = Join-Path ([IO.Path]::GetTempPath()) ('lasso-2746-' + [Guid]::NewGuid()
 [IO.Directory]::CreateDirectory($owned) | Out-Null
 $completed = $false
 $provenance = $null
+$script:retainedOwners = [Collections.Generic.List[object]]::new()
 
-function Invoke-ClosedTool([string]$File, [string[]]$Arguments, $Environment, [int]$TimeoutMilliseconds) {
+function Invoke-ClosedTool([string]$File, [string[]]$Arguments, $Environment, [int]$TimeoutMilliseconds, [bool]$AllowClosedFailure = $false) {
   $start = [Diagnostics.ProcessStartInfo]::new()
   $start.FileName = $File
   $start.WorkingDirectory = $owned
@@ -23,17 +24,31 @@ function Invoke-ClosedTool([string]$File, [string[]]$Arguments, $Environment, [i
   }
   $process = [Diagnostics.Process]::new()
   $process.StartInfo = $start
+  $retained = $false
   try {
     if (-not $process.Start()) { throw 'fixture_tool_start_failed' }
     $stdout = $process.StandardOutput.ReadToEndAsync()
     $stderr = $process.StandardError.ReadToEndAsync()
     $timely = $process.WaitForExit($TimeoutMilliseconds)
-    if (-not $timely) { $process.WaitForExit() }
+    if (-not $timely) {
+      $script:retainedOwners.Add($process)
+      $retained = $true
+      throw 'fixture_tool_timeout_custody_uncertain'
+    }
+    $drain = [Threading.Tasks.Task]::WhenAll(@($stdout, $stderr))
+    if (-not $drain.Wait(5000)) {
+      $script:retainedOwners.Add($process)
+      $retained = $true
+      throw 'fixture_tool_streams_custody_uncertain'
+    }
     $out = $stdout.GetAwaiter().GetResult()
     $null = $stderr.GetAwaiter().GetResult()
-    if (-not $timely -or $process.ExitCode -ne 0) { throw 'fixture_tool_failed' }
+    if (-not $timely -or $process.ExitCode -ne 0) {
+      if ($AllowClosedFailure -and $out.Trim() -cmatch '^forced=unavailable;phase=[0-5];cleanup=(?:complete|uncertain)$') { throw $out.Trim() }
+      throw 'fixture_tool_failed'
+    }
     return $out.Trim()
-  } finally { $process.Dispose() }
+  } finally { if (-not $retained) { $process.Dispose() } }
 }
 
 try {
@@ -69,8 +84,8 @@ try {
   $null = Invoke-ClosedTool $csc @('/nologo', '/target:exe', '/platform:anycpu', '/optimize+', "/out:$managedVector", (Join-Path $owned 'frame.cs'), (Join-Path $PSScriptRoot 'frame-vector.cs')) $null 60000
   $null = Invoke-ClosedTool $nativeVector @() $null 10000
   $null = Invoke-ClosedTool $managedVector @() $null 10000
-  $result = Invoke-ClosedTool $parentExe @($bootstrapExe, $inspectorExe) $null 90000
-  if ($result -cne 'forced=match;whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success') { throw 'fixture_closed_result_invalid' }
+  $result = Invoke-ClosedTool $parentExe @($bootstrapExe, $inspectorExe) $null 90000 $true
+  if ($result -cnotmatch '^forced=match;natural=(?:match|unavailable);whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success$') { throw 'fixture_closed_result_invalid' }
   $provenance = [ordered]@{
     revision = $env:GITHUB_SHA
     bootstrapSourceSha256 = $bootstrapProof.sourceSha256
@@ -91,4 +106,4 @@ try {
   if ($completed) { [IO.Directory]::Delete($owned, $true) }
 }
 Write-Output ($provenance | ConvertTo-Json -Compress)
-Write-Output 'forced=match;whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success'
+Write-Output $result

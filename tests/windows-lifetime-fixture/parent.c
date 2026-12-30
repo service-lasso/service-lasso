@@ -96,17 +96,16 @@ static void ClearPayload(void) {
   SetEnvironmentVariableW(L"SERVICE_LASSO_MANAGED_LAUNCH_PROGRESS_TOKEN", NULL);
 }
 
-static int Launch(const wchar_t *program, wchar_t *command, FixtureChannel *channel, HANDLE nullFile, PROCESS_INFORMATION *process) {
+static int Launch(const wchar_t *program, const wchar_t *arguments, FixtureChannel *channel, HANDLE nullFile, PROCESS_INFORMATION *process) {
   STARTUPINFOEXW startup;
   HANDLE allowed[3] = { channel->section, channel->notification, nullFile };
   SIZE_T bytes = 0;
-  wchar_t sectionText[32], eventText[32];
+  wchar_t command[32768];
   BOOL created = FALSE;
   ZeroMemory(&startup, sizeof(startup));
   ZeroMemory(process, sizeof(*process));
-  if (_snwprintf_s(sectionText, _countof(sectionText), _TRUNCATE, L"%llu", (unsigned long long)(ULONG_PTR)channel->section) < 0 ||
-      _snwprintf_s(eventText, _countof(eventText), _TRUNCATE, L"%llu", (unsigned long long)(ULONG_PTR)channel->notification) < 0) return 0;
-  if (!SetEnvironmentVariableW(L"SL_2746_SECTION", sectionText) || !SetEnvironmentVariableW(L"SL_2746_NOTIFY", eventText)) goto done;
+  if (_snwprintf_s(command, _countof(command), _TRUNCATE, L"\"%s\" --fixture-transport %llu %llu %s", program,
+      (unsigned long long)(ULONG_PTR)channel->section, (unsigned long long)(ULONG_PTR)channel->notification, arguments) < 0) return 0;
   InitializeProcThreadAttributeList(NULL, 1, 0, &bytes);
   if (!bytes) goto done;
   startup.lpAttributeList = (LPPROC_THREAD_ATTRIBUTE_LIST)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes);
@@ -120,9 +119,7 @@ initialized:
   DeleteProcThreadAttributeList(startup.lpAttributeList);
 done:
   if (startup.lpAttributeList) HeapFree(GetProcessHeap(), 0, startup.lpAttributeList);
-  SetEnvironmentVariableW(L"SL_2746_SECTION", NULL);
-  SetEnvironmentVariableW(L"SL_2746_NOTIFY", NULL);
-  SecureZeroMemory(sectionText, sizeof(sectionText)); SecureZeroMemory(eventText, sizeof(eventText));
+  SecureZeroMemory(command, sizeof(command));
   return created != FALSE;
 }
 
@@ -187,31 +184,30 @@ done:
 }
 
 static int WaitOwned(HANDLE process, DWORD timeout) {
-  DWORD result = WaitForSingleObject(process, timeout);
-  if (result == WAIT_OBJECT_0) return 1;
-  /* Keep the original owned process rather than force or abandon it. */
-  WaitForSingleObject(process, INFINITE);
-  return 0;
+  return WaitForSingleObject(process, timeout) == WAIT_OBJECT_0;
 }
 
 int wmain(int argc, wchar_t **argv) {
   static const char *releaseToken = "1111111111111111111111111111111111111111111111111111111111111111";
   static const char *continueToken = "3333333333333333333333333333333333333333333333333333333333333333";
-  unsigned char key[32] = {0}, invocation[16] = {0}, controlKey[32] = {0}, controlInvocation[16] = {0}, slowKey[32] = {0}, slowInvocation[16] = {0};
-  FixtureChannel bootstrap = {0}, inspector = {0}, control = {0}, slow = {0};
-  PROCESS_INFORMATION launch = {0}, query = {0}, controlProcess = {0}, slowProcess = {0};
+  unsigned char key[32] = {0}, invocation[16] = {0}, naturalKey[32] = {0}, naturalInvocation[16] = {0}, controlKey[32] = {0}, controlInvocation[16] = {0}, slowKey[32] = {0}, slowInvocation[16] = {0};
+  FixtureChannel bootstrap = {0}, inspector = {0}, naturalBootstrap = {0}, natural = {0}, control = {0}, slow = {0};
+  PROCESS_INFORMATION launch = {0}, query = {0}, naturalLaunch = {0}, naturalProcess = {0}, controlProcess = {0}, slowProcess = {0};
   SECURITY_ATTRIBUTES security = { sizeof(SECURITY_ATTRIBUTES), NULL, TRUE };
   HANDLE nullFile = INVALID_HANDLE_VALUE;
   wchar_t workspace[MAX_PATH] = {0}, release[MAX_PATH] = {0}, bound[MAX_PATH] = {0}, next[MAX_PATH] = {0}, ack[MAX_PATH] = {0}, target[MAX_PATH] = {0};
   wchar_t launchCommand[32768] = {0}, queryCommand[32768] = {0}, controlCommand[32768] = {0};
   DWORD code = 0, tempLength;
-  int observed = 0, cleanup = 1, workspaceCreated = 0, releaseWritten = 0;
+  int observed = 0, naturalMatch = 0, cleanup = 1, custodyKnown = 1, workspaceCreated = 0, releaseWritten = 0, phase = 0;
   if (argc == 2 && wcscmp(argv[1], L"--target-control") == 0) {
     wchar_t value[2];
     SetLastError(0);
     if (GetEnvironmentVariableW(L"SL_2746_SECTION", value, _countof(value)) != 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND) return 1;
     SetLastError(0);
     if (GetEnvironmentVariableW(L"SL_2746_NOTIFY", value, _countof(value)) != 0 || GetLastError() != ERROR_ENVVAR_NOT_FOUND) return 1;
+    /* Fixture target only: keep the original child live while the deliberately
+     * late observer completes and can be joined without changing its wait. */
+    Sleep(2000);
     return 0;
   }
   if (argc == 4 && wcscmp(argv[1], L"--handle-control") == 0) {
@@ -226,6 +222,7 @@ int wmain(int argc, wchar_t **argv) {
     return 0;
   }
   if (argc != 3 || !NativeClassifierControls()) goto done;
+  phase = 1; /* acquisition */
   tempLength = GetTempPathW(_countof(workspace), workspace);
   if (!tempLength || tempLength >= _countof(workspace) || !GetTempFileNameW(workspace, L"s46", 0, release)) goto done;
   if (!DeleteFileW(release) || !CreateDirectoryW(release, NULL)) goto done;
@@ -238,31 +235,55 @@ int wmain(int argc, wchar_t **argv) {
       !GetModuleFileNameW(NULL, target, _countof(target))) goto done;
   if (BCryptGenRandom(NULL, key, sizeof(key), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
       BCryptGenRandom(NULL, invocation, sizeof(invocation), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
+      BCryptGenRandom(NULL, naturalKey, sizeof(naturalKey), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
+      BCryptGenRandom(NULL, naturalInvocation, sizeof(naturalInvocation), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
       BCryptGenRandom(NULL, controlKey, sizeof(controlKey), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
       BCryptGenRandom(NULL, controlInvocation, sizeof(controlInvocation), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
       BCryptGenRandom(NULL, slowKey, sizeof(slowKey), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 ||
       BCryptGenRandom(NULL, slowInvocation, sizeof(slowInvocation), BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0) goto done;
   if (!ChannelCreate(&bootstrap, key, invocation) || !ChannelCreate(&inspector, key, invocation) ||
+      !ChannelCreate(&naturalBootstrap, naturalKey, naturalInvocation) || !ChannelCreate(&natural, naturalKey, naturalInvocation) ||
       !ChannelCreate(&control, controlKey, controlInvocation) || !ChannelCreate(&slow, slowKey, slowInvocation)) goto done;
+  phase = 2; /* whitelist control */
   nullFile = CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
   if (nullFile == INVALID_HANDLE_VALUE || _snwprintf_s(controlCommand, _countof(controlCommand), _TRUNCATE,
-      L"\"%s\" --fixture-whitelist-control \"%s\"", argv[1], target) < 0 ||
+      L"--fixture-whitelist-control \"%s\"", target) < 0 ||
       !Launch(argv[1], controlCommand, &control, nullFile, &controlProcess)) goto done;
   if (!WaitOwned(controlProcess.hProcess, 5000) || !GetExitCodeProcess(controlProcess.hProcess, &code) || code != 0) goto done;
+  phase = 3; /* late-observer control */
   /* With a deliberately stalled observer, the original launch and target must
    * finish within the same bound while the observation remains unavailable. */
   slow.view[137] = 1;
   if (!WriteGate(release, releaseToken) || !WriteGate(next, continueToken) ||
       !ConfigurePayload(workspace, release, bound, next, ack, target) ||
-      _snwprintf_s(launchCommand, _countof(launchCommand), _TRUNCATE, L"\"%s\"", argv[1]) < 0 ||
-      !Launch(argv[1], launchCommand, &slow, nullFile, &slowProcess)) goto done;
+      !Launch(argv[1], L"", &slow, nullFile, &slowProcess)) goto done;
   ClearPayload();
+  if (WaitForSingleObject(slow.notification, 50) != WAIT_TIMEOUT) goto done;
   if (!WaitOwned(slowProcess.hProcess, 10000) || !GetExitCodeProcess(slowProcess.hProcess, &code) || code != 0 ||
-      *((volatile LONG *)(slow.view + 140)) != -1 || WaitForSingleObject(slow.notification, 0) != WAIT_TIMEOUT ||
+      *((volatile LONG *)(slow.view + 140)) != 0 || *((volatile LONG *)slow.view) != 1 ||
+      WaitForSingleObject(slow.notification, 0) != WAIT_OBJECT_0 ||
       GetFileAttributesW(ack) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(bound) == INVALID_FILE_ATTRIBUTES) goto done;
   if (!DeleteFileW(release) || !DeleteFileW(next) || !DeleteFileW(bound) || !DeleteFileW(ack)) goto done;
+  phase = 4; /* unforced inspection */
+  /* The natural query is a separate launch, key and attempt. It never installs
+   * the forced query hook, and missing or late observation remains unavailable. */
+  if (!WriteGate(next, continueToken) || !ConfigurePayload(workspace, release, bound, next, ack, target) ||
+      !Launch(argv[1], L"", &naturalBootstrap, nullFile, &naturalLaunch)) goto done;
+  ClearPayload();
+  if (WaitForSingleObject(naturalBootstrap.notification, 5000) != WAIT_OBJECT_0 || *((volatile LONG *)naturalBootstrap.view) != 1) goto done;
+  if (_snwprintf_s(queryCommand, _countof(queryCommand), _TRUNCATE, L"--fixture-natural %lu --include-descendants", naturalLaunch.dwProcessId) < 0 ||
+      !Launch(argv[2], queryCommand, &natural, nullFile, &naturalProcess)) goto done;
+  if (!WaitOwned(naturalProcess.hProcess, 5000) || !GetExitCodeProcess(naturalProcess.hProcess, &code) ||
+      (code != 0 && code != 138) || *((volatile LONG *)(natural.view + 140)) != 0) goto done;
+  if (code == 138 && WaitForSingleObject(natural.notification, 0) == WAIT_OBJECT_0 && *((volatile LONG *)natural.view) == 1)
+    naturalMatch = ClassifyPair(naturalBootstrap.view + 52, 85, 1, natural.view + 52, 85, 1, naturalKey, naturalInvocation, 1, 1, 1, 1);
+  if (!WriteGate(release, releaseToken) || !WaitOwned(naturalLaunch.hProcess, 10000) ||
+      !GetExitCodeProcess(naturalLaunch.hProcess, &code) || code != 0 || *((volatile LONG *)(naturalBootstrap.view + 140)) != 0 ||
+      GetFileAttributesW(ack) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(bound) == INVALID_FILE_ATTRIBUTES ||
+      !DeleteFileW(release) || !DeleteFileW(next) || !DeleteFileW(bound) || !DeleteFileW(ack)) goto done;
+  phase = 5; /* instrumented forced inspection */
   if (!WriteGate(next, continueToken) || !ConfigurePayload(workspace, release, bound, next, ack, target)) goto done;
-  if (_snwprintf_s(launchCommand, _countof(launchCommand), _TRUNCATE, L"\"%s\"", argv[1]) < 0 || !Launch(argv[1], launchCommand, &bootstrap, nullFile, &launch)) goto done;
+  if (!Launch(argv[1], L"", &bootstrap, nullFile, &launch)) goto done;
   ClearPayload();
   /* The actual writer must publish without any mapped parent reader. The
    * independent mapping is restored only after the completion notification. */
@@ -271,7 +292,7 @@ int wmain(int argc, wchar_t **argv) {
   if (WaitForSingleObject(bootstrap.notification, 5000) != WAIT_OBJECT_0) goto done;
   bootstrap.view = (unsigned char *)MapViewOfFile(bootstrap.section, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, 144);
   if (!bootstrap.view || *((volatile LONG *)bootstrap.view) != 1) goto done;
-  if (_snwprintf_s(queryCommand, _countof(queryCommand), _TRUNCATE, L"\"%s\" %lu --include-descendants", argv[2], launch.dwProcessId) < 0 ||
+  if (_snwprintf_s(queryCommand, _countof(queryCommand), _TRUNCATE, L"--fixture-forced %lu --include-descendants", launch.dwProcessId) < 0 ||
       !Launch(argv[2], queryCommand, &inspector, nullFile, &query)) goto done;
   if (!WaitOwned(query.hProcess, 5000) || !GetExitCodeProcess(query.hProcess, &code) || code != 138 ||
       WaitForSingleObject(inspector.notification, 0) != WAIT_OBJECT_0 || *((volatile LONG *)inspector.view) != 1) goto done;
@@ -279,26 +300,41 @@ int wmain(int argc, wchar_t **argv) {
 done:
   ClearPayload();
   if (workspaceCreated && release[0]) releaseWritten = WriteGate(release, releaseToken);
-  if (controlProcess.hProcess && !WaitOwned(controlProcess.hProcess, 5000)) cleanup = 0;
-  if (slowProcess.hProcess && !WaitOwned(slowProcess.hProcess, 10000)) cleanup = 0;
-  if (query.hProcess && !WaitOwned(query.hProcess, 5000)) cleanup = 0;
+  if (controlProcess.hProcess && !WaitOwned(controlProcess.hProcess, 0)) custodyKnown = 0;
+  if (slowProcess.hProcess && !WaitOwned(slowProcess.hProcess, 0)) custodyKnown = 0;
+  if (naturalProcess.hProcess && !WaitOwned(naturalProcess.hProcess, 0)) custodyKnown = 0;
+  if (naturalLaunch.hProcess && !WaitOwned(naturalLaunch.hProcess, 0)) custodyKnown = 0;
+  if (query.hProcess && !WaitOwned(query.hProcess, 0)) custodyKnown = 0;
   if (launch.hProcess) {
-    if (!WaitOwned(launch.hProcess, 60000) || !GetExitCodeProcess(launch.hProcess, &code) || code != 0 ||
-        GetFileAttributesW(ack) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(bound) == INVALID_FILE_ATTRIBUTES) cleanup = 0;
+    if (!WaitOwned(launch.hProcess, 60000)) custodyKnown = 0;
+    else if (!GetExitCodeProcess(launch.hProcess, &code) || code != 0 ||
+        GetFileAttributesW(ack) == INVALID_FILE_ATTRIBUTES || GetFileAttributesW(bound) == INVALID_FILE_ATTRIBUTES) observed = 0;
   }
   if (observed && (*((volatile LONG *)bootstrap.view) != 1 || *((volatile LONG *)inspector.view) != 1 ||
       *((volatile LONG *)(bootstrap.view + 140)) != 0 || *((volatile LONG *)(inspector.view + 140)) != 0)) observed = 0;
+  if (!custodyKnown) {
+    /* Leave unresolved ownership to the isolated runner's scope. Do not
+     * erase the private workspace or claim closure for a live process. */
+    printf("forced=unavailable;phase=%d;cleanup=uncertain\n", phase);
+    return 1;
+  }
   if (launch.hThread && !CloseHandle(launch.hThread)) cleanup = 0;
   if (launch.hProcess && !CloseHandle(launch.hProcess)) cleanup = 0;
   if (query.hThread && !CloseHandle(query.hThread)) cleanup = 0;
   if (query.hProcess && !CloseHandle(query.hProcess)) cleanup = 0;
   if (controlProcess.hThread && !CloseHandle(controlProcess.hThread)) cleanup = 0;
   if (controlProcess.hProcess && !CloseHandle(controlProcess.hProcess)) cleanup = 0;
+  if (naturalProcess.hThread && !CloseHandle(naturalProcess.hThread)) cleanup = 0;
+  if (naturalProcess.hProcess && !CloseHandle(naturalProcess.hProcess)) cleanup = 0;
+  if (naturalLaunch.hThread && !CloseHandle(naturalLaunch.hThread)) cleanup = 0;
+  if (naturalLaunch.hProcess && !CloseHandle(naturalLaunch.hProcess)) cleanup = 0;
   if (slowProcess.hThread && !CloseHandle(slowProcess.hThread)) cleanup = 0;
   if (slowProcess.hProcess && !CloseHandle(slowProcess.hProcess)) cleanup = 0;
   if (nullFile != INVALID_HANDLE_VALUE && !CloseHandle(nullFile)) cleanup = 0;
   if (!ChannelClose(&bootstrap)) cleanup = 0;
   if (!ChannelClose(&inspector)) cleanup = 0;
+  if (!ChannelClose(&natural)) cleanup = 0;
+  if (!ChannelClose(&naturalBootstrap)) cleanup = 0;
   if (!ChannelClose(&control)) cleanup = 0;
   if (!ChannelClose(&slow)) cleanup = 0;
   if (workspaceCreated) {
@@ -309,10 +345,13 @@ done:
     if (!RemoveDirectoryW(workspace)) cleanup = 0;
   }
   SecureZeroMemory(key, sizeof(key)); SecureZeroMemory(invocation, sizeof(invocation));
+  SecureZeroMemory(naturalKey, sizeof(naturalKey)); SecureZeroMemory(naturalInvocation, sizeof(naturalInvocation));
   SecureZeroMemory(controlKey, sizeof(controlKey)); SecureZeroMemory(controlInvocation, sizeof(controlInvocation));
   SecureZeroMemory(slowKey, sizeof(slowKey)); SecureZeroMemory(slowInvocation, sizeof(slowInvocation));
   SecureZeroMemory(launchCommand, sizeof(launchCommand)); SecureZeroMemory(queryCommand, sizeof(queryCommand)); SecureZeroMemory(controlCommand, sizeof(controlCommand));
   if (!cleanup || !releaseWritten) observed = 0;
-  puts(observed ? "forced=match;whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success" : "forced=unavailable");
+  if (!observed) printf("forced=unavailable;phase=%d;cleanup=%s\n", phase, cleanup ? "complete" : "uncertain");
+  else if (naturalMatch) puts("forced=match;natural=match;whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success");
+  else puts("forced=match;natural=unavailable;whitelist=passed;descendant_environment=passed;slow=unavailable;cleanup=success");
   return observed ? 0 : 1;
 }

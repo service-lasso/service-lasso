@@ -23,7 +23,7 @@ export function generateBootstrap(source) {
   }
   if (created && fixtureListOkay) FixtureBootstrapObserve(processInformation.hProcess);
 `);
-  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  FixtureBootstrapStart();\n  int result = argc == 3 && wcscmp(argv[1], L\"--fixture-whitelist-control\") == 0 ? FixtureWhitelistControl(&invocation, argv[2]) : RunBootstrapInvocation(&invocation);\n  FixtureBootstrapFinish();\n  return result;\n");
+  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  if (argc < 4 || wcscmp(argv[1], L\"--fixture-transport\") != 0) return 1;\n  FixtureBootstrapStart(argv[2], argv[3]);\n  int result = argc == 6 && wcscmp(argv[4], L\"--fixture-whitelist-control\") == 0 ? FixtureWhitelistControl(&invocation, argv[5]) : argc == 4 ? RunBootstrapInvocation(&invocation) : 1;\n  FixtureBootstrapFinish();\n  return result;\n");
   return source;
 }
 

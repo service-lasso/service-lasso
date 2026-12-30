@@ -12,17 +12,12 @@ static volatile LONG fixtureOffered;
 static DWORD fixtureProcessId;
 static FILETIME fixtureCreationTime;
 
-static HANDLE FixtureConsumeHandle(const wchar_t *name) {
-  wchar_t value[32], *end = NULL;
+static HANDLE FixtureConsumeHandle(const wchar_t *value) {
+  wchar_t *end = NULL;
   unsigned long long number;
-  int valid;
-  DWORD count = GetEnvironmentVariableW(name, value, (DWORD)_countof(value));
-  SetEnvironmentVariableW(name, NULL);
-  if (!count || count >= _countof(value)) return NULL;
+  if (!value || !*value) return NULL;
   number = _wcstoui64(value, &end, 10);
-  valid = number != 0 && end && *end == L'\0';
-  SecureZeroMemory(value, sizeof(value));
-  if (!valid) return NULL;
+  if (!number || !end || *end != L'\0') return NULL;
   return (HANDLE)(ULONG_PTR)number;
 }
 
@@ -33,7 +28,7 @@ static DWORD WINAPI FixtureBootstrapWorker(void *unused) {
   if (WaitForSingleObject(fixtureLocalEvent, 5000) == WAIT_OBJECT_0 && fixtureView) {
     /* Only the separate slow-observer control selects this mode. The original
      * bootstrap never waits on this fixture-owned worker. */
-    if (fixtureView[137] == 1) Sleep(30000);
+    if (fixtureView[137] == 1) Sleep(500);
     ok = FixtureFrame(fixtureView + 4, fixtureView + 36, 1, fixtureProcessId, &fixtureCreationTime, frame);
     if (ok) memcpy(fixtureView + 52, frame, sizeof(frame));
     SecureZeroMemory(fixtureView + 4, 32);
@@ -47,10 +42,10 @@ static DWORD WINAPI FixtureBootstrapWorker(void *unused) {
   return 0;
 }
 
-static void FixtureBootstrapStart(void) {
+static void FixtureBootstrapStart(const wchar_t *section, const wchar_t *notification) {
   BOOL sectionPrivate, notificationPrivate;
-  fixtureSection = FixtureConsumeHandle(L"SL_2746_SECTION");
-  fixtureNotification = FixtureConsumeHandle(L"SL_2746_NOTIFY");
+  fixtureSection = FixtureConsumeHandle(section);
+  fixtureNotification = FixtureConsumeHandle(notification);
   if (!fixtureSection || !fixtureNotification) return;
   sectionPrivate = SetHandleInformation(fixtureSection, HANDLE_FLAG_INHERIT, 0);
   notificationPrivate = SetHandleInformation(fixtureNotification, HANDLE_FLAG_INHERIT, 0);

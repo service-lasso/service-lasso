@@ -19,8 +19,8 @@ permissions:
 jobs:
   fixture:
     name: forced lifetime fixture
-    runs-on: windows-latest
-    timeout-minutes: 15
+    runs-on: windows-2022
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,6 +30,19 @@ jobs:
           node-version: 22
       - name: Check closed protocol and generation
         run: node --test tests/windows-lifetime-fixture/classify.test.mjs tests/windows-lifetime-fixture/generate.test.mjs
+      - name: Provision the verifier's Visual Studio Build Tools
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bootstrapper = Join-Path $env:RUNNER_TEMP 'vs-buildtools-2022.exe'
+          Invoke-WebRequest -Uri 'https://aka.ms/vs/17/release/vs_BuildTools.exe' -OutFile $bootstrapper
+          $signature = Get-AuthenticodeSignature -LiteralPath $bootstrapper
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)') { throw 'fixture_toolchain_signature_invalid' }
+          $install = 'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools'
+          $process = Start-Process -FilePath $bootstrapper -ArgumentList @('--quiet', '--wait', '--norestart', '--nocache', '--installPath', ('"' + $install + '"'), '--add', 'Microsoft.VisualStudio.Workload.VCTools', '--includeRecommended') -PassThru
+          if (-not $process.WaitForExit(1200000)) { throw 'fixture_toolchain_install_timeout' }
+          if ($process.ExitCode -ne 0) { throw 'fixture_toolchain_install_failed' }
+          $process.Dispose()
       - name: Verify native fixture and pinned tools
         shell: pwsh
         run: ./tests/windows-lifetime-fixture/run-native.ps1
