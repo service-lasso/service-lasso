@@ -47,6 +47,8 @@ Development #2319 / SPEC-2319 adds an owned versioned native Inbox metadata sour
 
 Require a private verified protected rollback copy before any return decision under #2485.
 Development #2286 / SPEC-2286 qualifies protected credential and operator ledger handover using generated disposable state, exclusive custody and fail-closed real native proof.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
 For #2647 verify both prior audit chains as part of generated protected handover.
 - #2653 · SPEC-2653-protected-continuity C1–C2 · Bind generated prior histories to verified operation evidence (#2286, #2647).
 For #2634 provide bounded operator Audit snapshots from verified native lifecycle events.
@@ -2066,3 +2068,7 @@ SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the re
 Development #2718 integrates command custody and standalone Doctor under
 SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
 reload and workflow command leaves remain separate work.
+
+Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
+
+Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.

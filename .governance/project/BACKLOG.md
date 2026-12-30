@@ -51,6 +51,8 @@ Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 
 Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2300 · SPEC-2300 S1–S4 · Explicit generated workspace Broker enrollment, protected setup status and isolated readiness proof.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
@@ -2320,3 +2322,7 @@ Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1�
 
 - #2718 — SPEC-2718 I1–I4: integrate #2340 command custody with the supervised
   Doctor and gateway; retain their original proof and platform obligations.
+
+Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
+
+Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
