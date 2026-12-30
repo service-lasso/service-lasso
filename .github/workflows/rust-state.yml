@@ -44,7 +44,11 @@ jobs:
           persist-credentials: false
       - name: Build pinned previous reader
         if: runner.os == 'Windows'
-        run: cargo build --locked --manifest-path prior-state-reader/rust/state/Cargo.toml --bin state-fixture
+        shell: bash
+        run: |
+          test "$(git -C prior-state-reader rev-parse HEAD)" = 556058342d112866a3d0154f00b8bfd3f6a742e5
+          cargo build --locked --manifest-path prior-state-reader/rust/state/Cargo.toml --bin state-fixture
+          sha256sum prior-state-reader/rust/state/target/debug/state-fixture.exe
       - name: Native lease, kill, crash and reopen proofs
         run: cargo test --locked --manifest-path rust/state/Cargo.toml -- --nocapture
       - name: Verify prior reader after actual Windows process death
@@ -52,6 +56,7 @@ jobs:
         shell: bash
         run: |
           export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader/rust/state/target/debug/state-fixture.exe"
+          export LASSO_PRIOR_STATE_FIXTURE_SHA256="$(sha256sum "$LASSO_PRIOR_STATE_FIXTURE" | cut -d' ' -f1)"
           cargo test --locked --manifest-path rust/state/Cargo.toml --test state pinned_prior_reader_recovers_actual_killed_windows_writer -- --ignored --exact --nocapture
       - name: Build actual reference readers
         run: |

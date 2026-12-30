@@ -492,7 +492,14 @@ fn partial_journal_staging_is_non_authoritative_after_actual_process_death() {
 #[test]
 #[ignore = "requires pinned prior native state-fixture in LASSO_PRIOR_STATE_FIXTURE"]
 fn pinned_prior_reader_recovers_actual_killed_windows_writer() {
+    use sha2::{Digest, Sha256};
     let prior = std::env::var_os("LASSO_PRIOR_STATE_FIXTURE").expect("prior reader path");
+    let expected_hash =
+        std::env::var("LASSO_PRIOR_STATE_FIXTURE_SHA256").expect("prior reader digest");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(fs::read(&prior).unwrap())),
+        expected_hash
+    );
     for phase in [
         "CandidatePartial",
         "CandidateSynced",
