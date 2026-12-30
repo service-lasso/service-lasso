@@ -37,13 +37,14 @@ fn parts(target: &str) -> Vec<&str> {
 pub fn route(q: &Query) -> bool {
     let p = parts(&q.target);
     !q.target.contains('?')
-        && ((p.len() == 5 && p[1] == "api" && p[2] == "services" && p[4] == "actions")
-            || (p.len() == 7
-                && p[1] == "api"
-                && p[2] == "services"
-                && p[4] == "actions"
-                && p[6] == "runs")
-            || (p.len() == 6 && p[1..4] == ["api", "workflows", "runs"] && p[5] == "cancel"))
+        && (q.target.starts_with("/api/native/v3/workflows/")
+            || ((p.len() == 5 && p[1] == "api" && p[2] == "services" && p[4] == "actions")
+                || (p.len() == 7
+                    && p[1] == "api"
+                    && p[2] == "services"
+                    && p[4] == "actions"
+                    && p[6] == "runs")
+                || (p.len() == 6 && p[1..4] == ["api", "workflows", "runs"] && p[5] == "cancel")))
 }
 fn view(run: &Run) -> V {
     json!({"runId":run.id,"serviceId":run.service["manifest"]["id"],"actionId":run.action_id,"status":run.status,
@@ -203,19 +204,29 @@ fn declared_schedule(
     Ok((schedule, due, policy))
 }
 
+mod cooperative;
 pub struct Scheduled {
+    cursor: usize,
     engine: Engine,
 }
 impl Scheduled {
     pub fn open(rt: &Runtime) -> Result<Self> {
-        let engine = Engine::open(
+        let engine = Engine::open_checked(
             &rt.workspace_root()
                 .join(".service-lasso/native-state/workflows"),
+            |engine| {
+                Self::coverage_for(engine)
+                    .and_then(|c| rt.verify_coverage(&c))
+                    .map_err(|_| denied("workflow coverage mismatch"))
+            },
         )
         .map_err(|e| anyhow::anyhow!("{}", e.code))?;
-        Ok(Self { engine })
+        Ok(Self { engine, cursor: 0 })
     }
-    pub fn handle(&mut self, rt: &Runtime, q: &Query, key: Option<&str>) -> (u16, V) {
+    pub fn handle(&mut self, rt: &mut Runtime, q: &Query, key: Option<&str>) -> (u16, V) {
+        if q.target.starts_with("/api/native/v3/workflows/") {
+            return self.cooperative(rt, q, key, &q.body);
+        }
         if q.role != Role::Admin {
             return (403, json!({"error":"permission_denied"}));
         }
@@ -230,12 +241,9 @@ impl Scheduled {
             if q.body != json!({"confirm":true}) {
                 return failure("confirmation_required");
             }
-            if !self
-                .engine
-                .runs()
-                .iter()
-                .any(|r| r.id == p[4] && r.service["ownerBinding"] == q.binding)
-            {
+            if !self.engine.runs().iter().any(|r| {
+                r.binding().is_none() && r.id == p[4] && r.service["ownerBinding"] == q.binding
+            }) {
                 return (404, json!({"error":"unknown_run"}));
             }
             return match self.engine.cancel(p[4]) {
@@ -251,7 +259,7 @@ impl Scheduled {
         if q.method == "GET" {
             return (
                 200,
-                json!({"serviceId":id,"actionId":action,"runs":self.engine.runs().iter().filter(|r|r.service["manifest"]["id"]==id && r.service["ownerBinding"]==q.binding && action.is_none_or(|a|a==r.action_id)).map(view).collect::<Vec<_>>()}),
+                json!({"serviceId":id,"actionId":action,"runs":self.engine.runs().iter().filter(|r|r.binding().is_none() && r.service["manifest"]["id"]==id && r.service["ownerBinding"]==q.binding && action.is_none_or(|a|a==r.action_id)).map(view).collect::<Vec<_>>()}),
             );
         }
         if q.method != "POST" || action.is_none() {
@@ -360,6 +368,7 @@ impl Scheduled {
         binding: &str,
         decide: impl FnMut(&Query) -> Result<Decision>,
     ) -> Result<()> {
+        cooperative::tick(self, rt, binding)?;
         let mut executor = Native {
             rt,
             binding,

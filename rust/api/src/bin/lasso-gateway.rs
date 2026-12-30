@@ -1113,6 +1113,13 @@ fn actor(
                                 && d.result == json!({"guardedTool":name})
                         })
                 })?;
+            }
+            if !fenced
+                && !restart_doctors.active()
+                && engine.child.try_wait()?.is_none()
+                && !doctors.active()
+                && !operations.setup_active()
+            {
                 scheduled.tick(&mut rt, &schedule_binding, |q| {
                     let mut q = q.clone();
                     q.epoch = engine.epoch;
@@ -1299,6 +1306,13 @@ fn actor(
             || rt.commands_pending()
             || operations.setup_active())
             && !selected_control
+            && !(rt.commands_pending()
+                && !doctors.active()
+                && !restart_doctors.active()
+                && !operations.setup_active()
+                && call.method == "POST"
+                && call.target.starts_with("/api/native/v3/workflows/")
+                && call.target.ends_with("/cancel"))
             && !(command_route
                 && !operations.setup_active()
                 && (!doctors.active() || call.target.starts_with("/api/native/command-runs/")))
@@ -1533,7 +1547,7 @@ fn actor(
                             && d.effect.is_none()
                             && d.result == json!({"scheduledRoute":true})
                         {
-                            scheduled.handle(&rt, &q, call.key.as_deref())
+                            scheduled.handle(&mut rt, &q, call.key.as_deref())
                         } else {
                             (d.status, d.result)
                         }
