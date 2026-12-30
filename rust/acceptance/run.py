@@ -13,6 +13,7 @@ import suite_receipts
 import migration_evidence
 import store_evidence
 import store_binding
+import restart_inputs
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -41,6 +42,15 @@ def exact_case(crate, suite, name):
 def build(crate, *targets):
     command("cargo", "build", "--locked", "--manifest-path", f"rust/{crate}/Cargo.toml",
             *targets, env=dict(os.environ, CARGO_TARGET_DIR=str(TARGET)))
+
+
+def restart_doctor():
+    # Pin only after all candidate binaries and examples are prepared.
+    build("state", "--bins")
+    build("process", "--bins")
+    build("core", "--bins")
+    build("api", "--bins", "--examples")
+    return restart_inputs.execute(ROOT, BIN)
 
 
 def native():
@@ -157,6 +167,8 @@ def main():
         check("update-http-fixture-build", lambda: build("api", "--example", "update-http-fixture"))
         check("update-http", lambda: command("node", HERE / "update-http.mjs", BIN))
         check("fleet-http-client", lambda: command("node", HERE / "fleet.mjs", BIN))
+        if sys.platform == "linux":
+            check("restart-doctor", restart_doctor)
         check("resume", lambda: command("node", HERE / "resume.mjs", BIN))
 
         check("broker", lambda: command("node", "rust/api/tests/management.mjs", BIN))

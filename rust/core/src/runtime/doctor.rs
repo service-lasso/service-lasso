@@ -232,6 +232,12 @@ impl Runtime {
         }
         Ok(ledger)
     }
+    pub(super) fn doctor_custody_occupied(&self) -> Result<bool> {
+        Ok(self
+            .doctor_ledger()?
+            .values()
+            .any(|r| unfinished(&r.status)))
+    }
     fn commit_doctor(&mut self, ledger: &Ledger, phase: &str) -> Result<()> {
         ensure!(!self.blocked, "workspace recovery required");
         let value = serde_json::to_value(reserved(ledger))?;
@@ -350,6 +356,10 @@ impl Runtime {
             "stale doctor request"
         );
         self.broker_effect_allowed()?;
+        ensure!(
+            self.restart_doctor_child_admitted(key, scope, claim.as_ref())?,
+            "restart custody occupied"
+        );
         let mut ledger = self.doctor_ledger()?;
         ensure!(
             !ledger.contains_key(key)
@@ -409,6 +419,13 @@ impl Runtime {
     }
     /// Polling never returns completion before its public counts are committed.
     pub fn poll_doctor(&mut self, run: &mut DoctorRun) -> Result<Option<DoctorResult>> {
+        self.poll_doctor_authorized(run, &|| true)
+    }
+    pub(super) fn poll_doctor_authorized(
+        &mut self,
+        run: &mut DoctorRun,
+        authorize: &dyn Fn() -> bool,
+    ) -> Result<Option<DoctorResult>> {
         ensure!(!self.blocked, "workspace recovery required");
         let mut ledger = self.doctor_ledger()?;
         let record = ledger.get_mut(&run.key).context("doctor intent missing")?;
@@ -484,6 +501,23 @@ impl Runtime {
         record.status = "running".into();
         record.finished_at = stamp();
         self.commit_doctor(&ledger, "doctor_launch_intent")?;
+        // The durable intent is not authority to launch. Both the original
+        // actor grant and Broker must still hold at the process boundary.
+        let authorized = authorize();
+        let broker_allowed = self.broker_effect_allowed().is_ok();
+        if !authorized || !broker_allowed {
+            let record = ledger.get_mut(&run.key).unwrap();
+            record.status = if broker_allowed {
+                "cancelled"
+            } else {
+                "failed"
+            }
+            .into();
+            record.blocked = !broker_allowed;
+            record.finished_at = stamp();
+            self.commit_doctor(&ledger, "doctor_launch_refused")?;
+            return Ok(self.doctor_ledger()?.remove(&run.key));
+        }
         match OwnedTask::start(&self.custodian, step.spec, step.timeout) {
             Ok(task) => {
                 run.task = Some(task);

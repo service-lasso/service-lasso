@@ -19,6 +19,7 @@ pub mod observability;
 pub mod operator;
 pub mod operator_audit;
 pub mod queue_http;
+pub mod restart_doctor;
 pub mod runtime_control;
 pub mod scheduled;
 pub mod service_config;
@@ -139,6 +140,10 @@ impl Query {
         if self.role == Role::Anonymous {
             return Ok(self.reject(401, "authentication_required"));
         }
+        if let Some(decision) = restart_doctor::decide(self) {
+            return Ok(decision);
+        }
+
         if runtime_control::route(&self.method, &self.target) {
             return Ok(runtime_control::authorize(self));
         }
