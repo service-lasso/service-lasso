@@ -49,7 +49,7 @@ def run(sources, output, host):
             require(cli_hash == pair["cli"]["binarySha256"], "CLI binary identity")
     tui = {key: current["tui"][key] for key in ("path", "sha256", "version", "revision", "binarySha256")}
     inputs.client(tui, host, "tui")
-    home = Path(tempfile.mkdtemp(prefix="installed-windows-preflight-", dir=Path.home())).resolve()
+    home = Path(tempfile.mkdtemp(prefix="installed-routes-", dir=Path.home())).resolve()
     try:
         for role in ("cli", "tui"):
             command, archive = recipe["install"](sources / "core", home, host, role, current[role])
