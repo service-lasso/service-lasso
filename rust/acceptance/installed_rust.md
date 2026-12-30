@@ -114,8 +114,8 @@ On Linux x64, run the following commands with an independently verified
 pin file and a local TUI checkout containing its pinned revision. Keep the
 receipt outside the source checkout.
 
-    python3 -B rust/acceptance/installed_controller.py "$PINS" "$TUI_REPOSITORY" "$TEST_SOURCE_REVISION" > "$RECEIPT"
-    python3 -B rust/acceptance/installed_controller_refusals.py "$PINS" "$RECEIPT" "$TEST_SOURCE_REVISION"
+    python3 -I -B rust/acceptance/installed_controller.py "$PINS" "$TUI_REPOSITORY" "$TEST_SOURCE_REVISION" > "$RECEIPT"
+    python3 -I -B rust/acceptance/installed_controller_refusals.py "$PINS" "$RECEIPT" "$TEST_SOURCE_REVISION"
 
 Use the installed-suite format with releases.prior and releases.current,
 a tui archive pin including binarySha256, and fixtures for the process

@@ -5,6 +5,20 @@ import re
 import subprocess
 from pathlib import Path
 import sys
+import tempfile
+
+# Run the entry point in isolated mode and load local drivers only from source.
+# -B alone still permits reading existing bytecode caches.
+if __name__ == "__main__":
+    if not sys.flags.isolated or not sys.dont_write_bytecode:
+        raise SystemExit("invoke with python3 -I -B")
+    _cache = tempfile.TemporaryDirectory(prefix="installed-controller-pycache-")
+    sys.pycache_prefix = _cache.name
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    for _key in list(os.environ):
+        if _key.startswith("GIT_") or _key in ("PYTHONPATH", "PYTHONHOME"):
+            del os.environ[_key]
+    os.environ["PYTHONPYCACHEPREFIX"] = _cache.name
 
 import installed_catalog
 import installed_reload

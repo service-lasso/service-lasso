@@ -1,7 +1,20 @@
 """Mutate real installed trial evidence. No synthetic success path."""
+import os
+import tempfile
 from copy import deepcopy
 from pathlib import Path
 import sys
+
+if __name__ == "__main__":
+    if not sys.flags.isolated or not sys.dont_write_bytecode:
+        raise SystemExit("invoke with python3 -I -B")
+    _cache = tempfile.TemporaryDirectory(prefix="installed-refusals-pycache-")
+    sys.pycache_prefix = _cache.name
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    for _key in list(os.environ):
+        if _key.startswith("GIT_") or _key in ("PYTHONPATH", "PYTHONHOME"):
+            del os.environ[_key]
+    os.environ["PYTHONPYCACHEPREFIX"] = _cache.name
 
 from installed_controller import identities, source_identity, validate
 from installed_rust import decode, digest, read, require
