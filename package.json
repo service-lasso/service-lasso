@@ -102,11 +102,13 @@
     "@modelcontextprotocol/inspector": "^2.11.0",
     "@playwright/test": "1.64.1",
     "@types/node": "^26.6.5",
+    "html-minifier": "5.8.0",
     "pnpm": "12.14.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "selfsigned": "5.5.0",
-    "typescript": "^7.0.2"
+    "typescript": "^7.0.2",
+    "html-minifier-terser": "file:packages/html-minifier-compat"
   },
   "overrides": {
     "postcss-selector-parser": "7.2.1",
@@ -139,6 +141,6 @@
     "fast-uri": "3.1.9",
     "websocket-driver": "0.8.3",
     "undici": "8.12.3",
-    "html-minifier-terser": "npm:html-minifier@5.8.0"
+    "html-minifier-terser": "$html-minifier-terser"
   }
 }
