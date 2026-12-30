@@ -1,5 +1,9 @@
 # Project Intent
 
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
+
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+
 Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
 
 Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
@@ -2076,3 +2080,7 @@ Development #2463 fixture-owned command-query lifetime observation is governed b
 Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
 
 Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
+
+SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
+Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
+until their separately owned authority is delivered.

@@ -38,7 +38,7 @@ function normalizeFixtureOwner(target, directory = false) {
 }
 export async function runSetupAcceptance(
   bin,
-  { onCatalog, onBeforeInitialized, onInitialized, onStopped, onRestart, stopAfterInitialized = false, supervisedInitialized = false } = {},
+  { onCatalog, onBeforeInitialized, onInitialized, onStopped, onRestart, stopAfterInitialized = false, stopAfterStopped = false, supervisedInitialized = false } = {},
 ) {
   assert.ok(bin && isAbsolute(bin), "ABSOLUTE_BIN_DIR required");
   assert.ok(onCatalog === undefined || typeof onCatalog === "function");
@@ -46,6 +46,8 @@ export async function runSetupAcceptance(
   assert.ok(onRestart === undefined || typeof onRestart === "function");
   assert.ok(onStopped === undefined || typeof onStopped === "function");
   assert.equal(typeof stopAfterInitialized, "boolean");
+  assert.equal(typeof stopAfterStopped, "boolean");
+  assert.ok(!stopAfterStopped || onStopped);
   assert.equal(typeof supervisedInitialized, "boolean");
   assert.ok(onBeforeInitialized === undefined || typeof onBeforeInitialized === "function");
   const { writePrivateJson, PrivateJsonError } = await import(
@@ -517,7 +519,24 @@ export async function runSetupAcceptance(
     await startBroker();
     assert.equal(await native.close(), true);
     native = null;
-    if (onStopped) await onStopped({ root, catalog: join(parent, "catalog"), admin, observer, brokerIdentity });
+    if (onStopped) await onStopped({
+      root, catalog: join(parent, "catalog"), admin, observer, brokerIdentity,
+      async stopBroker() {
+        assert.ok(child);
+        child.kill("SIGTERM");
+        await bounded(done, 3000);
+        child = null;
+      },
+      async startBroker() {
+        assert.equal(child, null);
+        await startBroker();
+      },
+    });
+    if (stopAfterStopped) {
+      result = {suite: "setup-readiness", ok: true, qualified: false, hooks: {stopped: true}};
+      success = true;
+      return result;
+    }
     api = await launch();
     assert.equal(
       (await read(api, "/api/setup/status")).body.setup.setupMode,

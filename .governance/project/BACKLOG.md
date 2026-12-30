@@ -1,5 +1,9 @@
 # Backlog
 
+Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
+
+Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
+
 Development #2546 under #2542 covers packaged keyboard reload in SPEC-2546 K1-K2.
 
 Development #2524 under #2379 covers catalog store proof in SPEC-2524 S1-S2.
@@ -2330,3 +2334,7 @@ Development #2519 under #2379 covers bounded snapshot decoding in SPEC-2519 S1�
 Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
 
 Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
+
+Development #2440 maps SPEC-2440 RD1–RD5 to explicit restart-bound Doctor
+preflight, durable custody and unchanged-reference proof. #2338 Broker consumer
+and #2517 prepared checkout remain separate, unsupported boundaries.

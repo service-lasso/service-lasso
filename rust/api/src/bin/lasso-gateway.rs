@@ -26,6 +26,8 @@ mod operations;
 mod os_identity;
 #[path = "../resource_samples.rs"]
 mod resource_samples;
+#[path = "../restart_doctor_operations.rs"]
+mod restart_doctor_operations;
 #[path = "../routes.rs"]
 mod routes;
 #[path = "../stdio.rs"]
@@ -512,7 +514,13 @@ async fn handler(
         && !(method == Method::GET
             && matches!(uri.path(), "/api/health" | "/api/runtime/capabilities"))
     {
-        return error(401, "authentication_required");
+        let mut response = error(401, "authentication_required");
+        if uri.path().starts_with("/api/operator/v2/") {
+            response
+                .headers_mut()
+                .insert("cache-control", "no-store".parse().unwrap());
+        }
+        return response;
     }
     let body = if bytes.is_empty() {
         V::Null
@@ -658,6 +666,15 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         || lasso_api::runtime_control::route(&call.method, &call.target)
     {
         // Health and history reads do not trigger fresh service checks.
+    } else if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
+        if let Some((
+            id,
+            lasso_api::restart_doctor::Kind::Preview | lasso_api::restart_doctor::Kind::Execute,
+        )) = lasso_api::restart_doctor::select(&call.method, &call.target, &call.body)
+            && rt.inventory.services.contains_key(&id)
+        {
+            services.push(json!({"id":id}));
+        }
     } else if lasso_api::doctor::claimed(&call.target, &call.body) {
         if let Some((id, lasso_api::doctor::Kind::Preview | lasso_api::doctor::Kind::Execute)) =
             lasso_api::doctor::select(&call.method, &call.target, &call.body)
@@ -830,7 +847,9 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         role: call.role,
         method: call.method.clone(),
         target: call.target.clone(),
-        body: if lasso_api::doctor::claimed(&call.target, &call.body) {
+        body: if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
+            json!({"restartDoctorRequest":lasso_api::restart_doctor::request_shape(&call.method,&call.target,&call.body)})
+        } else if lasso_api::doctor::claimed(&call.target, &call.body) {
             json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
         } else if lasso_api::service_meta::operator_target(&call.target).is_some() {
             V::Null
@@ -1007,6 +1026,11 @@ fn actor(
     } = identity;
     let mut doctors = doctor_operations::Doctors::default();
     let mut next = Instant::now();
+    let mut restart_doctors = restart_doctor_operations::Restarts::default();
+    let restart_auth = restart_doctor_operations::Authorization {
+        admin: doctor_auth.admin,
+        sessions: doctor_auth.sessions.clone(),
+    };
     let mut history = history_reads::Pages::default();
     let mut fleet_pages = lasso_api::fleet::Pages::default();
     let schedule_binding = lasso_api::scheduled::owner_binding(&binding);
@@ -1021,11 +1045,13 @@ fn actor(
         if let Some(custody) = &custody
             && let Err(error) = custody.verify()
         {
+            restart_doctors.shutdown(&mut rt, engine.epoch, &restart_auth)?;
             doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             rt.shutdown()?;
             return Err(error.into());
         }
         if stop.try_recv().is_ok() {
+            restart_doctors.shutdown(&mut rt, engine.epoch, &restart_auth)?;
             doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
             rt.shutdown()?;
             if guarded {
@@ -1052,16 +1078,27 @@ fn actor(
                 (!fenced && engine.child.try_wait()?.is_none()).then_some(engine.epoch),
                 &doctor_auth,
             )?;
+            restart_doctors.tick(
+                &mut rt,
+                engine.epoch,
+                !fenced && engine.child.try_wait()?.is_none(),
+                &restart_auth,
+            )?;
             doctors.tick(
                 &mut rt,
                 engine.epoch,
                 !fenced && engine.child.try_wait()?.is_none(),
                 &doctor_auth,
             )?;
-            if !doctors.active() && !rt.commands_pending() && !operations.setup_active() {
+            if !doctors.active()
+                && !restart_doctors.active()
+                && !rt.commands_pending()
+                && !operations.setup_active()
+            {
                 rt.tick()?;
             }
             if !fenced
+                && !restart_doctors.active()
                 && engine.child.try_wait()?.is_none()
                 && !doctors.active()
                 && !rt.commands_pending()
@@ -1083,6 +1120,7 @@ fn actor(
                 })?;
             }
             if !doctors.active()
+                && !restart_doctors.active()
                 && !rt.commands_pending()
                 && !operations.setup_active()
                 && Instant::now() >= retire_at
@@ -1094,6 +1132,7 @@ fn actor(
         }
         if !fenced
             && !doctors.active()
+            && !restart_doctors.active()
             && !rt.commands_pending()
             && !operations.setup_active()
             && let Some(channel) = channel.as_mut()
@@ -1123,6 +1162,7 @@ fn actor(
             }
             if !fenced
                 && !doctors.active()
+                && !restart_doctors.active()
                 && !rt.commands_active()
                 && !operations.setup_active()
                 && restarts.len() < 5
@@ -1167,6 +1207,7 @@ fn actor(
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => {
+                    restart_doctors.shutdown(&mut rt, engine.epoch, &restart_auth)?;
                     doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
                     return rt.shutdown();
                 }
@@ -1253,7 +1294,10 @@ fn actor(
             (matches!(action, "read" | "cancel") && operations.owns_selected(&id))
                 || (action == "execute" && operations.selected_replay(&q, &call.actor, &call.body))
         });
-        if (doctors.active() || rt.commands_pending() || operations.setup_active())
+        if (doctors.active()
+            || restart_doctors.active()
+            || rt.commands_pending()
+            || operations.setup_active())
             && !selected_control
             && !(command_route
                 && !operations.setup_active()
@@ -1266,6 +1310,7 @@ fn actor(
                     )))
             && call.method != "GET"
             && !lasso_api::doctor::claimed(&call.target, &call.body)
+            && !lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body)
             && !readonly_rpc
         {
             let reply = if call.target == "/api/mcp" {
@@ -1296,9 +1341,38 @@ fn actor(
                 q.body["doctorSource"]["commitment"] = V::Null;
             }
         }
+        if let Some((id, kind)) =
+            lasso_api::restart_doctor::select(&call.method, &call.target, &call.body)
+        {
+            let source = lasso_api::restart_doctor::capture(&mut rt, &q, &id, kind);
+            q.body["restartDoctorSource"] = source;
+            if operations.effects_pending() && kind == lasso_api::restart_doctor::Kind::Preview {
+                q.body["restartDoctorSource"]["available"] = json!(false);
+                q.body["restartDoctorSource"]["commitment"] = V::Null;
+            }
+        }
+        if call.method == "GET"
+            && let Some(id) = call
+                .target
+                .strip_prefix("/api/operator/v2/services/")
+                .and_then(|s| s.strip_suffix("/lifecycle-availability"))
+        {
+            let id = id.replace("%40", "@");
+            if rt
+                .inventory
+                .services
+                .get(&id)
+                .is_some_and(|m| m["doctor"]["enabled"] == true)
+            {
+                let available =
+                    !operations.effects_pending() && rt.restart_doctor_binding(&id).is_ok();
+                q.body["restartDoctorAvailability"] = json!({"id":id,"available":available});
+            }
+        }
         if command_route {
             q.body = V::Null;
         }
+
         if lasso_api::fleet::route(&q).is_some() {
             q.body = json!({"fleetSource":lasso_api::fleet::capture(&rt,&q,&mut fleet_pages,&call.actor),"requestShape":lasso_api::fleet::request_shape(&call.body,matches!(lasso_api::fleet::route(&q),Some(Ok(lasso_api::fleet::Route::Execute))))});
         }
@@ -1349,7 +1423,9 @@ fn actor(
             Ok(d) => {
                 if !call.reply.is_closed() {
                     if command_route {
-                        if (doctors.active() || operations.effects_pending())
+                        if (doctors.active()
+                            || restart_doctors.active()
+                            || operations.effects_pending())
                             && !q.target.starts_with("/api/native/command-runs/")
                         {
                             let _ = call.reply.send((409, json!({"error":"doctor_busy"})));
@@ -1553,6 +1629,41 @@ fn actor(
                         } else {
                             (200, d.result)
                         }
+                    } else if lasso_api::restart_doctor::claimed(&rt, &call.target, &call.body) {
+                        let expected = lasso_api::restart_doctor::decide(&q)
+                            .context("restart policy source missing")?;
+                        if d.status != expected.status
+                            || d.result != expected.result
+                            || d.effect.is_some()
+                            || !restart_auth.allows(&call.actor)
+                        {
+                            (403, json!({"error":"permission_denied"}))
+                        } else if expected.status != 200 {
+                            (expected.status, expected.result)
+                        } else if operations.effects_pending()
+                            && lasso_api::restart_doctor::select(
+                                &call.method,
+                                &call.target,
+                                &call.body,
+                            )
+                            .is_some_and(|(_, kind)| {
+                                matches!(
+                                    kind,
+                                    lasso_api::restart_doctor::Kind::Preview
+                                        | lasso_api::restart_doctor::Kind::Execute
+                                )
+                            })
+                        {
+                            (409, json!({"error":"operation_busy"}))
+                        } else {
+                            restart_doctors.handle(
+                                &mut rt,
+                                &q,
+                                &call.body,
+                                &call.actor,
+                                &restart_auth,
+                            )?
+                        }
                     } else if lasso_api::doctor::claimed(&call.target, &call.body) {
                         let expected = lasso_api::doctor::decide(&q)
                             .context("doctor policy source missing")?;
@@ -1671,6 +1782,8 @@ fn actor(
                     }
                     let _ = call.reply.send(reply);
                     if shutdown_requested {
+                        restart_doctors.shutdown(&mut rt, engine.epoch, &restart_auth)?;
+                        doctors.shutdown(&mut rt, engine.epoch, &doctor_auth)?;
                         rt.shutdown()?;
                         if guarded {
                             drop(engine);
@@ -1720,6 +1833,14 @@ async fn main() -> Result<()> {
         );
         let generation =
             lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<u64> {
+                ensure!(
+                    !snapshot.documents.contains_key("restart-doctor-v1")
+                        && snapshot
+                            .documents
+                            .get("lifecycle-v1")
+                            .is_none_or(|v| v.get("restart_doctor_epoch").is_none()),
+                    "restart Doctor inspection profile unavailable"
+                );
                 operations::Operations::inspect_settled(
                     snapshot.documents.get("operator-operations-v1").cloned(),
                 )?;
@@ -1729,7 +1850,8 @@ async fn main() -> Result<()> {
                 .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
                 Ok(snapshot.generation)
             })
-            .map_err(|_| anyhow::anyhow!("workspace journal refused"))??;
+            .map_err(|_| anyhow::anyhow!("workspace journal refused"))?
+            .map_err(|_| anyhow::anyhow!("workspace journal refused"))?;
         println!(
             "{}",
             json!({"scope":"operator-workflow-v1","generation":generation,"selectionAuthorized":false})

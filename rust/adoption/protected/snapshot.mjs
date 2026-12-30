@@ -5,6 +5,8 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import {
   chmod,
+  mkdir,
+  rmdir,
   link,
   readFile,
   readdir,
@@ -170,7 +172,52 @@ export async function verifySnapshot({
   const returned = join(copy, "services/protected-demo/data/effects");
   await writeFile(returned, "changed");
   native("verify-return", 1);
+  native("restore-operator", 1);
   await writeFile(returned, "x");
   verify();
+  // Interrupt after durable staging, before the exclusive publish.
+  {
+    native("resume-operator", 1);
+    await interrupt("pause-operator", "OPERATOR");
+    const pending = join(root, "writer-staged");
+    const target = join(root, "writer-trial");
+    const absent = async file => assert.rejects(lstat(file), { code: "ENOENT" });
+    await absent(target);
+    const selected = Object.keys(members).filter(
+      key => !key.startsWith("workspace/.service-lasso/secretsbroker/"),
+    );
+    const effect = "services/protected-demo/data/effects";
+    const staged = join(pending, effect);
+    const identity = await lstat(staged);
+    await writeFile(staged, "changed");
+    native("resume-operator", 1);
+    await writeFile(staged, "x");
+    const extra = join(pending, "foreign");
+    await symlink(staged, extra);
+    native("resume-operator", 1);
+    await unlink(extra);
+    await rename(staged, extra);
+    native("resume-operator", 1);
+    await rename(extra, staged);
+    await absent(target);
+    await mkdir(target, { mode: 0o700 });
+    native("resume-operator", 1);
+    assert.deepEqual(await readdir(target), []);
+    await rmdir(target);
+    assert.deepEqual(native("resume-operator"), {
+      operator: "restored", members: selected.length, adoption: false,
+    });
+    await absent(pending);
+    await absent(join(target, "workspace/.service-lasso/secretsbroker"));
+    const restored = await lstat(join(target, effect));
+    assert.equal(restored.ino, identity.ino);
+    assert.equal(restored.dev, identity.dev);
+    for (const key of selected) {
+      assert.equal(digest(await readFile(join(target, key))), members[key]);
+    }
+    native("restore-operator", 1);
+    native("resume-operator", 1);
+    verify();
+  }
   return copy;
 }
