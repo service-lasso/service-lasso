@@ -2067,3 +2067,7 @@ SPEC-2519 S1–S2 governs within-call snapshot validation; #2416 composes the re
 Development #2718 integrates command custody and standalone Doctor under
 SPEC-2718 I1–I4 while retaining SPEC-2340 and SPEC-2416 guarantees. Action forms,
 reload and workflow command leaves remain separate work.
+
+Development #2730 under #2554 updates the production archive dependency pin to 8.2.2 in SPEC-2730 A1–A2, superseding the vulnerable 8.1.6 candidate.
+
+Development #2733 links the documentation tooling audit prerequisite to #2730 under SPEC-2730 A3; retain unchanged audit and real consumer proof obligations.
