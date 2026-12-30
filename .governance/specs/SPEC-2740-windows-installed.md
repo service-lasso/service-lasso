@@ -17,7 +17,13 @@ For API worker replacement under a live verified gateway, prove its product
 ownership and full exit before replacement. Before automatically reopening a
 crashed gateway, verify ownership and complete exit of the entire prior owned
 process tree using held Windows handles; PID alone, a sleep or an unrelated
-process exit is insufficient.
+process exit is insufficient. For interrupted signed activation, prove that the
+actual update journal has durably recorded the exact signed trial and that its
+native candidate is owned before interrupting the owner. Reopen only after the
+owned prior process tree has exited; verify the independently pinned prior
+version, retained data, trial reconciliation and absence of replay. A mock
+supervisor, elapsed delay or already-completed update does not establish this
+interruption.
 Never touch live workspaces, publish a catalog, use emulation as native proof,
 or introduce Node or Go product runtime dependencies.
 
