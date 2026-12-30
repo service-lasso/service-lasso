@@ -45,7 +45,7 @@ def exercise(pins):
                 stream.write(data)
             (root / name).chmod(0o500)
         driver = Path(__file__).resolve().parents[1] / "api/tests/update.py"
-        result = subprocess.run([sys.executable, "-B", driver, root, root / CLI, root / TUI],
+        result = subprocess.run([sys.executable, "-I", "-B", driver, root, root / CLI, root / TUI],
                                 timeout=180, capture_output=True)
         require(result.returncode == 0 and 0 < len(result.stdout) <= 65536, "signed trial")
         channel = decode(result.stdout.splitlines()[-1])
