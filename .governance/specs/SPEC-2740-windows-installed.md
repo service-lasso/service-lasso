@@ -13,8 +13,11 @@ From the installed Rust dispatcher and verified images, prove successful and
 denied CLI, REST and MCP operations, and real keyboard-driven attached TUI
 behavior. Prove worker replacement, service continuity, reconnect, interrupted
 upgrade and rollback, including prior/current/prior identity and preserved data.
-Before automatically recovering a deliberately terminated worker, verify its
-product ownership and observe complete process exit; PID alone is insufficient.
+For API worker replacement under a live verified gateway, prove its product
+ownership and full exit before replacement. Before automatically reopening a
+crashed gateway, verify ownership and complete exit of the entire prior owned
+process tree using held Windows handles; PID alone, a sleep or an unrelated
+process exit is insufficient.
 Never touch live workspaces, publish a catalog, use emulation as native proof,
 or introduce Node or Go product runtime dependencies.
 
