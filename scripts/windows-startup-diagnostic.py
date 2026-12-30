@@ -14,6 +14,8 @@ import threading
 from urllib.parse import urlsplit
 
 RECIPE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from windows_startup_matrix import CASES
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
 recipe["REVISIONS"]["core"] = "fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c"
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
@@ -59,52 +61,85 @@ def compare(sources, output, target):
         inputs.native(path.read_bytes(), target)
     fixture_sha, state_sha = digest(fixture), digest(state_tool)
     def case(kind):
-        prefix = "installed-routes-" if kind in ("root-name", "combined-home-temp") else "native-core-proof-"
+        prefix = CASES[kind]["rootPrefix"]
         home = Path(tempfile.mkdtemp(prefix=prefix, dir=Path.home())).resolve()
         config = dict(case=kind, home=str(home), core=str(core), fixture=str(fixture), state=str(state_tool),
                       staged=str(bins), version=pin["version"], launcherSha=hashes["service-lasso.exe"])
-        env = dict(os.environ, WIN_STARTUP_CASE=json.dumps(config))
+        env = {k: os.environ[k] for k in ("SystemRoot", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE", "PATH")
+               if k in os.environ}
+        env["WIN_STARTUP_CASE"] = json.dumps(config)
         job = None
+        script = RECIPE / "scripts/windows-startup-case.py"
+        argv = [sys.executable, "-I", "-B", str(script)]
+        if CASES[kind]["outerJob"]:
+            job = OwnedJob(argv, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            proc = job.process
+        else:
+            # The control matches the original direct parent rather than
+            # acquiring an additional Job. It runs last; no tree-exit claim
+            # or deletion of its generated root is made.
+            proc = subprocess.Popen(argv, cwd=home, env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
-            script = RECIPE / "scripts/windows-startup-case.py"
-            job = OwnedJob([sys.executable, "-I", "-B", str(script)], cwd=home, env=env,
-                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
-                stdout, stderr = job.process.communicate(timeout=150)
-                if job.process.returncode == 0 and not stderr and 0 < len(stdout) <= 8192:
-                    row = json.loads(stdout)
-                    require(set(row) == {"case", "readiness", "health", "launcherIdentity", "ownerExitCode",
-                                        "stderrClasses", "readersClosed", "innerTree"} and row["case"] == kind
-                            and row["readiness"] in {"ready", "output-eof", "timeout", "invalid-frame-or-health"}
-                            and row["health"] in {"passed", "failed", "unavailable"}
-                            and row["launcherIdentity"] in {"held", "unobserved"}
-                            and (row["ownerExitCode"] is None or type(row["ownerExitCode"]) is int)
-                            and type(row["readersClosed"]) is bool
-                            and row["innerTree"] in {"not-applicable", "empty", "unconfirmed"}, "case receipt")
-                    allowed = {"launcher-refusal", "nonportable-component", "catalog-identity", "catalog-name",
-                               "catalog-admission", "state-corrupt", "unsafe-path", "access-denied", "address-in-use",
-                               "missing-file", "permission-denied", "workspace-journal", "credential-identity",
-                               "other", "oversize", "empty", "unavailable"}
-                    require(type(row["stderrClasses"]) is list and set(row["stderrClasses"]) <= allowed, "stderr classes")
+                stdout, stderr = proc.communicate(timeout=150)
+            except subprocess.TimeoutExpired:
+                if job is not None:
+                    job.abort([]); job = None
                 else:
-                    row = dict(case=kind, readiness="case-failed", health="unavailable", launcherIdentity="unobserved",
-                               ownerExitCode=None, stderrClasses=["unavailable"], readersClosed=False, innerTree="unconfirmed")
+                    proc.kill(); proc.wait(timeout=10)
+                stdout, stderr = b"", b""
+            if proc.returncode == 0 and not stderr and 0 < len(stdout) <= 8192:
+                row = json.loads(stdout)
+                require(set(row) == {"case", "readiness", "health", "launcherIdentity", "ownerExitCode",
+                                    "stderrClasses", "readersClosed", "innerTree"} and row["case"] == kind
+                        and row["readiness"] in {"ready", "output-eof", "timeout", "invalid-frame-or-health"}
+                        and row["health"] in {"passed", "failed", "unavailable"}
+                        and row["launcherIdentity"] in {"held", "unobserved"}
+                        and (row["ownerExitCode"] is None or type(row["ownerExitCode"]) is int)
+                        and type(row["readersClosed"]) is bool
+                        and row["innerTree"] in {"not-applicable", "empty", "unconfirmed"}, "case receipt")
+                allowed = {"launcher-refusal", "nonportable-component", "catalog-identity", "catalog-name",
+                           "catalog-admission", "state-corrupt", "unsafe-path", "access-denied", "address-in-use",
+                           "missing-file", "permission-denied", "workspace-journal", "credential-identity",
+                           "other", "oversize", "empty", "unavailable"}
+                require(type(row["stderrClasses"]) is list and set(row["stderrClasses"]) <= allowed, "stderr classes")
+                row["caseError"] = "none"
+            else:
+                reasons = {"case", "generated home", "staged image", "information control", "workspace not fresh",
+                           "invalid command control", "private workspace creation", "product cache setup", "OSError", "TimeoutExpired", "other"}
+                try:
+                    failure = json.loads(stdout)
+                    reason = failure["reason"] if set(failure) == {"error", "reason"} and failure["error"] == "case-failed" and failure["reason"] in reasons else "other"
+                except (ValueError, TypeError, KeyError):
+                    reason = "other"
+                row = dict(case=kind, readiness="case-failed", health="unavailable", launcherIdentity="unobserved",
+                           ownerExitCode=None, stderrClasses=["unavailable"], readersClosed=False,
+                           innerTree="unconfirmed", caseError=reason)
+            if job is not None:
                 try:
                     job.wait_empty([], 15); job.close(); job = None
                     row["outerTree"] = "empty"
                 except BaseException:
                     job.abort([]); job = None
                     row["outerTree"] = "forced-cleanup"
-                return row
-            finally:
-                if job is not None:
-                    job.abort([]); job = None
-        finally:
-            if job is None:
+            elif CASES[kind]["outerJob"]:
+                row["outerTree"] = "forced-cleanup"
+            else:
+                row["outerTree"] = "not-observed"
+            row["cachePrivacy"] = "not-applicable" if CASES[kind]["cache"] == "absent" else "unverified"
+            clean = (row["readiness"] == "ready" and row["health"] == "passed"
+                     and row["ownerExitCode"] == 0 and row["readersClosed"] is True
+                     and row["innerTree"] in ("not-applicable", "empty") and row["outerTree"] == "empty")
+            if clean:
                 shutil.rmtree(home)
-    rows = [case(name) for name in ("control", "owned-job", "catalog", "workspace-existing", "inherited-cache",
-                                    "private-workspace", "private-cache", "mcp", "temp-root", "workspace-name", "root-name",
-                                    "combined", "combined-home-temp")]
+            row["fixtureDisposition"] = "removed-after-confirmed-exit" if clean else "ephemeral-not-exported"
+            return row
+        finally:
+            if job is not None:
+                job.abort([])
+    rows = [case(name) for name in CASES]
     require(digest(fixture) == fixture_sha and digest(state_tool) == state_sha
             and recipe["run"](core, "git", "rev-parse", "HEAD") == source
             and not recipe["run"](core, "git", "status", "--porcelain", "--untracked-files=all")
@@ -114,7 +149,7 @@ def compare(sources, output, target):
                 testSourceRevision=test_source, coreRevision=source, coreArchive=pin["sha256"],
                 fixture=fixture_sha, stateFixture=state_sha, runId=os.environ["GITHUB_RUN_ID"],
                 runAttempt=os.environ["GITHUB_RUN_ATTEMPT"], catalog="checked-in-roles-no-installed-archives",
-                cases=rows, fixtureDisposition="generated-roots-removed-after-job-exit")
+                cases=rows, fixtureDisposition="per-case-dispositions")
 
 
 if __name__ == "__main__":

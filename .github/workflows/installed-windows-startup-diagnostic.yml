@@ -5,6 +5,8 @@ on:
     paths:
       - scripts/windows-startup-diagnostic.py
       - scripts/windows-startup-case.py
+      - scripts/windows_startup_matrix.py
+      - scripts/test_windows_startup_matrix.py
       - .github/workflows/installed-windows-startup-diagnostic.yml
 permissions:
   contents: read
@@ -37,6 +39,8 @@ jobs:
           ref: fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c
           path: sources/core
           persist-credentials: false
+      - name: Check comparison factors
+        run: python -B recipe/scripts/test_windows_startup_matrix.py
       - name: Compare generated workspace startup
         env:
           TEST_SOURCE_SHA: ${{ github.sha }}

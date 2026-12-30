@@ -11,7 +11,9 @@ import threading
 from urllib.parse import urlsplit
 
 RECIPE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
+from windows_startup_matrix import CASES
 import windows_owned_job
 from windows_process_handles import Held
 
@@ -22,10 +24,9 @@ OBSERVER = "qualification-reader-00000000000000000000000"
 def main():
     config = json.loads(os.environ["WIN_STARTUP_CASE"])
     name = config["case"]
-    allowed = {"control", "owned-job", "catalog", "workspace-existing", "inherited-cache", "private-workspace",
-               "private-cache", "mcp", "temp-root", "workspace-name", "root-name", "combined", "combined-home-temp"}
-    if name not in allowed:
+    if name not in CASES:
         raise ValueError("case")
+    factors = CASES[name]
     home = Path(config["home"]).resolve(strict=True)
     if not home.parent.samefile(Path.home()) or not home.name.startswith(("native-core-proof-", "installed-routes-")):
         raise ValueError("generated home")
@@ -43,40 +44,50 @@ def main():
             env[key] = os.environ[key]
     staging = home / "staging"; staging.mkdir(mode=0o700)
     env.update(TMPDIR=str(staging), TEMP=str(staging), TMP=str(staging))
-    if name in ("temp-root", "combined-home-temp"):
+    if factors["temp"] == "home":
         env.pop("TMPDIR", None)
         env.update(TEMP=str(home), TMP=str(home))
     for word in ("--version", "--help"):
         result = subprocess.run([str(executable), word], cwd=home, env=env, capture_output=True, timeout=10)
         if result.returncode != 0 or (word == "--version" and result.stdout.decode().strip() != config["version"]):
             raise ValueError("information control")
-    workspace = home / ("workspace" if name in ("workspace-name", "combined", "combined-home-temp") else "workspace-eof")
-    if workspace.exists():
+    workspace = home / factors["workspaceName"]
+    if workspace.exists() or (home / "workspace").exists():
         raise ValueError("workspace not fresh")
     for words in (("unknown",), ("serve", "--unknown"), ("serve", "--port", "0"), ("serve", "--port-policy", "unknown")):
         result = subprocess.run([str(executable), *words], cwd=home, env=env, capture_output=True, timeout=10)
-        if result.returncode == 0 or result.stdout or workspace.exists():
+        if result.returncode == 0 or result.stdout or workspace.exists() or (home / "workspace").exists():
             raise ValueError("invalid command control")
     services = home / "services"; demo = services / "demo"; demo.mkdir(parents=True)
     (demo / "service.json").write_text(json.dumps(dict(id="demo", name="Demo", executable=str(fixture), args=["sleep"])))
-    if name in ("catalog", "combined", "combined-home-temp"):
+    if factors["catalog"]:
         for role in ("@cli", "@tui"):
             directory = services / role; directory.mkdir()
             (directory / "service.json").write_bytes((source / "services" / role / "service.json").read_bytes())
-    if name in ("private-workspace", "private-cache"):
+    if factors["workspace"] == "private":
         result = subprocess.run([str(state_tool), str(workspace), "create"], cwd=home, env=env, capture_output=True, timeout=30)
         if result.returncode != 0:
             raise ValueError("private workspace creation")
-    elif name in ("workspace-existing", "inherited-cache", "combined", "combined-home-temp"):
+    elif factors["workspace"] == "existing":
         workspace.mkdir()
-    if name in ("inherited-cache", "private-cache", "combined", "combined-home-temp"):
-        (workspace / ".service-lasso-operators").mkdir()
+    cache = workspace / ".service-lasso-operators"
+    if factors["cache"] == "python":
+        cache.mkdir()
+    elif factors["cache"] == "product":
+        temporary = services / "@cli"; temporary.mkdir()
+        (temporary / "service.json").write_text('{"id":"@cli"}')
+        client_env = dict(env, SERVICE_LASSO_WORKSPACE_ROOT=str(workspace), SERVICE_LASSO_SERVICES_ROOT=str(services))
+        result = subprocess.run([str(executable), "cli", "--core-url", "http://127.0.0.1:1", "service", "list", "--json"],
+                                cwd=home, env=client_env, capture_output=True, timeout=15, creationflags=0x200)
+        if result.returncode == 0 or result.stdout or not cache.is_dir() or list(cache.iterdir()):
+            raise ValueError("product cache setup")
+        (temporary / "service.json").unlink(); temporary.rmdir()
     active = dict(env, SERVICE_LASSO_API_TOKEN=ADMIN, LASSO_OBSERVER_TOKEN=OBSERVER)
-    if name in ("mcp", "combined", "combined-home-temp"):
+    if factors["mcp"]:
         active["LASSO_MCP_READ_TOKEN"] = "qualification-mcp-reader-0000000000000000000"
     args = [str(executable), "serve", "--noautostart", "--services-root", str(services), "--workspace-root", str(workspace)]
     inner = None
-    if name in ("owned-job", "combined", "combined-home-temp"):
+    if factors["job"]:
         # The outer supervisor already owns this Python process and its tree.
         # Add a process group to the suspended launch without changing product args.
         original = subprocess.Popen
@@ -181,6 +192,10 @@ def main():
 if __name__ == "__main__":
     try:
         print(json.dumps(main()))
-    except BaseException:
-        print(json.dumps(dict(error="case-failed")))
+    except BaseException as error:
+        allowed = {"case", "generated home", "staged image", "information control", "workspace not fresh",
+                   "invalid command control", "private workspace creation", "product cache setup"}
+        reason = (str(error) if isinstance(error, ValueError) and str(error) in allowed
+                  else type(error).__name__ if type(error).__name__ in {"OSError", "TimeoutExpired"} else "other")
+        print(json.dumps(dict(error="case-failed", reason=reason)))
         raise SystemExit(1)
