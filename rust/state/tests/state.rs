@@ -539,6 +539,66 @@ fn pinned_prior_reader_recovers_actual_killed_windows_writer() {
         );
         assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
     }
+    for phase in [
+        "CandidatePartial",
+        "CandidateSynced",
+        "JournalSynced",
+        "CandidateRestaged",
+        "Published",
+        "Accepted",
+        "Cleaned",
+    ] {
+        let root = temp();
+        let mut state = Workspace::open(root.path()).unwrap();
+        state
+            .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        drop(state);
+        let mut writer = child(&root, "commit-fenced", phase);
+        assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+        kill(&mut writer);
+        let names = [
+            "state.json",
+            "accepted.json",
+            "candidate.json",
+            "journal.json",
+            "accepted.tmp",
+        ];
+        let image = || {
+            names
+                .iter()
+                .map(|name| fs::read(native(&root, name)).ok())
+                .collect::<Vec<_>>()
+        };
+        let before = image();
+        let result = Command::new(&prior)
+            .arg(root.path())
+            .arg("inspect")
+            .output()
+            .unwrap();
+        if matches!(phase, "CandidatePartial" | "CandidateSynced") {
+            assert!(
+                result.status.success(),
+                "prior reader refused unpublished candidate at {phase}"
+            );
+        } else {
+            assert!(
+                !result.status.success(),
+                "prior reader accepted reader-fenced {phase}"
+            );
+            assert_eq!(
+                image(),
+                before,
+                "prior reader changed fenced state at {phase}"
+            );
+        }
+        let reopened = Workspace::open(root.path()).unwrap();
+        let published = matches!(phase, "Published" | "Accepted" | "Cleaned");
+        assert_eq!(
+            reopened.snapshot().unwrap().minimum_reader_version(),
+            if published { 2 } else { 1 }
+        );
+    }
     let root = temp();
     drop(Workspace::open(root.path()).unwrap());
     let journal = native(&root, "journal.json");
