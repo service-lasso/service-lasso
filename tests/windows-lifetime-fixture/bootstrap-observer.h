@@ -31,6 +31,9 @@ static DWORD WINAPI FixtureBootstrapWorker(void *unused) {
   int ok = 0;
   (void)unused;
   if (WaitForSingleObject(fixtureLocalEvent, 5000) == WAIT_OBJECT_0 && fixtureView) {
+    /* Only the separate slow-observer control selects this mode. The original
+     * bootstrap never waits on this fixture-owned worker. */
+    if (fixtureView[137] == 1) Sleep(30000);
     ok = FixtureFrame(fixtureView + 4, fixtureView + 36, 1, fixtureProcessId, &fixtureCreationTime, frame);
     if (ok) memcpy(fixtureView + 52, frame, sizeof(frame));
     SecureZeroMemory(fixtureView + 4, 32);

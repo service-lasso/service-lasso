@@ -1,0 +1,35 @@
+name: Windows lifetime fixture
+
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - '.github/workflows/windows-lifetime-fixture.yml'
+      - 'tests/windows-lifetime-fixture/**'
+      - 'src/runtime/execution/windows-managed-launcher-native*'
+      - 'src/runtime/process/windows-process-inspector*'
+      - 'scripts/verify-windows-managed-launcher-bootstrap.ps1'
+      - 'scripts/verify-windows-process-inspector.ps1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fixture:
+    name: forced lifetime fixture
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Check closed protocol and generation
+        run: node --test tests/windows-lifetime-fixture/classify.test.mjs tests/windows-lifetime-fixture/generate.test.mjs
+      - name: Verify native fixture and pinned tools
+        shell: pwsh
+        run: ./tests/windows-lifetime-fixture/run-native.ps1
