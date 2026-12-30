@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import tarfile
 import tempfile
+import zipfile
+import stat
 import unittest
 
 import installed_windows_inputs as target
@@ -47,6 +49,33 @@ def archive(machine, changes=None):
     return gzip.compress(buffer.getvalue()), revision, version, target_name
 
 
+def client_archive(machine, role, bad=False):
+    target_name = "win32-x64" if machine == 0x8664 else "win32-arm64"
+    revision = "b" * 40
+    version = ("0.1.0-dev." + revision[:12]) if role == "tui" else "0.1.0-dev.bbbbbbb"
+    name = "service-lasso-tui.exe" if role == "tui" else "service-lassoctl.exe"
+    binary = pe(machine)
+    members = [(name, binary)]
+    if role == "cli":
+        provenance = dict(schemaVersion=2, command="service-lassoctl", version=version,
+                          source=dict(repository="service-lasso/service-lasso-cli", commit=revision),
+                          implementation="rust", languageRuntimes=[], executable=dict(name=name,
+                          sha256=target.digest(binary), platform="win32", architecture=target_name.split("-")[1]),
+                          build=dict(target=target.TARGETS[target_name][0], rustc="rustc test", cargoLockSHA256="c" * 64))
+        if bad:
+            provenance["implementation"] = "other"
+        members.append(("provenance.json", json.dumps(provenance).encode()))
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:
+        for filename, data in members:
+            entry = zipfile.ZipInfo(filename, (1980, 1, 1, 0, 0, 0))
+            entry.create_system = 3
+            entry.external_attr = (stat.S_IFREG | (0o644 if filename.endswith(".json") else 0o755)) << 16
+            entry.compress_type = zipfile.ZIP_DEFLATED
+            bundle.writestr(entry, data)
+    return stream.getvalue(), revision, version, target_name, binary
+
+
 class Inputs(unittest.TestCase):
     def check(self, raw, revision, version, host):
         with tempfile.TemporaryDirectory() as tmp:
@@ -74,6 +103,29 @@ class Inputs(unittest.TestCase):
                          lambda m, p: m.pop("lasso-api.exe")):
             with self.assertRaises(ValueError):
                 self.check(*archive(0x8664, mutation))
+
+    def test_client_archives_and_negative_identity(self):
+        for machine in (0x8664, 0xAA64):
+            for role in ("cli", "tui"):
+                raw, revision, version, host, binary = client_archive(machine, role)
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / "client.zip"
+                    path.write_bytes(raw)
+                    pin = dict(path=str(path), sha256=target.digest(raw), revision=revision, version=version)
+                    if role == "tui":
+                        pin["binarySha256"] = target.digest(binary)
+                    self.assertEqual(target.client(pin, host, role), target.digest(binary))
+                    with self.assertRaises(ValueError):
+                        target.client(pin, "win32-arm64" if host == "win32-x64" else "win32-x64", role)
+                    path.write_bytes(raw + b"altered")
+                    with self.assertRaises(ValueError):
+                        target.client(pin, host, role)
+        raw, revision, version, host, _ = client_archive(0x8664, "cli", bad=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "client.zip"
+            path.write_bytes(raw)
+            with self.assertRaises(ValueError):
+                target.client(dict(path=str(path), sha256=target.digest(raw), revision=revision, version=version), host, "cli")
 
 
 if __name__ == "__main__":

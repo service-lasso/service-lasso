@@ -22,7 +22,8 @@ def pe_machine(image):
         raise ValueError("invalid PE header")
     flags = int.from_bytes(image[offset + 22:offset + 24], "little")
     optional_size = int.from_bytes(image[offset + 20:offset + 22], "little")
-    if not flags & 2 or flags & 0x2000 or optional_size < 112 or image[offset + 24:offset + 26] != b"\x0b\x02":
+    if (not flags & 2 or flags & 0x2000 or optional_size < 112
+            or offset + 24 + optional_size > len(image) or image[offset + 24:offset + 26] != b"\x0b\x02"):
         raise ValueError("not a 64-bit executable")
     return int.from_bytes(image[offset + 4:offset + 6], "little")
 
