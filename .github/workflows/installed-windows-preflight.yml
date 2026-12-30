@@ -11,6 +11,8 @@ on:
       - scripts/test-installed-windows-host.py
       - rust/acceptance/installed_windows_inputs.py
       - rust/acceptance/test_installed_windows_inputs.py
+      - rust/acceptance/windows_process_handles.py
+      - rust/acceptance/test_windows_process_handles.py
       - .github/workflows/installed-windows-preflight.yml
   push:
     branches: [feature/2740-windows-installed]
@@ -23,6 +25,8 @@ on:
       - scripts/test-installed-windows-host.py
       - rust/acceptance/installed_windows_inputs.py
       - rust/acceptance/test_installed_windows_inputs.py
+      - rust/acceptance/windows_process_handles.py
+      - rust/acceptance/test_windows_process_handles.py
       - .github/workflows/installed-windows-preflight.yml
 permissions:
   contents: read
@@ -50,6 +54,8 @@ jobs:
         run: python -B rust/acceptance/test_installed_windows_inputs.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
+      - name: Exercise held Windows process controls
+        run: python -B rust/acceptance/test_windows_process_handles.py
       - name: Install pinned native ConPTY test dependency
         shell: pwsh
         run: |
