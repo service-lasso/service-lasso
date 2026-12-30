@@ -1,5 +1,6 @@
 """Authenticated native commands with a private generated catalog and empty PATH."""
 import concurrent.futures
+import ctypes
 import hashlib
 import http.client
 import json
@@ -17,8 +18,10 @@ import threading
 import time
 from urllib.parse import urlsplit
 
-if not __debug__ or len(sys.argv) != 2:
+if (not __debug__ or len(sys.argv) not in (2, 3) or
+        (len(sys.argv) == 3 and (os.name != "nt" or sys.argv[2] != "--job-observation"))):
     raise SystemExit("assertions and a trusted binary directory required")
+observe_job = len(sys.argv) == 3
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
 work = root / "workspace"
@@ -31,6 +34,56 @@ private = secrets.token_hex(24)
 owner = None
 owner_key = None
 resume_key = None
+owned_job = None
+
+
+class WindowsJob:
+    """Observe descendants of this generated gateway without terminating them."""
+    def __init__(self, process):
+        from ctypes import wintypes
+
+        class Accounting(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_longlong) for name in
+                        ("user", "kernel", "period_user", "period_kernel")] + [
+                        (name, wintypes.DWORD) for name in
+                        ("faults", "total", "active", "terminated")]
+
+        self.accounting = Accounting
+        self.kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.kernel.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        self.kernel.CreateJobObjectW.restype = wintypes.HANDLE
+        self.kernel.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        self.kernel.IsProcessInJob.argtypes = [wintypes.HANDLE, wintypes.HANDLE, ctypes.POINTER(wintypes.BOOL)]
+        self.kernel.QueryInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                          wintypes.DWORD, ctypes.c_void_p]
+        self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.handle = self.kernel.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise RuntimeError("command-job-create-failed")
+        present = wintypes.BOOL()
+        if (not self.kernel.AssignProcessToJobObject(self.handle, int(process._handle)) or
+                not self.kernel.IsProcessInJob(int(process._handle), self.handle, ctypes.byref(present)) or
+                not present.value):
+            self.kernel.CloseHandle(self.handle)
+            raise RuntimeError("command-job-ownership-unverified")
+
+    def active(self):
+        if not self.handle:
+            raise RuntimeError("command-job-observation-failed")
+        accounting = self.accounting()
+        if not self.kernel.QueryInformationJobObject(self.handle, 1, ctypes.byref(accounting),
+                                                       ctypes.sizeof(accounting), None):
+            raise RuntimeError("command-job-observation-failed")
+        return accounting.active
+
+    def wait_empty(self):
+        deadline = time.monotonic() + 20
+        while self.active():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("command-job-exit-unverified")
+            time.sleep(.03)
+        self.kernel.CloseHandle(self.handle)
+        self.handle = None
 
 
 def tool(name):
@@ -66,33 +119,61 @@ doctor_folder.mkdir()
 body = dict(confirm=True, params={"slot": 1}, payload={"slot": 2, "private": private})
 
 
+def report_gateway_stderr(stream):
+    # Never publish raw process output, which may contain private fixture data.
+    for line in iter(stream.readline, b""):
+        label = ("command-gateway-cleanup-uncertain" if line.strip() == b"Error: command cleanup uncertain"
+                 else "command-gateway-error-other")
+        print(label, file=sys.stderr, flush=True)
+
+
 def launch():
-    global owner, api, owner_key, resume_key, worker_pid
+    global owner, api, owner_key, resume_key, worker_pid, owned_job
+    print("command-phase-resume" if resume_key else "command-phase-start", flush=True)
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     env.update(PATH="", SERVICE_LASSO_API_TOKEN=admin, LASSO_OBSERVER_TOKEN=observer)
     env["LASSO_SUPERVISED_HTTP"] = "resume-v1" if resume_key else "start-v1"
     owner_key = secrets.token_bytes(32)
     owner = subprocess.Popen([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")],
-                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=root)
+                             env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=root)
+    threading.Thread(target=report_gateway_stderr, args=(owner.stderr,), daemon=True).start()
+    owned_job = WindowsJob(owner) if observe_job else None
     owner.stdin.write(owner_key + (resume_key or b""))
     owner.stdin.flush()
     resume_key = None
     ready = queue.Queue()
     threading.Thread(target=lambda: ready.put(owner.stdout.readline(8192)), daemon=True).start()
-    event = json.loads(ready.get(timeout=15))
-    assert event["event"] == "ready"
+    try:
+        line = ready.get(timeout=15)
+    except queue.Empty:
+        raise RuntimeError("command-readiness-owner-exited" if owner.poll() is not None
+                           else "command-readiness-timeout") from None
+    if not line:
+        raise RuntimeError("command-readiness-eof")
+    try:
+        event = json.loads(line)
+        if event["event"] != "ready":
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise RuntimeError("command-readiness-invalid-event") from None
+    print("command-phase-ready", flush=True)
     worker_pid = event["pid"]
     api = urlsplit(event["api"])
 
 
 def stop(crash=False, uncertain=False):
-    global resume_key
+    global resume_key, owned_job
     if crash:
         resume_key = owner_key
         owner.kill()
     owner.stdin.close()
     code = owner.wait(timeout=20)
+    print("command-phase-owner-exited", flush=True)
     assert (code != 0) == (crash or uncertain)
+    if owned_job is not None:
+        owned_job.wait_empty()
+        print("command-phase-tree-exited", flush=True)
+        owned_job = None
 
 
 def request(path, key=None, data=None, status=200, token=admin, drop=False):
@@ -132,6 +213,22 @@ def until(fn):
 
 lookup = "/api/native/command-runs/by-key"
 try:
+    if observe_job:
+        # A live owned process must be visible, and a closed observation must fail.
+        probe = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read(1)"],
+                                 stdin=subprocess.PIPE)
+        probe_job = WindowsJob(probe)
+        assert probe_job.active() > 0
+        probe.stdin.write(b"x")
+        probe.stdin.close()
+        assert probe.wait(timeout=20) == 0
+        probe_job.wait_empty()
+        try:
+            probe_job.active()
+        except RuntimeError as exc:
+            assert str(exc) == "command-job-observation-failed"
+        else:
+            raise AssertionError("closed job observation accepted")
     env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "TMP") if k in os.environ}
     subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], env=dict(env, PATH=""), check=True,
                    timeout=10, stdout=subprocess.DEVNULL)
@@ -267,6 +364,11 @@ try:
             request(lookup + "/cancel", "retry-peer" + str(i), {"confirm": True}, status=202)
         assert all(job.result(timeout=10)["run"]["nativeCompletion"] == "cancelled" for job in jobs)
     stop(uncertain=True)
+    if os.name == "nt" and not observe_job:
+        # Preserve the original unwrapped gateway scenario; exercise the owned
+        # observation independently with a fresh generated fixture.
+        subprocess.run([sys.executable, "-B", __file__, str(bin_dir), "--job-observation"],
+                       check=True)
     shutil.rmtree(root)
     print(json.dumps(dict(ok=True, demoEffects=5, uncertainReserved=True, cancellation=True, ownerLoss=True, replay=True, doctorContention=True, descendantCancellation=True,
                           sessionRevocation=True, workerLoss=sys.platform == "linux")))
@@ -278,5 +380,5 @@ except BaseException:
         except subprocess.TimeoutExpired:
             owner.kill()
             owner.wait(timeout=5)
-    print("Retained generated command fixture", root, file=sys.stderr)
+    print("Generated command fixture retained", file=sys.stderr)
     raise
