@@ -19,6 +19,7 @@ internal static partial class ServiceLassoWindowsProcessInspector
     internal static string QueryFixtureCommand(IntPtr handle)
     {
         failureExitCode = 1;
+        commandPartialCopyReceipt = null;
         try
         {
             string result = ReadCommandLine(handle);
@@ -26,7 +27,16 @@ internal static partial class ServiceLassoWindowsProcessInspector
         }
         catch (InvalidOperationException)
         {
-            return failureExitCode == 38 ? "partial_copy" : "refused";
+            if (failureExitCode != 38) return "refused";
+            foreach (string held in new string[] { "still_active_or_259", "exit_query_failed" })
+            {
+                foreach (string arch in new string[] { "same", "cross", "unknown" })
+                {
+                    string canonical = "{\"CommandQueryHeldHandleState\":\"" + held + "\",\"CommandQueryArchitectureRelation\":\"" + arch + "\"}";
+                    if (commandPartialCopyReceipt == canonical) return "partial_copy:" + held + ":" + arch;
+                }
+            }
+            return "partial_copy:receipt_unobserved";
         }
         catch
         {
@@ -48,6 +58,10 @@ internal static class FixtureLifetimeDriver
         }
         Process child = null;
         IntPtr queryHandle = IntPtr.Zero;
+        string live = "unobserved";
+        string exited = "unobserved";
+        bool observed = false;
+        bool cleanup = true;
         try
         {
             ProcessStartInfo info = new ProcessStartInfo(Process.GetCurrentProcess().MainModule.FileName, "--owned-child");
@@ -61,28 +75,33 @@ internal static class FixtureLifetimeDriver
             if (!ready.Wait(5000) || ready.Result != "ready" || child.HasExited) throw new InvalidOperationException();
             queryHandle = ServiceLassoWindowsProcessInspector.OpenFixtureQueryHandle(child.Id);
             if (queryHandle == IntPtr.Zero) throw new InvalidOperationException();
-            string live = ServiceLassoWindowsProcessInspector.QueryFixtureCommand(queryHandle);
+            live = ServiceLassoWindowsProcessInspector.QueryFixtureCommand(queryHandle);
             child.StandardInput.WriteLine("exit");
             child.StandardInput.Flush();
             if (!child.WaitForExit(5000)) throw new InvalidOperationException();
-            string exited = ServiceLassoWindowsProcessInspector.QueryFixtureCommand(queryHandle);
-            if (live != "success" || exited == "empty") throw new InvalidOperationException();
-            Console.WriteLine("live=" + live + ";exited=" + exited);
-            return 0;
+            exited = ServiceLassoWindowsProcessInspector.QueryFixtureCommand(queryHandle);
+            observed = live == "success" && exited != "empty";
         }
-        catch
-        {
-            Console.Error.WriteLine("fixture_observation_failed");
-            return 1;
-        }
+        catch { observed = false; }
         finally
         {
-            if (queryHandle != IntPtr.Zero) ServiceLassoWindowsProcessInspector.CloseFixtureQueryHandle(queryHandle);
+            if (queryHandle != IntPtr.Zero)
+            {
+                try { if (!ServiceLassoWindowsProcessInspector.CloseFixtureQueryHandle(queryHandle)) cleanup = false; }
+                catch { cleanup = false; }
+            }
             if (child != null)
             {
-                try { if (!child.HasExited) { child.Kill(); child.WaitForExit(5000); } } catch { }
-                child.Dispose();
+                try
+                {
+                    if (!child.HasExited) child.Kill();
+                    if (!child.WaitForExit(5000)) cleanup = false;
+                }
+                catch { cleanup = false; }
+                finally { try { child.Dispose(); } catch { cleanup = false; } }
             }
         }
+        Console.WriteLine("live=" + live + ";exited=" + exited + ";cleanup=" + (cleanup ? "success" : "failure"));
+        return observed && cleanup ? 0 : 1;
     }
 }
