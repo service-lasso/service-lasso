@@ -66,9 +66,81 @@ def decode(text):
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("invalid number")))
 
 
-def run(args, root, env):
-    result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
+NATIVE_CASES = frozenset({
+    "real_initial_configuration_runs_no_doctor_and_ordinary_launch_stays_refused",
+    "initial_and_live_restarts_use_owned_preflight_and_committed_linkage",
+    "block_warn_continue_and_timeout_have_truthful_native_outcomes",
+    "invalid_configuration_and_revoked_original_authority_execute_nothing",
+    "authority_expiry_crossing_preflight_cannot_stop_or_launch",
+    "actual_workspace_capacity_refuses_restart_before_parent_or_child_effects",
+    "native_stopped_control_rejects_unresolved_restart_custody",
+    "broker_declared_service_is_refused_before_program_reads_or_effects",
+    "revoked_at_stop_intent_retains_real_original_owner_without_replay",
+    "revoked_at_doctor_launch_intent_refuses_process_effect",
+})
+
+
+class NativeRestartFailure(RuntimeError):
+    def __init__(self, classification):
+        super().__init__("native restart test failed")
+        self.classification = classification
+
+
+NATIVE_IGNORED_CASES = frozenset({
+    "unchanged_reader_refuses_prepared_without_child_and_completed_before_writes",
+    "restart_doctor_physical_kill_child",
+    "physical_kill_boundaries_fail_closed_without_replay",
+    "published_marker_refusal_preserves_native_recovery_files",
+})
+
+
+def native_failure(stdout):
+    # Accept only one complete harness result block, before captured test output.
+    unknown = {"category": "unknown", "cases": []}
+    if not isinstance(stdout, str) or len(stdout) > 1_048_576:
+        return unknown
+    lines = stdout.splitlines()
+    starts = [i for i, line in enumerate(lines) if re.fullmatch(r"running [0-9]+ tests?", line)]
+    if not starts:
+        return {"category": "build_or_runner", "cases": []}
+    if len(starts) != 1:
+        return unknown
+    start = starts[0]
+    expected = NATIVE_CASES | NATIVE_IGNORED_CASES
+    if lines[start] != f"running {len(expected)} tests":
+        return unknown
+    block = lines[start + 1:start + 1 + len(expected)]
+    if len(block) != len(expected) or lines[start + 1 + len(expected):start + 2 + len(expected)] != [""]:
+        return unknown
+    seen, failed = {}, []
+    for line in block:
+        match = re.fullmatch(r"test ([a-z_]+) \.\.\. (ok|FAILED|ignored)(?:, [^\r\n]{1,200})?", line)
+        if not match:
+            return unknown
+        name, status = match.groups()
+        if name not in expected or name in seen:
+            return unknown
+        if (name in NATIVE_IGNORED_CASES) != (status == "ignored"):
+            return unknown
+        seen[name] = status
+        if status == "FAILED":
+            failed.append(name)
+    if set(seen) != expected or not failed:
+        return unknown
+    return {"category": "known_cases", "cases": sorted(failed)}
+
+
+def run(args, root, env, *, native=False):
+    try:
+        result = subprocess.run(args, cwd=root, env=env, capture_output=True, text=True, timeout=900)
+    except (OSError, subprocess.SubprocessError) as error:
+        if native:
+            category = "build_or_runner" if isinstance(error, OSError) else "unknown"
+            raise NativeRestartFailure({"category": category, "cases": []}) from None
+        raise
     if result.returncode:
+        if native:
+            raise NativeRestartFailure(native_failure(result.stdout))
         # Subprocess errors may contain private fixture material; retain only the stage externally.
         raise RuntimeError("restart subprocess refused: " + Path(str(args[0])).name + " " + " ".join(str(a) for a in args if str(a) in ("restart_doctor", "minimum_reader", "restart_doctor_range", "--ignored", "--nocapture")))
     return result.stdout
@@ -148,7 +220,7 @@ def witnesses(text, prefix, physical):
 def publication_witnesses(text):
     prefix = "restart_publication_case="
     rows = receipt_lines(text, prefix)
-    phases = {"CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned"}
+    phases = {"CandidateSynced", "JournalSynced", "CandidateRestaged", "Published", "Accepted", "Cleaned"}
     seen = set()
     for row in rows:
         if not isinstance(row, dict) or type(row.get("phase")) is not str:
@@ -157,7 +229,7 @@ def publication_witnesses(text):
         if phase not in phases or phase in seen:
             raise ValueError("duplicate publication witness")
         seen.add(phase)
-        uncommitted = phase in ("CandidateSynced", "JournalSynced")
+        uncommitted = phase in ("CandidateSynced", "JournalSynced", "CandidateRestaged")
         allowed = phase == "CandidateSynced"
         expected = dict(phase=phase, previousControl=True, uncommitted=uncommitted,
                         oldReaderAllowed=allowed, beforeWritesFenced=not allowed,
@@ -235,7 +307,7 @@ def execute(root, binary):
         command = ["cargo", "test", "--locked", "--manifest-path", root / "rust/core/Cargo.toml",
                    "--test", "restart_doctor"]
         STAGE = "native"
-        native = run(command, root, env)
+        native = run(command, root, env, native=True)
         if "10 passed" not in native:
             raise ValueError("native restart tests missing")
         STAGE = "reader-and-crash"
@@ -294,6 +366,9 @@ if __name__ == "__main__":
         raise SystemExit("expected candidate binary directory")
     try:
         print(json.dumps(execute(Path(__file__).resolve().parents[2], sys.argv[1])))
+    except NativeRestartFailure as error:
+        print(json.dumps({"ok": False, "error": "NativeRestartFailure", "stage": "native", "nativeFailure": error.classification}))
+        raise SystemExit(1)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError, tarfile.TarError) as error:
         print(json.dumps({"ok": False, "error": type(error).__name__, "stage": STAGE}))
         raise SystemExit(1)

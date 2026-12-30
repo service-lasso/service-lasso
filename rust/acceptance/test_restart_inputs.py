@@ -1,6 +1,8 @@
 """Proof admission controls; these are not substitute runtime effects."""
 import json
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 import restart_inputs as proof
 
 
@@ -21,15 +23,15 @@ class Admission(unittest.TestCase):
 
     def test_publication_cases_distinguish_uncommitted_from_adoption(self):
         rows = []
-        for phase in ["CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned"]:
-            uncommitted = phase in ("CandidateSynced", "JournalSynced")
+        for phase in ["CandidateSynced", "JournalSynced", "CandidateRestaged", "Published", "Accepted", "Cleaned"]:
+            uncommitted = phase in ("CandidateSynced", "JournalSynced", "CandidateRestaged")
             allowed = phase == "CandidateSynced"
             rows.append(dict(phase=phase, previousControl=True, uncommitted=uncommitted,
                              oldReaderAllowed=allowed, beforeWritesFenced=not allowed,
                              newReaderRecoveryChecked=True, minimumAfterRecovery=1 if uncommitted else 2,
                              automaticEffects=0))
         text = lambda items: "\n".join("restart_publication_case=" + json.dumps(x) for x in items)
-        self.assertEqual(proof.publication_witnesses(text(rows)), 5)
+        self.assertEqual(proof.publication_witnesses(text(rows)), 6)
         for bad in [rows[:-1], rows + [rows[0]], [{**rows[0], "beforeWritesFenced": True}, *rows[1:]],
                     [rows[0], {**rows[1], "minimumAfterRecovery": 2}, *rows[2:]],
                     [*rows[:-1], {**rows[-1], "automaticEffects": 1}]]:
@@ -79,6 +81,47 @@ class Admission(unittest.TestCase):
                       {**required, "referenceCompared": False}, {**required, "doctorInvocations": True}]:
             with self.assertRaises(ValueError):
                 proof.receipt(json.dumps(value), required)
+
+    def native_failure_output(self, failed):
+        lines = ["running 14 tests"]
+        for name in sorted(proof.NATIVE_CASES):
+            lines.append(f"test {name} ... {'FAILED' if name in failed else 'ok'}")
+        for name in sorted(proof.NATIVE_IGNORED_CASES):
+            lines.append(f"test {name} ... ignored, requires explicit private fixture")
+        return "\n".join(lines) + "\n\nfailures:\n"
+
+    def test_native_failure_emits_only_bounded_closed_case_names(self):
+        name = "native_stopped_control_rejects_unresolved_restart_custody"
+        secret = "private-path-secret-2750"
+        result = proof.native_failure(self.native_failure_output({name}) + secret)
+        self.assertEqual(result, {"category": "known_cases", "cases": [name]})
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(proof.native_failure(""), {"category": "build_or_runner", "cases": []})
+        self.assertEqual(proof.native_failure("running 10 tests\ntest private_secret ... FAILED"),
+                         {"category": "unknown", "cases": []})
+        forged = "running 14 tests\n---- captured stdout ----\ntest " + name + " ... FAILED\n"
+        self.assertEqual(proof.native_failure(forged), {"category": "unknown", "cases": []})
+        self.assertEqual(proof.native_failure("x" * 1_048_577), {"category": "unknown", "cases": []})
+
+    def test_native_nonzero_stays_failure_and_does_not_expose_subprocess_text(self):
+        name = "native_stopped_control_rejects_unresolved_restart_custody"
+        secret = "private-path-secret-2750"
+        process = SimpleNamespace(returncode=1, stdout=self.native_failure_output({name}) + secret, stderr=secret)
+        with patch.object(proof.subprocess, "run", return_value=process):
+            with self.assertRaises(proof.NativeRestartFailure) as raised:
+                proof.run(["cargo"], ".", {}, native=True)
+        self.assertEqual(raised.exception.classification, {"category": "known_cases", "cases": [name]})
+        self.assertNotIn(secret, str(raised.exception))
+        self.assertNotIn(secret, json.dumps(raised.exception.classification))
+
+    def test_native_runner_errors_remain_closed_failures(self):
+        for error, category in [(OSError("private path"), "build_or_runner"),
+                                (proof.subprocess.TimeoutExpired("private command", 900), "unknown")]:
+            with patch.object(proof.subprocess, "run", side_effect=error):
+                with self.assertRaises(proof.NativeRestartFailure) as raised:
+                    proof.run(["cargo"], ".", {}, native=True)
+            self.assertEqual(raised.exception.classification, {"category": category, "cases": []})
+            self.assertNotIn("private", str(raised.exception))
 
     def test_rejects_ambiguous_or_oversized_receipt(self):
         for value in ['{"ok":true,"ok":false}', '{"n":NaN}', ' ' * 262145]:
