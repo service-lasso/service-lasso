@@ -76,7 +76,6 @@ jobs:
         shell: bash
         run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
       - name: Prove cooperative command ownership and retention
-        if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
