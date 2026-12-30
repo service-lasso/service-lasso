@@ -246,3 +246,21 @@ fn command_journal_uses_seal_and_refuses_unsettled_rows() {
         doctor_profile(&root, accepted.then_some(n));
     }
 }
+
+#[test]
+fn unintegrated_cooperative_command_coverage_is_refused() {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("work");
+    drop(lasso_state::create_private_workspace(&root).unwrap());
+    drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
+    let document = json!({"version":2,"rows":{},"coverage":{"epoch":"a".repeat(64),"claims":[]}});
+    let seal = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&document).unwrap())
+    );
+    let mut ws = Workspace::open(&root).unwrap();
+    ws.commit(0, vec![Change::put("lifecycle-v1", json!({"actionsEpoch":seal,"root":"/catalog","digest":"","desired":[],"installed":{},"phase":"idle","pending":null,"attempts":{}})), Change::put("command-runs-v1", document)]).unwrap();
+    drop(ws);
+    doctor_profile(&root, None);
+}

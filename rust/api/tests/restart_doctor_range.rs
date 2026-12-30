@@ -166,6 +166,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         );
         inspect(&root, true, true);
         inspect(&root, false, true);
+        inspect_v2(&root);
     }
     let mut rt = Runtime::open(&root, &catalog, &tool("custodian")).unwrap();
     call(&mut rt, "configure");
@@ -213,6 +214,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, false);
+            inspect_v2(&root);
             doctors(&root, false);
             println!(
                 "restart_offline_case={}",
@@ -359,6 +361,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             drop(rt);
             inspect(&root, true, false);
             inspect(&root, false, false);
+            inspect_v2(&root);
             doctors(&root, true);
             tamper_doctor(&root);
             println!(
@@ -452,4 +455,29 @@ fn tamper_doctor(root: &Path) {
         fs::write(path, bytes).unwrap();
     }
     doctors(root, true);
+}
+
+// The historical v2 inspector reports command/workflow settlement, not Doctor
+// settlement. Pin its executable to keep that distinction visible.
+fn inspect_v2(root: &Path) {
+    let path = std::path::PathBuf::from(std::env::var_os("RESTART_HISTORICAL_V2_READER").unwrap());
+    let expected = std::env::var("RESTART_HISTORICAL_V2_READER_SHA256").unwrap();
+    let digest = || format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+    assert!(path.is_absolute() && !path.is_symlink());
+    assert_eq!(digest(), expected);
+    let before = tree(root);
+    let output = Command::new(&path)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-journals")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert!(output.status.success(), "{output:?}");
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["scope"], "operator-workflow-command-v2");
+    assert_eq!(value["selectionAuthorized"], false);
+    assert!(output.stderr.is_empty());
+    assert_eq!(digest(), expected);
 }
