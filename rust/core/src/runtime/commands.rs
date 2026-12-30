@@ -81,6 +81,12 @@ impl Journal {
     }
 }
 impl Runtime {
+    pub(super) fn command_occupies_service(&self, id: &str) -> bool {
+        self.commands
+            .rows
+            .values()
+            .any(|r| r.service == id && matches!(r.outcome, Outcome::Claimed | Outcome::Uncertain))
+    }
     fn save_commands(&mut self) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
         let doc = serde_json::to_value(&self.commands.rows)?;
