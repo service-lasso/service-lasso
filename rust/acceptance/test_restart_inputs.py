@@ -1,6 +1,8 @@
 """Proof admission controls; these are not substitute runtime effects."""
 import json
 import unittest
+from unittest.mock import patch
+from types import SimpleNamespace
 import restart_inputs as proof
 
 
@@ -92,6 +94,17 @@ class Admission(unittest.TestCase):
         self.assertEqual(proof.native_failure("running 10 tests\nFAILED " + secret),
                          {"category": "unknown", "cases": []})
         self.assertEqual(proof.native_failure("x" * 1_048_577), {"category": "unknown", "cases": []})
+
+    def test_native_nonzero_stays_failure_and_does_not_expose_subprocess_text(self):
+        name = "native_stopped_control_rejects_unresolved_restart_custody"
+        secret = "private-path-secret-2750"
+        process = SimpleNamespace(returncode=1, stdout=f"test {name} ... FAILED\n{secret}", stderr=secret)
+        with patch.object(proof.subprocess, "run", return_value=process):
+            with self.assertRaises(proof.NativeRestartFailure) as raised:
+                proof.run(["cargo"], ".", {}, native=True)
+        self.assertEqual(raised.exception.classification, {"category": "known_cases", "cases": [name]})
+        self.assertNotIn(secret, str(raised.exception))
+        self.assertNotIn(secret, json.dumps(raised.exception.classification))
 
     def test_rejects_ambiguous_or_oversized_receipt(self):
         for value in ['{"ok":true,"ok":false}', '{"n":NaN}', ' ' * 262145]:
