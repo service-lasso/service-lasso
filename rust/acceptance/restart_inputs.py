@@ -86,28 +86,48 @@ class NativeRestartFailure(RuntimeError):
         self.classification = classification
 
 
+NATIVE_IGNORED_CASES = frozenset({
+    "unchanged_reader_refuses_prepared_without_child_and_completed_before_writes",
+    "restart_doctor_physical_kill_child",
+    "physical_kill_boundaries_fail_closed_without_replay",
+    "published_marker_refusal_preserves_native_recovery_files",
+})
+
+
 def native_failure(stdout):
-    # Parse only a bounded harness receipt. Never return arbitrary subprocess text.
+    # Accept only one complete harness result block, before captured test output.
+    unknown = {"category": "unknown", "cases": []}
     if not isinstance(stdout, str) or len(stdout) > 1_048_576:
-        return {"category": "unknown", "cases": []}
+        return unknown
     lines = stdout.splitlines()
-    failed = set()
-    unknown = False
-    for line in lines:
-        match = re.fullmatch(r"test ([a-z_]+) \.\.\. FAILED", line)
-        if match:
-            name = match.group(1)
-            if name in NATIVE_CASES:
-                failed.add(name)
-            else:
-                unknown = True
-    if unknown:
-        return {"category": "unknown", "cases": []}
-    if failed:
-        return {"category": "known_cases", "cases": sorted(failed)}
-    if any(re.fullmatch(r"running [0-9]+ tests?", line) for line in lines):
-        return {"category": "unknown", "cases": []}
-    return {"category": "build_or_runner", "cases": []}
+    starts = [i for i, line in enumerate(lines) if re.fullmatch(r"running [0-9]+ tests?", line)]
+    if not starts:
+        return {"category": "build_or_runner", "cases": []}
+    if len(starts) != 1:
+        return unknown
+    start = starts[0]
+    expected = NATIVE_CASES | NATIVE_IGNORED_CASES
+    if lines[start] != f"running {len(expected)} tests":
+        return unknown
+    block = lines[start + 1:start + 1 + len(expected)]
+    if len(block) != len(expected) or lines[start + 1 + len(expected):start + 2 + len(expected)] != [""]:
+        return unknown
+    seen, failed = {}, []
+    for line in block:
+        match = re.fullmatch(r"test ([a-z_]+) \.\.\. (ok|FAILED|ignored)", line)
+        if not match:
+            return unknown
+        name, status = match.groups()
+        if name not in expected or name in seen:
+            return unknown
+        if (name in NATIVE_IGNORED_CASES) != (status == "ignored"):
+            return unknown
+        seen[name] = status
+        if status == "FAILED":
+            failed.append(name)
+    if set(seen) != expected or not failed:
+        return unknown
+    return {"category": "known_cases", "cases": sorted(failed)}
 
 
 def run(args, root, env, *, native=False):

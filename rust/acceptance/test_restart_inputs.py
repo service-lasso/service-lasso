@@ -82,23 +82,31 @@ class Admission(unittest.TestCase):
             with self.assertRaises(ValueError):
                 proof.receipt(json.dumps(value), required)
 
+    def native_failure_output(self, failed):
+        lines = ["running 14 tests"]
+        for name in sorted(proof.NATIVE_CASES):
+            lines.append(f"test {name} ... {'FAILED' if name in failed else 'ok'}")
+        for name in sorted(proof.NATIVE_IGNORED_CASES):
+            lines.append(f"test {name} ... ignored")
+        return "\n".join(lines) + "\n\nfailures:\n"
+
     def test_native_failure_emits_only_bounded_closed_case_names(self):
         name = "native_stopped_control_rejects_unresolved_restart_custody"
         secret = "private-path-secret-2750"
-        result = proof.native_failure(f"running 10 tests\ntest {name} ... FAILED\n{secret}")
+        result = proof.native_failure(self.native_failure_output({name}) + secret)
         self.assertEqual(result, {"category": "known_cases", "cases": [name]})
         self.assertNotIn(secret, json.dumps(result))
         self.assertEqual(proof.native_failure(""), {"category": "build_or_runner", "cases": []})
         self.assertEqual(proof.native_failure("running 10 tests\ntest private_secret ... FAILED"),
                          {"category": "unknown", "cases": []})
-        self.assertEqual(proof.native_failure("running 10 tests\nFAILED " + secret),
-                         {"category": "unknown", "cases": []})
+        forged = "running 14 tests\n---- captured stdout ----\ntest " + name + " ... FAILED\n"
+        self.assertEqual(proof.native_failure(forged), {"category": "unknown", "cases": []})
         self.assertEqual(proof.native_failure("x" * 1_048_577), {"category": "unknown", "cases": []})
 
     def test_native_nonzero_stays_failure_and_does_not_expose_subprocess_text(self):
         name = "native_stopped_control_rejects_unresolved_restart_custody"
         secret = "private-path-secret-2750"
-        process = SimpleNamespace(returncode=1, stdout=f"test {name} ... FAILED\n{secret}", stderr=secret)
+        process = SimpleNamespace(returncode=1, stdout=self.native_failure_output({name}) + secret, stderr=secret)
         with patch.object(proof.subprocess, "run", return_value=process):
             with self.assertRaises(proof.NativeRestartFailure) as raised:
                 proof.run(["cargo"], ".", {}, native=True)
