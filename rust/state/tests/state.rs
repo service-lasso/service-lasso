@@ -115,6 +115,8 @@ fn cas_reopen_and_atomic_document_set() {
 #[test]
 fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
     for (phase, generation, expected) in [
+        #[cfg(target_os = "linux")]
+        ("JournalStaged", 1, "old"),
         ("CandidateSynced", 1, "old"),
         ("JournalSynced", 1, "old"),
         ("Published", 2, "new"),
@@ -403,4 +405,24 @@ fn accepted_bytes_are_validated_per_call_even_near_capacity() {
         assert!(ws.snapshot().is_err());
         assert_eq!(fs::read(&path).unwrap(), bad);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn journal_publication_does_not_replace_unexpected_entry() {
+    use lasso_state::CommitPhase;
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    state.commit(0, vec![Change::put("a", json!(1))]).unwrap();
+    let journal = native(&root, "journal.json");
+    let result = state.commit_observed(1, vec![Change::put("a", json!(2))], |phase| {
+        if phase == CommitPhase::JournalStaged {
+            write(&journal, b"foreign").unwrap();
+        }
+    });
+    assert!(result.is_err());
+    assert_eq!(fs::read(&journal).unwrap(), b"foreign");
+    drop(state);
+    assert!(Workspace::open(root.path()).is_err());
+    assert_eq!(fs::read(&journal).unwrap(), b"foreign");
 }
