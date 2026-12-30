@@ -2065,6 +2065,7 @@ Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 
 Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
 
 Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+Development #2563 under #2384 binds installed acceptance journeys to one pin set in SPEC-2563 J1-J2.
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
 
 SPEC-2594 T1–T2 governs observer timeout fixture ordering; #2416 composes the signed #2594 prerequisite without assuming ownership or closure of #2595.
