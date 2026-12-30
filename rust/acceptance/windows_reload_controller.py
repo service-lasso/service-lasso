@@ -124,19 +124,23 @@ def execute(home, output, sources, pin, host, inputs):
         gateway = None
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and gateway is None:
-            for pid, ppid in parents().items():
-                if ppid == owner.pid:
-                    try:
-                        gateway = child(launcher_held, pid, bins / "lasso-gateway.exe", digest(bins / "lasso-gateway.exe"),
-                                        terminate_access=True)
-                        break
-                    except (OSError, ValueError):
-                        pass
+            for path in home.glob("service-lasso-components-*/bundle/lasso-gateway.exe"):
+                for pid, ppid in parents().items():
+                    if ppid == owner.pid:
+                        try:
+                            gateway = child(launcher_held, pid, path, expected_images["lasso-gateway.exe"],
+                                            terminate_access=True)
+                            break
+                        except (OSError, ValueError):
+                            pass
+                if gateway is not None:
+                    break
             if gateway is None:
                 time.sleep(.02)
         require(gateway is not None, "gateway ownership")
         handles.append(gateway)
-        worker = child(gateway, ready["pid"], bins / "lasso-api.exe", digest(bins / "lasso-api.exe"),
+        component_root = gateway.expected_path.parent
+        worker = child(gateway, ready["pid"], component_root / "lasso-api.exe", expected_images["lasso-api.exe"],
                        terminate_access=True); handles.append(worker)
         def request(path, body=None, credential=token, expected=200):
             connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=15)
@@ -175,8 +179,8 @@ def execute(home, output, sources, pin, host, inputs):
         for pid, ppid in parents().items():
             if ppid == gateway.pid and pid != worker.pid:
                 try:
-                    custodian = child(gateway, pid, bins / "lasso-process-custodian.exe",
-                                      digest(bins / "lasso-process-custodian.exe"))
+                    custodian = child(gateway, pid, component_root / "lasso-process-custodian.exe",
+                                      expected_images["lasso-process-custodian.exe"])
                     break
                 except (OSError, ValueError):
                     pass
@@ -222,8 +226,8 @@ def execute(home, output, sources, pin, host, inputs):
                     require(replacement is not None and type(replacement.get("epoch")) is int
                             and replacement["epoch"] > ready["epoch"] and type(replacement.get("pid")) is int
                             and replacement["pid"] != ready["pid"], "worker replacement")
-                    successor = child(gateway, replacement["pid"], bins / "lasso-api.exe",
-                                      digest(bins / "lasso-api.exe")); handles.append(successor)
+                    successor = child(gateway, replacement["pid"], component_root / "lasso-api.exe",
+                                      expected_images["lasso-api.exe"]); handles.append(successor)
                     require(not service.exited(0), "service exited during recovery")
                     snapshot = request("/api/services")["services"]
                     demo_row, = [row for row in snapshot if row["id"] == "demo"]
@@ -299,19 +303,22 @@ def execute(home, output, sources, pin, host, inputs):
         reopened_gateway = None
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and reopened_gateway is None:
-            for pid, ppid in parents().items():
-                if ppid == owner.pid:
-                    try:
-                        reopened_gateway = child(reopened_launcher, pid, bins / "lasso-gateway.exe",
-                                                 digest(bins / "lasso-gateway.exe"))
-                        break
-                    except (OSError, ValueError):
-                        pass
+            for path in home.glob("service-lasso-components-*/bundle/lasso-gateway.exe"):
+                for pid, ppid in parents().items():
+                    if ppid == owner.pid:
+                        try:
+                            reopened_gateway = child(reopened_launcher, pid, path,
+                                                     expected_images["lasso-gateway.exe"])
+                            break
+                        except (OSError, ValueError):
+                            pass
+                if reopened_gateway is not None:
+                    break
             if reopened_gateway is None:
                 time.sleep(.02)
         require(reopened_gateway is not None, "reopened gateway ownership"); handles.append(reopened_gateway)
-        reopened_worker = child(reopened_gateway, reopened["pid"], bins / "lasso-api.exe",
-                                digest(bins / "lasso-api.exe")); handles.append(reopened_worker)
+        reopened_worker = child(reopened_gateway, reopened["pid"], reopened_gateway.expected_path.parent / "lasso-api.exe",
+                                expected_images["lasso-api.exe"]); handles.append(reopened_worker)
         require(request("/api/health")["status"] == "ok", "reopened health")
         snapshot = request("/api/services")["services"]
         reopened_demo, = [row for row in snapshot if row["id"] == "demo"]
