@@ -2338,3 +2338,5 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 Development #2440 maps SPEC-2440 RD1–RD5 to explicit restart-bound Doctor
 preflight, durable custody and unchanged-reference proof. #2338 Broker consumer
 and #2517 prepared checkout remain separate, unsupported boundaries.
+
+Development #2563 under #2384 binds the installed acceptance journeys to one candidate set in SPEC-2563 J1-J2.

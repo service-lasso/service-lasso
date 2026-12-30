@@ -2084,3 +2084,5 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 SPEC-2440 RD1–RD5 governs the explicitly confirmed single-service restart-bound
 Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusal
 until their separately owned authority is delivered.
+
+Development #2563 under #2384 binds the installed acceptance journeys to one candidate set in SPEC-2563 J1-J2.
