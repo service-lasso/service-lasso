@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import subprocess
 import sys
+import shutil
 import tarfile
 import tempfile
 
@@ -52,7 +53,8 @@ def stage(pin, root):
 def run(pins):
     require(platform.system() == "Linux" and platform.machine() == "x86_64", "host")
     require(pins.keys() == {"releases", "tui", "fixtures"}, "pin fields")
-    with tempfile.TemporaryDirectory(prefix="installed-suite-") as tmp:
+    tmp = tempfile.mkdtemp(prefix="installed-suite-")
+    try:
         tui = stage(pins["tui"], Path(tmp))
         trial = dict(archives=pins["releases"]["current"], fixtures=pins["fixtures"], tui=tui)
         files = rust_channel.inputs(trial)
@@ -64,6 +66,10 @@ def run(pins):
         require(returning["tuiDevelopment"] == signed["hashes"][rust_channel.TUI]
                 == tui["sha256"] and len(returning["runs"]) == 3, "cross-trial identity")
         require(extract(pins["tui"]) == read(Path(tui["path"]), LIMIT), "changed TUI")
+    except BaseException:
+        print("Retained private staging:", tmp, file=sys.stderr)
+        raise
+    shutil.rmtree(tmp)
     return dict(qualified=False, scope="linux-x64-development-archives",
                 tuiRevision=pins["tui"]["revision"], tuiArchive=pins["tui"]["sha256"],
                 returning=returning, signed=signed)
