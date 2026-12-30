@@ -45,7 +45,17 @@ def exercise(pins):
                 stream.write(data)
             (root / name).chmod(0o500)
         driver = Path(__file__).resolve().parents[1] / "api/tests/update.py"
-        result = subprocess.run([sys.executable, "-I", "-B", driver, root, root / CLI, root / TUI],
+        # Isolated mode omits the script directory: restore only the pinned
+        # sibling test sources, using a fresh cache before importing them.
+        bootstrap = ("import runpy,sys,tempfile\n"
+                     "from pathlib import Path\n"
+                     "with tempfile.TemporaryDirectory(prefix='channel-pycache-') as cache:\n"
+                     " sys.pycache_prefix=cache\n"
+                     " sys.argv=sys.argv[1:]\n"
+                     " sys.path.insert(0,str(Path(sys.argv[0]).resolve().parent))\n"
+                     " runpy.run_path(sys.argv[0],run_name='__main__')\n")
+        result = subprocess.run([sys.executable, "-I", "-B", "-c", bootstrap,
+                                 driver, root, root / CLI, root / TUI],
                                 timeout=180, capture_output=True)
         require(result.returncode == 0 and 0 < len(result.stdout) <= 65536, "signed trial")
         channel = decode(result.stdout.splitlines()[-1])
