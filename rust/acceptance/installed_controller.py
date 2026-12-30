@@ -1,5 +1,6 @@
 """One Linux development candidate, all installed journeys. No release authority."""
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -86,7 +87,11 @@ def source_identity(revision):
     root = Path(__file__).resolve().parents[2]
     def git(*args):
         return subprocess.run(["git", "--no-replace-objects", "-C", str(root), *args],
-                              capture_output=True, check=True).stdout
+                              capture_output=True, check=True, env={"PATH": os.defpath, "HOME": str(root),
+                                  "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+                                  "GIT_CONFIG_SYSTEM": os.devnull, "LC_ALL": "C"}).stdout
+    require(Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve() == root,
+            "test source root")
     require(git("rev-parse", "HEAD").decode().strip() == revision, "test source HEAD")
     require(not git("status", "--porcelain", "--untracked-files=no"), "changed test source")
     return revision
