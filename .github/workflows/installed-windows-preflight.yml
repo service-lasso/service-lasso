@@ -25,6 +25,7 @@ on:
       - rust/acceptance/windows_reload_session.py
       - rust/acceptance/windows_reload_driver.py
       - rust/acceptance/test_windows_reload_capture.py
+      - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
       - rust/acceptance/windows_interrupted_update.py
       - rust/acceptance/windows_update_signing.py
@@ -58,6 +59,7 @@ on:
       - rust/acceptance/windows_reload_session.py
       - rust/acceptance/windows_reload_driver.py
       - rust/acceptance/test_windows_reload_capture.py
+      - rust/acceptance/test_windows_preview_summary.py
       - rust/acceptance/windows_signed_update.py
       - rust/acceptance/windows_interrupted_update.py
       - rust/acceptance/windows_update_signing.py
@@ -96,6 +98,8 @@ jobs:
         run: python -B rust/acceptance/test_windows_diagnostics.py
       - name: Exercise private replay capture controls
         run: python -B rust/acceptance/test_windows_reload_capture.py
+      - name: Exercise closed preview projection
+        run: python -B rust/acceptance/test_windows_preview_summary.py
       - name: Exercise receipt schema controls
         run: python -B rust/acceptance/test_windows_journey_receipt.py
       - name: Exercise held Windows process controls

@@ -201,7 +201,8 @@ def execute(home, output, sources, pin, host, inputs):
                                 WIN_RELOAD_TUI_SHA=pin["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                                 RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
                                 RELOAD_TEST_COLUMNS=str(columns), RELOAD_TEST_ROWS=str(rows),
-                                WIN_RELOAD_HOLD="1" if columns == 80 else "0")
+                                WIN_RELOAD_HOLD="1" if columns == 80 else "0",
+                                WIN_RELOAD_PHASE="same-terminal-post-replacement" if columns == 80 else "new-terminal-post-replacement")
             driver = Path(__file__).with_name("windows_reload_driver.py")
             terminal_job = OwnedJob([sys.executable, "-I", "-B", str(driver), str(tests / "reload_core.py"),
                                      str(launcher)], cwd=home, env=terminal_env, stdin=subprocess.PIPE,
@@ -246,8 +247,17 @@ def execute(home, output, sources, pin, host, inputs):
                                "TimeoutError", "KeyError", "other"}
                     try:
                         failure = json.loads(stderr)
-                        require(set(failure) == {"stage", "reason"} and failure["stage"] == "keyboard"
-                                and failure["reason"] in allowed, "keyboard failure schema")
+                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions"})
+                                and failure["stage"] == "keyboard" and failure["reason"] in allowed, "keyboard failure schema")
+                        if "preview" in failure:
+                            preview = failure["preview"]
+                            require(type(preview) is dict and set(preview) == {"count", "statuses"}
+                                    and preview["count"] in {"zero", "one", "multiple", "unavailable"}
+                                    and type(preview["statuses"]) is list
+                                    and set(preview["statuses"]) <= {"success", "client-error", "server-error", "other"}
+                                    and failure["dimensions"] == [columns, rows]
+                                    and failure["recovery"] == ("same-terminal-post-replacement" if columns == 80 else "new-terminal-post-replacement"),
+                                    "keyboard preview schema")
                     except (ValueError, TypeError, KeyError):
                         failure = dict(stage="keyboard", reason="other")
                     (output / "keyboard-diagnostic.json").write_text(json.dumps(failure), encoding="utf-8")

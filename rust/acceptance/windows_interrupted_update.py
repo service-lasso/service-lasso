@@ -154,7 +154,7 @@ def run(home, output, sources, pins, host, inputs):
                           WIN_RELOAD_TUI=str(tui_file), WIN_RELOAD_LAUNCHER_SHA=digest(launcher),
                           WIN_RELOAD_TUI_SHA=pins["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                           RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo", RELOAD_TEST_COLUMNS="80",
-                          RELOAD_TEST_ROWS="24", WIN_RELOAD_HOLD="0")
+                          RELOAD_TEST_ROWS="24", WIN_RELOAD_HOLD="0", WIN_RELOAD_PHASE="before-replacement")
         driver = Path(__file__).with_name("windows_reload_driver.py")
         stage = "pre-interruption-effect"
         terminal_job = OwnedJob([sys.executable, "-I", "-B", str(driver), str(home / "tui-tests/reload_core.py"),

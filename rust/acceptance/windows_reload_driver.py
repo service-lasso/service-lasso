@@ -30,6 +30,40 @@ def recording_connection(original_connection, replay):
 
 
 
+def preview_summary(raw):
+    """Project the pinned test's private failure report into fixed categories."""
+    try:
+        if len(raw) > 1048576:
+            raise ValueError("report bounds")
+        report = json.loads(raw)
+        calls = report["calls"]
+        if type(calls) is not list or len(calls) > 4096:
+            raise ValueError("calls")
+        statuses = []
+        for call in calls:
+            if type(call) is not list or len(call) != 3:
+                raise ValueError("call")
+            method, path, status = call
+            if method == "POST" and path == "/api/operator/v2/services/demo/preview":
+                if type(status) is not int or not 100 <= status <= 599:
+                    raise ValueError("status")
+                statuses.append("success" if status == 200 else "client-error" if 400 <= status < 500
+                                else "server-error" if 500 <= status < 600 else "other")
+        return dict(count="zero" if not statuses else "one" if len(statuses) == 1 else "multiple",
+                    statuses=sorted(set(statuses)))
+    except (ValueError, TypeError, KeyError):
+        return dict(count="unavailable", statuses=[])
+
+
+class KeyboardFailure(Exception):
+    def __init__(self, error, preview, recovery, dimensions):
+        super().__init__(str(error))
+        self.original = error
+        self.preview = preview
+        self.recovery = recovery
+        self.dimensions = dimensions
+
+
 def main():
     if len(sys.argv) != 3:
         raise ValueError("keyboard driver arguments")
@@ -47,9 +81,17 @@ def main():
     original_connection = http.client.HTTPConnection
     RecordingConnection = recording_connection(original_connection, replay)
     http.client.HTTPConnection = RecordingConnection
+    private_error = io.StringIO()
+    recovery = os.environ.get("WIN_RELOAD_PHASE", "unavailable")
+    if recovery not in ("same-terminal-post-replacement", "new-terminal-post-replacement", "before-replacement", "unavailable"):
+        raise ValueError("recovery phase")
+    dimensions = [int(os.environ["RELOAD_TEST_COLUMNS"]), int(os.environ["RELOAD_TEST_ROWS"])]
     try:
-        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(io.StringIO()):
-            runpy.run_path(str(test), run_name="__main__")
+        try:
+            with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(private_error):
+                runpy.run_path(str(test), run_name="__main__")
+        except BaseException as error:
+            raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions) from None
     finally:
         http.client.HTTPConnection = original_connection
     replay_path = os.environ.get("WIN_REPLAY_CAPTURE")
@@ -80,8 +122,12 @@ if __name__ == "__main__":
                    "terminal exit deadline", "terminal exit or restoration",
                    "ConPTY reader did not join", "process image path", "process image bytes or lifetime",
                    "not a live direct child", "changed child ancestry", "recovery handshake", "replay capture"}
-        reason = str(error) if isinstance(error, ValueError) and str(error) in allowed else type(error).__name__
+        original = error.original if isinstance(error, KeyboardFailure) else error
+        reason = str(original) if isinstance(original, ValueError) and str(original) in allowed else type(original).__name__
         if reason not in allowed and reason not in {"AssertionError", "OSError", "TimeoutError", "KeyError"}:
             reason = "other"
-        print(json.dumps(dict(stage="keyboard", reason=reason)), file=sys.stderr)
+        row = dict(stage="keyboard", reason=reason)
+        if isinstance(error, KeyboardFailure):
+            row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions)
+        print(json.dumps(row), file=sys.stderr)
         raise SystemExit(1)
