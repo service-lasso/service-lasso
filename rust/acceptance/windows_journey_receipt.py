@@ -1,0 +1,163 @@
+"""Closed validation and mutation controls for one native development run."""
+from copy import deepcopy
+import hashlib
+import json
+from pathlib import Path
+
+import installed_windows_inputs as inputs
+
+
+def require(value, reason):
+    if not value:
+        raise ValueError(reason)
+
+
+def same(left, right):
+    return json.dumps(left, sort_keys=True, separators=(",", ":")) == json.dumps(right, sort_keys=True, separators=(",", ":"))
+
+
+def identity(pins, output, target, revisions):
+    require(set(pins) == {"current", "prior"} and set(pins["current"]) == {"core", "cli", "tui"}
+            and set(pins["prior"]) == {"core", "cli"}, "pin set")
+    base = {"path", "sha256", "revision", "version"}
+    require(set(pins["current"]["core"]) == base and set(pins["prior"]["core"]) == base
+            and set(pins["prior"]["cli"]) == base and set(pins["current"]["cli"]) == base | {"binarySha256"}
+            and set(pins["current"]["tui"]) == base | {"binarySha256", "classification", "target", "members"},
+            "pin fields")
+    tui_pin = pins["current"]["tui"]
+    require(tui_pin["classification"] == "development-only" and tui_pin["target"] == target.replace("x64", "amd64")
+            and tui_pin["members"] == ["service-lasso-tui.exe"], "TUI package identity")
+    require({k: v["revision"] for k, v in pins["current"].items()}
+            == {k: revisions[k] for k in ("core", "cli", "tui")}
+            and {k: v["revision"] for k, v in pins["prior"].items()}
+            == {k: revisions["before-" + k] for k in ("core", "cli")}, "pin revisions")
+    for pair in pins.values():
+        for role in ("core", "cli"):
+            require(pair[role]["version"] == "0.1.0-dev." + pair[role]["revision"][:8 if role == "core" else 7],
+                    "source-derived version")
+    require(tui_pin["version"] == "0.1.0-dev." + tui_pin["revision"][:12], "TUI source-derived version")
+    for role in ("core", "cli"):
+        require(all(pins["current"][role][key] != pins["prior"][role][key]
+                    for key in ("revision", "version", "sha256")), "mixed candidate pair")
+    for label, pair in pins.items():
+        for role, pin in pair.items():
+            directory = output / (role if label == "current" else "before-" + role)
+            require(Path(pin["path"]).parent.samefile(directory), "pin output directory")
+    expected_hashes = {label: {k: v["sha256"] for k, v in pair.items()} for label, pair in pins.items()}
+    launcher = None
+    for label, pair in pins.items():
+        core = inputs.core({k: pair["core"][k] for k in ("path", "sha256", "revision", "version")}, target)
+        if label == "current":
+            launcher = core["service-lasso.exe"]
+        cli = {k: pair["cli"][k] for k in ("path", "sha256", "revision", "version")}
+        actual_cli = inputs.client(cli, target, "cli")
+        if "binarySha256" in pair["cli"]:
+            require(actual_cli == pair["cli"]["binarySha256"], "CLI binary pin")
+    tui = {k: pins["current"]["tui"][k] for k in ("path", "sha256", "revision", "version", "binarySha256")}
+    inputs.client(tui, target, "tui")
+    fixture = output / "drivers/debug/lasso-process-fixture.exe"
+    with fixture.open("rb") as stream:
+        binary = stream.read(inputs.LIMIT + 1)
+    require(0 < len(binary) <= inputs.LIMIT, "fixture bounds")
+    inputs.native(binary, target)
+    return expected_hashes, hashlib.sha256(binary).hexdigest(), launcher
+
+
+def validate(row, pins, target, source, run_id, attempt, revisions, identity):
+    require(type(row) is dict and set(row) == {"qualified", "scope", "host", "sources", "testSourceRevision",
+            "runId", "runAttempt", "hashes", "coldInstalls", "keyboardReload", "signedUpdate", "remaining"}, "receipt fields")
+    require(row["qualified"] is False and row["scope"] == "windows-development-package-preflight"
+            and row["testSourceRevision"] == source and row["runId"] == run_id and row["runAttempt"] == attempt
+            and row["sources"] == revisions, "receipt identity")
+    machine, triple = {"win32-x64": (0x8664, "x86_64-pc-windows-msvc"),
+                       "win32-arm64": (0xAA64, "aarch64-pc-windows-msvc")}[target]
+    require(same(row["host"], dict(target=target, processMachine=0, nativeMachine=machine, rustHost=triple)), "native host")
+    expected_hashes, fixture_hash, launcher, signed_files = identity
+    require(same(row["hashes"], expected_hashes), "archive binding")
+    current = pins["current"]
+    keyboard = row["keyboardReload"]
+    require(type(keyboard) is dict and set(keyboard) == {"qualified", "scope", "runs", "coreArchive", "tuiArchive",
+            "fixture", "cli", "rest", "mcp", "recovery", "gatewayRecovery"}, "keyboard fields")
+    require(keyboard["qualified"] is False and keyboard["scope"] == target + "-installed-keyboard-reload"
+            and keyboard["coreArchive"] == current["core"]["sha256"]
+            and keyboard["tuiArchive"] == current["tui"]["sha256"] and keyboard["fixture"] == fixture_hash,
+            "keyboard identity")
+    expected_runs = [dict(action="service_reload", status="succeeded", executePosts=1, nativeKeyboard=True,
+                          terminalRestored=True, columns=c, rows=r) for c, r in ((80, 24), (120, 36))]
+    expected_cli = [dict(launcher=launcher, cli=current["cli"]["binarySha256"], denied=denied) for denied in (False, True)]
+    require(same(keyboard["runs"], expected_runs) and same(keyboard["cli"], expected_cli)
+            and keyboard["rest"] == ["read", "denied"] and keyboard["mcp"] == ["read", "denied"]
+            and same(keyboard["recovery"], dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
+                                                retainedTerminal=True, postRecoveryKeyboard=True))
+            and same(keyboard["gatewayRecovery"], dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
+                                                       retainedData=True, noReplay=True)), "journey results")
+    signed = row["signedUpdate"]
+    require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",
+            "testSha256", "fixture", "recoveryFixture", "stages", "remaining"}, "signed evidence fields")
+    require(signed["qualified"] is False and signed["scope"] == target + "-packaged-gateway-signed-update"
+            and signed["source"] == current["core"]["revision"] and signed["coreArchive"] == current["core"]["sha256"]
+            and signed["fixture"] == fixture_hash and signed["remaining"] == ["signed-channel-operator-continuity",
+                "interrupted-upgrade", "worker-handle-custody"], "signed evidence identity")
+    require(signed["stages"] == ["ready", "available", "activated", "available", "rolled_back", "available",
+                                  "activated", "recovered", "recovered", "rolled_back"], "signed stages")
+    require(same({k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}, signed_files),
+            "signed fixture identity")
+    require(type(row["coldInstalls"]) is int and row["coldInstalls"] == 2
+            and row["remaining"] == ["remaining-cli-rest-mcp-tui-cases", "signed-channel-and-interrupted-upgrade-rollback",
+                                      "four-host-single-candidate"], "remaining scope")
+
+
+def signed_identity(signed, output, target):
+    test = Path(signed["testPath"])
+    require(test.parent.samefile(output / "drivers/debug/deps") and test.name.startswith("windows_update-")
+            and test.name.endswith(".exe"), "signed test path")
+    for path, expected in ((test, signed["testSha256"]),
+                           (output / "drivers/debug/update-recovery-worker.exe", signed["recoveryFixture"])):
+        with path.open("rb") as stream:
+            binary = stream.read(inputs.LIMIT + 1)
+        require(0 < len(binary) <= inputs.LIMIT and hashlib.sha256(binary).hexdigest() == expected,
+                "signed fixture identity")
+        inputs.native(binary, target)
+    return {k: signed[k] for k in ("testPath", "testSha256", "recoveryFixture")}
+
+
+def controls(row, pins, output, target, source, run_id, attempt, revisions):
+    bound = (*identity(pins, output, target, revisions), signed_identity(row["signedUpdate"], output, target))
+    validate(row, pins, target, source, run_id, attempt, revisions, bound)
+    changes = [lambda x: x.update(qualified=0), lambda x: x.update(runId="0"),
+               lambda x: x.update(testSourceRevision="0" * 40), lambda x: x["host"].update(target="other"),
+               lambda x: x["host"].update(processMachine=0x8664), lambda x: x.pop("keyboardReload"),
+               lambda x: x["hashes"]["current"].update(core=x["hashes"]["prior"]["core"]),
+               lambda x: x["keyboardReload"].update(coreArchive="0" * 64),
+               lambda x: x["keyboardReload"].update(tuiArchive="0" * 64),
+               lambda x: x["keyboardReload"].update(fixture="0" * 64),
+               lambda x: x["keyboardReload"]["runs"].pop(),
+               lambda x: x["keyboardReload"]["runs"][0].update(nativeKeyboard=1),
+               lambda x: x["keyboardReload"]["cli"][1].update(denied=False),
+               lambda x: x["keyboardReload"]["rest"].pop(), lambda x: x["keyboardReload"]["mcp"].pop(),
+               lambda x: x["keyboardReload"]["recovery"].update(oldWorkerExited=False),
+               lambda x: x["keyboardReload"]["gatewayRecovery"].update(priorJobEmpty=False),
+               lambda x: x["signedUpdate"].update(coreArchive="0" * 64),
+               lambda x: x["signedUpdate"]["stages"].pop(),
+               lambda x: x.update(coldInstalls=True), lambda x: x["remaining"].clear()]
+    for change in changes:
+        altered = deepcopy(row)
+        change(altered)
+        try:
+            validate(altered, pins, target, source, run_id, attempt, revisions, bound)
+        except (KeyError, ValueError):
+            continue
+        raise ValueError("altered Windows receipt accepted")
+    pin_changes = [lambda p: p["current"]["core"].update(revision=p["prior"]["core"]["revision"]),
+                   lambda p: p["current"]["core"].update(sha256="0" * 64),
+                   lambda p: p["current"]["tui"].update(target="win32-amd64" if target == "win32-arm64" else "win32-arm64"),
+                   lambda p: p["current"]["tui"].update(extra=True)]
+    for change in pin_changes:
+        altered = deepcopy(pins)
+        change(altered)
+        try:
+            identity(altered, output, target, revisions)
+        except (KeyError, ValueError):
+            continue
+        raise ValueError("altered Windows pin set accepted")
+    return len(changes) + len(pin_changes)

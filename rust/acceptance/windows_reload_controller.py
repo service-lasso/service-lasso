@@ -1,0 +1,310 @@
+"""Isolated installed Windows keyboard reload using the pinned TUI test logic."""
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import queue
+import secrets
+import subprocess
+import sys
+import threading
+import time
+from urllib.parse import urlsplit
+
+from windows_process_handles import Held, child, parents
+from windows_owned_job import OwnedJob
+import windows_installed_cli
+
+
+def require(value, message):
+    if not value:
+        raise ValueError(message)
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def execute(home, output, sources, pin, host, inputs):
+    core, repo = sources / "core", sources / "tui"
+    bins = home / "bin"
+    bins.mkdir()
+    expected_images = inputs.core(pin["core"], host)
+    archive = Path(pin["core"]["path"]).read_bytes()
+    require(hashlib.sha256(archive).hexdigest() == pin["core"]["sha256"], "core archive drift")
+    held = inputs.files(archive)
+    for name, (raw, _) in held.items():
+        with (bins / name).open("xb") as stream:
+            stream.write(raw)
+    for name, expected in expected_images.items():
+        require(digest(bins / name) == expected, "staged Core identity")
+    launcher = bins / "service-lasso.exe"
+    helper_dir = output / "drivers"
+    subprocess.run(["cargo", "build", "--locked", "--manifest-path", str(core / "rust/process/Cargo.toml"),
+                    "--target-dir", str(helper_dir), "--bin", "lasso-process-fixture"], cwd=core,
+                   check=True, timeout=1200)
+    fixture = helper_dir / "debug/lasso-process-fixture.exe"
+    inputs.native(fixture.read_bytes(), host)
+    fixture_sha = digest(fixture)
+    cli_file = Path((home / "services/@cli/installed-path").read_text())
+    require(cli_file.is_file() and digest(cli_file) == pin["cli"]["binarySha256"], "CLI cache identity")
+    tui_file = Path((home / "services/@tui/installed-path").read_text())
+    require(tui_file.is_file() and digest(tui_file) == pin["tui"]["binarySha256"], "TUI cache identity")
+    tests = home / "tui-tests"
+    tests.mkdir()
+    for name in ("reload_core.py", "pty_screen.py"):
+        raw = subprocess.check_output(["git", "--no-replace-objects", "-C", str(repo), "cat-file", "blob",
+                                       pin["tui"]["revision"] + ":rust/tests/" + name], timeout=15)
+        require(0 < len(raw) < 262144, "TUI test source")
+        (tests / name).write_bytes(raw)
+    services, workspace = home / "services", home / "workspace"
+    demo = services / "demo"
+    demo.mkdir()
+    action = dict(mode="command", nativeSubcommandsSha256=fixture_sha, requiresConfirmation=True,
+                  args=["task-next"], timeoutSeconds=20, requiredState="running")
+    (demo / "service.json").write_text(json.dumps(dict(id="demo", name="demo", executable=str(fixture),
+                                                        args=["sleep"], actions=dict(reload=action))))
+    token, observer, mcp = (secrets.token_hex(32) for _ in range(3))
+    env = {k: os.environ[k] for k in ("SystemRoot", "WINDIR", "ComSpec", "PATHEXT") if k in os.environ}
+    env.update(PATH="", HOME=str(home), USERPROFILE=str(home), TEMP=str(home), TMP=str(home),
+               SERVICE_LASSO_API_TOKEN=token, LASSO_OBSERVER_TOKEN=observer, LASSO_MCP_READ_TOKEN=mcp)
+    job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
+                    "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
+                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    owner = job.process
+    lines = queue.Queue()
+    def reader():
+        for line in owner.stdout:
+            lines.put(line)
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
+    handles = []
+    try:
+        line = lines.get(timeout=40)
+        require(len(line) <= 8192 and token.encode() not in line, "readiness frame")
+        ready = json.loads(line)
+        url = urlsplit(ready["api"])
+        require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and
+                not (url.path or url.query or url.fragment or url.username or url.password), "readiness endpoint")
+        launcher_held = Held(owner.pid, launcher, digest(launcher)); handles.append(launcher_held)
+        gateway = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and gateway is None:
+            for pid, ppid in parents().items():
+                if ppid == owner.pid:
+                    try:
+                        gateway = child(launcher_held, pid, bins / "lasso-gateway.exe", digest(bins / "lasso-gateway.exe"),
+                                        terminate_access=True)
+                        break
+                    except (OSError, ValueError):
+                        pass
+            if gateway is None:
+                time.sleep(.02)
+        require(gateway is not None, "gateway ownership")
+        handles.append(gateway)
+        worker = child(gateway, ready["pid"], bins / "lasso-api.exe", digest(bins / "lasso-api.exe"),
+                       terminate_access=True); handles.append(worker)
+        def request(path, body=None, credential=token, expected=200):
+            connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=15)
+            try:
+                data = json.dumps(body) if body is not None else None
+                connection.request("POST" if body is not None else "GET", path, data,
+                                   {"Authorization": "Bearer " + credential, "Content-Type": "application/json"})
+                response = connection.getresponse(); raw = response.read(1048577)
+                require(response.status == expected and len(raw) <= 1048576
+                        and all(secret.encode() not in raw for secret in (token, observer, mcp)), "HTTP response")
+                return json.loads(raw)
+            finally:
+                connection.close()
+        require(request("/api/health")["status"] == "ok", "REST read")
+        request("/api/services/demo/start", {"confirm": True}, observer, 403)
+        def rpc(method, params):
+            result = request("/api/mcp", dict(jsonrpc="2.0", id=1, method=method, params=params), mcp)
+            require(result.get("id") == 1 and result.get("jsonrpc") == "2.0", "MCP envelope")
+            return result["result"]
+        require(rpc("initialize", dict(protocolVersion="2025-11-25", capabilities={},
+                                      clientInfo=dict(name="windows-installed-proof", version="1")))["protocolVersion"]
+                == "2025-11-25", "MCP initialization")
+        rows = rpc("tools/call", dict(name="service_lasso_list_services", arguments={}))
+        require(any(row.get("id") == "demo" for row in rows["structuredContent"]["services"]), "MCP read")
+        denied = rpc("tools/call", dict(name="service_lasso_start_service", arguments=dict(serviceId="demo")))
+        require(denied.get("isError") is True, "MCP denial")
+        cli_good = windows_installed_cli.exercise(home, launcher, digest(launcher), cli_file,
+                                                  pin["cli"]["binarySha256"], ready["api"], env, token, denied=False)
+        cli_denied = windows_installed_cli.exercise(home, launcher, digest(launcher), cli_file,
+                                                    pin["cli"]["binarySha256"], ready["api"], env,
+                                                    secrets.token_hex(32), denied=True)
+        service_pid = request("/api/services/demo/start", {"confirm": True})["state"]["pid"]
+        require(type(service_pid) is int and service_pid > 1, "service identity")
+        custodian = None
+        for pid, ppid in parents().items():
+            if ppid == gateway.pid and pid != worker.pid:
+                try:
+                    custodian = child(gateway, pid, bins / "lasso-process-custodian.exe",
+                                      digest(bins / "lasso-process-custodian.exe"))
+                    break
+                except (OSError, ValueError):
+                    pass
+        require(custodian is not None, "custodian ownership"); handles.append(custodian)
+        service = child(custodian, service_pid, fixture, fixture_sha); handles.append(service)
+        runs = workspace / ".service-lasso/native-state/services/run/demo"
+        run, = [p for p in runs.iterdir() if len(p.name) == 64 and p.is_dir()]
+        data = run / "data"
+        (data / "first").write_bytes(b"ok")
+        require(not (data / "effects").exists(), "unexpected prior effect")
+        results = []
+        for columns, rows in ((80, 24), (120, 36)):
+            if (data / "effects").exists():
+                (data / "effects").unlink()
+            terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_LAUNCHER=str(launcher),
+                                WIN_RELOAD_TUI=str(tui_file), WIN_RELOAD_LAUNCHER_SHA=digest(launcher),
+                                WIN_RELOAD_TUI_SHA=pin["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
+                                RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
+                                RELOAD_TEST_COLUMNS=str(columns), RELOAD_TEST_ROWS=str(rows),
+                                WIN_RELOAD_HOLD="1" if columns == 80 else "0")
+            driver = Path(__file__).with_name("windows_reload_driver.py")
+            terminal_job = OwnedJob([sys.executable, "-I", "-B", str(driver), str(tests / "reload_core.py"),
+                                     str(launcher)], cwd=home, env=terminal_env, stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                if columns == 80:
+                    markers = queue.Queue()
+                    marker_reader = threading.Thread(target=lambda: markers.put(terminal_job.process.stdout.readline(64)), daemon=True)
+                    marker_reader.start()
+                    require(markers.get(timeout=30) == b"TERMINAL_READY\n", "terminal recovery readiness")
+                    marker_reader.join(timeout=5)
+                    require(not marker_reader.is_alive(), "terminal marker reader")
+                    worker.stop_child(gateway)
+                    require(worker.exited(10000), "old worker exit")
+                    deadline = time.monotonic() + 30
+                    replacement = None
+                    while time.monotonic() < deadline:
+                        event = json.loads(lines.get(timeout=max(.01, deadline - time.monotonic())))
+                        if event.get("event") == "recovered":
+                            replacement = event
+                            break
+                    require(replacement is not None and type(replacement.get("epoch")) is int
+                            and replacement["epoch"] > ready["epoch"] and type(replacement.get("pid")) is int
+                            and replacement["pid"] != ready["pid"], "worker replacement")
+                    successor = child(gateway, replacement["pid"], bins / "lasso-api.exe",
+                                      digest(bins / "lasso-api.exe")); handles.append(successor)
+                    require(not service.exited(0), "service exited during recovery")
+                    snapshot = request("/api/services")["services"]
+                    demo_row, = [row for row in snapshot if row["id"] == "demo"]
+                    require(demo_row["lifecycle"]["pid"] == service_pid, "service ownership changed")
+                    terminal_job.process.stdin.write(b"RESUME\n"); terminal_job.process.stdin.flush()
+                stdout, stderr = terminal_job.process.communicate(timeout=90)
+                if terminal_job.process.returncode != 0:
+                    allowed = {"launcher exited before terminal identity", "native terminal identity unavailable",
+                               "terminal capture limit", "terminal credential disclosure", "terminal exited before observation",
+                               "terminal observation deadline", "terminal exit deadline", "terminal exit or restoration",
+                               "ConPTY reader did not join", "process image path", "process image bytes or lifetime",
+                               "not a live direct child", "changed child ancestry", "recovery handshake", "AssertionError", "OSError",
+                               "TimeoutError", "KeyError", "other"}
+                    try:
+                        failure = json.loads(stderr)
+                        require(set(failure) == {"stage", "reason"} and failure["stage"] == "keyboard"
+                                and failure["reason"] in allowed, "keyboard failure schema")
+                    except (ValueError, TypeError, KeyError):
+                        failure = dict(stage="keyboard", reason="other")
+                    (output / "keyboard-diagnostic.json").write_text(json.dumps(failure), encoding="utf-8")
+                    raise ValueError("keyboard driver failed: " + failure["reason"])
+                require(len(stdout) <= 4096 and not stderr and token.encode() not in stdout, "keyboard driver")
+                terminal_job.wait_empty([], 15)
+                terminal_job.close(); terminal_job = None
+                result = json.loads(stdout)
+                expected = dict(action="service_reload", status="succeeded", executePosts=1,
+                                nativeKeyboard=True, terminalRestored=True, columns=columns, rows=rows)
+                require(json.dumps(result, sort_keys=True) == json.dumps(expected, sort_keys=True), "keyboard result")
+                require((data / "effects").read_bytes() == b"x" and not service.exited(0), "service continuity")
+                results.append(result)
+            finally:
+                if terminal_job is not None:
+                    terminal_job.abort([])
+        for name, expected in expected_images.items():
+            require(digest(bins / name) == expected, "changed staged Core image")
+        require(digest(tui_file) == pin["tui"]["binarySha256"] and digest(cli_file) == pin["cli"]["binarySha256"]
+                and digest(fixture) == fixture_sha, "changed test image")
+        require(request("/api/services/demo/stop", {"confirm": True})["state"]["running"] is False,
+                "service stop")
+        # Crash only the verified direct gateway while its owned launcher is
+        # still held. Do not reopen until the entire prior Job is empty and
+        # every observed process handle has signalled exit.
+        gateway.stop_child(launcher_held)
+        require(gateway.exited(10000), "old gateway exit")
+        owner.stdin.close()
+        require(owner.wait(timeout=40) != 0, "crashed gateway reported success")
+        job.wait_empty(handles, 30)
+        job.close(); job = None
+        thread.join(timeout=5)
+        require(not thread.is_alive(), "prior gateway event reader")
+        owner.stdout.close()
+        for handle in reversed(handles):
+            handle.close()
+        handles.clear()
+        require((data / "first").read_bytes() == b"ok" and (data / "effects").read_bytes() == b"x",
+                "pre-reopen data")
+        # This new launch is deliberately sequenced after the proven empty job.
+        job = OwnedJob([str(launcher), "serve", "--noautostart", "--services-root", str(services),
+                        "--workspace-root", str(workspace)], cwd=home, env=env, stdin=subprocess.PIPE,
+                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        owner = job.process
+        lines = queue.Queue()
+        thread = threading.Thread(target=reader, daemon=True); thread.start()
+        line = lines.get(timeout=40)
+        require(len(line) <= 8192 and token.encode() not in line, "reopen readiness frame")
+        reopened = json.loads(line)
+        url = urlsplit(reopened["api"])
+        require(url.scheme == "http" and url.hostname == "127.0.0.1" and url.port and
+                not (url.path or url.query or url.fragment or url.username or url.password), "reopen endpoint")
+        reopened_launcher = Held(owner.pid, launcher, digest(launcher)); handles.append(reopened_launcher)
+        reopened_gateway = None
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and reopened_gateway is None:
+            for pid, ppid in parents().items():
+                if ppid == owner.pid:
+                    try:
+                        reopened_gateway = child(reopened_launcher, pid, bins / "lasso-gateway.exe",
+                                                 digest(bins / "lasso-gateway.exe"))
+                        break
+                    except (OSError, ValueError):
+                        pass
+            if reopened_gateway is None:
+                time.sleep(.02)
+        require(reopened_gateway is not None, "reopened gateway ownership"); handles.append(reopened_gateway)
+        reopened_worker = child(reopened_gateway, reopened["pid"], bins / "lasso-api.exe",
+                                digest(bins / "lasso-api.exe")); handles.append(reopened_worker)
+        require(request("/api/health")["status"] == "ok", "reopened health")
+        snapshot = request("/api/services")["services"]
+        reopened_demo, = [row for row in snapshot if row["id"] == "demo"]
+        require(reopened_demo["lifecycle"]["running"] is False and (data / "first").read_bytes() == b"ok"
+                and (data / "effects").read_bytes() == b"x", "reopened data or replay")
+        return dict(qualified=False, scope=host + "-installed-keyboard-reload", runs=results,
+                    coreArchive=pin["core"]["sha256"], tuiArchive=pin["tui"]["sha256"], fixture=fixture_sha,
+                    cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
+                    recovery=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
+                                  retainedTerminal=True, postRecoveryKeyboard=True),
+                    gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
+                                         retainedData=True, noReplay=True))
+    finally:
+        if job is not None:
+            owner.stdin.close()
+        try:
+            try:
+                if job is not None:
+                    require(owner.wait(timeout=40) == 0, "gateway shutdown")
+                    job.wait_empty(handles, 15)
+                    job.close(); job = None
+            finally:
+                if job is not None:
+                    job.abort(handles)
+        finally:
+            try:
+                thread.join(timeout=5)
+                require(not thread.is_alive(), "gateway event reader still active")
+                owner.stdout.close()
+            finally:
+                for handle in reversed(handles):
+                    handle.close()

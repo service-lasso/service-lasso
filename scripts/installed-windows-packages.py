@@ -12,8 +12,13 @@ import tempfile
 
 RECIPE = Path(__file__).resolve().parents[1]
 recipe = runpy.run_path(str(RECIPE / "scripts/installed-hosts.py"))
+# #2563's integrated develop candidate; the independent routing matrix retains
+# its own historical pin and is not altered by this Windows-specific driver.
+recipe["REVISIONS"]["core"] = "fe28a9213e00c75c9e323b9426e0a6c1e84f7e3c"
 sys.path.insert(0, str(RECIPE / "rust/acceptance"))
 import installed_windows_inputs as inputs
+import windows_reload_controller
+import windows_signed_update
 
 
 def run(sources, output, host):
@@ -41,6 +46,8 @@ def run(sources, output, host):
     output.mkdir(mode=0o700)
     current = recipe["packages"](sources, output, host)
     previous = {role: recipe["build"](sources, output, "before-" + role, host) for role in ("core", "cli")}
+    pins_raw = json.dumps(dict(current=current, prior=previous), sort_keys=True).encode()
+    (output / "pins.json").write_bytes(pins_raw)
     for pair in (current, previous):
         inputs.core(pair["core"], host)
         cli = {key: pair["cli"][key] for key in ("path", "sha256", "version", "revision")}
@@ -52,11 +59,21 @@ def run(sources, output, host):
     home = Path(tempfile.mkdtemp(prefix="installed-routes-", dir=Path.home())).resolve()
     try:
         for role in ("cli", "tui"):
-            command, archive = recipe["install"](sources / "core", home, host, role, current[role])
+            try:
+                command, archive = recipe["install"](sources / "core", home, host, role, current[role])
+            except subprocess.CalledProcessError as error:
+                # This test receives only generated catalog/archive inputs and no credentials.
+                # Keep bounded installer diagnostics even when the job cannot emit a receipt.
+                diagnostic = (error.stdout or "")[:32768].replace(str(home), "<generated-root>")
+                (output / "cold-diagnostic.txt").write_text(diagnostic, encoding="utf-8")
+                raise
             require(hashlib.sha256(command.read_bytes()).hexdigest() == current[role]["binarySha256"]
                     and hashlib.sha256(archive.read_bytes()).hexdigest() == current[role]["sha256"], "cold identity")
+        keyboard = windows_reload_controller.execute(home, output, sources, current, host, inputs)
+        signed = windows_signed_update.run(home, output, sources, current, host, inputs)
         sources_unchanged()
         recipe_unchanged()
+        require((output / "pins.json").read_bytes() == pins_raw, "pin set drift")
         for pin in [*current.values(), *previous.values()]:
             require(recipe["pin"](Path(pin["path"]))["sha256"] == pin["sha256"], "archive drift")
     except BaseException:
@@ -65,9 +82,10 @@ def run(sources, output, host):
     shutil.rmtree(home)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
                 testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
+                keyboardReload=keyboard, signedUpdate=signed,
                 hashes={"current": {k: v["sha256"] for k, v in current.items()},
                         "prior": {k: v["sha256"] for k, v in previous.items()}}, coldInstalls=2,
-                remaining=["installed-cli-rest-mcp-tui", "replacement-continuity-reconnect", "interrupted-upgrade-rollback"])
+                remaining=["remaining-cli-rest-mcp-tui-cases", "signed-channel-and-interrupted-upgrade-rollback", "four-host-single-candidate"])
 
 
 if __name__ == "__main__":
