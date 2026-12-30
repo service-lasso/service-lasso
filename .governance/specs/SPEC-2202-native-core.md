@@ -204,7 +204,7 @@ native proof is present; an inventory is not behavioral qualification.
 
 ## R1.2723 · Interrupted journal publication (#2723)
 
-The native writer must publish a complete, synced journal atomically before it
+The Linux native writer must publish a complete, synced journal atomically before it
 can publish the next state generation. Interruption during journal creation must
 leave only the existing non-authoritative candidate slot, so both current and
 older readers can discard it under their existing lease and validation rules.
