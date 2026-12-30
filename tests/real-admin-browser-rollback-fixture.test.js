@@ -23,6 +23,7 @@ import { createServiceRegistry } from "../dist/runtime/manager/DependencyGraph.j
 import { classifyRegisteredProcess, findProcessOwnership } from "../dist/runtime/process/registry.js";
 import { createApiServer, startApiServer } from "../dist/server/index.js";
 import { writeManifest } from "./test-helpers.js";
+import { projectRotationExecuteFailure } from "./helpers/rotation-execute-diagnostic.mjs";
 
 const PROCESS_TIMEOUT_MS = 5_000;
 const MAX_CAPTURE_BYTES = 4_096;
@@ -662,7 +663,15 @@ test("real rotation uses lifecycle readiness to roll back one failed start and r
     const executeElapsedMs = Date.now() - executeStartedAt;
     const rawExecuteBody = await executeResponse.text();
     assert.equal(Buffer.byteLength(rawExecuteBody) <= 64 * 1024, true);
-    assert.equal(executeResponse.status, 200);
+    let closedFailureDiagnostic;
+    if (executeResponse.status !== 200) {
+      let lifecycle;
+      let managed;
+      try { lifecycle = getLifecycleState("sample-service"); } catch { /* unavailable */ }
+      try { managed = hasManagedProcess("sample-service"); } catch { /* unavailable */ }
+      closedFailureDiagnostic = projectRotationExecuteFailure(rawExecuteBody, brokerCalls, lifecycle, managed);
+    }
+    assert.equal(executeResponse.status, 200, closedFailureDiagnostic && `closed rotation diagnostic: ${JSON.stringify(closedFailureDiagnostic)}`);
     assert.equal(executeRequestCount, 1);
     assert.equal(executeElapsedMs < ROTATION_HTTP_TIMEOUT_MS, true);
     const executeBody = JSON.parse(rawExecuteBody);
