@@ -11,6 +11,7 @@ import platform
 import re
 import secrets
 import selectors
+import signal
 import shutil
 import subprocess
 import tarfile
@@ -141,6 +142,77 @@ def ready(proc):
     return info["api"], url.port, info
 
 
+def run_cli(args, home, env, routes, *, timeout=20):
+    # A new session confines even a child which inherits the capture pipes.
+    # Keep the group leader unreaped until cleanup so its group identity cannot
+    # be recycled; the pidfd supplies an authoritative exit observation.
+    client = subprocess.Popen(args, cwd=home, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=env, start_new_session=True)
+    handle = os.pidfd_open(client.pid)
+    try:
+        if routes is not None:
+            from installed_recovery import children
+            deadline = time.monotonic() + min(timeout, 10)
+            with selectors.DefaultSelector() as selector:
+                selector.register(handle, selectors.EVENT_READ)
+                while time.monotonic() < deadline:
+                    require(not selector.select(0), "CLI exited before identity")
+                    owned = children(client.pid)
+                    if owned:
+                        require(len(owned) == 1, "CLI child count")
+                        child = owned.pop()
+                        try:
+                            if (os.path.samefile(f"/proc/{client.pid}/exe", routes["launcher"])
+                                    and os.path.samefile(f"/proc/{child}/exe", routes["cli_image"])
+                                    and children(client.pid) == {child}):
+                                break
+                        except FileNotFoundError:
+                            pass
+                else:
+                    raise ValueError("CLI identity timeout")
+        stdout, stderr = client.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(args, client.returncode, stdout, stderr)
+    except BaseException:
+        # The original leader is still unreaped on this path. Its private
+        # session/group remains reserved until wait, even if it already exited.
+        # Capture handles for every member before signaling, so a closed pipe
+        # cannot masquerade as process exit. The unreaped group leader pins the
+        # group identity while /proc is inspected and the signal is sent.
+        handles = []
+        try:
+            for entry in Path('/proc').iterdir():
+                if not entry.name.isdecimal():
+                    continue
+                try:
+                    pid = int(entry.name)
+                    if os.getpgid(pid) == client.pid and pid != client.pid:
+                        handles.append(os.pidfd_open(pid))
+                except ProcessLookupError:
+                    continue
+            os.killpg(client.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        try:
+            client.communicate(timeout=5)
+            with selectors.DefaultSelector() as selector:
+                for child_handle in handles:
+                    selector.register(child_handle, selectors.EVENT_READ)
+                deadline = time.monotonic() + 5
+                while selector.get_map():
+                    remaining = deadline - time.monotonic()
+                    require(remaining > 0, "CLI descendants still live")
+                    for key, _ in selector.select(remaining):
+                        selector.unregister(key.fd)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError("CLI teardown unconfirmed") from exc
+        finally:
+            for child_handle in handles:
+                os.close(child_handle)
+        raise
+    finally:
+        os.close(handle)
+
+
 def exercise(home, installed, pair, env, credentials, prior_replies, hashes, custody, routes=None):
     admin, observer, mcp = credentials
     owner = subprocess.Popen(
@@ -186,33 +258,7 @@ def exercise(home, installed, pair, env, credentials, prior_replies, hashes, cus
             client_env = env if routes is None else routes["env"]
             args = [*command, "--core-url", api, "service", "list", "--json"]
             def invoke(token):
-                client = subprocess.Popen(args, cwd=home, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                          env=dict(client_env, SERVICE_LASSO_CORE_TOKEN=token))
-                try:
-                    if routes is not None:
-                        from installed_recovery import children
-                        deadline = time.monotonic() + 10
-                        while time.monotonic() < deadline:
-                            require(client.poll() is None, "CLI exited before identity")
-                            owned = children(client.pid)
-                            if owned:
-                                require(len(owned) == 1, "CLI child count")
-                                child = owned.pop()
-                                try:
-                                    if (os.path.samefile(f"/proc/{client.pid}/exe", routes["launcher"])
-                                            and os.path.samefile(f"/proc/{child}/exe", routes["cli_image"])
-                                            and children(client.pid) == {child}):
-                                        break
-                                except FileNotFoundError:
-                                    pass
-                        else:
-                            raise ValueError("CLI identity timeout")
-                    stdout, stderr = client.communicate(timeout=20)
-                    return subprocess.CompletedProcess(args, client.returncode, stdout, stderr)
-                finally:
-                    if client.poll() is None:
-                        client.kill()
-                        client.communicate()
+                return run_cli(args, home, dict(client_env, SERVICE_LASSO_CORE_TOKEN=token), routes)
 
             output = invoke(admin)
             require(output.returncode == 0 and b'"demo"' in output.stdout, "CLI read")
