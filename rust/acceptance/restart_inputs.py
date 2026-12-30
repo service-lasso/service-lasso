@@ -148,7 +148,7 @@ def witnesses(text, prefix, physical):
 def publication_witnesses(text):
     prefix = "restart_publication_case="
     rows = receipt_lines(text, prefix)
-    phases = {"CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned"}
+    phases = {"CandidateSynced", "JournalSynced", "CandidateRestaged", "Published", "Accepted", "Cleaned"}
     seen = set()
     for row in rows:
         if not isinstance(row, dict) or type(row.get("phase")) is not str:
@@ -157,7 +157,7 @@ def publication_witnesses(text):
         if phase not in phases or phase in seen:
             raise ValueError("duplicate publication witness")
         seen.add(phase)
-        uncommitted = phase in ("CandidateSynced", "JournalSynced")
+        uncommitted = phase in ("CandidateSynced", "JournalSynced", "CandidateRestaged")
         allowed = phase == "CandidateSynced"
         expected = dict(phase=phase, previousControl=True, uncommitted=uncommitted,
                         oldReaderAllowed=allowed, beforeWritesFenced=not allowed,

@@ -21,15 +21,15 @@ class Admission(unittest.TestCase):
 
     def test_publication_cases_distinguish_uncommitted_from_adoption(self):
         rows = []
-        for phase in ["CandidateSynced", "JournalSynced", "Published", "Accepted", "Cleaned"]:
-            uncommitted = phase in ("CandidateSynced", "JournalSynced")
+        for phase in ["CandidateSynced", "JournalSynced", "CandidateRestaged", "Published", "Accepted", "Cleaned"]:
+            uncommitted = phase in ("CandidateSynced", "JournalSynced", "CandidateRestaged")
             allowed = phase == "CandidateSynced"
             rows.append(dict(phase=phase, previousControl=True, uncommitted=uncommitted,
                              oldReaderAllowed=allowed, beforeWritesFenced=not allowed,
                              newReaderRecoveryChecked=True, minimumAfterRecovery=1 if uncommitted else 2,
                              automaticEffects=0))
         text = lambda items: "\n".join("restart_publication_case=" + json.dumps(x) for x in items)
-        self.assertEqual(proof.publication_witnesses(text(rows)), 5)
+        self.assertEqual(proof.publication_witnesses(text(rows)), 6)
         for bad in [rows[:-1], rows + [rows[0]], [{**rows[0], "beforeWritesFenced": True}, *rows[1:]],
                     [rows[0], {**rows[1], "minimumAfterRecovery": 2}, *rows[2:]],
                     [*rows[:-1], {**rows[-1], "automaticEffects": 1}]]:
