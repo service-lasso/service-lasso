@@ -149,16 +149,22 @@ def launch():
         raise RuntimeError("command-readiness-owner-exited" if owner.poll() is not None
                            else "command-readiness-timeout") from None
     if not line:
-        raise RuntimeError("command-readiness-eof")
+        raise RuntimeError("command-readiness-owner-exited" if owner.poll() is not None
+                           else "command-readiness-eof")
     try:
         event = json.loads(line)
-        if event["event"] != "ready":
+        if (event["event"] != "ready" or not isinstance(event["pid"], int) or
+                isinstance(event["pid"], bool) or event["pid"] <= 0 or
+                not isinstance(event["api"], str)):
+            raise ValueError()
+        parsed_api = urlsplit(event["api"])
+        if parsed_api.scheme != "http" or parsed_api.hostname != "127.0.0.1" or not parsed_api.port:
             raise ValueError()
     except (ValueError, KeyError, TypeError):
         raise RuntimeError("command-readiness-invalid-event") from None
     print("command-phase-ready", flush=True)
     worker_pid = event["pid"]
-    api = urlsplit(event["api"])
+    api = parsed_api
 
 
 def stop(crash=False, uncertain=False):
@@ -378,7 +384,10 @@ except BaseException:
         try:
             owner.wait(timeout=20)
         except subprocess.TimeoutExpired:
-            owner.kill()
-            owner.wait(timeout=5)
+            if observe_job:
+                print("command-cleanup-owner-exit-unverified", file=sys.stderr, flush=True)
+            else:
+                owner.kill()
+                owner.wait(timeout=5)
     print("Generated command fixture retained", file=sys.stderr)
     raise
