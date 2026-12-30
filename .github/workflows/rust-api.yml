@@ -75,6 +75,14 @@ jobs:
       - name: Prove terminal commands, cancellation, owner loss and replay
         shell: bash
         run: python -B rust/api/tests/commands.py "$CARGO_TARGET_DIR/debug"
+      - name: Prove cooperative command ownership and retention
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B rust/api/tests/cooperative.py "$CARGO_TARGET_DIR/debug"
+          python3 -B rust/api/tests/cooperative_supervised.py "$CARGO_TARGET_DIR/debug"
+          python3 -B rust/api/tests/cooperative_pressure.py "$CARGO_TARGET_DIR/debug"
       - name: Load actual typed fleet client proof source
         if: runner.os == 'Linux'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
