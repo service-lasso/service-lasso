@@ -251,6 +251,10 @@ impl Runtime {
             vec![Change::put(KEY, value)],
             |phase| {
                 let name = match phase {
+                    #[cfg(windows)]
+                    lasso_state::CommitPhase::CandidatePartial => {
+                        "doctor_persistence:CandidatePartial"
+                    }
                     lasso_state::CommitPhase::CandidateRestaged => {
                         "doctor_persistence:CandidateRestaged"
                     }

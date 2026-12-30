@@ -77,6 +77,19 @@ pub(crate) fn create(
     name: &std::ffi::OsStr,
     directory: bool,
 ) -> Result<std::fs::File> {
+    create_with_delete(parent, name, directory, false)
+}
+
+pub(crate) fn create_journal_candidate(parent: &std::fs::File) -> Result<std::fs::File> {
+    create_with_delete(parent, "candidate.json".as_ref(), false, true)
+}
+
+fn create_with_delete(
+    parent: &std::fs::File,
+    name: &std::ffi::OsStr,
+    directory: bool,
+    delete: bool,
+) -> Result<std::fs::File> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::{
         Wdk::{
@@ -88,7 +101,9 @@ pub(crate) fn create(
         },
         Win32::{
             Foundation::{RtlNtStatusToDosError, UNICODE_STRING},
-            Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE},
+            Storage::FileSystem::{
+                DELETE, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+            },
             System::IO::IO_STATUS_BLOCK,
         },
     };
@@ -152,7 +167,7 @@ pub(crate) fn create(
         let mut handle = ptr::null_mut();
         let status = NtCreateFile(
             &mut handle,
-            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE | if delete { DELETE } else { 0 },
             &attributes,
             &mut status_block,
             ptr::null(),
@@ -187,6 +202,42 @@ pub(crate) fn create(
         validate(&file)?;
         Ok(file)
     }
+}
+
+/// Rename the exact held candidate into the held directory, without replacement.
+pub(crate) fn publish_journal(parent: &std::fs::File, candidate: &std::fs::File) -> Result<()> {
+    use windows_sys::{
+        Wdk::Storage::FileSystem::{
+            FILE_RENAME_INFORMATION, FileRenameInformation, NtSetInformationFile,
+        },
+        Win32::{Foundation::RtlNtStatusToDosError, System::IO::IO_STATUS_BLOCK},
+    };
+    const NAME: [u16; 12] = [106, 111, 117, 114, 110, 97, 108, 46, 106, 115, 111, 110];
+    // The variable-sized NT structure must retain native pointer alignment.
+    let offset = std::mem::offset_of!(FILE_RENAME_INFORMATION, FileName);
+    let length = offset + NAME.len() * 2;
+    let mut buffer = vec![0usize; length.div_ceil(std::mem::size_of::<usize>())];
+    unsafe {
+        let info = buffer.as_mut_ptr().cast::<FILE_RENAME_INFORMATION>();
+        (*info).Anonymous.ReplaceIfExists = false;
+        (*info).RootDirectory = parent.as_raw_handle();
+        (*info).FileNameLength = (NAME.len() * 2) as u32;
+        std::ptr::copy_nonoverlapping(NAME.as_ptr(), (*info).FileName.as_mut_ptr(), NAME.len());
+        let mut status_block: IO_STATUS_BLOCK = std::mem::zeroed();
+        let status = NtSetInformationFile(
+            candidate.as_raw_handle(),
+            &mut status_block,
+            info.cast(),
+            length as u32,
+            FileRenameInformation,
+        );
+        if status < 0 {
+            return Err(
+                std::io::Error::from_raw_os_error(RtlNtStatusToDosError(status) as i32).into(),
+            );
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn validate(file: &std::fs::File) -> Result<()> {

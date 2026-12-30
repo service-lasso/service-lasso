@@ -115,7 +115,7 @@ fn cas_reopen_and_atomic_document_set() {
 #[test]
 fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
     for (phase, generation, expected) in [
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         ("CandidateRestaged", 1, "old"),
         ("CandidateSynced", 1, "old"),
         ("JournalSynced", 1, "old"),
@@ -407,7 +407,7 @@ fn accepted_bytes_are_validated_per_call_even_near_capacity() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 #[test]
 fn journal_publication_does_not_replace_unexpected_entry() {
     use lasso_state::CommitPhase;
@@ -432,7 +432,7 @@ fn interrupted_commit_preserves_committed_receipt_segments() {
     for phase in [
         "CandidateSynced",
         "JournalSynced",
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         "CandidateRestaged",
         "Published",
         "Accepted",
@@ -455,4 +455,28 @@ fn interrupted_commit_preserves_committed_receipt_segments() {
         );
         assert_eq!(reopened.read_receipts(&id).unwrap(), receipt);
     }
+}
+
+#[cfg(windows)]
+#[test]
+fn partial_journal_staging_is_non_authoritative_after_actual_process_death() {
+    let root = temp();
+    let mut state = Workspace::open(root.path()).unwrap();
+    state
+        .commit(0, vec![Change::put("service", json!({"value":"old"}))])
+        .unwrap();
+    drop(state);
+    let mut writer = child(&root, "commit", "CandidatePartial");
+    assert!(matches!(Workspace::open(root.path()), Err(Error::Busy)));
+    let partial = fs::read(native(&root, "candidate.json")).unwrap();
+    assert!(!partial.is_empty());
+    assert!(serde_json::from_slice::<serde_json::Value>(&partial).is_err());
+    assert!(!native(&root, "journal.json").exists());
+    kill(&mut writer);
+    let reopened = Workspace::open(root.path()).unwrap();
+    assert_eq!(reopened.generation().unwrap(), 1);
+    assert_eq!(
+        reopened.read("service").unwrap(),
+        Some(json!({"value":"old"}))
+    );
 }
