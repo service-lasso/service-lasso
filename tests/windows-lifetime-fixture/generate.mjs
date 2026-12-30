@@ -11,8 +11,19 @@ function replaceOnce(source, before, after) {
 
 export function generateBootstrap(source) {
   source = replaceOnce(source, "#include <stdlib.h>\n", "#include <stdlib.h>\n#include \"bootstrap-observer.h\"\n");
-  source = replaceOnce(source, "  control->originalChild = processInformation;\n", "  control->originalChild = processInformation;\n  if (created) FixtureBootstrapObserve(processInformation.hProcess);\n");
-  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  FixtureBootstrapStart();\n  int result = RunBootstrapInvocation(&invocation);\n  FixtureBootstrapFinish();\n  return result;\n");
+  source = replaceOnce(source, "static int VerifyPackageDirectory(ConptyControl* control,", "#include \"bootstrap-control.h\"\n\nstatic int VerifyPackageDirectory(ConptyControl* control,");
+  source = replaceOnce(source, "int wmain(void) {\n", "int wmain(int argc, wchar_t **argv) {\n");
+  source = replaceOnce(source, "  control->originalChild = processInformation;\n", `  control->originalChild = processInformation;
+  /* Verify the exact list passed by this composition before publishing. */
+  int fixtureListOkay = control->standardHandleCount == 3;
+  for (DWORD fixtureIndex = 0; fixtureIndex < 3 && fixtureListOkay; ++fixtureIndex) {
+    fixtureListOkay = control->standardHandleList[fixtureIndex] == control->standardCopies[fixtureIndex] &&
+      control->standardOriginals[fixtureIndex] != fixtureSection &&
+      control->standardOriginals[fixtureIndex] != fixtureNotification;
+  }
+  if (created && fixtureListOkay) FixtureBootstrapObserve(processInformation.hProcess);
+`);
+  source = replaceOnce(source, "  return RunBootstrapInvocation(&invocation);\n", "  FixtureBootstrapStart();\n  int result = argc == 3 && wcscmp(argv[1], L\"--fixture-whitelist-control\") == 0 ? FixtureWhitelistControl(&invocation, argv[2]) : RunBootstrapInvocation(&invocation);\n  FixtureBootstrapFinish();\n  return result;\n");
   return source;
 }
 
@@ -44,7 +55,7 @@ async function main(outputDirectory) {
   await Promise.all([
     writeFile(path.join(outputDirectory, "bootstrap.c"), generateBootstrap(bootstrap), { flag: "wx" }),
     writeFile(path.join(outputDirectory, "inspector.cs"), generateInspector(inspector), { flag: "wx" }),
-    ...["frame.h", "bootstrap-observer.h", "frame.cs", "inspector-observer.cs", "inspector-entry.cs"].map(name => copyFile(path.join(here, name), path.join(outputDirectory, name), 1)),
+    ...["frame.h", "bootstrap-observer.h", "bootstrap-control.h", "frame.cs", "inspector-observer.cs", "inspector-entry.cs"].map(name => copyFile(path.join(here, name), path.join(outputDirectory, name), 1)),
   ]);
 }
 

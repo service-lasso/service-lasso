@@ -18,7 +18,7 @@ internal static partial class ServiceLassoWindowsProcessInspector
 
     private static IntPtr fixtureSection, fixtureNotification, fixtureView;
     private static Thread fixtureThread;
-    private static int fixtureOffered;
+    private static int fixtureOffered, fixtureDuplicate;
     private static uint fixtureProcessId;
     private static ulong fixtureCreationTime;
 
@@ -39,7 +39,7 @@ internal static partial class ServiceLassoWindowsProcessInspector
         bool sectionPrivate = SetHandleInformation(fixtureSection, 1, 0);
         bool notificationPrivate = SetHandleInformation(fixtureNotification, 1, 0);
         if (!sectionPrivate || !notificationPrivate) return;
-        fixtureView = MapViewOfFile(fixtureSection, 6, 0, 0, new UIntPtr(137));
+        fixtureView = MapViewOfFile(fixtureSection, 6, 0, 0, new UIntPtr(144));
     }
 
     private static int FixtureForcedQuery(IntPtr processHandle, IntPtr information, int informationLength, out int returnLength)
@@ -58,7 +58,15 @@ internal static partial class ServiceLassoWindowsProcessInspector
     {
         try
         {
-            if (fixtureView == IntPtr.Zero || Interlocked.CompareExchange(ref fixtureOffered, 1, 0) != 0) return;
+            if (fixtureView == IntPtr.Zero) return;
+            if (Interlocked.CompareExchange(ref fixtureOffered, 1, 0) != 0)
+            {
+                Interlocked.Exchange(ref fixtureDuplicate, 1);
+                Marshal.WriteInt32(fixtureView, 140, -1);
+                Marshal.WriteInt32(fixtureView, -1);
+                SetEvent(fixtureNotification);
+                return;
+            }
             fixtureProcessId = GetProcessId(processHandle);
             fixtureCreationTime = ((ulong)created.High << 32) | created.Low;
             if (fixtureProcessId == 0 || fixtureCreationTime == 0) return;
@@ -90,7 +98,9 @@ internal static partial class ServiceLassoWindowsProcessInspector
             Marshal.Copy(empty, 0, IntPtr.Add(fixtureView, 4), empty.Length);
             fixtureProcessId = 0; fixtureCreationTime = 0;
             Thread.MemoryBarrier();
-            Marshal.WriteInt32(fixtureView, ok ? 1 : -1);
+            // A duplicate remains refused even if it races the worker.
+            if (!ok || Marshal.ReadInt32(fixtureView) != 0) Marshal.WriteInt32(fixtureView, -1);
+            else Marshal.WriteInt32(fixtureView, 1);
             SetEvent(fixtureNotification);
         }
     }
@@ -99,9 +109,20 @@ internal static partial class ServiceLassoWindowsProcessInspector
     // never a claim about an uninstrumented inspection or its deadlines.
     private static void FixtureInspectorFinish()
     {
-        if (fixtureThread != null && !fixtureThread.Join(1000)) return;
-        if (fixtureView != IntPtr.Zero) UnmapViewOfFile(fixtureView);
-        if (fixtureNotification != IntPtr.Zero) CloseHandle(fixtureNotification);
-        if (fixtureSection != IntPtr.Zero) CloseHandle(fixtureSection);
+        if (fixtureThread != null && !fixtureThread.Join(1000))
+        {
+            Marshal.WriteInt32(fixtureView, 140, -1);
+            return;
+        }
+        if (fixtureView != IntPtr.Zero && Interlocked.CompareExchange(ref fixtureDuplicate, 0, 0) != 0)
+            Marshal.WriteInt32(fixtureView, 140, -1);
+        bool closed = true;
+        if (fixtureNotification != IntPtr.Zero && !CloseHandle(fixtureNotification)) closed = false;
+        if (fixtureSection != IntPtr.Zero && !CloseHandle(fixtureSection)) closed = false;
+        if (fixtureView != IntPtr.Zero)
+        {
+            if (!closed) Marshal.WriteInt32(fixtureView, 140, -1);
+            if (!UnmapViewOfFile(fixtureView)) Marshal.WriteInt32(fixtureView, 140, -1);
+        }
     }
 }
