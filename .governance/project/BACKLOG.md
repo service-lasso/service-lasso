@@ -2320,6 +2320,9 @@ Development #2531 under #2379 covers signed operator trials in SPEC-2531 C1-C2.
 Development #2533 under #2379 covers Rust candidate channel trials in SPEC-2533 C1-C2.
 
 Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
+
+Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
+Development #2563 under #2384 binds installed acceptance journeys to one pin set in SPEC-2563 J1-J2.
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
 
 Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1–T2; fixture prerequisite composed for #2416 from signed c03d2385, with #2595 retaining ownership.
@@ -2338,3 +2341,13 @@ Development #2733 links the documentation tooling audit prerequisite to #2730 un
 Development #2440 maps SPEC-2440 RD1–RD5 to explicit restart-bound Doctor
 preflight, durable custody and unchanged-reference proof. #2338 Broker consumer
 and #2517 prepared checkout remain separate, unsupported boundaries.
+
+- #2742 — SPEC-2742 W1–W3: diagnose Windows command recovery readiness, retain the
+  original unwrapped proof, independently observe owned process exit and preserve
+  the unresolved historical root cause until direct evidence establishes it.
+
+- #2745 — SPEC-2745 D1–D2: project only closed categories from the original
+  rotation execute failure and in-memory observations; retain the unresolved
+  cause, lifecycle assertions and platform proof obligations.
+
+- #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
