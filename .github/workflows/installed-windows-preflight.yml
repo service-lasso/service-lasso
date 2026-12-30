@@ -1,0 +1,38 @@
+name: Installed Windows host preflight
+on:
+  pull_request:
+    branches: [develop]
+    paths:
+      - scripts/installed-windows-host.py
+      - scripts/test-installed-windows-host.py
+      - .github/workflows/installed-windows-preflight.yml
+  push:
+    branches: [feature/2740-windows-installed]
+    paths:
+      - scripts/installed-windows-host.py
+      - scripts/test-installed-windows-host.py
+      - .github/workflows/installed-windows-preflight.yml
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Exercise parser controls
+        run: python -B scripts/test-installed-windows-host.py
+      - name: Verify native host and interpreter
+        run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
