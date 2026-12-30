@@ -51,6 +51,8 @@ Development #2575 under #2384 covers installed operator routing in SPEC-2575 R1-
 - #2372 · SPEC-2372 U1–U2/P1 · Guarded operator update install for exact verified candidate. Done via #2374 at 7f5108d1 with API and keyboard evidence on #2372.
 
 Development #2490 under #2286 tracks restored terminal replay, interrupted claims and fresh dispatch in SPEC-2490 R1-R2.
+
+Development #2529 under #2379 covers protected prefix recovery in SPEC-2529 P1-P2.
 - #2203 · SPEC-2202 R1 · Durable state and lease.
 - #2300 · SPEC-2300 S1–S4 · Explicit generated workspace Broker enrollment, protected setup status and isolated readiness proof.
 - #2306 · SPEC-2306 R1–R3 · Redacted protected Broker runtime identity/store presence for #2266 and HTTP #2300; availability remains a real private probe.
