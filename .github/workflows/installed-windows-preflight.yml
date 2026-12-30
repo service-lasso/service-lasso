@@ -5,12 +5,16 @@ on:
     paths:
       - scripts/installed-windows-host.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/installed_windows_inputs.py
+      - rust/acceptance/test_installed_windows_inputs.py
       - .github/workflows/installed-windows-preflight.yml
   push:
     branches: [feature/2740-windows-installed]
     paths:
       - scripts/installed-windows-host.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/installed_windows_inputs.py
+      - rust/acceptance/test_installed_windows_inputs.py
       - .github/workflows/installed-windows-preflight.yml
 permissions:
   contents: read
@@ -34,5 +38,7 @@ jobs:
           architecture: ${{ matrix.arch }}
       - name: Exercise parser controls
         run: python -B scripts/test-installed-windows-host.py
+      - name: Exercise archive identity controls
+        run: python -B rust/acceptance/test_installed_windows_inputs.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
