@@ -491,12 +491,12 @@ impl Workspace {
             // The pre-journal candidate slot is already non-authoritative to
             // old readers. Stage the complete journal there before publishing.
             io::write_new(&self.state, "candidate.json", &bytes)?;
-            observe(CommitPhase::JournalStaged);
+            observe(CommitPhase::CandidateSynced);
             self.verify()?;
             io::publish_journal(&self.state)?;
             observe(CommitPhase::JournalSynced);
             io::write_new(&self.state, "candidate.json", &candidate)?;
-            observe(CommitPhase::CandidateSynced);
+            observe(CommitPhase::CandidateRestaged);
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -531,7 +531,7 @@ impl Workspace {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitPhase {
-    JournalStaged,
+    CandidateRestaged,
     CandidateSynced,
     JournalSynced,
     Published,

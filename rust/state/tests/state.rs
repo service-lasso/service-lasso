@@ -116,7 +116,7 @@ fn cas_reopen_and_atomic_document_set() {
 fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
     for (phase, generation, expected) in [
         #[cfg(target_os = "linux")]
-        ("JournalStaged", 1, "old"),
+        ("CandidateRestaged", 1, "old"),
         ("CandidateSynced", 1, "old"),
         ("JournalSynced", 1, "old"),
         ("Published", 2, "new"),
@@ -416,7 +416,7 @@ fn journal_publication_does_not_replace_unexpected_entry() {
     state.commit(0, vec![Change::put("a", json!(1))]).unwrap();
     let journal = native(&root, "journal.json");
     let result = state.commit_observed(1, vec![Change::put("a", json!(2))], |phase| {
-        if phase == CommitPhase::JournalStaged {
+        if phase == CommitPhase::CandidateSynced {
             write(&journal, b"foreign").unwrap();
         }
     });
