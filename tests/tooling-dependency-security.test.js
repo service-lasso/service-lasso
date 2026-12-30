@@ -190,6 +190,12 @@ test("all tooling audit resolutions use the intended upstream packages", () => {
       path === 'node_modules/' + name || path.endsWith('/node_modules/' + name));
     assert.deepEqual([...new Set(copies.map(([, entry]) => entry.version))].sort(), versions, name);
   }
+  const minifiers = Object.entries(lock.packages).filter(([path]) => path.endsWith("/node_modules/html-minifier-terser"));
+  assert.equal(minifiers.length, 2);
+  for (const [, entry] of minifiers) {
+    assert.equal(entry.name, "html-minifier");
+    assert.equal(entry.version, "5.8.0");
+  }
   assert.equal(lock.packages["node_modules/domutils"].resolved, "packages/domutils-compat");
   assert.equal(lock.packages["node_modules/domutils-upstream"].name, "domutils");
 });
