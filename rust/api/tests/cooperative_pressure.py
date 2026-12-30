@@ -177,10 +177,12 @@ try:
     run = request(route, "pressure", dict(body, scheduleId="rapid"), status=202)["runId"]
     state = work / ".service-lasso/native-state"
     effects = state / "services/run/demo"
-    deadline = time.monotonic() + 180
+    target = int(os.environ.get("LASSO_TEST_PRESSURE_RECURRENCES", "66"))
+    assert target >= 66
+    deadline = time.monotonic() + target * 3 + 30
     while time.monotonic() < deadline:
         matches = list(effects.glob("*/data/effects"))
-        if matches and len(matches[0].read_bytes()) >= 66:
+        if matches and len(matches[0].read_bytes()) >= target:
             break
         time.sleep(0.1)
     else:
@@ -192,7 +194,7 @@ try:
         return all(r["status"] not in ("running", "pending") for r in rows if r["origin"] == run)
     until(settled)
     before = len(matches[0].read_bytes())
-    assert before >= 66
+    assert before >= target
     stop()
     snapshot = json.loads((state / "state.json").read_bytes())
     commands = snapshot["documents"]["command-runs-v1"]

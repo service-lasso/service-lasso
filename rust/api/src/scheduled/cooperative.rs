@@ -99,6 +99,7 @@ impl Scheduled {
         {
             return None;
         }
+        let key = key?;
         let segments: Vec<_> = q
             .target
             .strip_prefix("/api/native/v3/workflows/")?
@@ -120,7 +121,7 @@ impl Scheduled {
                 )
             )
         } else {
-            key?.to_owned()
+            key.to_owned()
         };
         self.engine
             .runs()

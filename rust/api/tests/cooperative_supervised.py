@@ -217,6 +217,8 @@ try:
     assert view(wait)["metadata"]["workflowId"] == "demo.abort.minute"
     until(listening)
     assert view(wait)["tasks"][1]["status"] == "pending"
+    request(route, data=dict(body, scheduleId="minute"), status=409)
+    assert request(route, "another-key", dict(body, scheduleId="minute"), status=202)["runId"] == wait
     request("/api/health")
     request(prefix + wait + "/cancel", data=body, status=202)
     until(lambda: view(wait)["status"] == "cancelled")
