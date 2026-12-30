@@ -4,6 +4,8 @@ on:
     branches: [develop]
     paths:
       - scripts/installed-windows-host.py
+      - scripts/installed-windows-packages.py
+      - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
       - rust/acceptance/installed_windows_inputs.py
       - rust/acceptance/test_installed_windows_inputs.py
@@ -12,6 +14,8 @@ on:
     branches: [feature/2740-windows-installed]
     paths:
       - scripts/installed-windows-host.py
+      - scripts/installed-windows-packages.py
+      - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
       - rust/acceptance/installed_windows_inputs.py
       - rust/acceptance/test_installed_windows_inputs.py
@@ -42,3 +46,67 @@ jobs:
         run: python -B rust/acceptance/test_installed_windows_inputs.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
+  packages:
+    needs: host
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/catalog-target
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          path: recipe
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso
+          ref: e5b692cd59678a7b8df83ddbbfc018942aa12f1f
+          path: sources/core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: d0837fbeb16937f30cf5c91d7b7fbc34755a592a
+          path: sources/cli
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-tui
+          ref: 089ac0d404996d6eaed11bb9e2ef6a5a9b661e72
+          path: sources/tui
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso
+          ref: 01ad5702ecf96273758e5d79845d91741dcd6eed
+          path: sources/before-core
+          persist-credentials: false
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          repository: service-lasso/service-lasso-cli
+          ref: a09e09fc1e06e44b528bc35132bfd5883b48e07c
+          path: sources/before-cli
+          persist-credentials: false
+      - name: Verify native packages and cold catalog installs
+        shell: pwsh
+        run: |
+          python -B recipe/scripts/installed-windows-packages.py sources "$env:RUNNER_TEMP/packages" ${{ matrix.target }} | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/packages.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-package-preflight-${{ matrix.target }}
+          path: ${{ runner.temp }}/packages.json
+          if-no-files-found: error
+          retention-days: 14
