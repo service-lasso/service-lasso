@@ -23,10 +23,17 @@ function closed(options) {
   options.onPhase?.("exited");
   options.onPhase?.("stdio_closed");
 }
-function assertConsumersOmit(error, reason) {
+const previousKeys = ["windowsTreeInspectionPreviousCompletedAttempt", "windowsTreeInspectionPreviousCompletedReason", "windowsTreeInspectionPreviousCompletedHeldHandleState", "windowsTreeInspectionPreviousCompletedArchitectureRelation"];
+function assertConsumersOmit(error, reason, previous = false) {
   const metadata = windowsTreeInspectionFailureMetadata(error);
   assert.equal(metadata.windowsTreeInspectionLastRetry, reason);
-  assert.deepEqual(Object.keys(metadata).sort(), baseKeys);
+  assert.deepEqual(Object.keys(metadata).sort(), [...baseKeys, ...(previous ? previousKeys : [])].sort());
+  if (previous) {
+    assert.equal(metadata.windowsTreeInspectionPreviousCompletedAttempt, 1);
+    assert.equal(metadata.windowsTreeInspectionPreviousCompletedReason, "descendant_command_partial_copy");
+    assert.equal(metadata.windowsTreeInspectionPreviousCompletedHeldHandleState, "still_active_or_259");
+    assert.equal(metadata.windowsTreeInspectionPreviousCompletedArchitectureRelation, "same");
+  }
   assert.deepEqual(projectWindowsTreeInspectionMetadata(metadata), metadata);
   const state = { runtime: { startTrace: { current: { status: "failed", events: [{ metadata }] } } } };
   const diagnostic = JSON.parse(lifecycleFailureDiagnostic({ error: { cause: error }, state }));
@@ -36,7 +43,7 @@ function assertConsumersOmit(error, reason) {
   assert.equal(Object.keys(packaged).length, 6);
   assert.equal(packaged.windowsTreeInspectionLastRetry, reason);
   assert.equal(packaged.windowsTreeInspectionCommandQueryHeldHandleState, undefined);
-  assert.doesNotMatch(JSON.stringify({ metadata, diagnostic, packaged }), /private|4342|producingAttempt|lastRetryAttempt|same|still_active_or_259/);
+  assert.doesNotMatch(JSON.stringify({ metadata, diagnostic, packaged }), /private|4342|producingAttempt|lastRetryAttempt/);
   return metadata;
 }
 
@@ -56,7 +63,7 @@ test("AC-4BH.4 earlier receipt cannot describe a later spawned helper deadline",
       },
     }), error => {
       assert.equal(error.code, "PROCESS_CONTROL_DEADLINE_EXCEEDED");
-      const metadata = assertConsumersOmit(error, "descendant_command_partial_copy");
+      const metadata = assertConsumersOmit(error, "descendant_command_partial_copy", true);
       assert.equal(metadata.windowsTreeInspectionAttempts, 2);
       assert.equal(metadata.windowsTreeInspectionNativeHelperSpawned, true);
       assert.equal(metadata.windowsTreeInspectionNativeHelperExited, false);
@@ -165,7 +172,7 @@ test("AC-4BH.4 later original error survives diagnostic attachment and hostile g
       },
     }), error => {
       assert.equal(error, original);
-      assertConsumersOmit(error, "descendant_command_partial_copy");
+      assertConsumersOmit(error, "descendant_command_partial_copy", true);
       return true;
     });
     assert.equal(calls, 2);
@@ -214,7 +221,7 @@ test("AC-4BH.4 unreadable primary message fails closed with original identity an
     },
   }), error => {
     assert.equal(error, original);
-    const metadata = assertConsumersOmit(error, "descendant_command_partial_copy");
+    const metadata = assertConsumersOmit(error, "descendant_command_partial_copy", true);
     assert.equal(metadata.windowsTreeInspectionAttempts, 2);
     assert.equal(metadata.windowsTreeInspectionRetries, 1);
     assert.equal(reads, 1);
@@ -238,4 +245,87 @@ test("AC-4BH.4 projector never fills omitted receipt or exports private correlat
       windowsTreeInspectionCommandQueryHeldHandleState: held, windowsTreeInspectionCommandQueryArchitectureRelation: "same" });
     assert.deepEqual(Object.keys(rejected).sort(), baseKeys);
   }
+});
+
+test("AC-4BH.3a a later completed failure invalidates the earlier completed receipt before timeout", async () => {
+  for (const next of [{ exitCode: 132, stdout: receipt }, { exitCode: 138, stdout: receipt + "\nprivate-extra" }]) {
+    let calls = 0;
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    try {
+      await assert.rejects(inspectWindowsProcessTree(root, {
+        deadlineMs: Date.now() + 400,
+        runCommand: async (_command, _args, options) => {
+          calls += 1;
+          if (calls <= 2) { closed(options); return calls === 1 ? { exitCode: 138, stdout: receipt } : next; }
+          options.onPhase?.("spawned");
+          await pending;
+          return absentRoot;
+        },
+      }), error => {
+        assert.equal(error.code, "PROCESS_CONTROL_DEADLINE_EXCEEDED");
+        const metadata = windowsTreeInspectionFailureMetadata(error);
+        assert.equal(metadata.windowsTreeInspectionAttempts, 3);
+        assert.equal(metadata.windowsTreeInspectionNativeResultCompleted, false);
+        assert.deepEqual(Object.keys(metadata).sort(), baseKeys);
+        return true;
+      });
+    } finally { release(); }
+  }
+});
+
+test("AC-4BH.3a previous completed projection requires a closed distinct earlier attempt", () => {
+  const input = { windowsTreeInspectionPhase: "native_snapshot", windowsTreeInspectionAttempts: 2,
+    windowsTreeInspectionNativeResultCompleted: false, windowsTreeInspectionPreviousCompletedAttempt: 1,
+    windowsTreeInspectionPreviousCompletedReason: "descendant_command_partial_copy",
+    windowsTreeInspectionPreviousCompletedHeldHandleState: "still_active_or_259",
+    windowsTreeInspectionPreviousCompletedArchitectureRelation: "same" };
+  const valid = projectWindowsTreeInspectionMetadata(input);
+  assert.deepEqual(Object.keys(valid).sort(), [...baseKeys, ...previousKeys].sort());
+  assert.deepEqual(projectWindowsTreeInspectionMetadata(valid), valid);
+  for (const change of [
+    { windowsTreeInspectionPreviousCompletedAttempt: 0 },
+    { windowsTreeInspectionPreviousCompletedAttempt: 2 },
+    { windowsTreeInspectionPreviousCompletedAttempt: 1001 },
+    { windowsTreeInspectionPreviousCompletedReason: "private" },
+    { windowsTreeInspectionPreviousCompletedHeldHandleState: "private" },
+    { windowsTreeInspectionPreviousCompletedArchitectureRelation: "private" },
+    { windowsTreeInspectionNativeResultCompleted: true },
+    { windowsTreeInspectionPhase: "queue_wait" },
+  ]) {
+    const projected = projectWindowsTreeInspectionMetadata({ ...input, ...change });
+    assert.deepEqual(Object.keys(projected).sort(), baseKeys);
+    assert.doesNotMatch(JSON.stringify(projected), /private/);
+  }
+  assert.deepEqual(Object.keys(projectWindowsTreeInspectionMetadata({ ...input,
+    get windowsTreeInspectionPreviousCompletedReason() { throw new Error("private"); } })).sort(), baseKeys);
+  for (const value of [undefined, null, "false", 0]) {
+    const projected = projectWindowsTreeInspectionMetadata({ ...input, windowsTreeInspectionNativeResultCompleted: value });
+    assert.deepEqual(Object.keys(projected).sort(), baseKeys);
+    assert.deepEqual(projectWindowsTreeInspectionMetadata(projected), projected);
+  }
+});
+
+
+test("AC-4BH.3a current receipt observers are read once and never revisited by later attempts", async () => {
+  let heldReads = 0, architectureReads = 0, calls = 0;
+  const first = new Error("Native Windows process-tree inspection failed.");
+  Object.defineProperties(first, {
+    windowsNativeInspectionFailure: { value: "descendant_command_partial_copy" },
+    windowsCommandPartialCopyReceipt: { value: {
+      get heldHandleState() { if (++heldReads > 1) throw new Error("private-stale"); return "still_active_or_259"; },
+      get architectureRelation() { if (++architectureReads > 1) throw new Error("private-stale"); return "same"; },
+    } },
+  });
+  const terminal = new Error("private-terminal");
+  await assert.rejects(inspectWindowsProcessTree(root, {
+    deadlineMs: Date.now() + 1000,
+    runCommand: async () => { if (++calls === 1) throw first; throw terminal; },
+  }), error => {
+    assert.equal(error, terminal);
+    assert.deepEqual(Object.keys(windowsTreeInspectionFailureMetadata(error)).sort(), baseKeys);
+    return true;
+  });
+  assert.equal(heldReads, 1);
+  assert.equal(architectureReads, 1);
 });
