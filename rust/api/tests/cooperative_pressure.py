@@ -21,11 +21,11 @@ if not __debug__ or len(sys.argv) not in (2, 3):
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
 work = root / "workspace"
-work.mkdir(mode=0o700)
 catalog = root / "catalog"
 folder = catalog / "demo"
 folder.mkdir(parents=True)
 bin_dir = Path(sys.argv[1]).resolve(strict=True)
+subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], check=True, stdout=subprocess.DEVNULL)
 admin, observer = (secrets.token_hex(32) for _ in range(2))
 private = secrets.token_hex(24)
 owner = None

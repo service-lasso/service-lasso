@@ -183,7 +183,7 @@ try:
         stop()
         shutil.copytree(work, saved)
         bin_dir = current_bin
-    subprocess.run([bin_dir / "state-fixture", work, "create"], check=True, stdout=subprocess.DEVNULL)
+    subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], check=True, stdout=subprocess.DEVNULL)
     launch()
     submit("serial", "bad", token=observer, status=403)
     request(
