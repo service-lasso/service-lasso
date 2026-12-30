@@ -2088,3 +2088,7 @@ until their separately owned authority is delivered.
 Development #2742 diagnoses the intermittent Windows supervised command recovery
 readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scenario
 and independently observe owned process exit; retain the unresolved root cause.
+
+Development #2745 instruments the existing real rotation failure assertion under
+SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historical
+503 and its relationship to #2463 remain unresolved until directly evidenced.

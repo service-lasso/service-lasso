@@ -2342,3 +2342,7 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2742 — SPEC-2742 W1–W3: diagnose Windows command recovery readiness, retain the
   original unwrapped proof, independently observe owned process exit and preserve
   the unresolved historical root cause until direct evidence establishes it.
+
+- #2745 — SPEC-2745 D1–D2: project only closed categories from the original
+  rotation execute failure and in-memory observations; retain the unresolved
+  cause, lifecycle assertions and platform proof obligations.
