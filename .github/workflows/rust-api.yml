@@ -16,6 +16,7 @@ on:
       - rust/acceptance/queue-phase-*.mjs
       - rust/acceptance/queue_phase_*.py
       - rust/acceptance/queue_phase_*.rs
+      - rust/acceptance/test_queue_phase_overlay.py
       - rust/acceptance/calendar*.mjs
       - rust/api/**
       - rust/acceptance/http*.mjs
@@ -181,6 +182,7 @@ jobs:
           npm run build
           cargo build --locked --manifest-path rust/api/Cargo.toml --bins --examples
           node --test rust/acceptance/queue-phase-subreaper.test.mjs
+          python3 -m unittest discover -s rust/acceptance -p test_queue_phase_overlay.py
           queue_phase_target=$(mktemp -d "$RUNNER_TEMP/queue-phase-target-XXXXXX")
           queue_phase_revision=$(git rev-parse HEAD)
           queue_phase_hook=$(sha256sum rust/acceptance/queue_phase_hook.rs | cut -d ' ' -f1)
