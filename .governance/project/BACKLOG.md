@@ -2351,3 +2351,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
   cause, lifecycle assertions and platform proof obligations.
 
 - #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
+
+- #2513 — SPEC-2513 O1–O2: explicit read-only linked workflow/command inspection and generated-package joint qualification; preserve legacy v1 and defer Doctor settlement to #2526.
