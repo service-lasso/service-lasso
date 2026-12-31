@@ -304,3 +304,19 @@ inspected but never run. Until a reviewed local-volume and tool-image custody
 boundary exists, tool-image and directory-match fields remain unavailable.
 Only the closed receipt may be uploaded. Remove or consolidate this temporary
 workflow before final delivery; its result never changes the producer gate.
+
+A separately reviewed native feasibility comparison may compile identical fresh
+generated Rust source twice on each same host: first the unchanged default MSVC
+target invocation, then the same invocation with only Rust's supported
+`-C linker-flavor=lld-link` selection added. Both use separate owned Jobs and
+the same environment; the second begins only after verified complete disposal
+of the first. Record the exact rustc release/host and compiler digest, the bundled
+rust-lld version and native image digest, and require a held, same-Job linker
+process matching the held bundled image before claiming that linker was used.
+Each case preserves the original 30-second complete-exit gate and reports any
+later bounded natural-lifetime observation separately; abort is never success.
+The generated binaries are inspected but never run. Unobserved linker identity,
+foreign architecture, ambiguous provenance or uncertain cleanup refuses the
+claim. This is a tool feasibility experiment, not a production or release
+substitution; even a favorable result does not establish the original C/C++
+dependency, ABI compatibility or production packaging alignment.
