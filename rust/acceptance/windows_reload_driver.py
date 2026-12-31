@@ -55,7 +55,8 @@ def recording_connection(original_connection, replay, availability=None):
 
 def preview_summary(raw):
     """Project the pinned test's private failure report into fixed categories."""
-    unavailable = dict(count="unavailable", statuses=[], lifecycleCount="unavailable", lifecycleStatuses=[],
+    unavailable = dict(count="unavailable", statuses=[], lifecycleCount="unavailable", lifecycleStatuses=[], otherPreviewCount="unavailable",
+                       otherLifecycleCount="unavailable",
                        menu="unavailable", current="unavailable", service="unavailable")
     try:
         if len(raw) > 1048576:
@@ -64,14 +65,15 @@ def preview_summary(raw):
         calls, screen = report["calls"], report["screenTail"]
         if type(calls) is not list or len(calls) > 4096 or type(screen) is not str or len(screen) > 65536:
             raise ValueError("report fields")
-        preview, lifecycle = [], []
+        preview, lifecycle, other_preview, other_lifecycle = [], [], [], []
         for call in calls:
             if type(call) is not list or len(call) != 3:
                 raise ValueError("call")
             method, path, status = call
             selected = (preview if method == "POST" and path == "/api/operator/v2/services/demo/preview" else
-                        lifecycle if method == "GET" and path == "/api/operator/v2/services/demo/lifecycle-availability"
-                        else None)
+                        lifecycle if method == "GET" and path == "/api/operator/v2/services/demo/lifecycle-availability" else
+                        other_preview if method == "POST" and type(path) is str and path.startswith("/api/operator/v2/services/") and path.endswith("/preview") else
+                        other_lifecycle if method == "GET" and type(path) is str and path.startswith("/api/operator/v2/services/") and path.endswith("/lifecycle-availability") else None)
             if selected is not None:
                 if type(status) is not int or not 100 <= status <= 599:
                     raise ValueError("status")
@@ -80,7 +82,8 @@ def preview_summary(raw):
         count = lambda rows: "zero" if not rows else "one" if len(rows) == 1 else "multiple"
         visible = lambda value: "visible" if value else "absent"
         return dict(count=count(preview), statuses=sorted(set(preview)), lifecycleCount=count(lifecycle),
-                    lifecycleStatuses=sorted(set(lifecycle)), menu=visible("Actions" in screen and "Reload" in screen),
+                    lifecycleStatuses=sorted(set(lifecycle)), otherPreviewCount=count(other_preview),
+                    otherLifecycleCount=count(other_lifecycle), menu=visible("Actions" in screen and "Reload" in screen),
                     current=visible("Current" in screen), service=visible("demo" in screen))
     except (ValueError, TypeError, KeyError):
         return unavailable
@@ -149,7 +152,7 @@ if __name__ == "__main__":
         allowed = {"launcher exited before terminal identity", "native terminal identity unavailable",
                    "terminal capture limit", "terminal credential disclosure", "terminal exited before observation",
                    "terminal observation deadline", "terminal deadline demo", "terminal deadline current",
-                   "terminal deadline reload", "terminal deadline confirmation-prompt", "terminal deadline succeeded",
+                   "terminal deadline reload", "terminal deadline selected-demo", "terminal deadline confirmation-prompt", "terminal deadline succeeded",
                    "terminal deadline fresh-inventory", "terminal deadline confirmation-phrase", "terminal deadline predicate",
                    "terminal exit deadline", "terminal exit or restoration",
                    "ConPTY reader did not join", "process image path", "process image bytes or lifetime",
@@ -160,6 +163,7 @@ if __name__ == "__main__":
             reason = "other"
         row = dict(stage="keyboard", reason=reason)
         if isinstance(error, KeyboardFailure):
-            row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions, availability=error.availability)
+            row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions, availability=error.availability,
+                       framing=getattr(error.original, "framing", None))
         print(json.dumps(row), file=sys.stderr)
         raise SystemExit(1)

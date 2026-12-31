@@ -30,7 +30,7 @@ class Receipt(unittest.TestCase):
                         rest=["read", "denied"], mcp=["read", "denied"], recovery=dict(oldWorkerExited=True,
                         replacement=True, serviceContinuity=True, retainedTerminal=True, postRecoveryKeyboard=True),
                         gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                             retainedData=True, noReplay=True, clientCacheUnchanged=True, cliReconnected=cli[0])),
+                                             retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True, cliReconnected=cli[0])),
                         signedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-signed-update",
                         source="b" * 40, coreArchive="1" * 64, **self.signed_files, fixture="7" * 64,
                         stages=["ready", "available", "activated", "available", "rolled_back", "available",

@@ -94,7 +94,7 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
             and same(keyboard["recovery"], dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                                 retainedTerminal=True, postRecoveryKeyboard=True))
             and same(keyboard["gatewayRecovery"], dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                                       retainedData=True, noReplay=True, clientCacheUnchanged=True,
+                                                       retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                                                        cliReconnected=expected_cli[0])), "journey results")
     signed = row["signedUpdate"]
     require(type(signed) is dict and set(signed) == {"qualified", "scope", "source", "coreArchive", "testPath",

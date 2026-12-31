@@ -60,7 +60,12 @@ def execute(home, output, sources, pin, host, inputs):
                                        pin["tui"]["revision"] + ":rust/tests/" + name], timeout=15)
         require(0 < len(raw) < 262144, "TUI test source")
         (tests / name).write_bytes(raw)
-    services, workspace = home / "services", home / "runtime-workspace"
+    services, workspace = home / "runtime-services", home / "runtime-workspace"
+    services.mkdir()
+    client_catalog = home / "services"
+    require(client_catalog.is_dir() and client_catalog != services, "separate client catalog")
+    catalog_before = {str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()}
+    require(catalog_before, "empty cold client catalog")
     client_workspace = home / "workspace"
     require(client_workspace.is_dir() and client_workspace != workspace, "separate client workspace")
     client_cache = client_workspace / ".service-lasso-operators"
@@ -156,6 +161,7 @@ def execute(home, output, sources, pin, host, inputs):
                 connection.close()
         stage = "clients"
         require(request("/api/health")["status"] == "ok", "REST read")
+        require([row["id"] for row in request("/api/services")["services"]] == ["demo"], "runtime service selection")
         request("/api/services/demo/start", {"confirm": True}, observer, 403)
         def rpc(method, params):
             result = request("/api/mcp", dict(jsonrpc="2.0", id=1, method=method, params=params), mcp)
@@ -242,7 +248,7 @@ def execute(home, output, sources, pin, host, inputs):
                     allowed = {"launcher exited before terminal identity", "native terminal identity unavailable",
                                "terminal capture limit", "terminal credential disclosure", "terminal exited before observation",
                                "terminal observation deadline", "terminal deadline demo", "terminal deadline current",
-                   "terminal deadline reload", "terminal deadline confirmation-prompt", "terminal deadline succeeded",
+                   "terminal deadline reload", "terminal deadline selected-demo", "terminal deadline confirmation-prompt", "terminal deadline succeeded",
                    "terminal deadline fresh-inventory", "terminal deadline confirmation-phrase", "terminal deadline predicate",
                    "terminal exit deadline", "terminal exit or restoration",
                                "ConPTY reader did not join", "process image path", "process image bytes or lifetime",
@@ -250,20 +256,25 @@ def execute(home, output, sources, pin, host, inputs):
                                "TimeoutError", "KeyError", "other"}
                     try:
                         failure = json.loads(stderr)
-                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions", "availability"})
+                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions", "availability", "framing"})
                                 and failure["stage"] == "keyboard" and failure["reason"] in allowed, "keyboard failure schema")
                         if "preview" in failure:
                             preview = failure["preview"]
-                            require(type(preview) is dict and set(preview) == {"count", "statuses", "lifecycleCount", "lifecycleStatuses", "menu", "current", "service"}
+                            require(type(preview) is dict and set(preview) == {"count", "statuses", "lifecycleCount", "lifecycleStatuses", "otherPreviewCount", "otherLifecycleCount", "menu", "current", "service"}
                                     and preview["count"] in {"zero", "one", "multiple", "unavailable"}
                                     and type(preview["statuses"]) is list
                                     and set(preview["statuses"]) <= {"success", "client-error", "server-error", "other"}
-                                    and preview["lifecycleCount"] in {"zero", "one", "multiple", "unavailable"}
+                                    and all(preview[k] in {"zero", "one", "multiple", "unavailable"}
+                                            for k in ("lifecycleCount", "otherPreviewCount", "otherLifecycleCount"))
                                     and type(preview["lifecycleStatuses"]) is list
                                     and set(preview["lifecycleStatuses"]) <= {"success", "client-error", "server-error", "other"}
                                     and all(preview[k] in {"visible", "absent", "unavailable"} for k in ("menu", "current", "service"))
                                     and type(failure["availability"]) is list
                                     and set(failure["availability"]) <= {"available", "unavailable", "invalid"}
+                                    and (failure["framing"] is None or
+                                         type(failure["framing"]) is dict and set(failure["framing"]) == {"firstNonCsi", "outputSize"}
+                                         and failure["framing"]["firstNonCsi"] in {"none", "osc", "charset", "incomplete-csi", "other-escape"}
+                                         and failure["framing"]["outputSize"] in {"empty", "small", "medium", "large"})
                                     and failure["dimensions"] == [columns, rows]
                                     and failure["recovery"] == phase,
                                     "keyboard preview schema")
@@ -351,6 +362,8 @@ def execute(home, output, sources, pin, host, inputs):
                 and (data / "effects").read_bytes() == b"x", "reopened data or replay")
         require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
                 "cold client cache changed")
+        require({str(path.relative_to(client_catalog)): digest(path) for path in client_catalog.rglob("*") if path.is_file()} == catalog_before,
+                "cold client catalog changed")
         require(digest(cli_file) == pin["cli"]["binarySha256"] and digest(tui_file) == pin["tui"]["binarySha256"],
                 "reopened client identity")
         cli_reopened = windows_installed_cli.exercise(home, launcher, digest(launcher), cli_file,
@@ -364,7 +377,8 @@ def execute(home, output, sources, pin, host, inputs):
                     recovery=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                   retainedTerminal=True, postRecoveryKeyboard=True),
                     gatewayRecovery=dict(oldGatewayExited=True, priorJobEmpty=True, reopened=True,
-                                         retainedData=True, noReplay=True, clientCacheUnchanged=True, cliReconnected=cli_reopened))
+                                         retainedData=True, noReplay=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
+                                         cliReconnected=cli_reopened))
     except BaseException as error:
         primary = windows_diagnostics.primary(stage, error)
         raise

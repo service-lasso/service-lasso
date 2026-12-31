@@ -9,6 +9,13 @@ from winpty.enums import Backend
 from winpty.ptyprocess import PtyProcess
 from pty_screen import rendered_screen
 from windows_process_handles import Held, child, parents
+from windows_terminal_diagnostics import framing
+
+
+class ObservationDeadline(ValueError):
+    def __init__(self, label, data):
+        super().__init__("terminal deadline " + label)
+        self.framing = framing(data)
 
 
 def abandon(proc):
@@ -100,7 +107,7 @@ class Session:
                 return
             if not self.proc.isalive() or self.terminal.exited(0):
                 raise ValueError("terminal exited before observation")
-        raise ValueError("terminal deadline " + label)
+        raise ObservationDeadline(label, self.data)
 
     def text(self, value):
         labels = {"demo": "demo", "Current": "current", "Reload": "reload",
@@ -108,6 +115,9 @@ class Session:
                   "Fresh Core inventory": "fresh-inventory"}
         self.wait(lambda: value in "\n".join(rendered_screen(self.data, *self.size)),
                   labels.get(value, "confirmation-phrase"))
+        if value == "Reload":
+            self.wait(lambda: "demo · Actions" in "\n".join(rendered_screen(self.data, *self.size)),
+                      "selected-demo")
 
     def send(self, value):
         self.proc.write(value.decode("utf-8"))

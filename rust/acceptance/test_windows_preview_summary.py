@@ -24,6 +24,9 @@ class Preview(unittest.TestCase):
         self.assertEqual((summary["count"], summary["statuses"]), ("multiple", ["server-error", "success"]))
         self.assertEqual((summary["lifecycleCount"], summary["lifecycleStatuses"]), ("one", ["success"]))
         self.assertEqual((summary["menu"], summary["current"], summary["service"]), ("absent", "absent", "absent"))
+        other = preview_summary(report([["GET", "/api/operator/v2/services/@cli/lifecycle-availability", 200],
+                                        ["POST", "/api/operator/v2/services/@tui/preview", 403]]))
+        self.assertEqual((other["otherLifecycleCount"], other["otherPreviewCount"]), ("one", "one"))
         self.assertEqual(preview_summary("not json")["count"], "unavailable")
 
 if __name__ == "__main__":
