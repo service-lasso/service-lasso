@@ -26,20 +26,24 @@ class Study(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "Linux capability controls")
     def test_sealed_image_and_parent_capability(self):
-        import linux_study, socket
+        import linux_study
         if not hasattr(os, "memfd_create"): self.skipTest("memfd unavailable")
         fd = linux_study.sealed_image(b"fixture")
         try:
             with self.assertRaises(OSError): os.write(fd, b"changed")
         finally:
             os.close(fd)
-        with self.assertRaises(ValueError): linux_study.verify_capability(None, None)
-        parent, child = socket.socketpair()
-        try:
-            parent.sendall(b"R")
-            linux_study.verify_capability(child.detach(), os.getpid())
-        finally:
-            parent.close(); child.close()
+        self.assertNotIn("--child", Path(linux_study.__file__).read_text())
+
+    @unittest.skipUnless(os.name == "posix", "Linux process controls")
+    def test_unreaped_child_and_direct_invocation_refuse(self):
+        import linux_study
+        with patch.object(linux_study.os, "waitpid", return_value=(0, 0)):
+            with self.assertRaisesRegex(ValueError, "surviving fixture child"):
+                linux_study.ensure_no_children()
+        with patch.object(linux_study.os, "getpid", return_value=123):
+            with self.assertRaisesRegex(ValueError, "private PID namespace"):
+                linux_study.child(Path("/not-admitted"), -1, -1, study.READERS[0], "", -1)
 
     @unittest.skipUnless(os.name == "posix", "Linux fixture guards")
     def test_linux_requires_fresh_private_generated_root(self):

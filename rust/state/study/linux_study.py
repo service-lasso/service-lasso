@@ -2,9 +2,9 @@
 import argparse
 import errno
 import fcntl
-import socket
 import signal
-import struct
+import select
+import time
 import hashlib
 import json
 import os
@@ -69,26 +69,33 @@ def sealed_image(data):
         raise
 
 
-def verify_capability(control_fd, expected_parent):
-    if control_fd is None or expected_parent is None or expected_parent <= 1:
-        raise ValueError("private parent capability unavailable")
-    channel = socket.socket(fileno=control_fd)
+def ensure_no_children():
     try:
-        peer_pid, _, _ = struct.unpack("3i", channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")))
-        if peer_pid != expected_parent or channel.recv(1) != b"R":
-            raise ValueError("private parent capability unavailable")
-    finally:
-        channel.close()
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        return
+    raise ValueError("unreaped or surviving fixture child")
 
 
-def child(root, root_fd, control_fd, expected_parent, fd, source, expected_digest, parent_namespace):
-    verify_capability(control_fd, expected_parent)
+def child(scratch, scratch_fd, fd, source, expected_digest, parent_namespace):
+    if os.getpid() != 1:
+        raise ValueError("private PID namespace unavailable")
     if os.stat("/proc/self/ns/mnt").st_ino == parent_namespace:
         raise ValueError("mount namespace unchanged")
+    named_scratch = scratch.lstat()
+    held_scratch = os.fstat(scratch_fd)
+    if not stat.S_ISDIR(named_scratch.st_mode) or (named_scratch.st_dev, named_scratch.st_ino) != (held_scratch.st_dev, held_scratch.st_ino):
+        raise ValueError("scratch parent identity")
+    # Creation occurs only here, after entering the private PID and mount namespaces.
+    root = Path(tempfile.mkdtemp(prefix="reader-mount-", dir=scratch))
     before = validate_generated(root)
+    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     held_root = os.fstat(root_fd)
     if (held_root.st_dev, held_root.st_ino) != (before.st_dev, before.st_ino):
+        os.close(root_fd)
         raise ValueError("generated root capability")
+    private = subprocess.run(["/usr/bin/mount", "--make-rprivate", "/"], capture_output=True, check=False, timeout=10)
+    if private.returncode: raise ValueError("private mount propagation unavailable")
     mounted = subprocess.run(["/usr/bin/mount", "--bind", str(root), str(root)], capture_output=True, check=False, timeout=10)
     if mounted.returncode or not mounted_exact(root): raise ValueError("private mount unavailable")
     held = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
@@ -113,10 +120,12 @@ def child(root, root_fd, control_fd, expected_parent, fd, source, expected_diges
         if (after.st_dev, after.st_ino) != (identity.st_dev, identity.st_ino) or (final.st_dev, final.st_ino) != (identity.st_dev, identity.st_ino) or (retained.st_dev, retained.st_ino) != (identity.st_dev, identity.st_ino):
             raise ValueError("root changed")
         if digest_fd(fd) != expected_digest: raise ValueError("reader changed")
+        ensure_no_children()
         print(json.dumps({"declaredSource":source, "sourceBinding":"external-build-workflow", "binarySha256":expected_digest,
-                          "platform":"linux", "architecture":platform.machine(), "rootFence":"private-bind-mount", "results":results}))
+                          "platform":"linux", "architecture":platform.machine(), "rootFence":"private-bind-mount", "processFence":"private-pid-namespace", "results":results}), flush=True)
     finally:
         os.close(held)
+        os.close(root_fd)
 
 
 def main():
@@ -125,19 +134,9 @@ def main():
     parser.add_argument("--reader", type=Path, required=True)
     parser.add_argument("--source", choices=study.READERS, required=True)
     parser.add_argument("--sha256", required=True)
-    parser.add_argument("--child", action="store_true", help=argparse.SUPPRESS)
-    parser.add_argument("--fd", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--parent-namespace", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--root-fd", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--control-fd", type=int, help=argparse.SUPPRESS)
-    parser.add_argument("--parent-pid", type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if sys.platform != "linux" or not args.scratch.is_absolute() or not args.scratch.is_dir() or not args.reader.is_absolute():
         raise ValueError("isolated Linux fixture required")
-    if args.child:
-        if args.fd is None or args.root_fd is None or args.parent_namespace is None: raise ValueError("missing private invocation")
-        child(args.scratch, args.root_fd, args.control_fd, args.parent_pid, args.fd, args.source, args.sha256, args.parent_namespace)
-        return
     fd = os.open(args.reader, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         info = os.fstat(fd)
@@ -151,29 +150,63 @@ def main():
         if hashlib.sha256(image).hexdigest() != args.sha256: raise ValueError("reader digest mismatch")
         study.admit_binary(image, "linux", platform.machine())
         sealed = sealed_image(image)
-        root = Path(tempfile.mkdtemp(prefix="reader-mount-", dir=args.scratch))
-        root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        control, peer = socket.socketpair()
+        scratch_fd = os.open(args.scratch, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        read_end, write_end = os.pipe()
+        outer = None
         try:
             parent_namespace = os.stat("/proc/self/ns/mnt").st_ino
-            command = ["/usr/bin/unshare", "--user", "--map-root-user", "--mount", "--fork", "--propagation", "private",
-                       sys.executable, str(Path(__file__).resolve()), "--child", "--scratch", str(root), "--reader", str(args.reader),
-                       "--source", args.source, "--sha256", args.sha256, "--fd", str(sealed), "--root-fd", str(root_fd),
-                       "--control-fd", str(peer.fileno()), "--parent-pid", str(os.getpid()), "--parent-namespace", str(parent_namespace)]
-            process = subprocess.Popen(command, pass_fds=(sealed, root_fd, peer.fileno()), stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
-            peer.close()
-            try:
-                control.sendall(b"R")
-                stdout, _ = process.communicate(timeout=240)
-            except BaseException:
-                try: os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError: pass
-                process.communicate()
-                raise
-            if process.returncode != 0: raise RuntimeError("generated study unavailable; fixture retained")
-            print(stdout.decode("utf-8").strip())
+            uid, gid = os.getuid(), os.getgid()
+            outer = os.fork()
+            if outer == 0:
+                try:
+                    os.close(read_end)
+                    os.setsid()
+                    os.unshare(os.CLONE_NEWUSER)
+                    Path("/proc/self/setgroups").write_text("deny")
+                    Path("/proc/self/uid_map").write_text(f"0 {uid} 1\n")
+                    Path("/proc/self/gid_map").write_text(f"0 {gid} 1\n")
+                    os.unshare(os.CLONE_NEWNS | os.CLONE_NEWPID)
+                    init = os.fork()
+                    if init == 0:
+                        try:
+                            os.dup2(write_end, 1)
+                            os.close(write_end)
+                            child(args.scratch, scratch_fd, sealed, args.source, args.sha256, parent_namespace)
+                            os._exit(0)
+                        except BaseException:
+                            os._exit(1)
+                    os.close(write_end)
+                    _, status = os.waitpid(init, 0)
+                    os._exit(0 if os.waitstatus_to_exitcode(status) == 0 else 1)
+                except BaseException:
+                    os._exit(1)
+            os.close(write_end)
+            write_end = None
+            deadline = time.monotonic() + 240
+            output = bytearray()
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0: raise TimeoutError("generated study timed out")
+                ready, _, _ = select.select([read_end], [], [], remaining)
+                if not ready: raise TimeoutError("generated study timed out")
+                block = os.read(read_end, 65536)
+                if not block: break
+                output.extend(block)
+                if len(output) > 1024 * 1024: raise ValueError("generated study output bound")
+            _, status = os.waitpid(outer, 0)
+            outer = None
+            if os.waitstatus_to_exitcode(status) != 0: raise RuntimeError("generated study unavailable; fixture retained")
+            print(output.decode("utf-8").strip())
         finally:
-            control.close(); peer.close(); os.close(root_fd); os.close(sealed)
+            if outer is not None:
+                try: os.killpg(outer, signal.SIGKILL)
+                except ProcessLookupError:
+                    try: os.kill(outer, signal.SIGKILL)
+                    except ProcessLookupError: pass
+                os.waitpid(outer, 0)
+            os.close(read_end)
+            if write_end is not None: os.close(write_end)
+            os.close(scratch_fd); os.close(sealed)
     finally:
         os.close(fd)
 
