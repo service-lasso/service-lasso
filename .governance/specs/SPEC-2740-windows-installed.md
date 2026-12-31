@@ -179,3 +179,8 @@ execution and recheck it afterward. Any gap, foreign replacement, unexpected
 writable mapping, unresolved compile-time path or uncertain flush refuses the
 proof. A separate exclusive no-overwrite copy is required for the test executable;
 these component-file writes are not permission to overwrite any other object.
+
+The two Cargo build processes and their descendants must be contained in
+separately owned native Jobs and observed completely exited before any component
+transition. A returned Cargo parent alone cannot establish that no build writer
+or mapped artifact survives. If complete build-tree exit is unverified, stop.
