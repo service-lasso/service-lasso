@@ -408,7 +408,7 @@ fn parent_rights(file: &File) -> io::Result<(bool, bool)> {
         value.granted_access & DELETE_CHILD != 0,
     ))
 }
-fn read_attributes_granted(file: &File) -> io::Result<bool> {
+fn has_granted(file: &File, mask: u32) -> io::Result<bool> {
     let mut value = std::mem::MaybeUninit::<ObjectBasic>::zeroed();
     let mut returned = 0;
     let status = unsafe {
@@ -428,7 +428,7 @@ fn read_attributes_granted(file: &File) -> io::Result<bool> {
     if returned as usize != std::mem::size_of::<ObjectBasic>() {
         return Err(io::Error::other("object-information-size"));
     }
-    Ok(unsafe { value.assume_init() }.granted_access & 0x80 != 0)
+    Ok(unsafe { value.assume_init() }.granted_access & mask == mask)
 }
 fn file_info(file: &File) -> io::Result<(u32, u32, u32)> {
     let mut data = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
@@ -574,8 +574,10 @@ fn run_case(
         restrictive_child(owned.child.as_ref().unwrap(),true)?; names(&parent,&files)?;
         let (add,delete_child)=parent_rights(owned.child.as_ref().unwrap())?;
         if !add || !delete_child { return Err(io::Error::other("rights")); } println!("WP5_STAGE=parent-verified");
+        if !has_granted(owned.child.as_ref().unwrap(), WRITE_DAC)? { return Err(io::Error::other("creator-write-dac")); }
+        println!("WP5_STAGE=creator-write-dac-verified");
         let old_open=match open_dir(&parent,0x2 | 0x80 | 0x100000) {
-            Ok(f) => { let (add, _) = parent_rights(&f)?; if !add || !read_attributes_granted(&f)? { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
+            Ok(f) => { let (add, _) = parent_rights(&f)?; if !add || !has_granted(&f, 0x80)? { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
             Err(e) if e.raw_os_error()==Some(ACCESS_DENIED) => "access-denied",
             Err(e) if e.raw_os_error()==Some(32) => "sharing-violation", Err(e)=>return Err(e),
         };
@@ -590,6 +592,13 @@ fn run_case(
         println!("WP5_STAGE=before-relative-observed");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?; names(&parent,&files)?;
         if unsafe { SetKernelObjectSecurity(owned.child.as_ref().unwrap().as_raw_handle(), DACL_SECURITY_INFORMATION, sealed.0) }==0 { return Err(io::Error::last_os_error()); }
+        println!("WP5_STAGE=seal-call-succeeded");
+        let mut volume_flags=0u32;
+        if unsafe { GetVolumeInformationByHandleW(owned.child.as_ref().unwrap().as_raw_handle(),ptr::null_mut(),0,ptr::null_mut(),ptr::null_mut(),&mut volume_flags,ptr::null_mut(),0) } == 0 { return Err(io::Error::last_os_error()); }
+        if volume_flags & 0x8 == 0 { return Err(io::Error::other("persistent-acl-unavailable")); }
+        println!("WP5_STAGE=seal-volume-verified");
+        drop(Captured::read(owned.child.as_ref().unwrap())?);
+        println!("WP5_STAGE=seal-readback-complete");
         restrictive_child(owned.child.as_ref().unwrap(),false)?;
         println!("WP5_STAGE=sealed-verified");
         same(&parent,owned.child_id)?; names(&parent,&files)?;

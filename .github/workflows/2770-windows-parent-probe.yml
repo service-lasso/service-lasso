@@ -52,17 +52,17 @@ jobs:
           $rootsCreated = [regex]::Matches($text, 'WP5_ROOT_CREATED').Count
           $verifiedCount = [regex]::Matches($text, 'WP5_CLEANUP=verified').Count
           $uncertainCount = [regex]::Matches($text, 'WP5_CLEANUP=uncertain').Count
-          $stageOrder = @('root-held','parent-created','parent-verified','old-observed','before-original-observed','before-relative-observed','sealed-verified','after-original-observed','after-relative-observed')
+          $stageOrder = @('root-held','parent-created','parent-verified','creator-write-dac-verified','old-observed','before-original-observed','before-relative-observed','seal-call-succeeded','seal-volume-verified','seal-readback-complete','sealed-verified','after-original-observed','after-relative-observed')
           $stageRecords = @([regex]::Matches($text, 'WP5_STAGE=([a-z-]+)(?=\r?\n|$)') | ForEach-Object { $_.Groups[1].Value })
-          $stageValid = [regex]::Matches($text, 'WP5_STAGE=').Count -eq $stageRecords.Count -and $stageRecords.Count -le (9 * $caseStarts.Count) -and $stageRecords.Count -le 18
-          for ($i = 0; $i -lt $stageRecords.Count; $i++) { if ($stageRecords[$i] -ne $stageOrder[$i % 9]) { $stageValid = $false } }
-          if ($caseStarts.Count -gt 1 -and $stageRecords.Count -lt 9) { $stageValid = $false }
+          $stageValid = [regex]::Matches($text, 'WP5_STAGE=').Count -eq $stageRecords.Count -and $stageRecords.Count -le ($stageOrder.Count * $caseStarts.Count) -and $stageRecords.Count -le (2 * $stageOrder.Count)
+          for ($i = 0; $i -lt $stageRecords.Count; $i++) { if ($stageRecords[$i] -ne $stageOrder[$i % $stageOrder.Count]) { $stageValid = $false } }
+          if ($caseStarts.Count -gt 1 -and $stageRecords.Count -lt $stageOrder.Count) { $stageValid = $false }
           $lastStage = if (-not $stageValid) { 'invalid' } elseif ($stageRecords.Count -gt 0) { $stageRecords[-1] } else { 'not-established' }
           $failureRecords = [regex]::Matches($text, 'WP5_FAILURE=(access-denied|sharing-violation|other|panic)')
           $failure = if ($failureRecords.Count -eq 1) { $failureRecords[0].Groups[1].Value } else { 'not-established' }
           $executionStatus = if ($testStarts -eq 1) { 'started' } elseif ($testStarts -eq 0) { 'not-established' } else { 'invalid' }
           $cleanup = if ($uncertainCount -gt 0) { 'uncertain' } elseif ($verifiedCount -eq 2 -and $rootsCreated -eq 2 -and $caseStarts.Count -eq 2) { 'verified' } elseif ($verifiedCount -gt 0 -and $verifiedCount -eq $rootsCreated -and $rootsCreated -eq $caseStarts.Count) { 'verified-attempted' } else { 'not-established' }
-          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'exclusive' -and $caseStarts[1].Groups[1].Value -eq 'all-share' -and $rootsCreated -eq 2 -and $stageValid -and $stageRecords.Count -eq 18 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
+          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'exclusive' -and $caseStarts[1].Groups[1].Value -eq 'all-share' -and $rootsCreated -eq 2 -and $stageValid -and $stageRecords.Count -eq (2 * $stageOrder.Count) -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
           $completeness = if ($observed) { 'complete' } else { 'incomplete' }
           function CaseValue($match) {
             return [ordered]@{oldOpen=$match.Groups[2].Value; beforeOriginal=$match.Groups[3].Value; beforeRelative=$match.Groups[4].Value; afterOriginal=$match.Groups[5].Value; afterRelative=$match.Groups[6].Value}
