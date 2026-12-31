@@ -1,0 +1,51 @@
+name: Generated Windows ARM custody control statuses
+on:
+  push:
+    branches: [feature/2769-retained-launcher]
+    paths: [.github/workflows/retained-windows-custody-diagnostic.yml]
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run generated-only controls and report fixed statuses
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $source = (git rev-parse HEAD).Trim()
+          if ($source -ne $env:GITHUB_SHA -or $source -notmatch '^[0-9a-f]{40}$') { throw 'source mismatch' }
+          $platform = (python -c 'import sysconfig; print(sysconfig.get_platform())').Trim()
+          $log = Join-Path $env:RUNNER_TEMP 'reader-custody-private.log'
+          python -m unittest discover -s rust/state/study -p test_windows_snapshot.py -v *> $log
+          $code = $LASTEXITCODE
+          $lines = if (Test-Path $log) { @(Get-Content $log) } else { @() }
+          $names = @('test_hardlink_and_preopened_writer_refuse','test_held_root_denies_rename_and_allows_child_mutation','test_preopened_security_writer_refuses','test_same_size_replacement_after_enumeration_refuses','test_reparse_point_refuses')
+          $statuses = [ordered]@{}
+          foreach ($name in $names) {
+            $rows = @($lines | Where-Object { $_ -match ('^' + [regex]::Escape($name) + ' \(test_windows_snapshot\.WindowsSnapshot\.test_[a-z_]+\) \.\.\. (ok|FAIL|ERROR|skipped.*)$') })
+            $status = 'unavailable'
+            if ($rows.Count -eq 1) {
+              if ($rows[0] -match '\.\.\. ok$') { $status = 'pass' }
+              elseif ($rows[0] -match '\.\.\. FAIL$') { $status = 'fail' }
+              elseif ($rows[0] -match '\.\.\. ERROR$') { $status = 'error' }
+              elseif ($rows[0] -match '\.\.\. skipped') { $status = 'skipped' }
+            }
+            $statuses[$name] = $status
+          }
+          $ok = $platform -eq 'win-arm64' -and $code -eq 0 -and @($statuses.Values | Where-Object { $_ -ne 'pass' }).Count -eq 0
+          $receipt = [ordered]@{schema='service-lasso.rl5-custody-diagnostic.v1';source=$source;run=$env:GITHUB_RUN_ID;host='windows-11-arm';platform=$platform;complete=$ok;controls=$statuses;readerExecuted=$false;productAuthority=$false}
+          $receipt | ConvertTo-Json -Depth 4 -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'reader-custody-diagnostic.json')
+          $receipt | ConvertTo-Json -Depth 4 -Compress
+          if (-not $ok) { exit 1 }
+      - name: Preserve closed diagnostic receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: reader-custody-diagnostic-windows-arm64
+          path: ${{ runner.temp }}/reader-custody-diagnostic.json
+          if-no-files-found: warn
