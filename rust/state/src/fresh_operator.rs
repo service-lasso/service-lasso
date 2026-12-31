@@ -29,7 +29,7 @@ struct Names {
     cache: String,
 }
 
-fn names(workspace: &Path) -> Result<Names> {
+fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
     if !workspace.is_absolute() {
         return Err(Error::UnsafePath);
     }
@@ -47,11 +47,9 @@ fn names(workspace: &Path) -> Result<Names> {
     {
         return Err(Error::UnsafePath);
     }
-    let parent = io::root(parent_path)?;
-    io::private_owner(&parent.try_clone()?.into_std_file())?;
     let mut hash = Sha256::new();
     hash.update(b"service-lasso.fresh-operator.selection.v1\0");
-    hash.update(identity(&parent)?.as_bytes());
+    hash.update(identity(parent)?.as_bytes());
     #[cfg(windows)]
     hash.update(name.to_ascii_lowercase().as_bytes());
     #[cfg(not(windows))]
@@ -68,8 +66,8 @@ fn names(workspace: &Path) -> Result<Names> {
 /// Initialize only absent private workspace and cache objects. No cleanup is
 /// attempted on failure: any surviving sibling causes future resolution to fail.
 fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
-    let n = names(workspace)?;
-    let parent = io::root(&n.parent)?;
+    let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    let n = names(workspace, &parent)?;
     for path in [
         workspace.to_path_buf(),
         n.parent.join(&n.intent),
@@ -117,8 +115,8 @@ fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
 /// This alone does not grant execution authority; callers must hold validated
 /// objects and pin the executable throughout use.
 fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
-    let n = names(workspace)?;
-    let parent = io::root(&n.parent)?;
+    let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    let n = names(workspace, &parent)?;
     let mut present = [false; 3];
     for (index, name) in [&n.intent, &n.sentinel, &n.cache].iter().enumerate() {
         present[index] = match parent.symlink_metadata(name) {
@@ -199,7 +197,8 @@ mod tests {
         std::fs::create_dir(workspace.join(".service-lasso-operators")).unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
         std::fs::remove_dir(workspace.join(".service-lasso-operators")).unwrap();
-        let n = names(&workspace).unwrap();
+        let parent_dir = io::root(parent.path()).unwrap();
+        let n = names(&workspace, &parent_dir).unwrap();
         let extra = parent.path().join(&n.intent).join("unexpected");
         std::fs::write(&extra, b"retained").unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
