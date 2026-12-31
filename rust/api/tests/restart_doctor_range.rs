@@ -167,6 +167,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
         inspect(&root, true, true);
         inspect(&root, false, true);
         inspect_v2(&root);
+        inspect_earlier_v2(&root, true);
     }
     let mut rt = Runtime::open(&root, &catalog, &tool("custodian")).unwrap();
     call(&mut rt, "configure");
@@ -215,6 +216,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             inspect(&root, true, false);
             inspect(&root, false, false);
             inspect_v2(&root);
+            inspect_earlier_v2(&root, false);
             doctors(&root, false);
             println!(
                 "restart_offline_case={}",
@@ -362,6 +364,7 @@ fn range_case(endpoint_dependent: bool, offline: Option<bool>, render_edit: bool
             inspect(&root, true, false);
             inspect(&root, false, false);
             inspect_v2(&root);
+            inspect_earlier_v2(&root, false);
             doctors(&root, true);
             tamper_doctor(&root);
             println!(
@@ -479,5 +482,34 @@ fn inspect_v2(root: &Path) {
     assert_eq!(value["scope"], "operator-workflow-command-v2");
     assert_eq!(value["selectionAuthorized"], false);
     assert!(output.stderr.is_empty());
+    assert_eq!(digest(), expected);
+}
+
+// The separately built earlier v2 decoder predates the minimum-reader field.
+// Its refusal is distinct from the later retained v2 reader's Doctor omission.
+fn inspect_earlier_v2(root: &Path, allowed: bool) {
+    let path = std::path::PathBuf::from(std::env::var_os("RESTART_EARLIER_V2_READER").unwrap());
+    let expected = std::env::var("RESTART_EARLIER_V2_READER_SHA256").unwrap();
+    let digest = || format!("{:x}", Sha256::digest(fs::read(&path).unwrap()));
+    assert!(path.is_absolute() && !path.is_symlink());
+    assert_eq!(digest(), expected);
+    let before = tree(root);
+    let output = Command::new(&path)
+        .env_clear()
+        .env("PATH", "")
+        .arg("--inspect-journals")
+        .arg(root)
+        .output()
+        .unwrap();
+    assert_eq!(tree(root), before);
+    assert_eq!(output.status.success(), allowed);
+    if allowed {
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["scope"], "operator-workflow-command-v2");
+        assert_eq!(value["selectionAuthorized"], false);
+        assert!(output.stderr.is_empty());
+    } else {
+        assert!(output.stdout.is_empty());
+    }
     assert_eq!(digest(), expected);
 }
