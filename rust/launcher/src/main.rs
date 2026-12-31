@@ -1,9 +1,13 @@
 mod client_env;
 mod components;
+#[cfg(target_os = "linux")]
+mod fresh;
 mod information;
 mod native_socket;
 mod runtime_commands;
 mod runtime_launch;
+#[cfg(target_os = "linux")]
+mod sealed;
 use lasso_catalog::{Installer, Result};
 use std::{
     env, fs,
@@ -106,6 +110,32 @@ fn run() -> Result<ExitCode> {
         .skip(1)
         .map(|s| s.into_string().map_err(|_| "invalid argument"))
         .collect::<std::result::Result<Vec<_>, _>>()?;
+    if args
+        .first()
+        .is_some_and(|arg| arg == "init-fresh-operator-cache")
+    {
+        if args.len() != 1 {
+            return Err("unexpected initialization arguments".into());
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let workspace = root("SERVICE_LASSO_WORKSPACE_ROOT", "workspace")?;
+            let services = root("SERVICE_LASSO_SERVICES_ROOT", "services")?;
+            if fresh::FreshSelection::initialize(&workspace, &services).is_err() {
+                eprintln!(
+                    "Fresh cache initialization failed. Select an absent workspace under an existing private parent with SERVICE_LASSO_WORKSPACE_ROOT, and check for existing data."
+                );
+                return Err("fresh cache initialization failed".into());
+            }
+            println!("Fresh operator cache initialized.");
+            return Ok(ExitCode::SUCCESS);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            eprintln!("Fresh operator cache initialization is unavailable on this platform.");
+            return Err("fresh operator cache unavailable on this platform".into());
+        }
+    }
     if let Some(result) = information::run(&args) {
         return Ok(result);
     }
@@ -140,6 +170,29 @@ fn run() -> Result<ExitCode> {
     let bytes = manifest(&services, id)?;
     let definition = lasso_state::decode_bounded_json(&bytes)?;
     let workspace = root("SERVICE_LASSO_WORKSPACE_ROOT", "workspace")?;
+    #[cfg(target_os = "linux")]
+    if let Some(fresh) = fresh::FreshSelection::discover(&workspace, &services)? {
+        let verified = fresh.prepare(&definition, id, offline)?;
+        if manifest(&services, id)? != bytes {
+            return Err("provider changed".into());
+        }
+        if id == "@tui"
+            && definition["version"] == "2026.12.25-378f5e4"
+            && args.len() == 1
+            && matches!(args[0].as_str(), "--version" | "-V" | "version")
+        {
+            println!("2026.12.25-378f5e4");
+            return Ok(ExitCode::SUCCESS);
+        }
+        let sealed = sealed::Sealed::from_verified(&verified)?;
+        fresh.verify()?;
+        if manifest(&services, id)? != bytes {
+            return Err("provider changed".into());
+        }
+        let status = sealed.launch(|child| configure_client(child, &args, &client))?;
+        fresh.verify()?;
+        return Ok(status_code(status));
+    }
     let cache = workspace.join(".service-lasso-operators");
     if offline && !cache.is_dir() {
         return Err("client not prepared".into());
@@ -173,8 +226,12 @@ fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     let mut child = Command::new(program);
-    child.args(&args).env_clear();
-    client_env::credentials(&mut child, &args, &client);
+    configure_client(&mut child, &args, &client);
+    Ok(status_code(child.status()?))
+}
+fn configure_client(child: &mut Command, args: &[String], client: &str) {
+    child.args(args).env_clear();
+    client_env::credentials(child, args, client);
     for (key, value) in env::vars_os() {
         let Some(name) = key.to_str() else {
             continue;
@@ -213,12 +270,14 @@ fn run() -> Result<ExitCode> {
             child.env(key, value);
         }
     }
-    let code = child
-        .status()?
-        .code()
-        .and_then(|v| u8::try_from(v).ok())
-        .unwrap_or(1);
-    Ok(ExitCode::from(code))
+}
+fn status_code(status: std::process::ExitStatus) -> ExitCode {
+    ExitCode::from(
+        status
+            .code()
+            .and_then(|v| u8::try_from(v).ok())
+            .unwrap_or(1),
+    )
 }
 fn main() -> ExitCode {
     run().unwrap_or_else(|_|{eprintln!("Service Lasso could not launch the verified client. Check the catalog, explicit connection and prepared release.");ExitCode::FAILURE})

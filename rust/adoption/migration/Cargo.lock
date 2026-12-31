@@ -804,6 +804,7 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "fs2",
+ "libc",
  "reqwest",
  "ring",
  "serde",
@@ -876,6 +877,7 @@ dependencies = [
  "cap-fs-ext",
  "cap-std",
  "fs2",
+ "getrandom 0.4.4",
  "libc",
  "serde",
  "serde_json",
