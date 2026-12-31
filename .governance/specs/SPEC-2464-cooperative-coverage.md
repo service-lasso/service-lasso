@@ -46,3 +46,8 @@ through or bypass the custodian's exclusive byte-range lock. After all held
 processes exit, require an exact empty read of the same marker. Preserve the
 original file-byte comparison and additionally compare directories and files,
 refusing redirected or special entries. Windows behavior requires native proof.
+
+Windows descendant observation also compares held process creation times along
+the reported parent chain so a child older than the held parent is refused;
+Toolhelp parent IDs alone do not establish a current parent lifetime. This is
+bounded fixture observation and does not grant authority over any process.

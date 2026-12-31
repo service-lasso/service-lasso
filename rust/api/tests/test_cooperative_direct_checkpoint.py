@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from cooperative_direct_checkpoint import ACTIVE, Marker, full_tree, same_tree
+from cooperative_direct_checkpoint import ACTIVE, Marker, full_tree, same_tree, validate_creation
 
 # The Windows control uses a distinct fixture process holding the same native
 # exclusive lock as the custodian. Its only inputs are the generated test file
@@ -87,6 +87,12 @@ class DirectCheckpoint(unittest.TestCase):
         os.replace(replacement, self.path)
         with self.assertRaises(RuntimeError):
             held.verify_windows_active() if os.name == "nt" else held.verify(ACTIVE)
+
+    def test_stale_parent_identity_refused(self):
+        validate_creation(100, 100)
+        validate_creation(100, 101)
+        for parent, child in ((100, 99), (0, 1)):
+            with self.assertRaises(RuntimeError): validate_creation(parent, child)
 
     def test_unrelated_tree_mutation_refused(self):
         (self.root / "data").mkdir()

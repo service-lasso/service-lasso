@@ -211,11 +211,24 @@ class Processes:
                 self.kernel.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
                 self.kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
                 self.kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                self.kernel.GetProcessId.argtypes = [wintypes.HANDLE]
+                self.kernel.GetProcessId.restype = wintypes.DWORD
+                self.kernel.GetProcessTimes.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME)]
+                def creation(handle):
+                    born, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+                    require(bool(self.kernel.GetProcessTimes(handle, ctypes.byref(born), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user))))
+                    return (born.dwHighDateTime << 32) | born.dwLowDateTime
+                require(self.kernel.GetProcessId(int(owner._handle)) == owner.pid)
+                require(self.kernel.WaitForSingleObject(int(owner._handle), 0) == 258)
+                created = {owner.pid: creation(int(owner._handle))}
             for pid, parent in tree.items():
                 if os.name == "nt":
                     handle = self.kernel.OpenProcess(0x00100000 | 0x1000, False, pid)
                     require(bool(handle)); self.handles.append(handle)
-                    require(self.kernel.WaitForSingleObject(handle, 0) == 258)
+                    require(self.kernel.WaitForSingleObject(handle, 0) == 258 and self.kernel.GetProcessId(handle) == pid)
+                    require(parent in created)
+                    created[pid] = creation(handle)
+                    validate_creation(created[parent], created[pid])
                     size = wintypes.DWORD(32768); image = ctypes.create_unicode_buffer(size.value)
                     require(bool(self.kernel.QueryFullProcessImageNameW(handle, 0, image, ctypes.byref(size))))
                     image_stat = os.stat(image.value)
@@ -270,6 +283,10 @@ class Processes:
         for fd, _ in self.image_fds.values():
             os.close(fd)
         self.image_fds.clear()
+
+
+def validate_creation(parent, child):
+    require(parent > 0 and child >= parent)
 
 
 def same_tree(before, after):
