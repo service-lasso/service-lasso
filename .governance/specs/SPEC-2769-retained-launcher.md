@@ -79,3 +79,15 @@ owner, data representability and exact prior-reader verification, including the
 cutover and failure/uncertainty boundaries. No in-place minimum-reader downgrade,
 automatic repair or user-data migration is implied. Tests, snapshots or a
 manually rewritten generated JSON file alone do not prove product rollback.
+
+### RL5 study implementation boundary
+A test-only, independently reviewed generated-fixture controller may construct
+phase shapes in an exclusively created disposable private root and invoke three
+exact source-pinned prior reader binaries. Each binary requires a same-reader
+ordinary control and native executable/source identity; the controller compares
+namespace names, types, contents, physical identity and supported security
+metadata before and after. It must report pre-journal cleanup separately from
+post-journal refusal and preserve failures for inspection. Constructed shapes
+are not process-kill evidence, do not change production formats or authority,
+and do not prove retained exit, downgrade or unsupported hosts. Native trials
+require distinct review of the exact candidate before dispatch.
