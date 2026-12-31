@@ -238,3 +238,11 @@ compared byte-for-byte with the already verified archive. Retain those handles
 through the test build and observation. If Cargo attempts to replace or rewrite
 one of them, the trial refuses; post-build mutation is never used to establish
 archive equality. The prior producer uses a distinct target.
+
+The producer's completed owned Job is followed immediately by held no-follow
+handles on the generated component outputs; those handles survive the CLI,
+TUI, prior-build and keyboard phases through signed-test preparation. Archive
+bytes and physical identities are checked while held. This interval starts
+after producer completion in the fresh private runner-local target; it is not
+a claim of uninterrupted custody against an unrelated same-user actor between
+producer exit and handle acquisition.
