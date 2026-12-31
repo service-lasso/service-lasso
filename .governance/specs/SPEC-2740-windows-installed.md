@@ -163,3 +163,19 @@ compiler-reported paths and private staging remain local; closed receipts record
 only the reviewed profile, hashes and verification outcomes. Any unresolved
 component mapping blocks the signed proof. This proposal changes neither Cargo
 nor product code and still requires distinct review and native execution.
+
+The component replacement above refers only to Cargo-created disposable files
+inside the held generated target, never source trees, installed caches or existing
+user state. Complete both Cargo subprocesses first and start no concurrent Cargo
+writer until the test has exited. Bind each uniquely reported component path to
+the exact pinned manifest/target and its held no-follow parent and original file
+identity before any write. The test's compile-time `CARGO_BIN_EXE` paths and its
+derived custodian/fixture siblings must resolve to those same selected objects.
+If the test necessarily executes from Cargo's own output path, a reviewed
+fixture-only transition may write the exact pinned archive bytes through the
+verified original file handle, flush and verify full bytes, PE and physical
+identity, then hold the same named identity against write/delete through test
+execution and recheck it afterward. Any gap, foreign replacement, unexpected
+writable mapping, unresolved compile-time path or uncertain flush refuses the
+proof. A separate exclusive no-overwrite copy is required for the test executable;
+these component-file writes are not permission to overwrite any other object.
