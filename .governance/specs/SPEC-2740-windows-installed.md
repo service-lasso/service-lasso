@@ -115,3 +115,12 @@ post-execution disappearance; no raw path or OS error is uploaded. A different
 layout is not accepted merely because a binary executed. If native evidence proves
 one, review a separate private staging contract before using it; preserve actual
 source, image, PE, test selection and full exit proofs.
+
+The signed-driver Cargo invocations set process-local target and intermediate
+build directories to their explicit generated `--target-dir`. Before looking up
+the expected directory, classify the Cargo-reported parent only as expected,
+separate inherited build layout or other; retain inherited/effective relationship
+categories without paths. A successful held-binding receipt is supplemental,
+not a substitute for the later verifier. The supervised producer must pass its
+actual validated retained-terminal result through the strict receipt validator;
+execution, validation and receipt-write failures retain distinct closed phases.
