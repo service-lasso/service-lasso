@@ -34,6 +34,15 @@ def put(path, payload):
         stream.write(json.dumps(payload, separators=(",", ":")).encode())
 
 
+def seed(root):
+    # create_private_workspace creates the namespace but does not commit a head.
+    # These are generated fixtures only, not a production state transition.
+    state = root / ".service-lasso" / "native-state"
+    value = {"schemaVersion": "service-lasso.native-state.v1", "generation": 0, "documents": {}}
+    put(state / "state.json", value)
+    put(state / "accepted.json", value)
+
+
 def shape(root, phase):
     state = root / ".service-lasso" / "native-state"
     current = json.loads((state / "state.json").read_bytes())
@@ -58,6 +67,7 @@ def run(reader, scratch):
             root = owned / phase
             if invoke(reader, root, "create").returncode:
                 raise RuntimeError("fixture creation failed")
+            seed(root)
             shape(root, phase)
             before = snapshot(root)
             result = invoke(reader, root, "inspect")

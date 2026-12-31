@@ -10,9 +10,7 @@ class Study(unittest.TestCase):
     def make(self, root):
         state = root / ".service-lasso/native-state"
         state.mkdir(parents=True)
-        value = {"schemaVersion":"service-lasso.native-state.v1", "generation":0, "documents":{}}
-        for name in ("state.json", "accepted.json"):
-            (state / name).write_text(json.dumps(value))
+        study.seed(root)
         return state
 
     def test_shapes_are_bounded_and_distinct(self):
