@@ -1,4 +1,4 @@
-name: Windows generated add-file parent feasibility
+name: Windows generated parent seal feasibility
 on:
   push:
     branches: [feature/2770-windows-parent-probe]
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   parent:
-    name: Generated parent comparison (${{ matrix.os }})
+    name: Generated seal comparison (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -22,36 +22,36 @@ jobs:
         run: |
           rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
           rustup default stable-aarch64-pc-windows-msvc
-      - name: Run generated-only inert parent comparison
+      - name: Run generated-only inert seal comparison
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $log = Join-Path $env:RUNNER_TEMP 'wp4-private.log'
+          $log = Join-Path $env:RUNNER_TEMP 'wp5-private.log'
           $source = (git rev-parse HEAD).Trim()
           $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
           $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
           if ($sourceOk -and $runOk) {
-            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_add_file_parent -- --exact inert_parent_comparison --nocapture *> $log
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal -- --exact inert_one_way_seal_comparison --nocapture *> $log
             $code = $LASTEXITCODE
             $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
           } else { $code = 1; $text = '' }
           if ($null -eq $text) { $text = '' }
-          $pattern = 'WP4_CASE=(restricted|add-file);create=(allowed|access-denied);write=(allowed|access-denied|not-applicable);overwrite=(allowed|access-denied|not-applicable);delete=(allowed|access-denied|not-applicable);rename=(allowed|access-denied|not-applicable);sibling=(allowed|access-denied)'
+          $pattern = 'WP5_CASE=(exclusive|all-share);old=(allowed|access-denied|sharing-violation);before-original=(allowed|access-denied|sharing-violation);before-relative=(allowed|access-denied|sharing-violation|unavailable);after-original=(allowed|access-denied|sharing-violation);after-relative=(allowed|access-denied|sharing-violation|unavailable)'
           $matches = [regex]::Matches($text, $pattern)
-          $valid = $matches.Count -eq 2 -and $matches[0].Groups[1].Value -eq 'restricted' -and $matches[1].Groups[1].Value -eq 'add-file'
-          $cleanup = if ($text -match 'WP4_CLEANUP=uncertain') { 'uncertain' } elseif ([regex]::Matches($text, 'WP4_CLEANUP=verified').Count -eq 2) { 'verified' } else { 'not-established' }
-          $observed = $code -eq 0 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP4_RESULT=observed').Count -eq 1)
+          $valid = $matches.Count -eq 2 -and $matches[0].Groups[1].Value -eq 'exclusive' -and $matches[1].Groups[1].Value -eq 'all-share'
+          $cleanup = if ($text -match 'WP5_CLEANUP=uncertain') { 'uncertain' } elseif ([regex]::Matches($text, 'WP5_CLEANUP=verified').Count -eq 2) { 'verified' } else { 'not-established' }
+          $observed = $code -eq 0 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
           function CaseValue($match) {
-            return [ordered]@{create=$match.Groups[2].Value; write=$match.Groups[3].Value; overwrite=$match.Groups[4].Value; delete=$match.Groups[5].Value; rename=$match.Groups[6].Value; sibling=$match.Groups[7].Value}
+            return [ordered]@{oldOpen=$match.Groups[2].Value; beforeOriginal=$match.Groups[3].Value; beforeRelative=$match.Groups[4].Value; afterOriginal=$match.Groups[5].Value; afterRelative=$match.Groups[6].Value}
           }
-          $receipt = [ordered]@{schema='service-lasso.wp4.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); restricted=$(if ($valid) { CaseValue $matches[0] } else { 'not-established' }); addFile=$(if ($valid) { CaseValue $matches[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
-          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp4-receipt.json')
+          $receipt = [ordered]@{schema='service-lasso.wp5.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); exclusive=$(if ($valid) { CaseValue $matches[0] } else { 'not-established' }); allShare=$(if ($valid) { CaseValue $matches[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
+          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp5-receipt.json')
           $receipt | ConvertTo-Json -Compress -Depth 5
           if (-not $observed) { exit 1 }
       - name: Preserve closed receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wp4-${{ matrix.os }}
-          path: ${{ runner.temp }}/wp4-receipt.json
+          name: wp5-${{ matrix.os }}
+          path: ${{ runner.temp }}/wp5-receipt.json
           if-no-files-found: warn
