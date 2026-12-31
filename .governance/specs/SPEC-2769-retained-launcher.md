@@ -58,3 +58,24 @@ prior-reader behavior and clean final shutdown. Bind receipts to exact source,
 verified images and host; keep credentials, authority and generated private
 paths out of outputs. Missing native evidence remains unqualified and keeps this
 issue open.
+
+## RL5 · Generated-only prior-reader fence and rollback study
+Before any v3 adoption, separately review and run a generated-fixture study with
+real, source-pinned prior native readers on Windows x64 and ARM64 and required
+Linux hosts. Include readers both before and after minimum-reader-v2 support,
+with a same-reader ordinary control and verified host, PE/binary and source
+identity. Construct only generated private state representations; no product
+format or existing workspace is changed. Cover pre-journal candidate, published
+journal, published head, accepted and clean committed boundaries, preserving
+exact names/types, bytes, identity and private security metadata where supported.
+Distinguish expected prior-reader cleanup before admission from refusal after a
+fully durable incompatible floor; no retained material, service or effect may
+exist in any pre-admission fixture. Record actual disposition and explicit
+unavailable controls; do not infer Windows from Linux or one old reader from
+another. Preserve v1/v2 and ordinary workspace behavior.
+
+A separate, independently reviewed rollback design must specify a clean stopped
+owner, data representability and exact prior-reader verification, including the
+cutover and failure/uncertainty boundaries. No in-place minimum-reader downgrade,
+automatic repair or user-data migration is implied. Tests, snapshots or a
+manually rewritten generated JSON file alone do not prove product rollback.
