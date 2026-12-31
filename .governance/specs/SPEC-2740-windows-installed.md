@@ -220,3 +220,14 @@ projection of the pinned Cargo run; the actual gateway and API named images
 must also be witnessed as live members of the owned test Job, held and observed
 exited before the Job emptiness result. Neither check claims independent loaded
 image-section identity. Raw compiler output and paths are never uploaded.
+
+The first release-layout trial is observation-only: no newly observed release
+profile authorizes the test until that exact profile has been independently
+reviewed. A strict non-qualifying receipt may project only the native host,
+source/run identifiers, pinned archive and native image hashes, closed
+package/profile/filename and held physical ancestry classes, held sibling
+presence, component archive byte-equality booleans, and the closed compiler
+invocation result. It contains no path or raw Cargo text. Unknown names and
+shapes remain `other`, never an admitted layout. Failure or missing identity
+must not become a positive observation; continuation requires witnessed build
+Job disposal. Verify the artifact upload allowlist and negative schema controls.
