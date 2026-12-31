@@ -202,3 +202,10 @@ cannot satisfy this mandatory unmodified Cargo-path case. No assumption that
 sharing a target directory implies binary equality is evidence. Native
 execution, exact metadata mapping, complete tree exit and review of the
 fixture-only custody boundary remain prerequisites.
+
+The unchanged-component route above is selected for a native feasibility trial.
+Current and prior targets remain distinct. The verified archive component
+binaries are never mutated after the builder finishes; path identity, embedded
+paths, native image checks and in-custody byte equality are mandatory. The
+trial remains unqualified until its exact candidate is independently reviewed
+and both native hosts complete the applicable assertions.
