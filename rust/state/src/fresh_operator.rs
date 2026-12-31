@@ -68,7 +68,7 @@ fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
 /// attempted on failure: any surviving sibling causes future resolution to fail.
 fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
     let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
-    initialize_using(workspace, parent, || {}, || {})
+    initialize_using(workspace, parent, || {}, || {}, |_| {})
 }
 
 fn initialize_using(
@@ -76,6 +76,7 @@ fn initialize_using(
     parent: Dir,
     after_hold: impl FnOnce(),
     after_check: impl FnOnce(),
+    after_root: impl FnOnce(&Dir),
 ) -> Result<()> {
     let n = names(workspace, &parent)?;
     after_hold();
@@ -115,12 +116,13 @@ fn initialize_using(
     let intent = io::new_directory(&parent, n.intent.as_ref())?;
     check(None)?;
     let root = io::new_directory(&parent, workspace_name)?;
+    after_root(&root);
     check(Some(&root))?;
-    let service = io::child(&root, ".service-lasso", true)?;
+    let service = io::new_directory(&root, ".service-lasso".as_ref())?;
     check(Some(&root))?;
-    let state = io::child(&service, "native-state", true)?;
+    let state = io::new_directory(&service, "native-state".as_ref())?;
     check(Some(&root))?;
-    let lease = io::open(&state, "lease", true)?.into_std();
+    let lease = io::new_file(&state, "lease")?.into_std();
     lease.try_lock_exclusive().map_err(|_| Error::Busy)?;
     let ws = crate::Workspace {
         path: workspace.to_path_buf(),
@@ -281,6 +283,7 @@ mod tests {
                 std::fs::write(original.join("foreign"), b"keep").unwrap();
             },
             || {},
+            |_| {},
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
@@ -310,6 +313,7 @@ mod tests {
                     .unwrap();
                 std::fs::write(original.join("foreign"), b"keep").unwrap();
             },
+            |_| {},
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
@@ -326,6 +330,36 @@ mod tests {
         );
         assert_eq!(
             std::fs::read_dir(entries[0].as_ref().unwrap().path())
+                .unwrap()
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn concurrent_state_entry_is_not_adopted() {
+        let parent = tempfile::tempdir().unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
+                .unwrap();
+        }
+        let held = io::root(parent.path()).unwrap();
+        let workspace = parent.path().join("workspace");
+        let result = initialize_using(
+            &workspace,
+            held,
+            || {},
+            || {},
+            |root| {
+                root.create_dir(".service-lasso").unwrap();
+            },
+        );
+        assert!(result.is_err());
+        assert!(workspace.join(".service-lasso").is_dir());
+        assert_eq!(
+            std::fs::read_dir(workspace.join(".service-lasso"))
                 .unwrap()
                 .count(),
             0

@@ -366,7 +366,7 @@ fn windows_owner(file: &std::fs::File) -> Result<()> {
     crate::windows::validate(file)
 }
 
-fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+pub(crate) fn new_file(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
