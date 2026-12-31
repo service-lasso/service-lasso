@@ -1,15 +1,12 @@
-name: Windows generated parent feasibility
-
+name: Windows generated temporary-root feasibility
 on:
   push:
     branches: [feature/2770-windows-parent-probe]
-
 permissions:
   contents: read
-
 jobs:
-  parent:
-    name: Generated parent (${{ matrix.os }})
+  root:
+    name: Generated root (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -25,38 +22,35 @@ jobs:
         run: |
           rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
           rustup default stable-aarch64-pc-windows-msvc
-      - name: Run generated-only atomic parent control
+      - name: Run generated-only temporary-root control
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $log = Join-Path $env:RUNNER_TEMP 'wp1-private.log'
+          $log = Join-Path $env:RUNNER_TEMP 'wp0-private.log'
           $source = (git rev-parse HEAD).Trim()
           $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
           $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
           if ($sourceOk -and $runOk) {
-            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_atomic_parent -- --exact atomic_restricted_parent_and_cleanup --nocapture *> $log
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_temp_root -- --exact ordinary_temp_root_disposal --nocapture *> $log
             $code = $LASTEXITCODE
             $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
-          } else {
-            $code = 1
-            $text = 'WP1_SOURCE_OR_RUN_MISMATCH'
-          }
+          } else { $code = 1; $text = '' }
           if ($null -eq $text) { $text = '' }
-          $marker = 'WP1_ATOMIC_CREATE=success;WRITE_DAC=access-denied;DELETE_CHILD=access-denied;DELETE_OPEN=(allowed|access-denied);CLEANUP=verified'
-          $matched = [regex]::Matches($text, $marker)
-          $cleanup = if ($text -match 'WP1_CLEANUP_UNCERTAIN') { 'uncertain' } elseif ([regex]::Matches($text, 'WP1_CLEANUP=verified').Count -eq 1) { 'verified' } else { 'not-established' }
-          $outcome = if ($code -eq 0 -and $matched.Count -eq 1 -and $cleanup -eq 'verified') { 'passed' } else { 'failed' }
-          $deleteOpen = if ($outcome -eq 'passed') { $matched[0].Groups[1].Value } else { 'not-established' }
-          $failureMatch = [regex]::Match($text, 'WP1_FAILURE=(access-denied|sharing-violation|other|panic)')
-          $failure = if ($outcome -eq 'passed') { 'none' } elseif ($failureMatch.Success) { $failureMatch.Groups[1].Value } else { 'unclassified' }
-          $receipt = [ordered]@{schema='service-lasso.wp1.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$outcome; failure=$failure; deleteOpen=$deleteOpen; cleanup=$cleanup; imageLaunch=$false; productAuthority=$false}
-          $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp1-receipt.json')
+          $expected = @('root-created','handle-identified','name-matched','disposition-set','absence-verified')
+          $phases = @([regex]::Matches($text, 'WP0_PHASE=(root-created|handle-identified|name-matched|disposition-set|absence-verified)') | ForEach-Object { $_.Groups[1].Value })
+          $ordered = $phases.Count -eq $expected.Count
+          if ($ordered) { for ($i = 0; $i -lt $expected.Count; $i++) { if ($phases[$i] -ne $expected[$i]) { $ordered = $false } } }
+          $passed = $code -eq 0 -and $ordered -and ([regex]::Matches($text, 'WP0_RESULT=passed').Count -eq 1)
+          $failure = [regex]::Match($text, 'WP0_FAILURE=(access-denied|sharing-violation|other)')
+          $phase = if ($phases.Count -gt 0) { $phases[-1] } else { 'not-started' }
+          $receipt = [ordered]@{schema='service-lasso.wp0.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($passed) { 'passed' } else { 'failed' }); phase=$phase; failure=$(if ($passed) { 'none' } elseif ($failure.Success) { $failure.Groups[1].Value } else { 'unclassified' }); cleanup=$(if ($passed) { 'verified' } else { 'not-established' }); imageLaunch=$false; productAuthority=$false}
+          $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp0-receipt.json')
           $receipt | ConvertTo-Json -Compress
-          if ($outcome -ne 'passed') { exit 1 }
+          if (-not $passed) { exit 1 }
       - name: Preserve closed receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wp1-${{ matrix.os }}
-          path: ${{ runner.temp }}/wp1-receipt.json
+          name: wp0-${{ matrix.os }}
+          path: ${{ runner.temp }}/wp0-receipt.json
           if-no-files-found: warn
