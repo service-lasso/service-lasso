@@ -141,6 +141,16 @@ fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
         io::private_owner(&dir.try_clone()?.into_std_file())?;
     }
     let read = |dir: &Dir| -> Result<Binding> {
+        let mut count = 0;
+        for entry in dir.entries()? {
+            if entry?.file_name() != "binding.json" {
+                return Err(Error::UnsafePath);
+            }
+            count += 1;
+        }
+        if count != 1 {
+            return Err(Error::UnsafePath);
+        }
         let raw = io::read_private(dir, "binding.json")?.ok_or(Error::Corrupt)?;
         serde_json::from_value(crate::decode_bounded_json(&raw)?).map_err(|_| Error::Corrupt)
     };
@@ -190,6 +200,11 @@ mod tests {
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
         std::fs::remove_dir(workspace.join(".service-lasso-operators")).unwrap();
         let n = names(&workspace).unwrap();
+        let extra = parent.path().join(&n.intent).join("unexpected");
+        std::fs::write(&extra, b"retained").unwrap();
+        assert!(resolve_fresh_operator_layout(&workspace).is_err());
+        assert_eq!(std::fs::read(&extra).unwrap(), b"retained");
+        std::fs::remove_file(extra).unwrap();
         std::fs::remove_dir_all(parent.path().join(n.sentinel)).unwrap();
         assert!(resolve_fresh_operator_layout(&workspace).is_err());
     }
