@@ -20,8 +20,8 @@ class Study(unittest.TestCase):
                 study.shape(root, phase)
                 current = json.loads((state / "state.json").read_text())
                 self.assertEqual(current.get("minimumReaderVersion"), 3 if phase in ("published", "accepted", "committed") else None)
-                self.assertEqual((state / "candidate.json").exists(), phase in ("candidate", "journal"))
-                self.assertEqual((state / "journal.json").exists(), phase in ("journal", "published", "accepted"))
+                self.assertEqual((state / "candidate.json").exists(), phase in ("candidate", "staged-journal", "partial-journal", "restaged"))
+                self.assertEqual((state / "journal.json").exists(), phase in ("journal", "restaged", "published", "accepted"))
                 self.assertEqual(json.loads((state / "accepted.json").read_text()).get("minimumReaderVersion"), 3 if phase in ("accepted", "committed") else None)
 
     def test_unproved_custody_refuses(self):

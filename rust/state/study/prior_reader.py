@@ -15,7 +15,7 @@ READERS = (
     "0b8449f58bdf9dee7f0f33dd418b26f32de15083",
     "556058342d112866a3d0154f00b8bfd3f6a742e5",
 )
-PHASES = ("ordinary", "candidate", "journal", "published", "accepted", "committed")
+PHASES = ("ordinary", "candidate", "staged-journal", "partial-journal", "journal", "restaged", "published", "accepted", "committed")
 
 
 def snapshot(root):
@@ -29,10 +29,14 @@ def invoke(binary, root, action):
                           stderr=subprocess.PIPE, timeout=30, check=False)
 
 
-def put(path, payload):
+def put_bytes(path, data):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as stream:
-        stream.write(json.dumps(payload, separators=(",", ":")).encode())
+        stream.write(data)
+
+
+def put(path, payload):
+    put_bytes(path, json.dumps(payload, separators=(",", ":")).encode())
 
 
 def seed(root):
@@ -50,10 +54,14 @@ def shape(root, phase):
     after = dict(current, generation=current["generation"] + 1, minimumReaderVersion=3)
     if phase == "ordinary":
         return
-    if phase in ("candidate", "journal"):
+    journal = {"schema": "service-lasso.native-journal.v1", "before": current, "after": after}
+    if phase in ("candidate", "restaged"):
         put(state / "candidate.json", after)
-    if phase in ("journal", "published", "accepted"):
-        put(state / "journal.json", {"schema": "service-lasso.native-journal.v1", "before": current, "after": after})
+    if phase in ("staged-journal", "partial-journal"):
+        encoded = json.dumps(journal, separators=(",", ":")).encode()
+        put_bytes(state / "candidate.json", encoded if phase == "staged-journal" else encoded[:len(encoded)//2])
+    if phase in ("journal", "restaged", "published", "accepted"):
+        put(state / "journal.json", journal)
     if phase in ("published", "accepted", "committed"):
         (state / "state.json").write_bytes(json.dumps(after, separators=(",", ":")).encode())
     if phase in ("accepted", "committed"):
@@ -76,7 +84,7 @@ def run(reader, scratch):
             if phase == "ordinary":
                 if result.returncode != 0 or before != after:
                     raise RuntimeError("ordinary control failed")
-            elif phase == "candidate":
+            elif phase in ("candidate", "staged-journal", "partial-journal"):
                 candidate = ".service-lasso/native-state/candidate.json"
                 expected = dict(before)
                 del expected[candidate]
