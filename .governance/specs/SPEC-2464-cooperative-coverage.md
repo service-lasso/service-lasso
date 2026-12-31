@@ -13,3 +13,7 @@ Validate command journal seals, coverage epoch, claims and retained floor eviden
 ## C3 · Proof
 
 Use real owned command effects, mixed families, repeated execution beyond both ledger capacities, cancellation, interrupted retirement, restart and corruption/coverage refusal; check prior readers and retained legacy formats. Retain generated-source, installed package and native-platform evidence separately, use distinct exact-head review, protected checks and postmerge verification. No live migration, release, deployment or automatic rollback selection.
+
+## C4 · Crash observation and refusal isolation
+
+Postmerge #2464: classify any byte-tree difference in the direct owner-loss refusal test using closed, bounded categories without paths or contents. Establish the disposition of fixture-owned process custody with verified held handles before asserting a stable checkpoint and direct refusal. Preserve the unwrapped original scenario as a separate observation where an observer changes execution conditions; report uncertain disposition as failure, never claim cleanup from listener absence alone. Preserve the complete comparison and refusal behavior, all original deadlines, and obtain native Linux and Windows evidence before closure. No live data or process adoption.

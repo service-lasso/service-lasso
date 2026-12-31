@@ -2351,3 +2351,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
   cause, lifecycle assertions and platform proof obligations.
 
 - #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
+
+- #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
