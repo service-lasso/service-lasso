@@ -29,3 +29,9 @@ coverage follows.
 The canonical bundle proof polls the current-log HTTP route before checking
 measured capture, so #2480 gateway integration must also land independently.
 Sequence the shared gateway wiring after its develop landing.
+
+The canonical proof also reads the durable v2 Inbox rows after restart; #2430
+owns that gateway route and must land before a complete proof. A provisional
+private integration of #2539 and #2480 reached the final row read after the
+restart unread count passed, then received 404 for the absent route. This is
+partial evidence, not a passing bundle qualification.
