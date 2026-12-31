@@ -198,7 +198,7 @@ jobs:
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
         with:
           repository: service-lasso/service-lasso-tui
-          ref: ff760e77d644e23588613a66f2d2ccf707b10d3b
+          ref: d0e4e9c9623bee1707065c0dd05456f77165344c
           path: sources/tui
           persist-credentials: false
       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8

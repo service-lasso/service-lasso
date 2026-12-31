@@ -173,7 +173,7 @@ def supervised(result, expected, keyboard):
                 "cliReconnected", "launcherRecoveryQualified"}
     require(type(result) is dict and set(result) == required and result["qualified"] is False
             and result["scope"] == expected["host"] + "-packaged-gateway-supervised-development"
-            and result["oldJobDisposition"] == "forced-after-gateway-exit"
+            and result["oldJobDisposition"] == "disposed-after-gateway-exit"
             and type(result["stateFixture"]) is str and re.fullmatch(r"[0-9a-f]{64}", result["stateFixture"])
             and result["launcherRecoveryQualified"] is False)
     for key in ("oldJobEmpty", "wrongOwnerRefusedUnchanged", "keyboardExactlyOnce", "retainedData",

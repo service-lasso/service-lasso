@@ -77,9 +77,7 @@ def run(home, output, sources, pin, host, inputs):
         owner = Held(proc.pid, test, test_sha)
         stdout, stderr = proc.communicate(timeout=240)
         observation = windows_signed_diagnostic.project(stdout, stderr, proc.returncode)
-        require(proc.returncode == 0 and len(stdout) <= 65536 and len(stderr) <= 65536
-                and b"test result: ok. 1 passed; 0 failed" in stdout
-                and b"PASS native Windows signed notification" in stdout, "signed native test")
+        require(windows_signed_diagnostic.succeeded(stdout, stderr, proc.returncode), "signed native test")
         stages = []
         for line in stderr.splitlines():
             marker = b"Windows signed update: "

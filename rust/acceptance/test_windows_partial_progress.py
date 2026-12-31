@@ -85,7 +85,7 @@ class Partial(unittest.TestCase):
     def test_supervised_receipt_is_closed_and_source_bound(self):
         row = sample(); expected = binding(row)
         result = dict(qualified=False, scope=row["host"] + "-packaged-gateway-supervised-development",
-                      oldJobEmpty=True, oldJobDisposition="forced-after-gateway-exit", stateFixture="b" * 64,
+                      oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit", stateFixture="b" * 64,
                       wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True,
                       completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                       cliReconnected=dict(launcher=row["launcherImage"], cli=row["cliImage"], denied=False),

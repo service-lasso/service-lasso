@@ -186,9 +186,11 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         job = OwnedJob(argv, cwd=root, env=dict(env, LASSO_SUPERVISED_HTTP="resume-v1"),
                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         denied = job.process
+        denied_held = Held(denied.pid, gateway_path, expected["lasso-gateway.exe"]); handles.append(denied_held)
         denied_out, _ = denied.communicate(successor + wrong, timeout=40)
         require(denied.returncode != 0 and not denied_out, "supervised wrong owner refusal")
-        job.wait_empty([], 15); job.close(); job = None
+        job.wait_empty(handles, 15); job.close(); job = None
+        denied_held.close(); handles.clear()
         require(windows_workspace_snapshot.snapshot(workspace) == before, "supervised refusal changed workspace")
         owner, gateway, ready, url = launch(successor, original)
         require((workspace / ".service-lasso/native-instance.json").read_bytes() != locator, "supervised locator rotation")
@@ -199,7 +201,7 @@ def run(home, output, sources, pins, host, inputs, verify_sources):
         for name, sha in expected.items():
             require(digest(bins / name) == sha, "supervised image drift")
         verify_sources()
-        return dict(qualified=False, scope=host + "-packaged-gateway-supervised-development", oldJobEmpty=True, oldJobDisposition="forced-after-gateway-exit",
+        return dict(qualified=False, scope=host + "-packaged-gateway-supervised-development", oldJobEmpty=True, oldJobDisposition="disposed-after-gateway-exit",
                     stateFixture=state_sha, wrongOwnerRefusedUnchanged=True, keyboardExactlyOnce=True, retainedData=True,
                     completedEffectUnchanged=True, clientCacheUnchanged=True, clientCatalogUnchanged=True,
                     cliReconnected=cli_reopened, launcherRecoveryQualified=False)

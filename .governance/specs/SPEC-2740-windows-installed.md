@@ -85,3 +85,11 @@ wrong owner unchanged, verify the exact workspace/catalog binding and retained
 data, and perform a clean final shutdown. Record the result as direct-gateway
 only: it does not prove the installed launcher continuation or no-replay unless
 those separate behaviors are actually observed.
+
+The current retained HTTP gateway profile admits exactly four positional runtime
+arguments; the signed-update enrollment path requires a fifth. Treat interrupted
+signed-update continuation through that unsupported combination as explicit
+product dependency #2771, not an authorized resume. Preserve the observed failure and
+the durable trial/replay assertions until a product-owned continuation contract
+supports that enrollment binding. The separate four-argument supervised gateway
+control does not satisfy the signed-update interruption requirement.

@@ -28,3 +28,11 @@ def project(stdout, stderr, code):
                 panic=panic[0] if len(panic) == 1 else "multiple" if panic else "other-or-none",
                 result="one-pass" if b"test result: ok. 1 passed; 0 failed" in stdout else
                        "one-failure" if b"test result: FAILED. 0 passed; 1 failed" in stdout else "other")
+
+
+def succeeded(stdout, stderr, code):
+    """The Rust harness writes its explicit PASS marker to stderr via eprintln!."""
+    return (type(stdout) is bytes and type(stderr) is bytes and type(code) is int and code == 0
+            and len(stdout) <= 65536 and len(stderr) <= 65536
+            and b"test result: ok. 1 passed; 0 failed" in stdout
+            and b"PASS native Windows signed notification" in stderr)

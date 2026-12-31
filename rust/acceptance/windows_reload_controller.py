@@ -152,7 +152,6 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         component_root = gateway.expected_path.parent
         worker = child(gateway, ready["pid"], component_root / "lasso-api.exe", expected_images["lasso-api.exe"],
                        terminate_access=True); handles.append(worker)
-        prior_locator = windows_workspace_snapshot.read_native_locator(workspace)
         def request(path, body=None, credential=token, expected=200):
             connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=15)
             try:
@@ -313,6 +312,12 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
         # still held. Do not reopen until the entire prior Job is empty and
         # every observed process handle has signalled exit.
         stage = "gateway-crash"
+        try:
+            prior_locator = windows_workspace_snapshot.read_native_locator(workspace)
+        except (OSError, ValueError):
+            # Preserve the completed keyboard checkpoint even when custody
+            # observation is unavailable; no refusal claim follows from it.
+            prior_locator = None
         gateway.stop_child(launcher_held)
         require(gateway.exited(10000), "old gateway exit")
         owner.stdin.close()
@@ -357,6 +362,7 @@ def execute(home, output, sources, pin, host, inputs, producer, verify_sources):
                         remaining=windows_partial_progress.REMAINING.copy(),
                         producer=producer.copy())
         windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
+        require(prior_locator is not None, "prior locator unavailable")
         progress["priorLocator"] = windows_workspace_snapshot.prior_command_custody(workspace, gateway.pid, prior_locator)
         progress["priorCommandCustody"] = "exact-old-owner"
         windows_partial_progress.write(output / "keyboard-progress.json", progress, progress_binding)
