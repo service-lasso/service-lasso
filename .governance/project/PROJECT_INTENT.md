@@ -2101,5 +2101,6 @@ SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historic
 Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
 
 Development #2770 / SPEC-002 AC-4CG.2770 adds opt-in fresh operator-cache binding outside the native workspace, preserving historical selections and offline paths without migration.
+Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command offline inspection profile and generated-package joint proof, retaining current legacy v1 behavior and restart Doctor fence. Doctor settlement remains #2526.
 
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
