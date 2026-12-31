@@ -965,7 +965,7 @@ fn prepare_and_startup_auto_approvals_are_identity_bound() {
         let mut state = TrustState::default();
         if startup {
             assert_eq!(
-                state.auto_approve_pending(&[original.clone()], "startup"),
+                state.auto_approve_pending(std::slice::from_ref(&original), "startup"),
                 1
             );
         } else {
