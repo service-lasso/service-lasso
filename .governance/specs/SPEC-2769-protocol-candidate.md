@@ -223,3 +223,28 @@ state/runtime ownership boundary and every operation, guard, service lifecycle,
 revocation, parent loss and uncertain-effect transition would need redesign and
 full independent review. It is recorded as an alternative for assessment only;
 no source scope, semantics, feasibility or authorization is inferred.
+
+### Minimum-reader and continuously held lease assessment
+
+The existing minimum-reader fence may exclude historical native state readers
+once a fully committed incompatible generation is present. It does not yet
+establish this profile: Core `0b8449f58` already accepts minimum reader 2,
+so any new incompatibility would require a distinct later reader contract and
+actual pinned-reader tests, not reuse of 2. In that pinned source,
+`recovered_head` validates published snapshots and journal before its recovery
+writes, but when no journal exists it may remove an uncommitted `candidate.json`
+without decoding it. A crash during initial fence publication therefore needs a
+separate first-publication/nonmutation proof; a fully committed fence cannot be
+assumed before its commit point. Unknown or unsupported readers and all legacy
+entry paths remain explicit until tested.
+
+A supervisor-owned lease may exclude unchanged old readers continuously, but
+existing gateway `Runtime` owns its `Workspace` and performs state/recovery
+operations itself. A child cannot simply open another exclusive lease while the
+parent retains it; nor does inherited Windows file-lock access establish a
+solution. A real parent-mediated workspace admission would need a single held
+state/runtime owner or a rigorously specified privileged operation channel,
+complete fencing of direct mutations, parent-loss revocation and preservation of
+all existing guard and journal semantics. Compare this larger design against a
+fully committed new minimum-reader fence and the actual effect/containment model
+before selecting either. Neither alternative has been proved or authorized.
