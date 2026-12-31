@@ -2351,3 +2351,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
   cause, lifecycle assertions and platform proof obligations.
 
 - #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
+
+- #2756 in_progress: SPEC-002 AC-4CG.2756. Resolve native workspace/operator cache collision with held identity, validated cache authority and exclusion; prove both install orders and required hosts without migration.
