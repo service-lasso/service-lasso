@@ -21,3 +21,8 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   #2539 bounded projection prerequisite and a newly built verified Core archive
   must land before the complete #2675 suite can pass. Preserve this dependency
   and the observed 404; never replace it with synthetic or skipped evidence.
+- HR5: Current-log HTTP integration is owned by #2480; the #2540 canonical
+  bundle proof additionally depends on #2430 v2 Inbox rows. The provisional
+  #2540 private integration observed current logs and restart counts, then a
+  404 on the unavailable v2 Inbox listing. Retain both dependencies and do not
+  present partial evidence as a completed installed HTTP proof.
