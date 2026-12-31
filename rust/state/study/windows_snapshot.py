@@ -41,7 +41,7 @@ def snapshot(root):
         # or modification while the snapshot holds this object.
         access = 0x00020081 if directory else 0x80020080
         flags = 0x00200000 | (0x02000000 if directory else 0)
-        handle = kernel.CreateFileW(str(path), access, 1, None, 3, flags, None)
+        handle = kernel.CreateFileW(str(path), access, 3 if directory else 1, None, 3, flags, None)
         if not handle or handle == INVALID: raise ValueError("fixture handle unavailable")
         handles.append(handle)
         row = Info()
@@ -51,7 +51,14 @@ def snapshot(root):
             raise ValueError("fixture handle type")
         return handle, row
     def identity(row):
-        return (row.volume, row.index_high, row.index_low, row.attributes, row.links, row.size_high, row.size_low)
+        return (row.volume, row.index_high, row.index_low, row.attributes, row.links, row.size_high, row.size_low,
+                row.written.dwHighDateTime, row.written.dwLowDateTime)
+    def matches_named(path, row):
+        named = path.lstat()
+        file_index = (row.index_high << 32) | row.index_low
+        if (not named.st_ino or named.st_dev != row.volume or named.st_ino != file_index
+                or getattr(named, "st_file_attributes", 0) & 0x400):
+            raise ValueError("fixture named identity")
     def descriptor(handle):
         owner, dacl, sd = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         try:
@@ -75,7 +82,9 @@ def snapshot(root):
         return digest.hexdigest()
     def visit(path, rel):
         directory, row = open_held(path, True)
-        result[rel] = ("directory", identity(row), descriptor(directory), None)
+        matches_named(path, row)
+        security_before = descriptor(directory)
+        result[rel] = ("directory", identity(row), security_before, None)
         with os.scandir(path) as scan:
             entries = sorted((entry.name for entry in scan))
         if len(result) + len(entries) > 10000: raise ValueError("fixture namespace size")
@@ -89,12 +98,17 @@ def snapshot(root):
                 visit(item, child_rel)
             elif stat.S_ISREG(before.st_mode):
                 handle, row = open_held(item, False)
+                matches_named(item, row)
                 size = (row.size_high << 32) | row.size_low
                 if size != before.st_size: raise ValueError("fixture file changed")
-                result[child_rel] = ("file", identity(row), descriptor(handle), content(handle, size))
+                security_before = descriptor(handle)
+                digest = content(handle, size)
                 after = Info()
-                if not kernel.GetFileInformationByHandle(handle, ctypes.byref(after)) or identity(after) != identity(row):
+                if (not kernel.GetFileInformationByHandle(handle, ctypes.byref(after))
+                        or identity(after) != identity(row) or descriptor(handle) != security_before):
                     raise ValueError("fixture file changed")
+                matches_named(item, after)
+                result[child_rel] = ("file", identity(after), security_before, digest)
             else:
                 raise ValueError("fixture member type")
             after = item.lstat()
@@ -103,9 +117,16 @@ def snapshot(root):
         with os.scandir(path) as scan:
             if sorted(entry.name for entry in scan) != entries: raise ValueError("fixture namespace changed")
         after = Info()
-        if not kernel.GetFileInformationByHandle(directory, ctypes.byref(after)) or identity(after) != identity(row):
+        if (not kernel.GetFileInformationByHandle(directory, ctypes.byref(after))
+                or identity(after) != identity(row) or descriptor(directory) != security_before):
             raise ValueError("fixture directory changed")
+        matches_named(path, after)
     try:
+        # Hold every named ancestor without delete sharing; a final-component
+        # no-follow flag alone does not protect intermediate reparse points.
+        for ancestor in reversed(root.parents):
+            handle, info = open_held(ancestor, True)
+            matches_named(ancestor, info)
         visit(root, ".")
         return result
     finally:
