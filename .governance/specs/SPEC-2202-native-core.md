@@ -255,7 +255,14 @@ and check all subreaper/controller task identities and child lists through reapi
 reparenting until only that same stopped controller remains and has no children. Prove
 the no-in-flight-spawn condition from the controlled harness; inaccessible or changing
 task sets, other children or uncertain stop/exit refuse. Resume the controller once only
-after that proof. Retain the existing
+after that proof. Alternatively, an isolated test-owned subreaper may directly spawn only
+the supervised gateway while the Node controller stays outside its descendant tree: prove
+subreaper setup and initial ECHILD, retain the original gateway identity, forward only bounded
+private non-inherited fixture channels, verify commanded root death and reap every adopted
+descendant until actual ECHILD before reporting success. No other wrapper child or untracked
+external reparenting/privileged interference is permitted. Any unexpected child, failed wait,
+timeout or uncertain root disposition refuses; never adopt or signal a foreign process.
+Retain the existing
 unmodified direct queue trial and its exact replay/no-extra-effect assertions. Separately
 exercise genuine in-flight publication interruption with guarded refusal and unchanged
 bytes. The controlled postcommit result is not a product continuation witness and does
