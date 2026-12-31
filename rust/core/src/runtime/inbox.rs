@@ -122,6 +122,7 @@ pub fn fresh_inbox_document(workspace: &Workspace) -> Result<Value> {
 /// A trusted native producer reports only a verified fact, never arbitrary content.
 #[derive(Clone, Copy)]
 pub enum Fact {
+    DiagnosticsCompleted,
     LifecycleFailed,
     HealthUnhealthy,
     HealthRecovered,
@@ -138,6 +139,7 @@ pub enum Fact {
 impl Fact {
     fn item(self) -> Item {
         let (kind, severity, source) = match self {
+            Self::DiagnosticsCompleted => (Kind::System, Severity::Success, Origin::Runtime),
             Self::LifecycleFailed | Self::HealthUnhealthy => {
                 (Kind::Service, Severity::Error, Origin::Service)
             }
