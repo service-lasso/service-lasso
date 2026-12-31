@@ -124,3 +124,10 @@ categories without paths. A successful held-binding receipt is supplemental,
 not a substitute for the later verifier. The supervised producer must pass its
 actual validated retained-terminal result through the strict receipt validator;
 execution, validation and receipt-write failures retain distinct closed phases.
+Held target and reported-parent ancestor chains may also produce a closed
+physical ancestry category before the expected-directory lookup. Unknown,
+outside-target or merely lexically plausible paths never authorize execution;
+only a separately reviewed, observed concrete layout may be admitted. The
+postmerge TUI candidate is bound independently to merged revision
+`6a68b2d512d099fc06edae0d635b94f7dcd30854` and its exact tree; prior d0
+receipts remain historical evidence for identical bytes, not a postmerge run.
