@@ -37,3 +37,10 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   passed the existing generated capacity fixture locally. The original pinned
   archive failures remain authoritative until that work lands and a newly
   verified matching archive passes the installed proof.
+- HR7: A separate unmerged, non-installed source combination exercised the
+  configuration comparison, current logs, resume, MCP continuity and three
+  capacity cases successfully. Its initial bundle case used a stale fixture
+  binary and failed; after rebuilding the fixture from the combined source, the
+  bundle case passed. The exact discovery comparison still lacked the MCP HTTP
+  item owned by #2581. Retain both observations and binary identities; none is
+  a substitute for the same-pair installed proof or its negative controls.
