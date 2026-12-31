@@ -240,7 +240,7 @@ fn historical_v2_and_explicit_profile_agree_on_legacy_settled_state() {
 #[test]
 fn standalone_doctor_phases_require_settlement_without_mutation() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("work");
+    let root = dir.path().join("work");
     let ws = lasso_state::create_private_workspace(&root).unwrap();
     drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
     drop(ws);
@@ -294,7 +294,7 @@ fn doctor_profile(root: &Path, generation: Option<u64>) {
 fn command_journal_uses_seal_and_refuses_unsettled_rows() {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("work");
+    let root = dir.path().join("work");
     drop(lasso_state::create_private_workspace(&root).unwrap());
     drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
     for (outcome, seal_valid, accepted) in [
@@ -332,7 +332,7 @@ fn command_journal_uses_seal_and_refuses_unsettled_rows() {
 fn unintegrated_cooperative_command_coverage_is_refused() {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("work");
+    let root = dir.path().join("work");
     drop(lasso_state::create_private_workspace(&root).unwrap());
     drop(Engine::open(&root.join(".service-lasso/native-state/workflows")).unwrap());
     let document = json!({"version":2,"rows":{},"coverage":{"epoch":"a".repeat(64),"claims":[]}});
