@@ -209,3 +209,14 @@ binaries are never mutated after the builder finishes; path identity, embedded
 paths, native image checks and in-custody byte equality are mandatory. The
 trial remains unqualified until its exact candidate is independently reviewed
 and both native hosts complete the applicable assertions.
+
+The test-only executable and fixture copies are created exclusively in a fresh
+private runner-local directory. Their writer-handle identities and bytes are
+checked against the later no-follow held objects, but the writer is closed
+before that hold: this is a bounded generated-fixture check, not a continuous
+handle handoff or a general hostile same-user filesystem guarantee. No archive
+component uses this transition. The compiler-invocation observation is a closed
+projection of the pinned Cargo run; the actual gateway and API named images
+must also be witnessed as live members of the owned test Job, held and observed
+exited before the Job emptiness result. Neither check claims independent loaded
+image-section identity. Raw compiler output and paths are never uploaded.
