@@ -295,3 +295,12 @@ and directories are compared. The experiment does not extend the original
 qualify the product. No process-local opt-out is assumed without a supported
 contract and separate evidence. All emitted fields are closed; no host paths,
 raw process names or command output are uploaded.
+
+The lifetime study runs in a separate temporary issue-branch native workflow,
+without repeating the cold package build. Its single-file generated Rust probe
+may not exercise the C/C++ dependency that accompanied the original build;
+absence of a helper is therefore not a fix. The generated executable is
+inspected but never run. Until a reviewed local-volume and tool-image custody
+boundary exists, tool-image and directory-match fields remain unavailable.
+Only the closed receipt may be uploaded. Remove or consolidate this temporary
+workflow before final delivery; its result never changes the producer gate.
