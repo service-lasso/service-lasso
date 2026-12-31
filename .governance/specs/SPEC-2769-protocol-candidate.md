@@ -164,3 +164,34 @@ peer verification, descendant containment, effect revocation and crash/lease
 state transitions remain review gates, not implemented claims. If the selected
 parent claim cannot fence any real entrant, retain the counterexample and stop
 this design rather than weakening the old lock or the recovery requirements.
+
+### Candidate direct-state fence, still subject to whole-path review
+
+A possible resolution to the direct-state counterexample is a separate private
+v2 retained marker under the held `.service-lasso` directory. The parent first
+obtains the actual exclusive native workspace lease, proves no prior active
+owner, creates and verifies the marker and parent claim under held physical
+identities, then releases that lease only after both fences are durable. Every
+public state acquisition path must inspect this marker before namespace creation
+or recovery and recheck it after acquiring the actual lease. In its presence,
+only a separately typed, authenticated non-owning v2 admission bound to the
+held parent/channel and exact marker may proceed; absent, mismatched, changed,
+partial or unreadable markers refuse. This must include `open`, `open_existing`,
+`open_bound`, `open_runtime`, `inspect_committed`, Broker and every other route
+that can mutate or recover state. Existing v1 paths retain their behavior when
+the v2 marker is absent. The marker is not authority by itself, and no ordinary
+API may remove or repair it.
+
+After prior tree exit, the parent keeps the exact claim and marker fixed; the
+successor acquires the real lease, rechecks both held/named identities, then
+acquires the matching worker guard and performs the separately reviewed generation
+transition. If an old direct opener raced marker creation while holding the lease,
+the parent cannot create/commit its marker until that opener exits. If the opener
+raced after the marker was committed, its post-acquisition check must refuse before
+recovery. Verify these properties at each actual mutation boundary, including
+namespace creation, and prove every legacy/direct caller is covered before
+adopting the candidate. OS-level same-user tampering, partial marker creation,
+claim loss and recovery sentinel interactions must fail closed; no unreviewed
+marker parsing or optimistic absence check is acceptable. This paragraph is a
+proposal for review, not a completed universal-entry audit or authorization to
+change state APIs.
