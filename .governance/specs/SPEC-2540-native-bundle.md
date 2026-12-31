@@ -25,3 +25,7 @@ real generated fixture. The #2675 HTTP proof consumes this canonical fixture
 and requires a newly built, verified Core archive after integration; preserve
 its observed pre-fix 404. No live workspace, release or unrelated diagnostics
 coverage follows.
+
+The canonical bundle proof polls the current-log HTTP route before checking
+measured capture, so #2480 gateway integration must also land independently.
+Sequence the shared gateway wiring after its develop landing.
