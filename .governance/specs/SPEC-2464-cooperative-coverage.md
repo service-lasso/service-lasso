@@ -25,3 +25,15 @@ A separate generated Linux control must deterministically retain an owned child 
 Keep the unchanged direct crash invocation and its original byte comparison. In a separate Windows fixture, create the genuine gateway suspended with the established Popen standard-handle inheritance, assign its returned process handle to an observation-only Job before resuming its original thread, and verify assignment. Demonstrate a live descendant while the listener is open; after the gateway crash and listener closure, retain owned handles and await zero active Job members under the existing bounded deadline before the actual gateway refusal and complete tree comparison. Unknown or failed custody is a failure and retains fixture evidence. No PID adoption, unrelated process access or forced tree termination. The fixture must preserve pipe behavior, original direct trial, and no private paths or identities in diagnostic output. Verify on native Windows with separate review.
 
 Successful observation never terminates the Job. On fixture admission or timeout failure only, a bounded abort may terminate the exclusively owned and verified fixture Job; the trial still fails and retains evidence. Confirm root termination and zero Job membership before closing handles or crediting cleanup. If ownership or termination is uncertain, do not target any process or claim cleanup; preserve the uncertainty within the runner boundary.
+
+C4 direct-checkpoint continuation: retain direct gateway launch and refusal. Before
+owner loss, hold the exact active action-custody marker identity and verified
+fixture descendant process identities. After the original kill, require those
+held processes to have exited and the same marker to contain exactly the retired
+empty bytes before the complete-tree baseline. Revalidate marker identity and
+contents around the unchanged full-tree comparison. A missing, replaced, dirty,
+active, or late-written marker or unrelated tree mutation fails; no mutation is
+repaired or retried into success. Use platform-native held process/file handles
+without denying marker retirement and keep the original time bounds. Preserve
+separate Linux subreaper and Windows Job observations. Generated tests exercise
+negative states; native Windows evidence remains required.
