@@ -238,7 +238,10 @@ A separately built, generated-only Linux gateway control may use the existing
 synchronous runtime observation after `ownership_persisted` returns from the complete
 state commit. A private, explicitly owned control channel signals that fixed point and
 blocks its actor until the fixture kills it, so no subsequent actor write can intervene.
-Observe the corresponding head/accepted bytes and generation while that actor retains
+Bind the event to the exact fixture invocation, expected actor, generated request and
+service through a private single-use authenticated handshake; reject stale, duplicated
+or unrelated events before inspecting state or killing. Do not emit its identifiers or
+secret. Observe the corresponding head/accepted bytes and generation while that actor retains
 its lease; do not acquire a competing lease. Check bounded exact contents, physical
 identity and absence of publication artifacts. The control channel must not be inherited
 by the API, custodian or service, must use bounded failure/cleanup, and must never enter
