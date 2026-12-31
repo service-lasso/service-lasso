@@ -382,7 +382,7 @@ struct ObjectBasic {
     pointer_count: u32,
     reserved: [u32; 10],
 }
-fn parent_rights(file: &File) -> io::Result<(bool, bool)> {
+fn granted(file: &File) -> io::Result<u32> {
     let mut value = std::mem::MaybeUninit::<ObjectBasic>::zeroed();
     let mut returned = 0;
     let status = unsafe {
@@ -402,33 +402,10 @@ fn parent_rights(file: &File) -> io::Result<(bool, bool)> {
     if returned as usize != std::mem::size_of::<ObjectBasic>() {
         return Err(io::Error::other("object-information-size"));
     }
-    let value = unsafe { value.assume_init() };
-    Ok((
-        value.granted_access & 0x2 != 0,
-        value.granted_access & DELETE_CHILD != 0,
-    ))
+    Ok(unsafe { value.assume_init() }.granted_access)
 }
-fn has_granted(file: &File, mask: u32) -> io::Result<bool> {
-    let mut value = std::mem::MaybeUninit::<ObjectBasic>::zeroed();
-    let mut returned = 0;
-    let status = unsafe {
-        NtQueryObject(
-            file.as_raw_handle(),
-            ObjectBasicInformation,
-            value.as_mut_ptr().cast(),
-            std::mem::size_of::<ObjectBasic>() as u32,
-            &mut returned,
-        )
-    };
-    if status < 0 {
-        return Err(io::Error::from_raw_os_error(
-            unsafe { RtlNtStatusToDosError(status) } as i32,
-        ));
-    }
-    if returned as usize != std::mem::size_of::<ObjectBasic>() {
-        return Err(io::Error::other("object-information-size"));
-    }
-    Ok(unsafe { value.assume_init() }.granted_access & mask == mask)
+fn yn(access: u32, mask: u32) -> &'static str {
+    if access & mask == mask { "yes" } else { "no" }
 }
 fn file_info(file: &File) -> io::Result<(u32, u32, u32)> {
     let mut data = std::mem::MaybeUninit::<BY_HANDLE_FILE_INFORMATION>::uninit();
@@ -572,12 +549,13 @@ fn run_case(
         owned.child_id=Some(info(owned.child.as_ref().unwrap())?); println!("WP5_STAGE=parent-created");
         same(&owned.path,owned.root_id)?; same(&parent,owned.child_id)?;
         restrictive_child(owned.child.as_ref().unwrap(),true)?; names(&parent,&files)?;
-        let (add,delete_child)=parent_rights(owned.child.as_ref().unwrap())?;
-        if !add || !delete_child { return Err(io::Error::other("rights")); } println!("WP5_STAGE=parent-verified");
-        if !has_granted(owned.child.as_ref().unwrap(), WRITE_DAC)? { return Err(io::Error::other("creator-write-dac")); }
+        let access=match granted(owned.child.as_ref().unwrap()) { Ok(v)=>v, Err(e)=>{ println!("WP5_CREATOR=query-failed"); return Err(e); } };
+        println!("WP5_CREATOR=add-{};list-{};attributes-{};delete-child-{};delete-{};write-dac-{};read-control-{};synchronize-{}",yn(access,0x2),yn(access,0x1),yn(access,0x80),yn(access,DELETE_CHILD),yn(access,DELETE),yn(access,WRITE_DAC),yn(access,0x20000),yn(access,0x100000));
+        if access & 0x2 == 0 || access & DELETE_CHILD == 0 { return Err(io::Error::other("rights")); } println!("WP5_STAGE=parent-verified");
+        if access & WRITE_DAC == 0 { return Err(io::Error::other("creator-write-dac")); }
         println!("WP5_STAGE=creator-write-dac-verified");
         let old_open=match open_dir(&parent,0x2 | 0x80 | 0x100000) {
-            Ok(f) => { let (add, _) = parent_rights(&f)?; if !add || !has_granted(&f, 0x80)? { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
+            Ok(f) => { let access=granted(&f)?; if access & 0x2 == 0 || access & 0x80 == 0 { return Err(io::Error::other("observer-rights")); } if Some(info(&f)?)!=owned.child_id { return Err(io::Error::other("identity")); } old=Some(f); "allowed" },
             Err(e) if e.raw_os_error()==Some(ACCESS_DENIED) => "access-denied",
             Err(e) if e.raw_os_error()==Some(32) => "sharing-violation", Err(e)=>return Err(e),
         };
