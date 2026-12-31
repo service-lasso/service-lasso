@@ -195,3 +195,13 @@ unchanged reference DTOs; the others exercise authenticated HTTP, actual
 command and setup effects, revocation, replay and supervised owner loss. The
 controlled fault proof retains its private fixture and marker after uncertain custody. The
 proofs use generated private catalogs and do not qualify an installed package.
+
+The Linux-only #2723 diagnostic is separate from the unchanged direct
+`queue-reviews.mjs` trial. Build `queue_phase_overlay.py` from a clean committed
+revision, passing that revision, a private Cargo target directory, and the
+SHA-256 pins of `queue_phase_hook.rs` and the overlay recipe. Run
+`queue-phase-reviews.mjs` with the normal binary directory, generated gateway,
+revision and gateway SHA-256. The generated gateway is a test fixture only.
+`node --test rust/acceptance/queue-phase-subreaper.test.mjs` exercises private
+channel refusals; neither this fixture nor its settled control proves recovery
+from an in-flight journal interruption.

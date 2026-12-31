@@ -1,0 +1,33 @@
+// This exercises refusal and cleanup only; it does not prove queue recovery.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath } from "node:url";
+
+const wrapper = fileURLToPath(new URL("./queue_phase_subreaper.py", import.meta.url));
+const fake = response => `import socket, sys, time
+channel = socket.socket(fileno=3)
+token = channel.recv(32)
+sys.stdin.buffer.read(32)
+print('{"api":"http://127.0.0.1:1/"}', flush=True)
+channel.sendall(${response})
+time.sleep(30)`;
+
+for (const [name, response] of [["mismatched", "bytes(32)"], ["duplicate", "token + token"]])
+test(`a ${name} private event refuses and drains its held child`, {skip: process.platform !== "linux", timeout: 10000}, async () => {
+  const proc = spawn("/usr/bin/python3", [wrapper, "/usr/bin/python3", "-c", fake(response), "one", "two"],
+    {stdio: ["pipe", "pipe", "pipe", "pipe"]});
+  let error = "", messages = Buffer.alloc(0);
+  proc.stdin.on("error", () => {});
+  proc.stdio[3].on("error", () => {});
+  proc.stderr.on("data", b => error += b);
+  proc.stdio[3].on("data", b => messages = Buffer.concat([messages, b]));
+  proc.stdio[3].write(Buffer.alloc(32, 7));
+  proc.stdin.write(Buffer.alloc(32, 8));
+  const [code, signal] = await once(proc, "close");
+  assert.equal(code, 1);
+  assert.equal(signal, null);
+  assert.equal(messages.length, 0);
+  assert.match(error, /fixtureCleanup=verified/);
+});
