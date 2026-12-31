@@ -15,18 +15,24 @@ class Captured(Exception):
     pass
 
 
+@patch.dict(os.environ, {"CARGO_TARGET_DIR": "shared", "CARGO_BUILD_BUILD_DIR": "shared"})
 class BuildIsolation(unittest.TestCase):
+    def assert_target(self, invoke, target):
+        argv = invoke.call_args.args[0]
+        self.assertEqual(argv[argv.index("--target-dir") + 1], target)
+        for key in ("CARGO_TARGET_DIR", "CARGO_BUILD_BUILD_DIR"):
+            self.assertEqual(invoke.call_args.kwargs["env"][key], str(target))
+
     def test_revision_targets(self):
         output = CORE / "unused-output"
         for role in ("core", "cli", "before-core", "before-cli"):
             with self.subTest(role=role), patch.object(subprocess, "run", side_effect=Captured) as invoke:
                 with self.assertRaises(Captured):
                     HOSTS["build"](CORE, output, role, "linux-x64")
-                argv = invoke.call_args.args[0]
-                self.assertEqual(argv[argv.index("--target-dir") + 1], output / (role + "-build"))
+                self.assert_target(invoke, output / (role + "-build"))
 
     def test_catalog_target(self):
-        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {"CARGO_TARGET_DIR": "shared"}):
+        with tempfile.TemporaryDirectory() as folder:
             root = Path(folder).resolve()
             archive = root / "test.tar.gz"
             archive.write_bytes(b"probe")
@@ -35,8 +41,7 @@ class BuildIsolation(unittest.TestCase):
                 with self.subTest(client=client), patch.object(subprocess, "run", side_effect=Captured) as invoke:
                     with self.assertRaises(Captured):
                         HOSTS["install"](CORE, root, "linux-x64", client, candidate, root / "output")
-                    argv = invoke.call_args.args[0]
-                    self.assertEqual(argv[argv.index("--target-dir") + 1], root / "output/catalog-build")
+                    self.assert_target(invoke, root / "output/catalog-build")
 
 
 if __name__ == "__main__":

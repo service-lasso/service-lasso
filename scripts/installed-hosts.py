@@ -45,19 +45,25 @@ def pin(path):
     return dict(path=str(path), sha256=sha256(path.read_bytes()).hexdigest())
 
 
+def cargo_env(target):
+    # Cargo can place intermediates outside --target-dir via build.build-dir.
+    return dict(os.environ, CARGO_TARGET_DIR=str(target), CARGO_BUILD_BUILD_DIR=str(target))
+
+
 def build(sources, output, role, host):
     rev = (PREVIOUS if role.startswith("before-") else REVISIONS)[role]
     dest = output / role
     cli = role.endswith("cli")
     version = "0.1.0-dev." + rev[:7 if cli else 8]
-    args = ["--output", dest, "--version", version, "--target-dir", output / (role + "-build")]
+    target = output / (role + "-build")
+    args = ["--output", dest, "--version", version, "--target-dir", target]
     if cli:
         args += ["--target", host, "--source-sha", rev]
         script = "scripts/package-rust.py"
     else:
         args += ["--expected-target", host, "--source-revision", rev]
         script = "rust/launcher/packaging/build.py"
-    row = json.loads(run(sources / role, sys.executable, "-B", script, *args))
+    row = json.loads(run(sources / role, sys.executable, "-B", script, *args, env=cargo_env(target)))
     require(row["target"] == host and row["version"] == version, "builder target")
     if cli:
         require(row["source"]["commit"] == rev, "CLI revision")
@@ -77,7 +83,8 @@ def packages(sources, output, host):
     cli = build(sources, output, "cli", host)
     terminal = host.replace("x64", "amd64")
     tui = json.loads(run(sources / "tui", sys.executable, "-B", "rust/packaging/native_archive.py",
-                         output / "tui", output / "tui-build", terminal))
+                         output / "tui", output / "tui-build", terminal,
+                         env=cargo_env(output / "tui-build")))
     require(tui["target"] == terminal and tui["revision"] == REVISIONS["tui"]
             and Path(tui["path"]).parent == output / "tui" and pin(Path(tui["path"]))["sha256"] == tui["sha256"],
             "TUI archive identity")
@@ -120,7 +127,7 @@ def install(core, root, host, client, candidate, output):
     receipt = subprocess.run(["cargo", "test", "--locked", "--target-dir", output / "catalog-build",
                               "--manifest-path", "rust/catalog/Cargo.toml",
                               "--lib", test, "--", "--ignored", "--exact", "--format", "pretty", "--color", "never"],
-                             env=dict(os.environ, LASSO_COLD_HOME=home, LASSO_COLD_OPERATOR=role),
+                             env=dict(cargo_env(output / "catalog-build"), LASSO_COLD_HOME=home, LASSO_COLD_OPERATOR=role),
                              cwd=core, timeout=900, check=True, text=True, stdout=subprocess.PIPE)
     require(receipt.stdout.splitlines().count(f"test {test} ... ok") == 1, "cold install skipped")
     command = Path((directory / "installed-path").read_bytes().decode())
@@ -171,6 +178,7 @@ def linux_journeys(sources, output, host, packages):
     tui = {k: packages["tui"][k] for k in ("path", "version", "sha256", "binarySha256", "revision")}
     # The build and reference tools remain outside every installed process.
     os.environ["CARGO_TARGET_DIR"] = str(output / "drivers")
+    os.environ["CARGO_BUILD_BUILD_DIR"] = str(output / "drivers")
     for crate in ("process", "api"):
         run(core, "cargo", "build", "--locked", "--manifest-path",
             f"rust/{crate}/Cargo.toml", "--bins", "--examples")
