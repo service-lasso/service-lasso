@@ -93,3 +93,15 @@ product dependency #2771, not an authorized resume. Preserve the observed failur
 the durable trial/replay assertions until a product-owned continuation contract
 supports that enrollment binding. The separate four-argument supervised gateway
 control does not satisfy the signed-update interruption requirement.
+
+A separately identified retained-terminal control may keep one actual installed
+TUI and its owned ConPTY Job alive across the supplemental direct-gateway loss.
+Observe a real failed upstream request during the loss and a fresh successful
+request after authorized resume on the same endpoint, with explicit keyboard
+refresh and the same held terminal identity; then require terminal restoration,
+complete terminal Job exit and no leaked relay or reader. Relay downstream errors
+are not evidence of gateway loss. This control does not establish #2769 launcher
+continuation or all installed reconnect scenarios. For exact replay, retain the
+actual keyboard request privately, require the same terminal operation identity
+after resume and a single effect after all owned gateway descendants exit; never
+upload the request, credential, operation ID or generated paths.
