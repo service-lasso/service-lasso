@@ -19,6 +19,16 @@ class WindowsSnapshot(unittest.TestCase):
             with member.open("r+b"):
                 with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
 
+    def test_held_root_denies_rename_and_allows_child_mutation(self):
+        import windows_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp); root = parent / "fixture"; root.mkdir()
+            with windows_snapshot.HeldChain(root) as held:
+                (root / "member").write_bytes(b"fixture")
+                with self.assertRaises(OSError): root.rename(parent / "substitute")
+                held.verify()
+            self.assertEqual((root / "member").read_bytes(), b"fixture")
+
     def test_preopened_security_writer_refuses(self):
         import ctypes
         import windows_snapshot

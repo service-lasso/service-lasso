@@ -138,3 +138,50 @@ def snapshot(root):
         for handle in reversed(handles):
             if not kernel.CloseHandle(handle): failed = True
         if failed: raise ValueError("fixture handle close")
+
+
+class HeldChain:
+    """Retain generated root and every ancestor without delete sharing."""
+    def __init__(self, root):
+        self.root = Path(root)
+        self.held = []
+        if not self.root.is_absolute(): raise ValueError("fixture root")
+        try:
+            for path in [*reversed(self.root.parents), self.root]:
+                before = path.lstat()
+                if not stat.S_ISDIR(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
+                    raise ValueError("fixture chain type")
+                handle = kernel.CreateFileW(str(path), 0x00020080, 3, None, 3, 0x02200000, None)
+                if not handle or handle == INVALID: raise ValueError("fixture chain unavailable")
+                self.held.append((path, handle, self._identity(handle)))
+                self._match(path, self.held[-1][2], before)
+            self.verify()
+        except BaseException:
+            self.close()
+            raise
+    @staticmethod
+    def _identity(handle):
+        row = Info()
+        if not kernel.GetFileInformationByHandle(handle, ctypes.byref(row)) or row.attributes & 0x400 or not row.attributes & 0x10:
+            raise ValueError("fixture chain identity")
+        return (row.volume, (row.index_high << 32) | row.index_low)
+    @staticmethod
+    def _match(path, expected, named=None):
+        value = named if named is not None else path.lstat()
+        if (not value.st_ino or (value.st_dev, value.st_ino) != expected
+                or not stat.S_ISDIR(value.st_mode) or getattr(value, "st_file_attributes", 0) & 0x400):
+            raise ValueError("fixture chain changed")
+    def verify(self):
+        for path, handle, expected in self.held:
+            if self._identity(handle) != expected: raise ValueError("fixture chain changed")
+            self._match(path, expected)
+    def close(self):
+        failed = False
+        for _, handle, _ in reversed(self.held):
+            if not kernel.CloseHandle(handle): failed = True
+        self.held.clear()
+        if failed: raise ValueError("fixture handle close")
+    def __enter__(self): return self
+    def __exit__(self, *_):
+        try: self.verify()
+        finally: self.close()
