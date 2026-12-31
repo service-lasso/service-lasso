@@ -4,6 +4,7 @@ mod materialize;
 mod telemetry;
 pub use materialize::{IssuedLease, LaunchValues, LeaseIssuer};
 pub mod policy;
+pub mod tls;
 use http_body_util::{BodyExt, Full};
 use hyper::{Request, body::Bytes, client::conn::http1, header::HeaderValue};
 use hyper_util::rt::TokioIo;
