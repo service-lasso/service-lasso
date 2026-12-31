@@ -2355,3 +2355,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2513 — SPEC-2513 O1–O2: explicit read-only linked workflow/command inspection and generated-package joint qualification; preserve legacy v1 and defer Doctor settlement to #2526.
 
 - #2464 follow-up — SPEC-2464 C4: distinguish late fixture-owned cleanup from refusal mutation in postmerge crash trial using bounded closed observation and unchanged byte-tree assertions.
+
+- #2723 recurrence — SPEC-2202 R1.2723.1: establish guarded journal crash and custody evidence; preserve refusal until authenticated settlement and full owned-tree exit are proved.

@@ -214,6 +214,40 @@ state, stale-writer exclusion, receipts and no-replay semantics. Verify actual
 process death at publication boundaries, including retained operation data;
 separate observed reproduction from any uncollected hosted failure.
 
+## R1.2723.1 · Guarded continuation after an interrupted publication (#2723)
+
+Generated Linux crashes reproduced an active worker guard and a complete journal
+with head at its after generation and accepted state at the before generation with
+or without a matching accepted temporary file, or accepted at the after generation
+while the journal remains. Current guarded open refuses before recovery. Preserve
+that refusal and every existing byte while custody, the journal, or full owned process
+exit remains unproved; a locator, PID, listener closure or free guard alone is not a
+whole-tree exit witness. Never invoke ordinary mutating recovery merely to discover
+whether continuation is authorized.
+
+First add separately exercised, bounded diagnostics and deterministic generated
+controls that preserve the unchanged direct hosted queue trial. Classify only fixed
+publication stages and equality/validity outcomes without emitting paths, identifiers,
+keys, document contents or process data. Compare interruption at each journal, head,
+receipt and cleanup boundary, including all three reproduced intervals, with a settled
+postcommit control. Use only fresh owned disposable fixtures and positively observed
+custody and complete descendant exit; unknown disposition is refusal, never a reason
+to retry until success. Preserve original failed evidence independently.
+
+Any future continuation repair requires an independently reviewed read-only validation
+under the original native lease: authenticate the supplied prior-owner continuation and
+exact locator, validate the complete bounded journal and snapshot/reader transitions,
+bind the worker guard and physical identity to the same validated generation, and
+establish that the relevant owned tree is fully exited before any settlement. Revalidate
+all held names, bytes and custody immediately before mutation; uncertainty, contradictory
+or incomplete evidence and unverified exit preserve the whole tree unchanged. The normal
+untrusted/unauthenticated open and offline inspection must remain fail closed. If the
+current supervised protocol cannot furnish an actual complete-tree witness, stop and
+specify that prerequisite separately; do not infer it from elapsed time or a lock.
+Proof must include actual crash phases, live/unknown custody denials, tampering and prior
+reader controls, unchanged trees on refusal, actual Linux hosted queue and adjacent native
+state gates. The evidence does not attribute uncollected historical failures.
+
 ## R1.2751 · Windows interrupted journal publication (#2751)
 
 On Windows, stage the complete journal in the existing non-authoritative candidate

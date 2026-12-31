@@ -2089,6 +2089,7 @@ Doctor slice. It preserves existing Broker-consumer and prepared-checkout refusa
 until their separately owned authority is delivered.
 
 Development #2723 · SPEC-2202 R1.2723: repair interrupted Linux native journal publication without weakening existing custody, reader, receipt or refusal guarantees; native Windows and macOS follow-up is #2751.
+Development #2723 recurrence · SPEC-2202 R1.2723.1: diagnose guarded interrupted publication and require authenticated evidence plus complete owned-tree exit before any proposed settlement; preserve ordinary fail-closed admission.
 
 Development #2742 diagnoses the intermittent Windows supervised command recovery
 readiness timeout under SPEC-2742 W1–W3. Preserve the original unwrapped scenario
