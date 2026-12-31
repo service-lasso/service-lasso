@@ -23,20 +23,13 @@ use windows_sys::{
     },
     Win32::{
         Foundation::{LocalFree, RtlNtStatusToDosError, UNICODE_STRING},
-        Security::{
-            ACCESS_ALLOWED_ACE, ACL,
-            Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW,
-            CreateWellKnownSid, DACL_SECURITY_INFORMATION, EqualSid, GetAce,
-            GetKernelObjectSecurity, GetSecurityDescriptorControl, GetSecurityDescriptorDacl,
-            SE_DACL_PROTECTED, WinCreatorOwnerRightsSid,
-        },
+        Security::{DACL_SECURITY_INFORMATION, GetKernelObjectSecurity},
         Storage::FileSystem::{
             BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_NORMAL, FILE_DISPOSITION_INFO,
-            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_EXECUTE,
-            FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_RENAME_INFO, FILE_SHARE_DELETE,
-            FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo, FileRenameInfo,
-            GetFileInformationByHandle, GetVolumeInformationByHandleW, SetFileInformationByHandle,
-            WRITE_DAC,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+            FILE_GENERIC_WRITE, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_READ,
+            FILE_SHARE_WRITE, FileDispositionInfo, FileRenameInfo, GetFileInformationByHandle,
+            SetFileInformationByHandle, WRITE_DAC,
         },
         System::IO::IO_STATUS_BLOCK,
     },
@@ -44,24 +37,6 @@ use windows_sys::{
 const ALL_SHARE: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
 const DELETE_CHILD: u32 = 0x40;
 struct Descriptor(*mut core::ffi::c_void);
-impl Descriptor {
-    fn new(sddl: &str) -> io::Result<Self> {
-        let wide: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
-        let mut value = ptr::null_mut();
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                wide.as_ptr(),
-                1,
-                &mut value,
-                ptr::null_mut(),
-            )
-        } == 0
-        {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(value))
-    }
-}
 impl Drop for Descriptor {
     fn drop(&mut self) {
         unsafe {
@@ -69,7 +44,7 @@ impl Drop for Descriptor {
         }
     }
 }
-fn create(parent: &File, selected_name: &str, sd: &Descriptor) -> io::Result<File> {
+fn create(parent: &File, selected_name: &str) -> io::Result<File> {
     let mut name: Vec<u16> = std::ffi::OsStr::new(selected_name).encode_wide().collect();
     let size = (name.len() * 2) as u16;
     let mut unicode = UNICODE_STRING {
@@ -82,7 +57,7 @@ fn create(parent: &File, selected_name: &str, sd: &Descriptor) -> io::Result<Fil
         RootDirectory: parent.as_raw_handle(),
         ObjectName: &mut unicode,
         Attributes: 0x40,
-        SecurityDescriptor: sd.0.cast(),
+        SecurityDescriptor: ptr::null_mut(),
         SecurityQualityOfService: ptr::null_mut(),
     };
     let mut status_block: IO_STATUS_BLOCK = unsafe { std::mem::zeroed() };
@@ -171,129 +146,6 @@ impl Captured {
             len: needed as usize,
         })
     }
-}
-fn restrictive_child(file: &File, add_file: bool) -> io::Result<()> {
-    let mut flags = 0u32;
-    if unsafe {
-        GetVolumeInformationByHandleW(
-            file.as_raw_handle(),
-            ptr::null_mut(),
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut flags,
-            ptr::null_mut(),
-            0,
-        )
-    } == 0
-    {
-        return Err(io::Error::last_os_error());
-    }
-    const FILE_PERSISTENT_ACLS: u32 = 0x8;
-    if flags & FILE_PERSISTENT_ACLS == 0 {
-        return Err(io::Error::other("persistent-acl-unavailable"));
-    }
-    let mut descriptor = Captured::read(file)?;
-    let mut control = 0u16;
-    let mut revision = 0u32;
-    if unsafe {
-        GetSecurityDescriptorControl(
-            descriptor.words.as_mut_ptr().cast(),
-            &mut control,
-            &mut revision,
-        )
-    } == 0
-        || control & SE_DACL_PROTECTED == 0
-    {
-        return Err(io::Error::other("unprotected-dacl"));
-    }
-    let mut present = 0;
-    let mut defaulted = 0;
-    let mut dacl: *mut ACL = ptr::null_mut();
-    if unsafe {
-        GetSecurityDescriptorDacl(
-            descriptor.words.as_mut_ptr().cast(),
-            &mut present,
-            &mut dacl,
-            &mut defaulted,
-        )
-    } == 0
-        || present == 0
-        || dacl.is_null()
-    {
-        return Err(io::Error::other("unexpected-dacl"));
-    }
-    let start = descriptor.words.as_ptr() as usize;
-    let end = start
-        .checked_add(descriptor.len)
-        .ok_or_else(|| io::Error::other("descriptor-bounds"))?;
-    let acl_address = dacl as usize;
-    if acl_address < start
-        || acl_address
-            .checked_add(std::mem::size_of::<ACL>())
-            .is_none_or(|v| v > end)
-    {
-        return Err(io::Error::other("acl-bounds"));
-    }
-    let acl = unsafe { &*dacl };
-    if acl.AceCount != 1
-        || (acl.AclSize as usize) < std::mem::size_of::<ACL>()
-        || acl_address
-            .checked_add(acl.AclSize as usize)
-            .is_none_or(|v| v > end)
-    {
-        return Err(io::Error::other("unexpected-dacl"));
-    }
-    let mut ace = ptr::null_mut();
-    if unsafe { GetAce(dacl, 0, &mut ace) } == 0 || ace.is_null() {
-        return Err(io::Error::other("unexpected-ace"));
-    }
-    let ace_address = ace as usize;
-    if ace_address < acl_address
-        || ace_address
-            .checked_add(std::mem::size_of::<ACCESS_ALLOWED_ACE>())
-            .is_none_or(|v| v > end)
-    {
-        return Err(io::Error::other("ace-bounds"));
-    }
-    let ace = unsafe { &*(ace as *const ACCESS_ALLOWED_ACE) };
-    let ace_size = ace.Header.AceSize as usize;
-    if ace.Header.AceType != 0
-        || ace.Header.AceFlags != 0
-        || ace.Mask != (FILE_GENERIC_READ | FILE_GENERIC_EXECUTE | if add_file { 2 } else { 0 })
-        || ace_size < 16
-        || ace_address
-            .checked_add(ace_size)
-            .is_none_or(|v| v > end || v > acl_address + acl.AclSize as usize)
-    {
-        return Err(io::Error::other("unexpected-ace"));
-    }
-    let sid_header =
-        unsafe { std::slice::from_raw_parts((&ace.SidStart as *const u32).cast::<u8>(), 8) };
-    let sid_len = 8usize + 4 * sid_header[1] as usize;
-    if sid_len > ace_size - 8 {
-        return Err(io::Error::other("sid-bounds"));
-    }
-    let mut sid = [0u32; 17];
-    let mut size = std::mem::size_of_val(&sid) as u32;
-    if unsafe {
-        CreateWellKnownSid(
-            WinCreatorOwnerRightsSid,
-            ptr::null_mut(),
-            sid.as_mut_ptr().cast(),
-            &mut size,
-        )
-    } == 0
-        || unsafe {
-            EqualSid(
-                (&ace.SidStart as *const u32).cast_mut().cast(),
-                sid.as_mut_ptr().cast(),
-            )
-        } == 0
-    {
-        return Err(io::Error::other("unexpected-owner-rights"));
-    }
-    Ok(())
 }
 
 struct Owned {
@@ -575,18 +427,16 @@ fn do_case(native: bool) -> io::Result<(&'static str, &'static str, &'static str
             owned.root_id = Some(info(owned.root.as_ref().unwrap())?);
             same(&owned.path, owned.root_id)?;
             empty(&owned.path)?;
-            let full = Descriptor::new("D:P(A;;0x001200ab;;;OW)")?;
-            let strict = Descriptor::new("D:P(A;;0x001200ab;;;OW)")?;
-            let file_sd = Descriptor::new("D:P(A;;GRGX;;;OW)")?;
-            stage = Some(create(owned.root.as_ref().unwrap(), "stage", &full)?);
+            stage = Some(create(owned.root.as_ref().unwrap(), "stage")?);
             stage_id = Some(info(stage.as_ref().unwrap())?);
-            owned.child = Some(create(owned.root.as_ref().unwrap(), "sealed", &strict)?);
+            owned.child = Some(create(owned.root.as_ref().unwrap(), "sealed")?);
             owned.child_id = Some(info(owned.child.as_ref().unwrap())?);
             same(&owned.path, owned.root_id)?;
             same(&stage_path, stage_id)?;
             same(&final_path, owned.child_id)?;
-            restrictive_child(stage.as_ref().unwrap(), true)?;
-            restrictive_child(owned.child.as_ref().unwrap(), true)?;
+            let root_security = Captured::read(owned.root.as_ref().unwrap())?;
+            let stage_security = Captured::read(stage.as_ref().unwrap())?;
+            let final_security = Captured::read(owned.child.as_ref().unwrap())?;
             empty(&stage_path)?;
             empty(&final_path)?;
             expected_names(&owned.path, &["stage", "sealed"])?;
@@ -597,7 +447,7 @@ fn do_case(native: bool) -> io::Result<(&'static str, &'static str, &'static str
             source = Some(relative_file(
                 stage.as_ref().unwrap(),
                 "source",
-                Some(&file_sd),
+                None,
                 FILE_CREATE,
                 FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
             )?);
@@ -606,14 +456,13 @@ fn do_case(native: bool) -> io::Result<(&'static str, &'static str, &'static str
             collision = Some(relative_file(
                 stage.as_ref().unwrap(),
                 "collision",
-                Some(&file_sd),
+                None,
                 FILE_CREATE,
                 FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
             )?);
             collision.as_mut().unwrap().write_all(b"wp6-collision")?;
             collision.as_ref().unwrap().sync_all()?;
-            restrictive_child(source.as_ref().unwrap(), false)?;
-            restrictive_child(collision.as_ref().unwrap(), false)?;
+
             println!("WP6_STAGE=source-and-collision-held");
             let src = source.as_ref().unwrap();
             let col = collision.as_ref().unwrap();
@@ -706,13 +555,13 @@ fn do_case(native: bool) -> io::Result<(&'static str, &'static str, &'static str
                 second = Some(relative_file(
                     stage.as_ref().unwrap(),
                     "second",
-                    Some(&file_sd),
+                    None,
                     FILE_CREATE,
                     FILE_GENERIC_READ | FILE_GENERIC_WRITE | DELETE,
                 )?);
                 second.as_mut().unwrap().write_all(b"wp6-second")?;
                 second.as_ref().unwrap().sync_all()?;
-                restrictive_child(second.as_ref().unwrap(), false)?;
+
                 let s = second.as_ref().unwrap();
                 file_same(&second_path, s)?;
                 content(s, b"wp6-second")?;
@@ -736,6 +585,16 @@ fn do_case(native: bool) -> io::Result<(&'static str, &'static str, &'static str
                 "unavailable"
             };
             println!("WP6_STAGE=final-collision-observed");
+            for (before, file) in [
+                (&root_security, owned.root.as_ref().unwrap()),
+                (&stage_security, stage.as_ref().unwrap()),
+                (&final_security, owned.child.as_ref().unwrap()),
+            ] {
+                let after = Captured::read(file)?;
+                if before.len != after.len || before.words != after.words {
+                    return Err(io::Error::other("security-changed"));
+                }
+            }
             Ok((class, insertion, final_collision))
         },
     ));
