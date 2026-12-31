@@ -63,7 +63,7 @@ its refusal on an unverified crashed owner and prove unchanged generated workspa
 evidence through a separately identified negative control. Do not delete a
 locator, repair a lock, infer authority from process IDs or treat that refusal as
 successful recovery. A positive installed launcher crash recovery remains a
-production dependency on the #2514 retained-supervisor binding; an actual
+production dependency #2769 on the #2514 retained-supervisor binding; an actual
 supervised-gateway control can be reported separately and cannot replace it.
 Keep the original failed reopen evidence and all unqualified cases explicit.
 

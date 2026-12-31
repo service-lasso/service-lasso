@@ -2323,7 +2323,7 @@ Development #2554 under #2384 covers cold operator staging in SPEC-2554 C1-C2.
 
 Development #2561 under #2384 covers live catalog launch in SPEC-2561 E1-E2.
 Development #2563 under #2384 binds installed acceptance journeys to one pin set in SPEC-2563 J1-J2.
-Development #2740 under #2384 extends installed journeys to genuine Windows x64 and ARM64 under SPEC-2740 W1–W5; native host preflight, the separate development producer, and historical routing are not journey qualification. TUI #384/#387 packaging and #388 terminal parity remain separate prerequisites.
+Development #2740 under #2384 extends installed journeys to genuine Windows x64 and ARM64 under SPEC-2740 W1–W5; native host preflight, the separate development producer, and historical routing are not journey qualification. TUI #384/#387 packaging, #388 terminal parity and Core #2769 retained-launcher recovery remain separate prerequisites.
 Development #2542 under #2384 covers installed TUI recovery and offline cache trials in SPEC-2542 C1-C3.
 
 Development #2594 under #1710 covers durable observer timeout ordering in SPEC-2594 T1–T2; fixture prerequisite composed for #2416 from signed c03d2385, with #2595 retaining ownership.
