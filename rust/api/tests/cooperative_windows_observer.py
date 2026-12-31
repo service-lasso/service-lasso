@@ -82,7 +82,7 @@ class OwnedJob:
                 if terminated and exited and (not assigned_to_job or self.active() == 0): self.close()
                 else: exited = False
                 raise RuntimeError("fixture-root-cleanup-confirmed" if terminated and exited else "fixture-root-cleanup-uncertain")
-            if self.kernel.ResumeThread(int(thread)) == 0xffffffff:
+            if self.kernel.ResumeThread(int(thread)) != 1:
                 result = self.abort()
                 _winapi.CloseHandle(thread)
                 _winapi.CloseHandle(process)
