@@ -14,6 +14,7 @@ mod qualification;
 mod transport;
 pub mod trust;
 mod update;
+pub mod x509;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -794,6 +795,9 @@ impl Installer {
         let allow_insecure_execution = policy
             .as_ref()
             .is_some_and(|policy| policy.allow_insecure_execution);
+        let allow_insecure_updates = policy
+            .as_ref()
+            .is_some_and(|policy| policy.allow_insecure_updates);
         let mut publisher = None;
         let mut sequence = 0u64;
         let mut manifest_sha = None;
@@ -849,8 +853,40 @@ impl Installer {
             }
         }
         let base = self.acquire_verified_payload(selection, manifest_sha.as_deref(), offline)?;
+        let expected_elf = signed_manifest
+            .map(|signed| signed.manifest.elf_binaries.clone())
+            .unwrap_or_default();
+        if let Err(error) = trust::verify_elf_binaries(&base.root, &expected_elf) {
+            if allow_insecure_execution || allow_insecure_updates {
+                insecure = true;
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("install".into()));
+                metadata.insert("elfBinaries".into(), Value::from(expected_elf.len() as u64));
+                store.record_insecure_event(
+                    "trust.elf.insecure",
+                    &selection.service_id,
+                    &format!("ELF verification bypassed at install: {error}"),
+                    metadata,
+                    now_unix,
+                );
+            } else {
+                remove_failed_payload(&base);
+                store.record_gate_denial(
+                    "install",
+                    &selection.service_id,
+                    publisher
+                        .as_ref()
+                        .map(|record| record.publisher_id.as_str()),
+                    publisher.as_ref().map(|record| record.key_id.as_str()),
+                    &error.to_string(),
+                    now_unix,
+                );
+                return Err(error);
+            }
+        }
         let mut receipt =
             build_trusted_receipt(&base, publisher.as_ref(), sequence, insecure, now_unix)?;
+        receipt.elf_binaries = expected_elf;
         store.seal_install_receipt(&mut receipt)?;
         persist_trusted_receipt(&base.root, &receipt)?;
         Ok(receipt)
@@ -917,8 +953,29 @@ impl Installer {
                         );
                         return Err(invalid("publisher swap rejected on update"));
                     }
+                    let x509_certificate_rotation = if let Some(pinned_key) =
+                        &current_receipt.key_id
+                        && pinned_key != &signed.key_id
+                        && let Some(previous_fingerprint) =
+                            current_receipt.cert_fingerprint.as_deref()
+                    {
+                        store
+                            .get_publisher(&signed.publisher_id, &signed.key_id)?
+                            .is_some_and(|record| {
+                                record.cert_kind == trust::PublisherCertKind::X509CodeSigning
+                                    && record.rotated_from_fingerprint.as_deref()
+                                        == Some(previous_fingerprint)
+                                    && record
+                                        .rotated_from_key_id
+                                        .as_deref()
+                                        .is_none_or(|old| old == pinned_key)
+                            })
+                    } else {
+                        false
+                    };
                     if let Some(pinned_key) = &current_receipt.key_id
                         && pinned_key != &signed.key_id
+                        && !x509_certificate_rotation
                         && let Err(error) = store.verify_key_rotation(
                             pinned_publisher,
                             pinned_key,
@@ -952,6 +1009,28 @@ impl Installer {
                 }
                 match store.verify_release_manifest(signed, next_selection, now_unix, "update") {
                     Ok(record) => {
+                        if let Some(previous_fingerprint) =
+                            current_receipt.cert_fingerprint.as_deref()
+                            && record.fingerprint != previous_fingerprint
+                        {
+                            let rotated = record.rotated_from_fingerprint.as_deref()
+                                == Some(previous_fingerprint)
+                                || (record.rotated_from_key_id.is_some()
+                                    && record.rotated_from_key_id == current_receipt.key_id);
+                            if !rotated {
+                                store.record_gate_denial(
+                                    "update",
+                                    &next_selection.service_id,
+                                    Some(&record.publisher_id),
+                                    Some(&record.key_id),
+                                    "publisher certificate fingerprint change requires rotation",
+                                    now_unix,
+                                );
+                                return Err(invalid(
+                                    "publisher certificate fingerprint changed without rotation",
+                                ));
+                            }
+                        }
                         sequence = signed.manifest.sequence;
                         publisher = Some(record);
                     }
@@ -999,6 +1078,37 @@ impl Installer {
         }
         let base =
             self.acquire_verified_payload(next_selection, manifest_sha.as_deref(), offline)?;
+        let expected_elf = signed_manifest
+            .map(|signed| signed.manifest.elf_binaries.clone())
+            .unwrap_or_default();
+        if let Err(error) = trust::verify_elf_binaries(&base.root, &expected_elf) {
+            if allow_insecure_updates {
+                insecure = true;
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("update".into()));
+                metadata.insert("elfBinaries".into(), Value::from(expected_elf.len() as u64));
+                store.record_insecure_event(
+                    "trust.elf.insecure",
+                    &next_selection.service_id,
+                    &format!("ELF verification bypassed at update: {error}"),
+                    metadata,
+                    now_unix,
+                );
+            } else {
+                remove_failed_payload(&base);
+                store.record_gate_denial(
+                    "update",
+                    &next_selection.service_id,
+                    publisher
+                        .as_ref()
+                        .map(|record| record.publisher_id.as_str()),
+                    publisher.as_ref().map(|record| record.key_id.as_str()),
+                    &error.to_string(),
+                    now_unix,
+                );
+                return Err(error);
+            }
+        }
         let trusted_publisher = if insecure { None } else { publisher.as_ref() };
         let (publisher_id, key_id, receipt_sequence) = match trusted_publisher {
             Some(record) => (
@@ -1017,6 +1127,16 @@ impl Installer {
                 current_receipt.sequence,
             ),
         };
+        let (cert_fingerprint, spki_fingerprint) = match trusted_publisher {
+            Some(record) => (
+                Some(record.fingerprint.clone()),
+                record.spki_fingerprint.clone(),
+            ),
+            None => (
+                current_receipt.cert_fingerprint.clone(),
+                current_receipt.spki_fingerprint.clone(),
+            ),
+        };
         let mut receipt = trust::TrustedInstallReceipt {
             service_id: next_selection.service_id.clone(),
             version: next_selection.version.clone(),
@@ -1033,6 +1153,9 @@ impl Installer {
             insecure_execution: insecure,
             installed_at: now_unix,
             integrity: String::new(),
+            elf_binaries: expected_elf,
+            cert_fingerprint,
+            spki_fingerprint,
         };
         store.seal_install_receipt(&mut receipt)?;
         persist_trusted_receipt(&base.root, &receipt)?;
@@ -1116,6 +1239,35 @@ impl Installer {
         let allow_insecure_execution = policy
             .as_ref()
             .is_some_and(|policy| policy.allow_insecure_execution);
+        let mut elf_bypassed = false;
+        if let Err(error) = trust::verify_elf_binaries(&base.root, &receipt.elf_binaries) {
+            if allow_insecure_execution {
+                elf_bypassed = true;
+                let mut metadata = std::collections::BTreeMap::new();
+                metadata.insert("gate".into(), Value::String("launch".into()));
+                metadata.insert(
+                    "elfBinaries".into(),
+                    Value::from(receipt.elf_binaries.len() as u64),
+                );
+                store.record_insecure_event(
+                    "trust.elf.insecure",
+                    &selection.service_id,
+                    &format!("ELF verification bypassed at launch: {error}"),
+                    metadata,
+                    now_unix,
+                );
+            } else {
+                store.record_gate_denial(
+                    "launch",
+                    &selection.service_id,
+                    receipt.publisher_id.as_deref(),
+                    receipt.key_id.as_deref(),
+                    &error.to_string(),
+                    now_unix,
+                );
+                return Err(error);
+            }
+        }
         let mut denial_reason = None;
         let mut publisher_ok = false;
         if let (Some(publisher_id), Some(key_id)) = (&receipt.publisher_id, &receipt.key_id) {
@@ -1176,6 +1328,8 @@ impl Installer {
             return Err(invalid("insecure execution is disabled for service"));
         }
         if publisher_ok {
+            let mut decision = decision;
+            decision.insecure = elf_bypassed;
             return Ok(decision);
         }
         let reason = denial_reason.unwrap_or_else(|| "untrusted publisher".to_owned());
@@ -1228,7 +1382,18 @@ fn build_trusted_receipt(
         insecure_execution: insecure,
         installed_at: now_unix,
         integrity: String::new(),
+        elf_binaries: BTreeMap::new(),
+        cert_fingerprint: publisher.map(|record| record.fingerprint.clone()),
+        spki_fingerprint: publisher.and_then(|record| record.spki_fingerprint.clone()),
     })
+}
+
+fn remove_failed_payload(base: &Receipt) {
+    if let Some(active) = base.root.parent()
+        && real_dir(active).is_ok()
+    {
+        let _ = fs::remove_dir_all(active);
+    }
 }
 
 fn persist_trusted_receipt(
@@ -1898,6 +2063,7 @@ mod tests {
             asset: selection.asset_name.clone(),
             sha256: sha.clone(),
             sequence: 1,
+            elf_binaries: BTreeMap::new(),
         };
         let signed = trust::SignedReleaseManifest::sign(manifest, "acme", "acme-1", &key).unwrap();
         let root = tempfile::tempdir().unwrap();
