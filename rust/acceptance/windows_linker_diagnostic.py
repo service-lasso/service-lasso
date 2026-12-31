@@ -10,28 +10,31 @@ from windows_owned_build import DISPOSITIONS
 PHASES = {"input", "source", "host", "compiler-selection", "tool-provenance", "baseline", "baseline-receipt",
           "baseline-custody", "alternative", "alternative-receipt", "comparison", "comparison-receipt", "gate", "cleanup"}
 TOOL_STAGES = {"compiler-chain", "compiler-version", "sysroot", "linker-chain", "linker-version", "post-recheck", "cleanup"}
+DETAILS = {"not-applicable", "path", "directory", "file", "image-read", "empty-image", "over-limit", "native-image"}
 KINDS = {"build-failure", "os-error", "value-error", "other"}
 
 
 def cause(phase, error):
     if type(phase) is not str or phase not in PHASES: raise ValueError("linker diagnostic phase")
-    stage, disposition = "not-applicable", "not-applicable"
+    stage, disposition, detail = "not-applicable", "not-applicable", "not-applicable"
     if isinstance(error, ProvenanceFailure):
-        stage, kind, disposition = error.stage, error.kind, error.disposition
+        stage, kind, disposition, detail = error.stage, error.kind, error.disposition, error.detail
     else:
         kind = "os-error" if isinstance(error, OSError) else "value-error" if isinstance(error, ValueError) else "other"
-    row = dict(phase=phase, reason=kind, toolStage=stage, disposition=disposition)
+    row = dict(phase=phase, reason=kind, toolStage=stage, disposition=disposition, toolDetail=detail)
     validate_cause(row)
     return row
 
 
 def validate_cause(row):
-    if type(row) is not dict or set(row) != {"phase", "reason", "toolStage", "disposition"}:
+    if type(row) is not dict or set(row) != {"phase", "reason", "toolStage", "disposition", "toolDetail"}:
         raise ValueError("linker diagnostic cause")
     allowed = (("phase", PHASES), ("reason", KINDS), ("toolStage", TOOL_STAGES | {"not-applicable"}),
-               ("disposition", DISPOSITIONS | {"not-applicable"}))
+               ("disposition", DISPOSITIONS | {"not-applicable"}), ("toolDetail", DETAILS))
     if any(type(row[key]) is not str or row[key] not in values for key, values in allowed):
         raise ValueError("linker diagnostic cause")
+    if row["toolDetail"] != "not-applicable" and (row["phase"] != "tool-provenance" or row["toolStage"] != "linker-chain"):
+        raise ValueError("linker diagnostic detail")
 
 
 def project(host, source, run_id, attempt, causes, fixture):

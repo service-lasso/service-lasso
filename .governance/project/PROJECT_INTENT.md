@@ -2100,3 +2100,6 @@ SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historic
 503 and its relationship to #2463 remain unresolved until directly evidenced.
 
 Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
+
+#2740 SPEC-2740 W3/W5: add closed linker admission attribution after native
+run 52954558183, retaining all custody and qualification gates.

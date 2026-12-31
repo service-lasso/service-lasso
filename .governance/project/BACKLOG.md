@@ -2352,3 +2352,5 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
   cause, lifecycle assertions and platform proof obligations.
 
 - #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.
+
+- #2740 / SPEC-2740 W3/W5: closed path-free linker admission attribution for native run 52954558183.

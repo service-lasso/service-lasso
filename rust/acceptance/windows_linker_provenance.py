@@ -14,9 +14,15 @@ LIMIT = 64 * 1024 * 1024
 
 
 class ProvenanceFailure(ValueError):
-    def __init__(self, stage, kind, disposition):
+    def __init__(self, stage, kind, disposition, detail="not-applicable"):
         super().__init__("tool provenance unavailable")
-        self.stage, self.kind, self.disposition = stage, kind, disposition
+        self.stage, self.kind, self.disposition, self.detail = stage, kind, disposition, detail
+
+
+class ImageAdmissionFailure(ValueError):
+    def __init__(self, detail, os_error=False):
+        super().__init__("tool image admission")
+        self.detail, self.os_error = detail, os_error
 
 
 def local_drive(path):
@@ -34,9 +40,14 @@ def local_drive(path):
 def file_bytes(path, host):
     with path.open("rb") as stream:
         data = stream.read(LIMIT + 1)
-    if not data or len(data) > LIMIT:
-        raise ValueError("tool image size")
-    inputs.native(data, host)
+    if not data:
+        raise ImageAdmissionFailure("empty-image")
+    if len(data) > LIMIT:
+        raise ImageAdmissionFailure("over-limit")
+    try:
+        inputs.native(data, host)
+    except (ValueError, OSError) as error:
+        raise ImageAdmissionFailure("native-image", isinstance(error, OSError)) from None
     return data
 
 
@@ -63,6 +74,7 @@ def acquire(compiler, host, cwd, env):
     triple = {"win32-x64": "x86_64-pc-windows-msvc", "win32-arm64": "aarch64-pc-windows-msvc"}[host]
     stack = ExitStack()
     stage = "compiler-chain"
+    detail = "not-applicable"
     try:
         local_drive(compiler)
         _, compiler_chain = hold_directory_chain(stack, compiler.parent)
@@ -78,10 +90,15 @@ def acquire(compiler, host, cwd, env):
         if not sysroot.is_absolute(): raise ValueError("toolchain root")
         linker = sysroot / "lib/rustlib" / triple / "bin/rust-lld.exe"
         stage = "linker-chain"
+        detail = "path"
         local_drive(linker)
+        detail = "directory"
         _, linker_chain = hold_directory_chain(stack, linker.parent)
+        detail = "file"
         linker_file = stack.enter_context(HeldPath(linker, False))
+        detail = "image-read"
         linker_bytes = file_bytes(linker, host)
+        detail = "not-applicable"
         stage = "linker-version"
         version_out, version_err = windows_owned_build.run([str(linker), "-flavor", "link", "--version"],
                 cwd=cwd, env=env, timeout=30, capture_stderr=True)
@@ -103,5 +120,7 @@ def acquire(compiler, host, cwd, env):
             raise ProvenanceFailure("cleanup", "other", "unknown") from None
         if isinstance(error, windows_owned_build.BuildFailure):
             raise ProvenanceFailure(stage, "build-failure", error.disposition) from None
-        kind = "os-error" if isinstance(error, OSError) else "value-error" if isinstance(error, ValueError) else "other"
-        raise ProvenanceFailure(stage, kind, "not-applicable") from None
+        kind = "os-error" if isinstance(error, OSError) or (isinstance(error, ImageAdmissionFailure) and error.os_error) else "value-error" if isinstance(error, ValueError) else "other"
+        if stage == "linker-chain" and isinstance(error, ImageAdmissionFailure):
+            detail = error.detail
+        raise ProvenanceFailure(stage, kind, "not-applicable", detail) from None

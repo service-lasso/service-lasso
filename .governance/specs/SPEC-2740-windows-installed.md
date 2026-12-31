@@ -342,3 +342,13 @@ the timestamp immediately before the last poll that proved the root alive to
 the checked whole-Job and held-linker exit. A missing live sample is unavailable;
 round upward and never use the separate post-output natural-observation timer as
 the gate. The two timing scopes remain explicit in the closed receipt.
+
+The native linker comparison run 52954558183 failed before fixture creation on
+both architectures at tool-provenance/linker-chain/value-error. The next
+source-only diagnostic adds one closed linker-admission detail identifying path,
+directory custody, file custody, empty image, over-limit image, native image
+validation, or other failure. Preserve the same no-follow handles, 64 MiB cap,
+native validation, cleanup and acceptance gates. It must not emit paths, raw
+exception text, byte counts, or secrets; invalid receipt categories are rejected.
+Unit controls cover each attribution and invalid receipts. This attribution is
+not successful provenance, execution, or installed qualification.

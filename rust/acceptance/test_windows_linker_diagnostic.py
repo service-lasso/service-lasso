@@ -17,6 +17,10 @@ class Diagnostic(unittest.TestCase):
         self.assertNotIn("private", json.dumps(row))
         with tempfile.TemporaryDirectory() as root:
             write(Path(root) / "diagnostic.json", row)
+        for invalid in (dict(primary, toolDetail="C:/private"), dict(primary, toolDetail="over-limit"), dict(primary, toolDetail="path", toolStage="sysroot")):
+            with self.assertRaises(ValueError): project("win32-x64", "a"*40, "123", "1", [invalid], "removed")
+        good = cause("tool-provenance", ProvenanceFailure("linker-chain", "value-error", "not-applicable", "over-limit"))
+        self.assertEqual(project("win32-x64", "a"*40, "123", "1", [good], "removed")["causes"][0]["toolDetail"], "over-limit")
         altered = dict(primary, toolStage="C:/private")
         with self.assertRaises(ValueError): project("win32-x64", "a"*40, "123", "1", [altered], "removed")
 
