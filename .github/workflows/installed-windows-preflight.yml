@@ -12,6 +12,7 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/test_windows_artifact_allowlist.py
       - rust/acceptance/installed_windows_candidate.py
       - rust/acceptance/windows_tui_builder.py
       - rust/acceptance/test_windows_tui_builder.py
@@ -51,6 +52,7 @@ on:
       - scripts/requirements-windows-installed-conpty.txt
       - scripts/installed-hosts.py
       - scripts/test-installed-windows-host.py
+      - rust/acceptance/test_windows_artifact_allowlist.py
       - rust/acceptance/installed_windows_candidate.py
       - rust/acceptance/windows_tui_builder.py
       - rust/acceptance/test_windows_tui_builder.py
@@ -104,6 +106,8 @@ jobs:
         run: python -B rust/acceptance/test_installed_windows_inputs.py
       - name: Exercise separate producer identity controls
         run: python -B rust/acceptance/test_windows_tui_builder.py
+      - name: Verify closed artifact upload allowlist
+        run: python -B rust/acceptance/test_windows_artifact_allowlist.py
       - name: Verify native host and interpreter
         run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
       - name: Exercise closed failure diagnostics
@@ -226,6 +230,5 @@ jobs:
           name: windows-package-preflight-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/packages.json
-            ${{ runner.temp }}/packages/pins.json
           if-no-files-found: error
           retention-days: 14
