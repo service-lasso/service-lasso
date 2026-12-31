@@ -708,6 +708,8 @@ fn published_marker_refusal_preserves_native_recovery_files() {
     for phase in [
         "CandidateSynced",
         "JournalSynced",
+        #[cfg(target_os = "linux")]
+        "CandidateRestaged",
         "Published",
         "Accepted",
         "Cleaned",
@@ -759,7 +761,10 @@ fn published_marker_refusal_preserves_native_recovery_files() {
             .args([&f.root, &f.catalog, &f.custodian])
             .output()
             .unwrap();
-        let uncommitted = matches!(phase, "CandidateSynced" | "JournalSynced");
+        let uncommitted = matches!(
+            phase,
+            "CandidateSynced" | "JournalSynced" | "CandidateRestaged"
+        );
         let allowed = phase == "CandidateSynced";
         if allowed {
             assert!(output.status.success());

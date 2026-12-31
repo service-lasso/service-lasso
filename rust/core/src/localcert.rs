@@ -1,4 +1,5 @@
 //! Isolated Linux generation. No host trust or renewal.
+use crate::trust_ca::{self, PublicCaCertificate};
 use anyhow::{Result, ensure};
 use lasso_catalog::{Host, Installer, resolve};
 use lasso_process::{
@@ -17,7 +18,7 @@ const MANIFEST: &[u8] = include_bytes!("../../../services/@localcert/service.jso
 const POLICY: &str = "010996740f5a8705df1ac4c1aa44076a5a625439313714e526b03a62b667d113";
 const ARCHIVE: &str = "08c9cd0ac2565721c5e4cc1fa4e6397adcc2205a1807c3c4ba0f7e14c9605e46";
 const FILES: [&str; 5] = [
-    "rootCA.pem",
+    trust_ca::PUBLIC_ROOT_CA_FILE,
     "rootCA-key.pem",
     "mkcert.pfx",
     "mkcert.key",
@@ -66,6 +67,11 @@ impl IsolatedStore {
     }
     pub fn data(&self) -> &Path {
         &self.data
+    }
+    /// Validate only the public rootCA.pem for host trust helper handoff.
+    pub fn validate_public_root_ca(&self) -> Result<PublicCaCertificate> {
+        let pem = fs::read_to_string(self.data.join(trust_ca::PUBLIC_ROOT_CA_FILE))?;
+        trust_ca::validate_public_ca_pem(&pem)
     }
     fn snapshot(&self, generated: &[&str]) -> Result<BTreeMap<String, String>> {
         let m = fs::symlink_metadata(&self.data)?;

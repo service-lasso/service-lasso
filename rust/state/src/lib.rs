@@ -486,10 +486,25 @@ impl Workspace {
         if bytes.len() > MAX_BYTES {
             return Err(Error::Oversized);
         }
-        io::write_new(&self.state, "candidate.json", &candidate)?;
-        observe(CommitPhase::CandidateSynced);
-        io::write_new(&self.state, "journal.json", &bytes)?;
-        observe(CommitPhase::JournalSynced);
+        #[cfg(target_os = "linux")]
+        {
+            // The pre-journal candidate slot is already non-authoritative to
+            // old readers. Stage the complete journal there before publishing.
+            io::write_new(&self.state, "candidate.json", &bytes)?;
+            observe(CommitPhase::CandidateSynced);
+            self.verify()?;
+            io::publish_journal(&self.state)?;
+            observe(CommitPhase::JournalSynced);
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateRestaged);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            io::write_new(&self.state, "candidate.json", &candidate)?;
+            observe(CommitPhase::CandidateSynced);
+            io::write_new(&self.state, "journal.json", &bytes)?;
+            observe(CommitPhase::JournalSynced);
+        }
         self.verify()?;
         self.state
             .rename("candidate.json", &self.state, "state.json")?;
@@ -516,6 +531,7 @@ impl Workspace {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitPhase {
+    CandidateRestaged,
     CandidateSynced,
     JournalSynced,
     Published,

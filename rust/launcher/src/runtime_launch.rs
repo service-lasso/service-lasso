@@ -206,6 +206,7 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
     let mut skip = false;
     let mut port = false;
     let mut policy = false;
+    let mut auto_approve = false;
     while let Some(word) = words.next() {
         match word.as_str() {
             "--services-root" if services.is_none() => {
@@ -216,6 +217,10 @@ pub fn resolve(args: &[String]) -> Result<Resolved> {
             }
             "--noautostart" if !skip => {
                 skip = true;
+                options.push(word.clone());
+            }
+            "--auto-approve" if !auto_approve => {
+                auto_approve = true;
                 options.push(word.clone());
             }
             "--port" if !port => {

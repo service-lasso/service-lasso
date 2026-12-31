@@ -598,3 +598,13 @@ resolves the existing pinned Echo and Node release asset names and digests
 from their canonical GitHub metadata, then installs those exact archives
 through the same lifecycle API. Keep the credential out of the demo
 subprocess and archive downloads. Do not omit tests on quota failure.
+
+### AC-7G.2757 · Tooling advisory lock refresh
+
+For #2757, resolve GHSA-2xrw-5p2q-h55j and GHSA-rx28-c24h-x234 in the
+existing development dependency lock graph using compatible patched js-yaml and
+ws releases. Preserve declared dependency contracts and the existing production
+and high-severity tooling audit thresholds. Verify a clean Node 22 install, both
+audits and affected tooling checks, and compare all affected resolved copies.
+This source-only change does not remediate published artifacts or authorize a
+release, promotion or deployment.

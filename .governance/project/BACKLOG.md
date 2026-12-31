@@ -1,5 +1,7 @@
 # Backlog
 
+Development #2464 / #2348 under #2379 maps cooperative command coverage to SPEC-2464 C1-C3.
+
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
 
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.
@@ -2344,3 +2346,9 @@ and #2517 prepared checkout remain separate, unsupported boundaries.
 - #2742 — SPEC-2742 W1–W3: diagnose Windows command recovery readiness, retain the
   original unwrapped proof, independently observe owned process exit and preserve
   the unresolved historical root cause until direct evidence establishes it.
+
+- #2745 — SPEC-2745 D1–D2: project only closed categories from the original
+  rotation execute failure and in-memory observations; retain the unresolved
+  cause, lifecycle assertions and platform proof obligations.
+
+- #2750 — SPEC-2750: classify the native restart-doctor failure through bounded, closed case metadata; historical cause remains unresolved.

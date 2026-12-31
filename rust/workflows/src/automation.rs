@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod cooperative;
+pub use cooperative::*;
 mod retention;
 const LIMIT: usize = 1024;
 const MAX_BYTES: u64 = 16 * 1024 * 1024;
@@ -142,6 +144,8 @@ pub struct Run {
     pub error: Option<String>,
     #[serde(default)]
     pub schedule_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cooperative: Option<Binding>,
     fingerprint: String,
     origin: String,
 }
@@ -149,6 +153,8 @@ pub struct Run {
 struct Ledger {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     retired: std::collections::BTreeMap<String, u64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    commitments: std::collections::BTreeMap<String, String>,
     version: u32,
     runs: Vec<Run>,
     #[serde(default)]
@@ -235,6 +241,7 @@ fn private_options() -> OpenOptions {
     options
 }
 fn validate(ledger: &Ledger) -> Result<()> {
+    cooperative::validate_bindings(ledger)?;
     ledger.boundaries()?;
     if (ledger.version == 1 && !ledger.disabled_families.is_empty())
         || ledger.disabled_families.len() > LIMIT
@@ -304,7 +311,8 @@ fn validate(ledger: &Ledger) -> Result<()> {
             }
         }
 
-        let plan = plan_action(&run.service, &run.action_id, &run.parameters)?;
+        let plan =
+            cooperative::bound_plan(&run.service, &run.action_id, &run.parameters, run.binding())?;
         let mut tasks = Vec::new();
         flatten(&plan, &[], &mut tasks);
         if tasks.len() != run.tasks.len()
@@ -354,7 +362,10 @@ fn flatten(plan: &PlannedAction, guards: &[usize], tasks: &mut Vec<Task>) {
 impl Engine {
     /// Validate stopped workflow history with the boot decoder, before recovery.
     pub fn inspect_settled(directory: &Path) -> Result<()> {
-        let engine = Self::read_locked(directory, false)?;
+        Self::inspect_with(directory, |_| ())
+    }
+    pub fn inspect_with<T>(directory: &Path, inspect: impl FnOnce(&Self) -> T) -> Result<T> {
+        let engine = Self::read_locked(directory, false, true)?;
         if engine.ledger.runs.iter().any(|run| {
             matches!(run.status, Status::Pending | Status::Running)
                 || run.error.as_deref() == Some("interrupted_effect")
@@ -364,9 +375,9 @@ impl Engine {
         }) {
             return Err(error("workflow_unsettled", "unsettled effect"));
         }
-        Ok(())
+        Ok(inspect(&engine))
     }
-    fn read_locked(directory: &Path, create: bool) -> Result<Self> {
+    fn read_locked(directory: &Path, create: bool, refuse_pending: bool) -> Result<Self> {
         let directory = std::path::absolute(directory)
             .map_err(|_| error("workflow_storage", "invalid directory"))?;
         physical(&directory)?;
@@ -402,7 +413,7 @@ impl Engine {
         lease
             .try_lock()
             .map_err(|_| error("workflow_busy", "another workflow owner holds the ledger"))?;
-        if !create && private_file(&directory.join("ledger.next"))? {
+        if refuse_pending && private_file(&directory.join("ledger.next"))? {
             return Err(error("workflow_storage", "pending publication"));
         }
         let path = directory.join("ledger.json");
@@ -412,13 +423,14 @@ impl Engine {
             }
             let l: Ledger = serde_json::from_slice(&io(fs::read(&path))?)
                 .map_err(|_| error("workflow_storage", "invalid ledger"))?;
-            if !matches!(l.version, 1..=3) || l.runs.len() > LIMIT {
+            if !matches!(l.version, 1..=4) || l.runs.len() > LIMIT {
                 return Err(error("workflow_storage", "invalid ledger version or count"));
             }
             l
         } else {
             Ledger {
                 retired: Default::default(),
+                commitments: Default::default(),
                 version: 1,
                 runs: Vec::new(),
                 cancelled_families: Vec::new(),
@@ -436,7 +448,38 @@ impl Engine {
         })
     }
     pub fn open(directory: &Path) -> Result<Self> {
-        let mut engine = Self::read_locked(directory, true)?;
+        let admit = |engine: &Self| {
+            if engine.ledger.version >= 4 {
+                return Err(error("workflow_storage", "linked owner admission required"));
+            }
+            Ok(())
+        };
+        if directory.join("ledger.json").exists() {
+            Self::open_existing_checked(directory, admit)
+        } else {
+            Self::open_checked(directory, admit)
+        }
+    }
+    /// Admit linked owner state before persisting interrupted-effect recovery.
+    pub fn open_checked(directory: &Path, admit: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {
+        Self::recover_after_admission(Self::read_locked(directory, true, false)?, admit)
+    }
+    /// Require the existing workflow lease and ledger before linked admission.
+    pub fn open_existing_checked(
+        directory: &Path,
+        admit: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Self> {
+        let engine = Self::read_locked(directory, false, false)?;
+        if !private_file(&engine.path)? {
+            return Err(error("workflow_storage", "missing linked ledger"));
+        }
+        Self::recover_after_admission(engine, admit)
+    }
+    fn recover_after_admission(
+        mut engine: Self,
+        admit: impl FnOnce(&Self) -> Result<()>,
+    ) -> Result<Self> {
+        admit(&engine)?;
         let mut changed = false;
         for run in &mut engine.ledger.runs {
             if run.tasks.iter().any(|t| t.status == Status::Running) {
@@ -506,7 +549,7 @@ impl Engine {
         schedule: Schedule,
     ) -> Result<String> {
         self.submit_internal(
-            key, service, action_id, parameters, due_at_ms, schedule, None,
+            key, service, action_id, parameters, due_at_ms, schedule, None, None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -528,6 +571,7 @@ impl Engine {
             due_at_ms,
             schedule,
             Some(policy),
+            None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -540,6 +584,7 @@ impl Engine {
         due_at_ms: u64,
         schedule: Schedule,
         policy: Option<Policy>,
+        cooperative: Option<Binding>,
     ) -> Result<String> {
         if self.poisoned {
             return Err(error(
@@ -554,14 +599,26 @@ impl Engine {
             return Err(error("workflow_limit", "service record too large"));
         }
         schedule.validate_due(due_at_ms)?;
-        let fingerprint = if let Some(policy) = policy {
+        let fingerprint = if let Some(b) = &cooperative {
+            serde_json::to_string(&(
+                "cooperative-v3",
+                b,
+                service,
+                action_id,
+                parameters,
+                due_at_ms,
+                &schedule,
+                policy,
+            ))
+            .unwrap()
+        } else if let Some(policy) = policy {
             serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule, policy))
                 .unwrap()
         } else {
             serde_json::to_string(&(service, action_id, parameters, due_at_ms, &schedule)).unwrap()
         };
         if let Some(run) = self.ledger.runs.iter().find(|r| r.key == key) {
-            return if run.fingerprint == fingerprint {
+            return if run.fingerprint == fingerprint && run.cooperative == cooperative {
                 Ok(run.id.clone())
             } else {
                 Err(error(
@@ -571,7 +628,7 @@ impl Engine {
             };
         }
         text(&service["manifest"], "id")?;
-        let plan = plan_action(service, action_id, parameters)?;
+        let plan = cooperative::bound_plan(service, action_id, parameters, cooperative.as_ref())?;
         if self.ledger.runs.len() >= LIMIT {
             return Err(error("workflow_limit", "ledger capacity reached"));
         }
@@ -592,13 +649,16 @@ impl Engine {
             error: None,
             schedule_error: None,
             origin: id.clone(),
+            cooperative,
             fingerprint,
         });
         if admitted_bytes(&self.ledger, &[])? > MAX_BYTES {
             self.ledger.runs.pop();
             return Err(error("workflow_limit", "ledger byte capacity reached"));
         }
-        if policy.is_some() {
+        if self.ledger.runs.last().unwrap().cooperative.is_some() {
+            self.ledger.version = 4;
+        } else if policy.is_some() {
             self.ledger.version = self.ledger.version.max(2);
         }
         self.save()?;
@@ -619,6 +679,17 @@ impl Engine {
         }
         for run in &mut self.ledger.runs {
             if run.origin == origin && matches!(run.status, Status::Pending | Status::Running) {
+                if run.cooperative.is_some() {
+                    for t in &mut run.tasks {
+                        if t.status == Status::Pending {
+                            t.status = Status::Cancelled;
+                            t.retry_at_ms = None;
+                        }
+                    }
+                    if run.tasks.iter().any(|t| t.status == Status::Running) {
+                        continue;
+                    }
+                }
                 run.status = Status::Cancelled;
             }
         }
@@ -640,7 +711,8 @@ impl Engine {
         self.schedule_next(now_ms)?;
         self.skip_overlapping(now_ms)?;
         let ready = |r: &Run| {
-            r.due_at_ms <= now_ms
+            r.cooperative.is_none()
+                && r.due_at_ms <= now_ms
                 && matches!(r.status, Status::Pending | Status::Running)
                 && r.tasks
                     .iter()
@@ -673,7 +745,8 @@ impl Engine {
         let run = &self.ledger.runs[index];
         // Authorize the entire expanded action tree before the first effect and
         // again each tick. Workflow-container permissions are never omitted.
-        let plan = plan_action(&run.service, &run.action_id, &run.parameters)?;
+        let plan =
+            cooperative::bound_plan(&run.service, &run.action_id, &run.parameters, run.binding())?;
         fn authorize(p: &PlannedAction, s: &Value, e: &mut impl ActionExecutor) -> Result<()> {
             e.authorize(s, &p.action_id, &p.parameters)?;
             for step in &p.steps {
@@ -828,11 +901,13 @@ impl Engine {
         Ok(())
     }
     fn schedule_next(&mut self, now_ms: u64) -> Result<()> {
-        self.retire_occurrences()?;
+        self.retire_occurrences(false, |_, _, _, _| {
+            Err(error("workflow_storage", "owner required"))
+        })?;
         // Only a family frontier can generate a new occurrence. Preserve
         // old ledgers' repair path for a missing successor before retirement.
         let mut latest = std::collections::BTreeMap::new();
-        if self.ledger.version == 3 {
+        if self.ledger.version >= 3 {
             for row in &self.ledger.runs {
                 latest.insert(&row.origin, &row.id);
             }
@@ -848,7 +923,10 @@ impl Engine {
             {
                 continue;
             }
-            if (run.policy.is_some() && run.due_at_ms <= now_ms)
+            if run.cooperative.is_some() && run.error.as_deref() == Some("interrupted_effect") {
+                continue;
+            }
+            if (run.cooperative.is_none() && run.policy.is_some() && run.due_at_ms <= now_ms)
                 || matches!(
                     run.status,
                     Status::Succeeded | Status::Failed | Status::Skipped

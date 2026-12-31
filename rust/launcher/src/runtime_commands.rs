@@ -98,6 +98,7 @@ struct Options {
     workspace: PathBuf,
     services: PathBuf,
     json: bool,
+    auto_approve: bool,
     generation: Option<String>,
     launch: Vec<String>,
 }
@@ -107,6 +108,7 @@ fn options(args: &[String], mode: &str) -> Result<Options> {
     let mut launch = Vec::new();
     let mut port = false;
     let mut policy = false;
+    let mut auto_approve = false;
     let mut words = args.iter();
     while let Some(word) = words.next() {
         match word.as_str() {
@@ -127,6 +129,10 @@ fn options(args: &[String], mode: &str) -> Result<Options> {
                     return Err("invalid port".into());
                 }
                 launch.extend([word.clone(), value.clone()]);
+            }
+            "--auto-approve" if !auto_approve && matches!(mode, "start" | "restart") => {
+                auto_approve = true;
+                launch.push(word.clone());
             }
             "--port-policy" if !policy && matches!(mode, "start" | "restart") => {
                 policy = true;
@@ -161,6 +167,7 @@ fn options(args: &[String], mode: &str) -> Result<Options> {
         workspace,
         services,
         json,
+        auto_approve,
         generation,
         launch,
     })
@@ -595,6 +602,9 @@ fn launch_words(options: &Options) -> Result<Vec<String>> {
             .to_owned(),
     ];
     words.extend(options.launch.clone());
+    if options.auto_approve && !words.iter().any(|word| word == "--auto-approve") {
+        words.push("--auto-approve".into());
+    }
     Ok(words)
 }
 pub fn run(mode: &str, args: &[String]) -> Result<ExitCode> {
@@ -714,6 +724,42 @@ mod tests {
         values.iter().map(|s| s.to_string()).collect()
     }
     #[test]
+    fn auto_approve_is_explicit_and_only_forwarded_when_passed() {
+        let base = || Options {
+            workspace: PathBuf::from("/tmp/trust-workspace"),
+            services: PathBuf::from("/tmp/trust-services"),
+            json: false,
+            auto_approve: false,
+            generation: None,
+            launch: vec![],
+        };
+        let default_words = launch_words(&base()).unwrap();
+        assert!(!default_words.iter().any(|word| word == "--auto-approve"));
+
+        let approved = options(&words(&["--auto-approve"]), "start").unwrap();
+        assert!(approved.auto_approve);
+        let explicit_words = launch_words(&approved).unwrap();
+        assert!(explicit_words.iter().any(|word| word == "--auto-approve"));
+        assert_eq!(
+            explicit_words
+                .iter()
+                .filter(|word| *word == "--auto-approve")
+                .count(),
+            1
+        );
+
+        let explicit = Options {
+            auto_approve: true,
+            ..base()
+        };
+        assert!(
+            launch_words(&explicit)
+                .unwrap()
+                .iter()
+                .any(|word| word == "--auto-approve")
+        );
+    }
+    #[test]
     fn stop_diagnostics_do_not_expose_source_errors() {
         let error =
             stop_at::<()>("shutdown-admission", Err("PRIVATE-CREDENTIAL-PATH".into())).unwrap_err();
@@ -812,6 +858,7 @@ mod tests {
             workspace: workspace.clone(),
             services,
             json: true,
+            auto_approve: false,
             generation: None,
             launch: vec![],
         };
@@ -890,12 +937,19 @@ mod tests {
             .unwrap();
             assert!(options(&words(&["--port-policy", "fixed"]), mode).is_ok());
             assert!(parsed.json);
+            assert!(!parsed.auto_approve);
             assert_eq!(
                 parsed.launch,
                 words(&["--port", "12345", "--port-policy", "fixed"])
             );
+            let approved = options(&words(&["--auto-approve"]), mode).unwrap();
+            assert!(approved.auto_approve);
+            assert_eq!(approved.launch, words(&["--auto-approve"]));
+            assert!(options(&words(&["--auto-approve", "--auto-approve"]), mode).is_err());
         }
         assert!(options(&words(&["--port", "12345"]), "stop").is_err());
         assert!(options(&words(&["--port", "12345"]), "instance").is_err());
+        assert!(options(&words(&["--auto-approve"]), "stop").is_err());
+        assert!(options(&words(&["--auto-approve"]), "instance").is_err());
     }
 }
