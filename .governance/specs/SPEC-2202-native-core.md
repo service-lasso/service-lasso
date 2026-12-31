@@ -248,7 +248,14 @@ by the API, custodian or service, must use bounded failure/cleanup, and must nev
 a normal shipping build. Test-owned containment must begin before launching the gateway,
 prove no unrelated child was adopted, retain exact root custody, and observe every
 fixture descendant exit before one authenticated continuation; running services, unknown
-children, missing acknowledgements or uncertain disposition refuse. Retain the existing
+children, missing acknowledgements or uncertain disposition refuse. If a Node controller
+remains alive, the isolated subreaper must hold its exact identity, positively stop the
+entire thread group at a fixture-controlled barrier with no in-flight or possible spawn,
+and check all subreaper/controller task identities and child lists through reaping and
+reparenting until only that same stopped controller remains and has no children. Prove
+the no-in-flight-spawn condition from the controlled harness; inaccessible or changing
+task sets, other children or uncertain stop/exit refuse. Resume the controller once only
+after that proof. Retain the existing
 unmodified direct queue trial and its exact replay/no-extra-effect assertions. Separately
 exercise genuine in-flight publication interruption with guarded refusal and unchanged
 bytes. The controlled postcommit result is not a product continuation witness and does
