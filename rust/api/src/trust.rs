@@ -1010,11 +1010,23 @@ fn approval_method(body: &V) -> Option<String> {
     if object.is_empty() {
         return Some("operator".into());
     }
-    if object
-        .keys()
-        .any(|key| !matches!(key.as_str(), "approvalMethod" | "reason"))
-    {
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "approvalMethod" | "reason" | "publisherId" | "fingerprint"
+        )
+    }) {
         return None;
+    }
+    match (object.get("publisherId"), object.get("fingerprint")) {
+        (None, None) => (),
+        (Some(publisher), Some(fingerprint))
+            if publisher.as_str().is_some_and(|s| !s.trim().is_empty())
+                && fingerprint.as_str().is_some_and(|s| !s.trim().is_empty()) =>
+        {
+            ()
+        }
+        _ => return None,
     }
     let method = match object.get("approvalMethod") {
         None => "operator",
@@ -1441,6 +1453,14 @@ fn evaluate(q: &Query, route: Route) -> Decision {
             let Some(method) = approval_method(&q.body) else {
                 return reject(q, 400, "invalid_request");
             };
+            if let (Some(publisher), Some(fingerprint)) = (
+                q.body.get("publisherId").and_then(V::as_str),
+                q.body.get("fingerprint").and_then(V::as_str),
+            ) && (projection.base.publisher_id.as_deref() != Some(publisher)
+                || projection.base.fingerprint.as_deref() != Some(fingerprint))
+            {
+                return reject(q, 409, "publisher_identity_changed");
+            }
             if projection.expired {
                 return reject_message(
                     q,

@@ -797,3 +797,52 @@ fn positive_x509_trust_source_publisher_rows_include_metadata() {
     assert_eq!(cert["spkiFingerprint"], fingerprint("spki-x"));
     assert_eq!(cert["expiryStatus"], "expiring_soon");
 }
+
+#[test]
+fn approval_identity_is_checked_before_mutation() {
+    let services = vec![service("svc", "publisher-a", 90)];
+    let mut state = TrustState::default();
+    for (body, code) in [
+        (json!({"publisherId":"publisher-a"}), 400),
+        (json!({"fingerprint":fingerprint("publisher-a")}), 400),
+        (
+            json!({"publisherId":"publisher-b","fingerprint":fingerprint("publisher-a")}),
+            409,
+        ),
+        (
+            json!({"publisherId":"publisher-a","fingerprint":fingerprint("publisher-b")}),
+            409,
+        ),
+    ] {
+        let decision = state
+            .decide(&query(
+                Role::Admin,
+                "POST",
+                "/api/v1/trust/services/svc/approve",
+                body,
+                services.clone(),
+            ))
+            .unwrap();
+        assert_eq!(decision.status, code);
+        let read = state
+            .decide(&query(
+                Role::Admin,
+                "GET",
+                "/api/v1/trust/services",
+                V::Null,
+                services.clone(),
+            ))
+            .unwrap();
+        assert_eq!(
+            read.result["services"][0]["approvalStatus"],
+            "awaiting_approval"
+        );
+    }
+    let decision = state.decide(&query(Role::Admin, "POST", "/api/v1/trust/services/svc/approve", json!({"approvalMethod":"operator", "publisherId":"publisher-a", "fingerprint":fingerprint("publisher-a")}), services)).unwrap();
+    assert_eq!(decision.status, 200);
+    assert_eq!(decision.result["service"]["publisherId"], "publisher-a");
+    assert_eq!(
+        decision.result["service"]["certFingerprint"],
+        fingerprint("publisher-a")
+    );
+}
