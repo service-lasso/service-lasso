@@ -1,0 +1,62 @@
+name: Windows generated parent feasibility
+
+on:
+  push:
+    branches: [feature/2770-windows-parent-probe]
+
+permissions:
+  contents: read
+
+jobs:
+  parent:
+    name: Generated parent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select native Windows ARM64 toolchain
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
+          rustup default stable-aarch64-pc-windows-msvc
+      - name: Run generated-only atomic parent control
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $log = Join-Path $env:RUNNER_TEMP 'wp1-private.log'
+          $source = (git rev-parse HEAD).Trim()
+          $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
+          $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
+          if ($sourceOk -and $runOk) {
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_atomic_parent -- --exact atomic_restricted_parent_and_cleanup --nocapture *> $log
+            $code = $LASTEXITCODE
+            $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
+          } else {
+            $code = 1
+            $text = 'WP1_SOURCE_OR_RUN_MISMATCH'
+          }
+          if ($null -eq $text) { $text = '' }
+          $marker = 'WP1_ATOMIC_CREATE=success;WRITE_DAC=access-denied;DELETE_CHILD=access-denied;DELETE_OPEN=(allowed|access-denied);CLEANUP=verified'
+          $matched = [regex]::Matches($text, $marker)
+          $cleanup = if ($text -match 'WP1_CLEANUP_UNCERTAIN') { 'uncertain' } elseif ([regex]::Matches($text, 'WP1_CLEANUP=verified').Count -eq 1) { 'verified' } else { 'not-established' }
+          $outcome = if ($code -eq 0 -and $matched.Count -eq 1 -and $cleanup -eq 'verified') { 'passed' } else { 'failed' }
+          $deleteOpen = if ($outcome -eq 'passed') { $matched[0].Groups[1].Value } else { 'not-established' }
+          $failureMatch = [regex]::Match($text, 'WP1_FAILURE=(access-denied|sharing-violation|other|panic)')
+          $failure = if ($outcome -eq 'passed') { 'none' } elseif ($failureMatch.Success) { $failureMatch.Groups[1].Value } else { 'unclassified' }
+          $receipt = [ordered]@{schema='service-lasso.wp1.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$outcome; failure=$failure; deleteOpen=$deleteOpen; cleanup=$cleanup; imageLaunch=$false; productAuthority=$false}
+          $receipt | ConvertTo-Json -Compress | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp1-receipt.json')
+          $receipt | ConvertTo-Json -Compress
+          if ($outcome -ne 'passed') { exit 1 }
+      - name: Preserve closed receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wp1-${{ matrix.os }}
+          path: ${{ runner.temp }}/wp1-receipt.json
+          if-no-files-found: warn
