@@ -14,10 +14,22 @@ class CargoIdentity(unittest.TestCase):
             with HeldPath(directory, True) as first, HeldPath(directory, True) as second, HeldPath(test, False) as image:
                 self.assertEqual(first.identity, second.identity)
                 first.verify(); image.verify()
+                if os.name == "nt":
+                    self.assertEqual(test.read_bytes(), b"fixture")
+                    with self.assertRaises(OSError) as denied:
+                        test.unlink()
+                    self.assertEqual(getattr(denied.exception, "winerror", None), 32)
                 if os.name != "nt":
                     test.rename(directory / "old.exe")
                     test.write_bytes(b"fixture")
                     with self.assertRaises(ValueError): image.verify()
+            if os.name == "nt":
+                test.unlink()
+                with HeldPath(directory, True):
+                    with self.assertRaises(OSError) as denied:
+                        directory.rename(root / "moved")
+                    self.assertEqual(getattr(denied.exception, "winerror", None), 32)
+                directory.rename(root / "moved")
             if os.name != "nt":
                 (root / "link").symlink_to(directory, target_is_directory=True)
                 with self.assertRaises(OSError): HeldPath(root / "link", True)

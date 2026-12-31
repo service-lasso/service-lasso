@@ -24,7 +24,8 @@ class HeldPath:
             flags = 0x00200000 | (0x02000000 if directory else 0)
             # Hold files against writes/deletes; directories allow ordinary
             # child writes but deny replacement for the entire held chain.
-            handle = kernel.CreateFileW(str(self.path), 0x80, 3 if directory else 1, None, 3, flags, None)
+            access = 0x81 if directory else 0x80000000  # directory listing/read access participates in sharing
+            handle = kernel.CreateFileW(str(self.path), access, 3 if directory else 1, None, 3, flags, None)
             if not handle or handle == ctypes.c_void_p(-1).value:
                 raise ctypes.WinError(ctypes.get_last_error())
             self.handle = handle
