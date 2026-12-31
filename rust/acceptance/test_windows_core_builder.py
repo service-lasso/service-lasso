@@ -3,6 +3,7 @@ from contextlib import ExitStack
 import hashlib
 import json
 import os
+import ctypes
 from pathlib import Path
 import tempfile
 import unittest
@@ -39,12 +40,26 @@ class CoreBuilder(unittest.TestCase):
                     self.assertTrue(all(held.handle is not None for held in handles))
                     image = output / "core-build-current/x86_64-pc-windows-msvc/release/lasso-api.exe"
                     if os.name == "nt":
-                        with self.assertRaises(OSError) as denied:
-                            image.open("r+b").close()
-                        self.assertEqual(getattr(denied.exception, "winerror", None), 32)
+                        from ctypes import wintypes
+                        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+                        kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                                     ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+                        kernel.CreateFileW.restype = wintypes.HANDLE
+                        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+                        handle = kernel.CreateFileW(str(image), 0xC0000000, 7, None, 3, 0x80, None)
+                        error = ctypes.get_last_error()
+                        if handle and handle != ctypes.c_void_p(-1).value:
+                            kernel.CloseHandle(handle)
+                        self.assertEqual(handle, ctypes.c_void_p(-1).value)
+                        self.assertEqual(error, 32)
                 self.assertTrue(all(held.handle is None for held in handles))
-                with image.open("r+b"):
-                    pass
+                if os.name == "nt":
+                    handle = kernel.CreateFileW(str(image), 0xC0000000, 7, None, 3, 0x80, None)
+                    self.assertTrue(handle and handle != ctypes.c_void_p(-1).value)
+                    self.assertTrue(kernel.CloseHandle(handle))
+                else:
+                    with image.open("r+b"):
+                        pass
 
 
 if __name__ == "__main__":
