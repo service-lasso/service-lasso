@@ -206,3 +206,10 @@ require an independently enforced storage/OS or reader-version compatibility
 fence with actual pinned historical direct-writer controls, or refuse this
 coexistence and continuation. Do not claim that updating current state APIs
 solves historical binaries. This counterexample blocks product implementation.
+
+Do not assume file-handle inheritance solves the cross-platform lease gap.
+[Microsoft LockFileEx documentation](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-lockfileex)
+states that inheriting a locked file handle does not itself grant the child access
+to the locked region. Linux `flock` has different open-file-description semantics.
+Any handle-transfer design requires actual native proof and cannot be inferred
+from the other platform.
