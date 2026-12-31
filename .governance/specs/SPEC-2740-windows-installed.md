@@ -336,3 +336,9 @@ A failed or uncertain first Job prevents the second case unless its complete
 owned-tree disposal was positively verified. Provenance or cleanup uncertainty
 prevents a comparison claim. Preserve the original experiment and remove or
 consolidate both temporary workflows before final delivery.
+
+The paired 30-second comparison uses a conservative monotonic upper bound from
+the timestamp immediately before the last poll that proved the root alive to
+the checked whole-Job and held-linker exit. A missing live sample is unavailable;
+round upward and never use the separate post-output natural-observation timer as
+the gate. The two timing scopes remain explicit in the closed receipt.
