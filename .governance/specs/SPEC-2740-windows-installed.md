@@ -246,3 +246,14 @@ bytes and physical identities are checked while held. This interval starts
 after producer completion in the fresh private runner-local target; it is not
 a claim of uninterrupted custody against an unrelated same-user actor between
 producer exit and handle acquisition.
+
+Native ARM64 host control at test revision `69f292b9a4ea98fef5b34568d68051f80e61c71e`
+showed a write-open succeeding against the previous metadata-only file handle;
+that handle cannot substantiate write denial. File custody now requires actual
+read access and directory custody requires directory-list access in addition to
+attributes, with the existing restrictive share masks. Native generated-file
+write/delete and generated-directory rename controls must observe sharing
+violation while held and successful access after closure. These controls do not
+establish loaded-section identity. No package run started in that failed host
+attempt, and earlier signed-test custody claims must not rely on metadata-only
+handles.
