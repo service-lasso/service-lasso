@@ -1,12 +1,12 @@
-name: Windows generated parent seal feasibility
+name: Windows generated staged rename feasibility
 on:
   push:
     branches: [feature/2770-windows-parent-probe]
 permissions:
   contents: read
 jobs:
-  parent:
-    name: Generated seal comparison (${{ matrix.os }})
+  rename:
+    name: Generated staged rename (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -22,64 +22,54 @@ jobs:
         run: |
           rustup toolchain install stable-aarch64-pc-windows-msvc --profile minimal --component rustfmt
           rustup default stable-aarch64-pc-windows-msvc
-      - name: Run generated-only inert seal comparison
+      - name: Run generated-only staged rename comparison
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $log = Join-Path $env:RUNNER_TEMP 'wp5-private.log'
           $source = (git rev-parse HEAD).Trim()
           $sourceOk = $source -match '^[0-9a-f]{40}$' -and $source -eq $env:GITHUB_SHA
           $runOk = $env:GITHUB_RUN_ID -match '^[0-9]+$' -and $env:GITHUB_RUN_ATTEMPT -match '^[0-9]+$'
-          $buildStatus = 'not-run'
-          $code = 1
-          $text = ''
+          $buildStatus = 'not-run'; $code = 1; $text = ''
           if ($sourceOk -and $runOk) {
-            $buildLog = Join-Path $env:RUNNER_TEMP 'wp5-build-private.log'
-            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal --no-run *> $buildLog
+            $buildLog = Join-Path $env:RUNNER_TEMP 'wp6-build-private.log'
+            cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_staged_rename --no-run *> $buildLog
             if ($LASTEXITCODE -eq 0) {
               $buildStatus = 'passed'
-              cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_parent_seal -- --exact inert_one_way_seal_comparison --nocapture *> $log
+              $log = Join-Path $env:RUNNER_TEMP 'wp6-private.log'
+              cargo test --locked --manifest-path rust/state/Cargo.toml --test windows_staged_rename -- --exact inert_staged_rename_comparison --nocapture *> $log
               $code = $LASTEXITCODE
               $text = if (Test-Path $log) { Get-Content -Raw $log } else { '' }
             } else { $buildStatus = 'failed' }
           }
           if ($null -eq $text) { $text = '' }
-          $pattern = 'WP5_CASE=(exclusive|all-share);old=(allowed|access-denied|sharing-violation);before-original=(allowed|access-denied|sharing-violation);before-relative=(allowed|access-denied|sharing-violation|unavailable);after-original=(allowed|access-denied|sharing-violation);after-relative=(allowed|access-denied|sharing-violation|unavailable)'
+          $pattern = 'WP6_CASE=(strict|add-file);ordinary-collision=refused;insert=(allowed|access-denied|sharing-violation);final-collision=(refused|unavailable)'
           $caseRecords = [regex]::Matches($text, $pattern)
-          $valid = $caseRecords.Count -eq 2 -and $caseRecords[0].Groups[1].Value -eq 'exclusive' -and $caseRecords[1].Groups[1].Value -eq 'all-share'
-          $testStarts = [regex]::Matches($text, 'WP5_TEST_STARTED').Count
-          $caseStarts = [regex]::Matches($text, 'WP5_CASE_STARTED=(exclusive|all-share)')
-          $rootsCreated = [regex]::Matches($text, 'WP5_ROOT_CREATED').Count
-          $verifiedCount = [regex]::Matches($text, 'WP5_CLEANUP=verified').Count
-          $uncertainCount = [regex]::Matches($text, 'WP5_CLEANUP=uncertain').Count
-          $stageOrder = @('root-held','parent-created','parent-verified','creator-write-dac-verified','old-observed','before-original-observed','before-relative-observed','seal-call-succeeded','seal-volume-verified','seal-readback-complete','sealed-verified','after-original-observed','after-relative-observed')
-          $stageRecords = @([regex]::Matches($text, 'WP5_STAGE=([a-z-]+)(?=\r?\n|$)') | ForEach-Object { $_.Groups[1].Value })
-          $stageValid = [regex]::Matches($text, 'WP5_STAGE=').Count -eq $stageRecords.Count -and $stageRecords.Count -le ($stageOrder.Count * $caseStarts.Count) -and $stageRecords.Count -le (2 * $stageOrder.Count)
-          for ($i = 0; $i -lt $stageRecords.Count; $i++) { if ($stageRecords[$i] -ne $stageOrder[$i % $stageOrder.Count]) { $stageValid = $false } }
-          if ($caseStarts.Count -gt 1 -and $stageRecords.Count -lt $stageOrder.Count) { $stageValid = $false }
-          $lastStage = if (-not $stageValid) { 'invalid' } elseif ($stageRecords.Count -gt 0) { $stageRecords[-1] } else { 'not-established' }
-          $failureRecords = [regex]::Matches($text, 'WP5_FAILURE=(access-denied|sharing-violation|other|panic)')
-          $failure = if ($failureRecords.Count -eq 1) { $failureRecords[0].Groups[1].Value } else { 'not-established' }
-          $creatorPattern = 'WP5_CREATOR=(query-failed|add-(?:yes|no);list-(?:yes|no);attributes-(?:yes|no);delete-child-(?:yes|no);delete-(?:yes|no);write-dac-(?:yes|no);read-control-(?:yes|no);synchronize-(?:yes|no))(?=\r?\n|$)'
-          $creatorRecords = [regex]::Matches($text, $creatorPattern)
-          $creatorValid = $creatorRecords.Count -le 2 -and [regex]::Matches($text, 'WP5_CREATOR=').Count -eq $creatorRecords.Count
-          $creatorFirst = if (-not $creatorValid) { 'invalid' } elseif ($creatorRecords.Count -gt 0) { $creatorRecords[0].Groups[1].Value } else { 'not-established' }
-          $creatorSecond = if (-not $creatorValid) { 'invalid' } elseif ($creatorRecords.Count -gt 1) { $creatorRecords[1].Groups[1].Value } else { 'not-established' }
-          $executionStatus = if ($testStarts -eq 1) { 'started' } elseif ($testStarts -eq 0) { 'not-established' } else { 'invalid' }
-          $cleanup = if ($uncertainCount -gt 0) { 'uncertain' } elseif ($verifiedCount -eq 2 -and $rootsCreated -eq 2 -and $caseStarts.Count -eq 2) { 'verified' } elseif ($verifiedCount -gt 0 -and $verifiedCount -eq $rootsCreated -and $rootsCreated -eq $caseStarts.Count) { 'verified-attempted' } else { 'not-established' }
-          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'exclusive' -and $caseStarts[1].Groups[1].Value -eq 'all-share' -and $rootsCreated -eq 2 -and $stageValid -and $stageRecords.Count -eq (2 * $stageOrder.Count) -and $creatorValid -and $creatorRecords.Count -eq 2 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP5_RESULT=observed').Count -eq 1)
-          $completeness = if ($observed) { 'complete' } else { 'incomplete' }
-          function CaseValue($match) {
-            return [ordered]@{oldOpen=$match.Groups[2].Value; beforeOriginal=$match.Groups[3].Value; beforeRelative=$match.Groups[4].Value; afterOriginal=$match.Groups[5].Value; afterRelative=$match.Groups[6].Value}
-          }
-          $receipt = [ordered]@{schema='service-lasso.wp5.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); build=$buildStatus; execution=$executionStatus; caseStartedCount=$caseStarts.Count; rootCreatedCount=$rootsCreated; caseCompletedCount=$caseRecords.Count; testCompleteness=$completeness; lastStage=$lastStage; failure=$failure; creatorFirst=$creatorFirst; creatorSecond=$creatorSecond; verifiedCleanupCount=$verifiedCount; uncertainCleanupCount=$uncertainCount; exclusive=$(if ($valid) { CaseValue $caseRecords[0] } else { 'not-established' }); allShare=$(if ($valid) { CaseValue $caseRecords[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
-          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp5-receipt.json')
+          $valid = $caseRecords.Count -eq 2 -and $caseRecords[0].Groups[1].Value -eq 'strict' -and $caseRecords[1].Groups[1].Value -eq 'add-file'
+          if ($valid) { foreach ($case in $caseRecords) { if (($case.Groups[2].Value -eq 'allowed') -ne ($case.Groups[3].Value -eq 'refused')) { $valid = $false } } }
+          $testStarts = [regex]::Matches($text, 'WP6_TEST_STARTED').Count
+          $caseStarts = [regex]::Matches($text, 'WP6_CASE_STARTED=(strict|add-file)')
+          $roots = [regex]::Matches($text, 'WP6_ROOT_CREATED').Count
+          $verifiedCount = [regex]::Matches($text, 'WP6_CLEANUP=verified').Count
+          $uncertainCount = [regex]::Matches($text, 'WP6_CLEANUP=uncertain').Count
+          $stageOrder = @('parents-held','source-and-collision-held','ordinary-collision-refused','insertion-observed','final-collision-observed')
+          $stages = @([regex]::Matches($text, 'WP6_STAGE=([a-z-]+)(?=\r?\n|$)') | ForEach-Object { $_.Groups[1].Value })
+          $stageValid = [regex]::Matches($text, 'WP6_STAGE=').Count -eq $stages.Count -and $stages.Count -le (5 * $caseStarts.Count) -and $stages.Count -le 10
+          for ($i = 0; $i -lt $stages.Count; $i++) { if ($stages[$i] -ne $stageOrder[$i % 5]) { $stageValid = $false } }
+          if ($caseStarts.Count -gt 1 -and $stages.Count -lt 5) { $stageValid = $false }
+          $lastStage = if (-not $stageValid) { 'invalid' } elseif ($stages.Count -gt 0) { $stages[-1] } else { 'not-established' }
+          $failures = [regex]::Matches($text, 'WP6_FAILURE=(access-denied|sharing-violation|collision|other|panic)')
+          $failure = if ($failures.Count -eq 1) { $failures[0].Groups[1].Value } else { 'not-established' }
+          $cleanup = if ($uncertainCount -gt 0) { 'uncertain' } elseif ($verifiedCount -eq 2 -and $roots -eq 2 -and $caseStarts.Count -eq 2) { 'verified' } elseif ($verifiedCount -gt 0 -and $verifiedCount -eq $roots -and $roots -eq $caseStarts.Count) { 'verified-attempted' } else { 'not-established' }
+          $observed = $code -eq 0 -and $buildStatus -eq 'passed' -and $testStarts -eq 1 -and $caseStarts.Count -eq 2 -and $caseStarts[0].Groups[1].Value -eq 'strict' -and $caseStarts[1].Groups[1].Value -eq 'add-file' -and $roots -eq 2 -and $stageValid -and $stages.Count -eq 10 -and $valid -and $cleanup -eq 'verified' -and ([regex]::Matches($text, 'WP6_RESULT=observed').Count -eq 1)
+          function CaseValue($row) { return [ordered]@{ordinaryCollision='refused'; insertion=$row.Groups[2].Value; finalCollision=$row.Groups[3].Value} }
+          $receipt = [ordered]@{schema='service-lasso.wp6.v1'; source=$(if ($sourceOk) { $source } else { 'invalid' }); run=$(if ($runOk) { $env:GITHUB_RUN_ID } else { 'invalid' }); attempt=$(if ($runOk) { $env:GITHUB_RUN_ATTEMPT } else { 'invalid' }); host='${{ matrix.os }}'; outcome=$(if ($observed) { 'observed' } else { 'failed' }); build=$buildStatus; testStartedCount=$testStarts; caseStartedCount=$caseStarts.Count; rootCreatedCount=$roots; caseCompletedCount=$caseRecords.Count; testCompleteness=$(if ($observed) { 'complete' } else { 'incomplete' }); lastStage=$lastStage; failure=$failure; verifiedCleanupCount=$verifiedCount; uncertainCleanupCount=$uncertainCount; strict=$(if ($valid) { CaseValue $caseRecords[0] } else { 'not-established' }); addFile=$(if ($valid) { CaseValue $caseRecords[1] } else { 'not-established' }); cleanup=$cleanup; imageLaunch=$false; productAuthority=$false; loaderApproved=$false}
+          $receipt | ConvertTo-Json -Compress -Depth 5 | Set-Content -Encoding utf8 (Join-Path $env:RUNNER_TEMP 'wp6-receipt.json')
           $receipt | ConvertTo-Json -Compress -Depth 5
           if (-not $observed) { exit 1 }
       - name: Preserve closed receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: wp5-${{ matrix.os }}
-          path: ${{ runner.temp }}/wp5-receipt.json
+          name: wp6-${{ matrix.os }}
+          path: ${{ runner.temp }}/wp6-receipt.json
           if-no-files-found: warn
