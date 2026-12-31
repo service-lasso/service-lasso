@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 from pathlib import Path
 import stat
 import subprocess
@@ -90,6 +91,27 @@ def run(reader, scratch):
         raise
 
 
+def admit_binary(data, system, machine):
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(machine.lower())
+    if arch is None or len(data) < 64:
+        raise ValueError("unsupported reader image")
+    if system == "linux":
+        expected = {"x64": 62, "arm64": 183}[arch]
+        if data[:6] != b"\x7fELF\x02\x01" or int.from_bytes(data[18:20], "little") != expected or int.from_bytes(data[16:18], "little") not in (2, 3):
+            raise ValueError("reader image host mismatch")
+    elif system == "win32":
+        offset = int.from_bytes(data[60:64], "little")
+        expected = {"x64": 0x8664, "arm64": 0xaa64}[arch]
+        if (data[:2] != b"MZ" or offset < 64 or offset + 26 > len(data)
+                or data[offset:offset+4] != b"PE\0\0"
+                or int.from_bytes(data[offset+4:offset+6], "little") != expected
+                or data[offset+24:offset+26] != b"\x0b\x02"):
+            raise ValueError("reader image host mismatch")
+    else:
+        raise ValueError("unsupported host")
+    return arch
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--scratch", required=True, type=Path)
@@ -101,11 +123,13 @@ def main():
         raise ValueError("absolute existing scratch and reader required")
     # Refuse before spawning a reader until held namespace custody is available.
     snapshot(args.scratch)
-    digest = hashlib.sha256(args.reader.read_bytes()).hexdigest()
+    image = args.reader.read_bytes()
+    arch = admit_binary(image, sys.platform, platform.machine())
+    digest = hashlib.sha256(image).hexdigest()
     if digest != args.sha256 or len(digest) != 64:
         raise ValueError("reader digest mismatch")
     results = run(args.reader, args.scratch)
-    print(json.dumps({"source": args.source, "binarySha256": digest, "platform": sys.platform, "results": results}))
+    print(json.dumps({"declaredSource": args.source, "sourceBinding": "external-build-workflow", "binarySha256": digest, "platform": sys.platform, "architecture": arch, "results": results}))
 
 
 if __name__ == "__main__":
