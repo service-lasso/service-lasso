@@ -1,6 +1,8 @@
 """Isolated command workflow, descendant, restart and prior-reader evidence."""
 
 import hashlib
+import ctypes
+import select
 import http.client
 import json
 import os
@@ -16,8 +18,12 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+observed = len(sys.argv) == 3 and sys.argv[2] == "--observe-linux-custody"
 if not __debug__ or len(sys.argv) not in (2, 3):
     raise SystemExit("assertions and a trusted binary directory required")
+if observed:
+    if sys.platform != "linux" or ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
+        raise RuntimeError("subreaper-unavailable")
 os.umask(0o077)
 root = Path(tempfile.mkdtemp(prefix="native-command-")).resolve()
 work = root / "workspace"
@@ -26,6 +32,13 @@ folder = catalog / "demo"
 folder.mkdir(parents=True)
 bin_dir = Path(sys.argv[1]).resolve(strict=True)
 subprocess.run([bin_dir / ("state-fixture.exe" if os.name == "nt" else "state-fixture"), work, "create"], check=True, stdout=subprocess.DEVNULL)
+if observed:
+    try:
+        os.waitpid(-1, os.WNOHANG)
+    except ChildProcessError:
+        pass
+    else:
+        raise RuntimeError("unexpected-fixture-child")
 admin, observer = (secrets.token_hex(32) for _ in range(2))
 private = secrets.token_hex(24)
 owner = None
@@ -171,7 +184,7 @@ def view(run):
 
 
 try:
-    previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 else None
+    previous = Path(sys.argv[2]).resolve(strict=True) if len(sys.argv) == 3 and not observed else None
     saved = root / "previous-workspace"
     if previous:
         current_bin = bin_dir
@@ -303,12 +316,60 @@ try:
     until(listening)
     stop(crash=True)
     until(lambda: not listening())
+    if observed:
+        # This isolated process became a subreaper before creating any child.
+        deadline = time.monotonic() + 20
+        reaped = 0
+        while True:
+            try:
+                pid, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if pid:
+                reaped += 1
+                continue
+            children = set()
+            for task in Path(f"/proc/{os.getpid()}/task").iterdir():
+                children.update(int(x) for x in (task / "children").read_text().split())
+            handles = []
+            try:
+                for child in children:
+                    try:
+                        handles.append(os.pidfd_open(child))
+                    except ProcessLookupError:
+                        pass
+                if handles:
+                    poll = select.poll()
+                    for fd in handles:
+                        poll.register(fd, select.POLLIN)
+                    if not poll.poll(int(max(0, deadline - time.monotonic()) * 1000)):
+                        raise RuntimeError("descendant-exit-unverified")
+                else:
+                    raise RuntimeError("descendant-observation-unavailable")
+            finally:
+                for fd in handles:
+                    os.close(fd)
+        if not reaped:
+            raise RuntimeError("descendant-observation-empty")
+        print(json.dumps({"fixtureDescendantsReaped": reaped}), flush=True)
     # A direct crash leaves the native-instance locator. The current owner
     # requires supervised continuation and refuses direct reopen unchanged.
     before = {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()}
     check = subprocess.run([tool("gateway"), work, catalog, tool("process-custodian"), tool("api")], env=env, cwd=root, input=b"", capture_output=True, timeout=12)
     assert check.returncode and b'"ready"' not in check.stdout and b"legacy state requires migration" in check.stderr
-    assert {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()} == before
+    after = {str(p.relative_to(work)): p.read_bytes() for p in work.rglob("*") if p.is_file()}
+    if after != before:
+        def category(path):
+            parts = Path(path).parts
+            if "workflows" in parts: return "workflow"
+            if "services" in parts: return "service"
+            if path.startswith(".service-lasso/native-state/"): return "native-state"
+            if path.startswith(".service-lasso/"): return "native-owner"
+            return "other"
+        changed = set(before) ^ set(after)
+        changed.update(k for k in before.keys() & after.keys() if before[k] != after[k])
+        print(json.dumps({"treeDifferenceCategories": sorted({category(k) for k in changed})}), file=sys.stderr)
+    assert after == before
     assert not listening() and effects.read_bytes() == b"x"
     if previous:
         work.rename(root / "post-migration")
