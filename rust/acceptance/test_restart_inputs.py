@@ -103,6 +103,36 @@ class Admission(unittest.TestCase):
         self.assertEqual(proof.native_failure(forged), {"category": "unknown", "cases": []})
         self.assertEqual(proof.native_failure("x" * 1_048_577), {"category": "unknown", "cases": []})
 
+    def test_all_subprocess_locations_and_categories_are_closed(self):
+        original_stage = proof.STAGE
+        secret = "private-path-secret-2750"
+        try:
+            for stage, substages in proof.STAGE_SUBSTAGES.items():
+                if stage == "native":
+                    continue
+                proof.STAGE = stage
+                for substage in substages:
+                    for outcome, category in [
+                        (OSError(secret), "launch"),
+                        (proof.subprocess.TimeoutExpired(secret, 900), "timeout"),
+                        (proof.subprocess.SubprocessError(secret), "runner"),
+                        (SimpleNamespace(returncode=1, stdout=secret, stderr=secret), "nonzero"),
+                    ]:
+                        kwargs = {"side_effect": outcome} if isinstance(outcome, BaseException) else {"return_value": outcome}
+                        with patch.object(proof.subprocess, "run", **kwargs):
+                            with self.assertRaises(proof.RestartProofFailure) as raised:
+                                proof.run([secret], ".", {}, substage=substage)
+                        error = raised.exception
+                        self.assertEqual((error.stage, error.substage, error.category), (stage, substage, category))
+                        self.assertNotIn(secret, str(error))
+            proof.STAGE = secret
+            with patch.object(proof.subprocess, "run", return_value=SimpleNamespace(returncode=1)):
+                with self.assertRaises(proof.RestartProofFailure) as raised:
+                    proof.run([secret], ".", {}, substage=secret)
+            self.assertEqual((raised.exception.stage, raised.exception.substage), ("unknown", "unknown"))
+        finally:
+            proof.STAGE = original_stage
+
     def test_native_nonzero_stays_failure_and_does_not_expose_subprocess_text(self):
         name = "native_stopped_control_rejects_unresolved_restart_custody"
         secret = "private-path-secret-2750"
