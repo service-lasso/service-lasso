@@ -234,6 +234,26 @@ mod tests {
     }
 
     #[test]
+    fn tar_restore_to_new_identity_refuses_and_preserves_original() {
+        let (temp, parent) = fixture();
+        init(&parent, "workspace").unwrap();
+        let before = tree(&parent);
+        let archive_path = temp.path().join("backup.tar");
+        let mut archive = tar::Builder::new(std::fs::File::create(&archive_path).unwrap());
+        archive.append_dir_all(".", &parent).unwrap();
+        archive.finish().unwrap();
+        let restored = temp.path().join("restored");
+        io::create_private(&restored).unwrap();
+        let mut archive = tar::Archive::new(std::fs::File::open(&archive_path).unwrap());
+        archive.unpack(&restored).unwrap();
+        assert_eq!(tree(&restored), before);
+        assert!(lookup(&restored, "workspace").is_err());
+        assert_eq!(tree(&restored), before);
+        assert_eq!(tree(&parent), before);
+        assert!(lookup(&parent, "workspace").unwrap());
+    }
+
+    #[test]
     fn marker_without_published_index_refuses_after_rename() {
         let (_t, parent) = fixture();
         assert!(
