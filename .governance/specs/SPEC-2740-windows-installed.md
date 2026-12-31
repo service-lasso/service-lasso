@@ -231,3 +231,10 @@ invocation result. It contains no path or raw Cargo text. Unknown names and
 shapes remain `other`, never an admitted layout. Failure or missing identity
 must not become a positive observation; continuation requires witnessed build
 Job disposal. Verify the artifact upload allowlist and negative schema controls.
+
+Before starting any subsequent Cargo operation, the current producer's API,
+gateway and custodian outputs must each be held against write and deletion and
+compared byte-for-byte with the already verified archive. Retain those handles
+through the test build and observation. If Cargo attempts to replace or rewrite
+one of them, the trial refuses; post-build mutation is never used to establish
+archive equality. The prior producer uses a distinct target.
