@@ -4,6 +4,8 @@
 //! and reconciled by the migration owner before native mutation is admitted.
 mod command_custody;
 #[cfg(test)]
+mod fresh_marker;
+#[cfg(test)]
 mod fresh_operator;
 pub use command_custody::CommandCustody;
 mod broker;

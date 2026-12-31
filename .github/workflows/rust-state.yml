@@ -66,6 +66,14 @@ jobs:
           set -o pipefail
           cargo test --locked --manifest-path rust/state/Cargo.toml --test state pinned_prior_reader_recovers_actual_killed_windows_writer -- --ignored --exact --nocapture | tee prior-reader-result.log
           grep -F 'test result: ok. 1 passed; 0 failed;' prior-reader-result.log
+      - name: Verify prior reader preserves generated fresh marker
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export LASSO_PRIOR_STATE_FIXTURE="$GITHUB_WORKSPACE/prior-state-reader/rust/state/target/debug/state-fixture.exe"
+          set -o pipefail
+          cargo test --locked --manifest-path rust/state/Cargo.toml --lib fresh_marker::tests::prior_reader_preserves_fresh_marker -- --ignored --exact --nocapture | tee fresh-marker-prior-reader.log
+          grep -F 'test result: ok. 1 passed; 0 failed;' fresh-marker-prior-reader.log
       - name: Build actual reference readers
         run: |
           npm ci
