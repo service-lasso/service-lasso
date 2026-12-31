@@ -50,3 +50,8 @@ canonical one-executable ZIP, exact version and real version/help execution.
 The Rust cold catalog installer and archive verifier remain authoritative.
 This bridge is not current-source TUI packaging, publication or qualification;
 #384/#387 remain prerequisites and #388 remains the terminal-parity obligation.
+The bridge executes only the hash-verified Git blob in a fresh isolated path.
+Before and after execution, classify the independently checked checkout as
+exact or CRLF-only materialization and bind that category in the closed receipt;
+reject every other difference. This classification does not authorize executing
+normalized or otherwise changed worktree bytes.
