@@ -25,7 +25,7 @@ class Receipt(unittest.TestCase):
                                   rustHost="x86_64-pc-windows-msvc"), sources=self.revisions,
                         testSourceRevision=self.source, runId=self.run, runAttempt=self.attempt,
                         hashes=self.hashes, coldInstalls=2, keyboardReload=dict(qualified=False,
-                        scope="win32-x64-installed-keyboard-reload", runs=runs, coreArchive="1" * 64,
+                        scope="win32-x64-installed-keyboard-reload", baseline=runs[0].copy(), runs=runs, coreArchive="1" * 64,
                         tuiArchive="4" * 64, fixture="7" * 64, cli=cli,
                         rest=["read", "denied"], mcp=["read", "denied"], recovery=dict(oldWorkerExited=True,
                         replacement=True, serviceContinuity=True, retainedTerminal=True, postRecoveryKeyboard=True),

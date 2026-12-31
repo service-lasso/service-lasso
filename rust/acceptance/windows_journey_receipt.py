@@ -80,7 +80,7 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     require(same(row["hashes"], expected_hashes), "archive binding")
     current = pins["current"]
     keyboard = row["keyboardReload"]
-    require(type(keyboard) is dict and set(keyboard) == {"qualified", "scope", "runs", "coreArchive", "tuiArchive",
+    require(type(keyboard) is dict and set(keyboard) == {"qualified", "scope", "baseline", "runs", "coreArchive", "tuiArchive",
             "fixture", "cli", "rest", "mcp", "recovery", "gatewayRecovery"}, "keyboard fields")
     require(keyboard["qualified"] is False and keyboard["scope"] == target + "-installed-keyboard-reload"
             and keyboard["coreArchive"] == current["core"]["sha256"]
@@ -89,7 +89,7 @@ def validate(row, pins, target, source, run_id, attempt, revisions, identity):
     expected_runs = [dict(action="service_reload", status="succeeded", executePosts=1, nativeKeyboard=True,
                           terminalRestored=True, columns=c, rows=r) for c, r in ((80, 24), (120, 36))]
     expected_cli = [dict(launcher=launcher, cli=current["cli"]["binarySha256"], denied=denied) for denied in (False, True)]
-    require(same(keyboard["runs"], expected_runs) and same(keyboard["cli"], expected_cli)
+    require(same(keyboard["baseline"], expected_runs[0]) and same(keyboard["runs"], expected_runs) and same(keyboard["cli"], expected_cli)
             and keyboard["rest"] == ["read", "denied"] and keyboard["mcp"] == ["read", "denied"]
             and same(keyboard["recovery"], dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
                                                 retainedTerminal=True, postRecoveryKeyboard=True))

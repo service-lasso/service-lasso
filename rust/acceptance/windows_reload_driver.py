@@ -9,20 +9,43 @@ import runpy
 import sys
 import types
 
-def recording_connection(original_connection, replay):
+def availability_category(raw):
+    try:
+        if len(raw) > 262144:
+            raise ValueError("response bounds")
+        data = json.loads(raw)["data"]
+        caps = [v for v in data["capabilities"] if v["id"] == "service_reload"]
+        bindings = [v for v in data["mutationBindings"] if v["actionId"] == "service_reload"]
+        if len(caps) != 1 or len(bindings) != 1:
+            raise ValueError("reload entries")
+        checks = [data["availability"], caps[0]["availability"], bindings[0]["availability"]]
+        if any(type(v["supported"]) is not bool or type(v["available"]) is not bool for v in checks):
+            raise ValueError("availability")
+        return "available" if all(v["supported"] and v["available"] for v in checks) else "unavailable"
+    except (ValueError, TypeError, KeyError):
+        return "invalid"
+
+
+def recording_connection(original_connection, replay, availability=None):
     class RecordingConnection(original_connection):
         def request(self, method, url, body=None, headers=None, **kwargs):
             self._record = (url, body) if method == "POST" and url == "/api/operator/v2/services/demo/execute" else None
+            self._availability = (availability is not None and method == "GET" and
+                                  url == "/api/operator/v2/services/demo/lifecycle-availability")
             return super().request(method, url, body, headers or {}, **kwargs)
         def getresponse(self, *args, **kwargs):
             response = super().getresponse(*args, **kwargs)
-            if self._record is not None:
-                path, body = self._record
+            if self._record is not None or self._availability:
+                record = self._record
+                is_availability = self._availability
                 original_read = response.read
                 def read(*read_args, **read_kwargs):
                     raw = original_read(*read_args, **read_kwargs)
-                    if raw:
+                    if raw and record is not None:
+                        path, body = record
                         replay.append(dict(path=path, body=json.loads(body), response=json.loads(raw)))
+                    if raw and is_availability and len(availability) < 16:
+                        availability.append(availability_category(raw))
                     return raw
                 response.read = read
             return response
@@ -32,36 +55,45 @@ def recording_connection(original_connection, replay):
 
 def preview_summary(raw):
     """Project the pinned test's private failure report into fixed categories."""
+    unavailable = dict(count="unavailable", statuses=[], lifecycleCount="unavailable", lifecycleStatuses=[],
+                       menu="unavailable", current="unavailable", service="unavailable")
     try:
         if len(raw) > 1048576:
             raise ValueError("report bounds")
         report = json.loads(raw)
-        calls = report["calls"]
-        if type(calls) is not list or len(calls) > 4096:
-            raise ValueError("calls")
-        statuses = []
+        calls, screen = report["calls"], report["screenTail"]
+        if type(calls) is not list or len(calls) > 4096 or type(screen) is not str or len(screen) > 65536:
+            raise ValueError("report fields")
+        preview, lifecycle = [], []
         for call in calls:
             if type(call) is not list or len(call) != 3:
                 raise ValueError("call")
             method, path, status = call
-            if method == "POST" and path == "/api/operator/v2/services/demo/preview":
+            selected = (preview if method == "POST" and path == "/api/operator/v2/services/demo/preview" else
+                        lifecycle if method == "GET" and path == "/api/operator/v2/services/demo/lifecycle-availability"
+                        else None)
+            if selected is not None:
                 if type(status) is not int or not 100 <= status <= 599:
                     raise ValueError("status")
-                statuses.append("success" if status == 200 else "client-error" if 400 <= status < 500
+                selected.append("success" if status == 200 else "client-error" if 400 <= status < 500
                                 else "server-error" if 500 <= status < 600 else "other")
-        return dict(count="zero" if not statuses else "one" if len(statuses) == 1 else "multiple",
-                    statuses=sorted(set(statuses)))
+        count = lambda rows: "zero" if not rows else "one" if len(rows) == 1 else "multiple"
+        visible = lambda value: "visible" if value else "absent"
+        return dict(count=count(preview), statuses=sorted(set(preview)), lifecycleCount=count(lifecycle),
+                    lifecycleStatuses=sorted(set(lifecycle)), menu=visible("Actions" in screen and "Reload" in screen),
+                    current=visible("Current" in screen), service=visible("demo" in screen))
     except (ValueError, TypeError, KeyError):
-        return dict(count="unavailable", statuses=[])
+        return unavailable
 
 
 class KeyboardFailure(Exception):
-    def __init__(self, error, preview, recovery, dimensions):
+    def __init__(self, error, preview, recovery, dimensions, availability):
         super().__init__(str(error))
         self.original = error
         self.preview = preview
         self.recovery = recovery
         self.dimensions = dimensions
+        self.availability = availability
 
 
 def main():
@@ -77,9 +109,9 @@ def main():
     sys.argv = [str(test), str(launcher)]
     captured = io.StringIO()
     admin_token = os.environ.get("RELOAD_TEST_ADMIN_TOKEN", "")
-    replay = []
+    replay, availability = [], []
     original_connection = http.client.HTTPConnection
-    RecordingConnection = recording_connection(original_connection, replay)
+    RecordingConnection = recording_connection(original_connection, replay, availability)
     http.client.HTTPConnection = RecordingConnection
     private_error = io.StringIO()
     recovery = os.environ.get("WIN_RELOAD_PHASE", "unavailable")
@@ -91,7 +123,7 @@ def main():
             with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(private_error):
                 runpy.run_path(str(test), run_name="__main__")
         except BaseException as error:
-            raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions) from None
+            raise KeyboardFailure(error, preview_summary(private_error.getvalue()), recovery, dimensions, sorted(set(availability))) from None
     finally:
         http.client.HTTPConnection = original_connection
     replay_path = os.environ.get("WIN_REPLAY_CAPTURE")
@@ -128,6 +160,6 @@ if __name__ == "__main__":
             reason = "other"
         row = dict(stage="keyboard", reason=reason)
         if isinstance(error, KeyboardFailure):
-            row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions)
+            row.update(preview=error.preview, recovery=error.recovery, dimensions=error.dimensions, availability=error.availability)
         print(json.dumps(row), file=sys.stderr)
         raise SystemExit(1)

@@ -193,7 +193,10 @@ def execute(home, output, sources, pin, host, inputs):
         require(not (data / "effects").exists(), "unexpected prior effect")
         stage = "keyboard-recovery"
         results = []
-        for columns, rows in ((80, 24), (120, 36)):
+        baseline = None
+        for columns, rows, phase in ((80, 24, "before-replacement"),
+                                     (80, 24, "same-terminal-post-replacement"),
+                                     (120, 36, "new-terminal-post-replacement")):
             if (data / "effects").exists():
                 (data / "effects").unlink()
             terminal_env = dict(env, WIN_RELOAD_HOME=str(home), WIN_RELOAD_LAUNCHER=str(launcher),
@@ -201,14 +204,14 @@ def execute(home, output, sources, pin, host, inputs):
                                 WIN_RELOAD_TUI_SHA=pin["tui"]["binarySha256"], RELOAD_TEST_ORIGIN=ready["api"],
                                 RELOAD_TEST_ADMIN_TOKEN=token, RELOAD_TEST_SERVICE="demo",
                                 RELOAD_TEST_COLUMNS=str(columns), RELOAD_TEST_ROWS=str(rows),
-                                WIN_RELOAD_HOLD="1" if columns == 80 else "0",
-                                WIN_RELOAD_PHASE="same-terminal-post-replacement" if columns == 80 else "new-terminal-post-replacement")
+                                WIN_RELOAD_HOLD="1" if phase == "same-terminal-post-replacement" else "0",
+                                WIN_RELOAD_PHASE=phase)
             driver = Path(__file__).with_name("windows_reload_driver.py")
             terminal_job = OwnedJob([sys.executable, "-I", "-B", str(driver), str(tests / "reload_core.py"),
                                      str(launcher)], cwd=home, env=terminal_env, stdin=subprocess.PIPE,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
-                if columns == 80:
+                if phase == "same-terminal-post-replacement":
                     markers = queue.Queue()
                     marker_reader = threading.Thread(target=lambda: markers.put(terminal_job.process.stdout.readline(64)), daemon=True)
                     marker_reader.start()
@@ -247,16 +250,22 @@ def execute(home, output, sources, pin, host, inputs):
                                "TimeoutError", "KeyError", "other"}
                     try:
                         failure = json.loads(stderr)
-                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions"})
+                        require(set(failure) in ({"stage", "reason"}, {"stage", "reason", "preview", "recovery", "dimensions", "availability"})
                                 and failure["stage"] == "keyboard" and failure["reason"] in allowed, "keyboard failure schema")
                         if "preview" in failure:
                             preview = failure["preview"]
-                            require(type(preview) is dict and set(preview) == {"count", "statuses"}
+                            require(type(preview) is dict and set(preview) == {"count", "statuses", "lifecycleCount", "lifecycleStatuses", "menu", "current", "service"}
                                     and preview["count"] in {"zero", "one", "multiple", "unavailable"}
                                     and type(preview["statuses"]) is list
                                     and set(preview["statuses"]) <= {"success", "client-error", "server-error", "other"}
+                                    and preview["lifecycleCount"] in {"zero", "one", "multiple", "unavailable"}
+                                    and type(preview["lifecycleStatuses"]) is list
+                                    and set(preview["lifecycleStatuses"]) <= {"success", "client-error", "server-error", "other"}
+                                    and all(preview[k] in {"visible", "absent", "unavailable"} for k in ("menu", "current", "service"))
+                                    and type(failure["availability"]) is list
+                                    and set(failure["availability"]) <= {"available", "unavailable", "invalid"}
                                     and failure["dimensions"] == [columns, rows]
-                                    and failure["recovery"] == ("same-terminal-post-replacement" if columns == 80 else "new-terminal-post-replacement"),
+                                    and failure["recovery"] == phase,
                                     "keyboard preview schema")
                     except (ValueError, TypeError, KeyError):
                         failure = dict(stage="keyboard", reason="other")
@@ -270,7 +279,10 @@ def execute(home, output, sources, pin, host, inputs):
                                 nativeKeyboard=True, terminalRestored=True, columns=columns, rows=rows)
                 require(json.dumps(result, sort_keys=True) == json.dumps(expected, sort_keys=True), "keyboard result")
                 require((data / "effects").read_bytes() == b"x" and not service.exited(0), "service continuity")
-                results.append(result)
+                if phase == "before-replacement":
+                    baseline = result
+                else:
+                    results.append(result)
             finally:
                 if terminal_job is not None:
                     terminal_job.abort([])
@@ -345,7 +357,8 @@ def execute(home, output, sources, pin, host, inputs):
                                                      pin["cli"]["binarySha256"], reopened["api"], env, token, denied=False)
         require({str(path.relative_to(client_cache)): digest(path) for path in client_cache.rglob("*") if path.is_file()} == cache_before,
                 "cold client cache changed after reconnect")
-        return dict(qualified=False, scope=host + "-installed-keyboard-reload", runs=results,
+        results.sort(key=lambda row: row["columns"])
+        return dict(qualified=False, scope=host + "-installed-keyboard-reload", baseline=baseline, runs=results,
                     coreArchive=pin["core"]["sha256"], tuiArchive=pin["tui"]["sha256"], fixture=fixture_sha,
                     cli=[cli_good, cli_denied], rest=["read", "denied"], mcp=["read", "denied"],
                     recovery=dict(oldWorkerExited=True, replacement=True, serviceContinuity=True,
