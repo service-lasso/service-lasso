@@ -16,3 +16,8 @@ HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1
   task observation. Verify isolated fixtures using the pinned same-pair inputs
   and private process/network namespace; retain failures and do not release,
   deploy or touch live workspaces.
+
+- HR4: Diagnostics bundle source and live endpoint are owned by #2540; its
+  #2539 bounded projection prerequisite and a newly built verified Core archive
+  must land before the complete #2675 suite can pass. Preserve this dependency
+  and the observed 404; never replace it with synthetic or skipped evidence.
