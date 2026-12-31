@@ -352,3 +352,11 @@ its own exclusive lease. Neither by itself is an already-proved read-only export
 under another actor's held lease. An API, a complete format/identity mapping,
 actual prior-reader controls and crash-phase tests are still required. No rollback
 support is claimed.
+
+The same generated Linux five-name phase-shape control was also run using the
+real prior reader from `556058342d112866a3d0154f00b8bfd3f6a742e5` (the #2770
+prior source; reader SHA-256
+`38df922581c1d27750148ba025d9ffa9f4f4c2df6407a459b70683a1782e6d80`).
+It reproduced the same ordinary, committed, journal-published and pre-journal
+results. It did not exercise the #2770 marker, Windows, process-kill timing,
+full namespace metadata or rollback, and is not qualification.
