@@ -116,10 +116,16 @@ class OwnedJob:
         self.close()
 
     def close(self):
-        if self.root: self.kernel.CloseHandle(self.root)
-        if self.port: self.kernel.CloseHandle(self.port)
-        if self.job: self.kernel.CloseHandle(self.job)
-        self.root = self.port = self.job = None
+        failed = False
+        for name in ("root", "port", "job"):
+            handle = getattr(self, name)
+            if handle:
+                if self.kernel.CloseHandle(handle):
+                    setattr(self, name, None)
+                else:
+                    failed = True
+        if failed:
+            raise RuntimeError("fixture-handle-close-unverified")
 
     def abort(self):
         if not self.verified or not self.job or not self.root:
