@@ -379,6 +379,10 @@ fn native_certificate_inventory_http_contract() {
         assert_eq!(rows[1]["status"], "unavailable");
         assert_eq!(rows[0].as_object().unwrap().len(), 4);
     }
+    let v1 = send(&host, "/api/v1/trust/certificates", ADMIN, "", "", 200);
+    assert!(v1["certificates"].is_array());
+    let services = send(&host, "/api/v1/trust/services", ADMIN, "", "", 200);
+    assert!(services["services"].is_array());
     assert!(owner.close());
 }
 
