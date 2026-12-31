@@ -38,8 +38,14 @@ def verify_builder(root):
     raw = script.read_bytes()
     tracked = subprocess.check_output(["git", "--no-replace-objects", "-C", str(root), "show",
                                        "HEAD:rust/packaging/native_archive.py"], timeout=30)
-    require(raw == tracked and hashlib.sha256(raw).hexdigest() == candidate.BUILDER_SHA256, "producer script")
-    return script
+    require(hashlib.sha256(tracked).hexdigest() == candidate.BUILDER_SHA256, "producer script")
+    if raw == tracked:
+        materialization = "exact"
+    elif tracked.replace(b"\n", b"\r\n") == raw:
+        materialization = "crlf-only"
+    else:
+        raise ValueError("producer script materialization")
+    return tracked, materialization
 
 
 def execute_identity(binary, version, revision, root):
@@ -61,21 +67,27 @@ def execute_identity(binary, version, revision, root):
 def build(builder, source, output, target_dir, host):
     require(host in ("win32-x64", "win32-arm64"), "producer host")
     builder, source, output, target_dir = map(Path, (builder, source, output, target_dir))
-    script = verify_builder(builder)
+    producer_blob, materialization = verify_builder(builder)
     verify_source(source, candidate.TUI, candidate.TUI_TREE)
     require(output.is_absolute() and target_dir.is_absolute() and not output.exists() and not target_dir.exists()
             and not output.resolve().is_relative_to(source.resolve())
             and not target_dir.resolve().is_relative_to(source.resolve())
             and not output.resolve().is_relative_to(builder.resolve())
             and not target_dir.resolve().is_relative_to(builder.resolve()), "producer destination")
-    module = runpy.run_path(str(script), run_name="windows_development_producer")
-    function = module["build"]
-    # Only this function's isolated Python globals are redirected; the historical
-    # checkout and current source checkout remain unmodified and separately pinned.
-    function.__globals__["ROOT"] = source
-    captured = io.StringIO()
-    with contextlib.redirect_stdout(captured):
-        function(output, target_dir, host.replace("x64", "amd64"))
+    # Execute only the verified Git blob, never the materialized checkout copy.
+    # The historical script expects a three-level packaging path for __file__.
+    with tempfile.TemporaryDirectory(prefix="tui374-producer-code-", dir=output.parent) as code_root:
+        script = Path(code_root) / "rust/packaging/native_archive.py"
+        script.parent.mkdir(parents=True)
+        script.write_bytes(producer_blob)
+        require(hashlib.sha256(script.read_bytes()).hexdigest() == candidate.BUILDER_SHA256, "producer script")
+        module = runpy.run_path(str(script), run_name="windows_development_producer")
+        function = module["build"]
+        # Only isolated Python globals are redirected; neither checkout is changed.
+        function.__globals__["ROOT"] = source
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured):
+            function(output, target_dir, host.replace("x64", "amd64"))
     row = json.loads(captured.getvalue())
     expected = {"classification", "target", "revision", "version", "sha256", "binarySha256", "path", "members"}
     require(type(row) is dict and set(row) == expected and row["classification"] == "development-only"
@@ -96,6 +108,7 @@ def build(builder, source, output, target_dir, host):
             extracted.write_bytes(package.read("service-lasso-tui.exe"))
         require(execute_identity(built, row["version"], candidate.TUI, temp)
                 == execute_identity(extracted, row["version"], candidate.TUI, temp), "producer output mismatch")
-    verify_builder(builder)
+    final_blob, final_materialization = verify_builder(builder)
+    require(final_blob == producer_blob and final_materialization == materialization, "producer source drift")
     verify_source(source, candidate.TUI, candidate.TUI_TREE)
-    return row
+    return row, materialization

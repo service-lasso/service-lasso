@@ -37,7 +37,9 @@ class ProducerIdentity(unittest.TestCase):
                 raise AssertionError(args)
             with patch.object(candidate, "BUILDER_SHA256", sha), patch.object(builder, "git", side_effect=probe), \
                     patch.object(builder.subprocess, "check_output", return_value=raw):
-                self.assertEqual(builder.verify_builder(root), script)
+                self.assertEqual(builder.verify_builder(root), (raw, "exact"))
+                script.write_bytes(raw.replace(b"\n", b"\r\n"))
+                self.assertEqual(builder.verify_builder(root), (raw, "crlf-only"))
                 script.write_bytes(raw + b"changed")
                 with self.assertRaisesRegex(ValueError, "producer script"):
                     builder.verify_builder(root)

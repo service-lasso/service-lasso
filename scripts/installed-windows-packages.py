@@ -20,6 +20,7 @@ import windows_reload_controller
 import windows_signed_update
 import windows_interrupted_update
 import windows_tui_builder
+import windows_package_diagnostics
 from windows_journey_receipt import REMAINING
 
 
@@ -50,23 +51,16 @@ def run(sources, output, host):
         try:
             return operation()
         except BaseException as error:
-            kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
-            reason = type(error).__name__ if type(error).__name__ in kinds else "other"
-            diagnostic = dict(phase=label, reason=reason, fixtureDisposition="ephemeral-not-exported")
-            if isinstance(error, subprocess.CalledProcessError):
-                raw = error.stdout or b""
-                if isinstance(raw, str):
-                    raw = raw.encode("utf-8", "replace")
-                diagnostic["capturedOutputSha256"] = hashlib.sha256(raw).hexdigest()
+            diagnostic = windows_package_diagnostics.project(label, error)
             (output / "package-diagnostic.json").write_text(json.dumps(diagnostic), encoding="utf-8")
             raise
     def packages():
-        core = recipe["build"](sources, output, "core", host)
-        cli = recipe["build"](sources, output, "cli", host)
-        tui = windows_tui_builder.build(sources / "tui-builder", sources / "tui", output / "tui",
-                                        output / "tui-build", host)
-        return dict(core=core, cli=cli, tui=tui)
-    current = phase("build-current", packages)
+        core = phase("build-core", lambda: recipe["build"](sources, output, "core", host))
+        cli = phase("build-cli", lambda: recipe["build"](sources, output, "cli", host))
+        tui, materialization = phase("build-tui-producer", lambda: windows_tui_builder.build(
+            sources / "tui-builder", sources / "tui", output / "tui", output / "tui-build", host))
+        return dict(core=core, cli=cli, tui=tui), materialization
+    current, materialization = packages()
     previous = phase("build-prior", lambda: {role: recipe["build"](sources, output, "before-" + role, host)
                                                for role in ("core", "cli")})
     pins_raw = json.dumps(dict(current=current, prior=previous), sort_keys=True).encode()
@@ -99,7 +93,7 @@ def run(sources, output, host):
         raise
     shutil.rmtree(home)
     return dict(qualified=False, scope="windows-development-package-preflight", host=native, sources=expected,
-                producer=candidate.PRODUCER.copy(),
+                producer={**candidate.PRODUCER, "materialization": materialization},
                 testSourceRevision=source_revision, runId=run_id, runAttempt=attempt,
                 keyboardReload=keyboard, signedUpdate=signed, interruptedUpdate=interrupted,
                 hashes={"current": {k: v["sha256"] for k, v in current.items()},

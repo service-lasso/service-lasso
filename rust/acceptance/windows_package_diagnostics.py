@@ -1,0 +1,30 @@
+"""Closed phase and cause projection for native package trials."""
+import hashlib
+import json
+import subprocess
+
+PHASES = {"build-core", "build-cli", "build-tui-producer", "build-prior", "cold-cli", "cold-tui",
+          "installed-journey", "signed-update", "interrupted-update"}
+DETAILS = {"producer host", "producer source path", "producer source identity", "producer script",
+           "producer script materialization", "producer source drift", "producer destination", "producer receipt",
+           "producer archive", "producer executable", "producer execution output", "producer execution identity",
+           "producer execution help", "producer output mismatch", "builder target", "CLI revision", "Core revision",
+           "archive name", "archive digest", "wrong or dirty core", "wrong or dirty cli", "wrong or dirty tui"}
+
+
+def project(phase, error):
+    if phase not in PHASES:
+        raise ValueError("diagnostic phase")
+    kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
+    kind = type(error).__name__ if type(error).__name__ in kinds else "other"
+    row = dict(phase=phase, reason=kind, fixtureDisposition="ephemeral-not-exported")
+    if isinstance(error, json.JSONDecodeError):
+        row["detail"] = "invalid-builder-json"
+    elif isinstance(error, ValueError):
+        row["detail"] = str(error) if str(error) in DETAILS else "unclassified"
+    if isinstance(error, subprocess.CalledProcessError):
+        raw = error.stdout or b""
+        if isinstance(raw, str):
+            raw = raw.encode("utf-8", "replace")
+        row["capturedOutputSha256"] = hashlib.sha256(raw).hexdigest()
+    return row
