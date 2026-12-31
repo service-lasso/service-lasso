@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,7 +37,14 @@ class CoreBuilder(unittest.TestCase):
                     pin, handles = windows_core_builder.build(recipe, sources, output, host, custody)
                     self.assertEqual(pin["sha256"], archive_sha)
                     self.assertTrue(all(held.handle is not None for held in handles))
+                    image = output / "core-build-current/x86_64-pc-windows-msvc/release/lasso-api.exe"
+                    if os.name == "nt":
+                        with self.assertRaises(OSError) as denied:
+                            image.open("r+b").close()
+                        self.assertEqual(getattr(denied.exception, "winerror", None), 32)
                 self.assertTrue(all(held.handle is None for held in handles))
+                with image.open("r+b"):
+                    pass
 
 
 if __name__ == "__main__":
