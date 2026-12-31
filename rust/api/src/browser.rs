@@ -89,6 +89,35 @@ mod tests {
         assert_eq!(sessions.with_admin(&digest, || ()), None);
     }
     #[test]
+    fn observer_admission_serializes_with_revocation() {
+        use std::sync::{Arc, mpsc};
+        let sessions = Arc::new(Sessions::new(Duration::from_secs(60)));
+        let token = sessions.issue(Role::Observer).unwrap();
+        let digest = Sha256::digest(token.as_bytes()).into();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let admitted = Arc::clone(&sessions);
+        let worker = std::thread::spawn(move || {
+            admitted.with_role(&digest, Role::Observer, || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            })
+        });
+        entered_rx.recv().unwrap();
+        let revoked = Arc::clone(&sessions);
+        let (done_tx, done_rx) = mpsc::channel();
+        let revoker = std::thread::spawn(move || {
+            revoked.revoke(&digest);
+            done_tx.send(()).unwrap();
+        });
+        assert!(done_rx.recv_timeout(Duration::from_millis(50)).is_err());
+        release_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), Some(()));
+        done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        revoker.join().unwrap();
+        assert_eq!(sessions.with_role(&digest, Role::Observer, || ()), None);
+    }
+    #[test]
     fn bounded_expiring_revocable_roles() {
         let sessions = Sessions::new(Duration::from_secs(43200));
         let token = sessions.issue(Role::Observer).unwrap();

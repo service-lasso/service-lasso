@@ -925,8 +925,12 @@ fn query(rt: &mut Runtime, epoch: u64, call: &Call, binding: &str) -> Result<Que
         request_id,
         role: call.role,
         method: call.method.clone(),
-        target: call.target.clone(),
-        body: if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
+        target: lasso_api::current_logs::endpoint(&call.target)
+            .unwrap_or(&call.target)
+            .to_owned(),
+        body: if lasso_api::current_logs::endpoint(&call.target).is_some() {
+            V::Null
+        } else if lasso_api::restart_doctor::claimed(rt, &call.target, &call.body) {
             json!({"restartDoctorRequest":lasso_api::restart_doctor::request_shape(&call.method,&call.target,&call.body)})
         } else if lasso_api::doctor::claimed(&call.target, &call.body) {
             json!({"doctorRequest":lasso_api::doctor::request_shape(&call.method,&call.target,&call.body)})
@@ -2486,6 +2490,43 @@ mod editor_projection_tests {
             assert_eq!(query.decide().unwrap().status, 400);
         }
         runtime.shutdown().unwrap();
+    }
+    #[test]
+    fn current_log_selector_never_crosses_policy_boundary() {
+        let root = tempfile::tempdir().unwrap();
+        let workspace = root.path().join("work");
+        drop(lasso_state::create_private_workspace(&workspace).unwrap());
+        let catalog = root.path().join("catalog");
+        std::fs::create_dir_all(catalog.join("demo")).unwrap();
+        std::fs::write(
+            catalog.join("demo/service.json"),
+            json!({"id":"demo","name":"Demo"}).to_string(),
+        )
+        .unwrap();
+        let custodian = root.path().join("custodian");
+        std::fs::write(&custodian, b"fixture").unwrap();
+        let mut rt = Runtime::open(&workspace, &catalog, &custodian).unwrap();
+        let (reply, _) = oneshot::channel();
+        let call = Call {
+            stdio: false,
+            role: Role::Admin,
+            method: "GET".into(),
+            target: "/api/logs/search?service=demo&q=private-selector".into(),
+            body: json!({"private":"body"}),
+            key: None,
+            actor: [0; 32],
+            reply,
+        };
+        let q = query(&mut rt, 1, &call, "binding").unwrap();
+        assert_eq!(q.target, "/api/logs/search");
+        assert!(q.services.is_empty() && q.audit.is_empty() && q.body.is_null());
+        let frame = serde_json::to_string(&q).unwrap();
+        assert!(
+            !frame.contains("private-selector")
+                && !frame.contains("demo")
+                && !frame.contains("\"private\"")
+        );
+        rt.shutdown().unwrap();
     }
     #[test]
     fn raw_editor_body_never_crosses_policy_boundary() {
