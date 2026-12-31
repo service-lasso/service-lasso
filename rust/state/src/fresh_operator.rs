@@ -68,7 +68,7 @@ fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
 /// attempted on failure: any surviving sibling causes future resolution to fail.
 fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
     let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
-    initialize_using(workspace, parent, || {}, || {}, |_| {})
+    initialize_using(workspace, parent, || {}, || {}, |_| {}, |_| Ok(()))
 }
 
 fn initialize_using(
@@ -77,6 +77,7 @@ fn initialize_using(
     after_hold: impl FnOnce(),
     after_check: impl FnOnce(),
     after_root: impl FnOnce(&Dir),
+    mut phase: impl FnMut(&str) -> Result<()>,
 ) -> Result<()> {
     let n = names(workspace, &parent)?;
     after_hold();
@@ -114,8 +115,10 @@ fn initialize_using(
     check(None)?;
     after_check();
     let intent = io::new_directory(&parent, n.intent.as_ref())?;
+    phase("intent")?;
     check(None)?;
     let root = io::new_directory(&parent, workspace_name)?;
+    phase("root")?;
     after_root(&root);
     check(Some(&root))?;
     let service = io::new_directory(&root, ".service-lasso".as_ref())?;
@@ -136,9 +139,11 @@ fn initialize_using(
     check(Some(&ws.root))?;
     ws.recover()?;
     let root = ws.root.try_clone()?;
+    phase("state")?;
     drop(ws);
     check(Some(&root))?;
     let cache = io::new_directory(&parent, n.cache.as_ref())?;
+    phase("cache")?;
     io::private_owner(&root.try_clone()?.into_std_file())?;
     io::private_owner(&cache.try_clone()?.into_std_file())?;
     let value = Binding {
@@ -153,8 +158,10 @@ fn initialize_using(
         "binding.json",
         &serde_json::to_vec(&value).map_err(|_| Error::Corrupt)?,
     )?;
+    phase("binding")?;
     check(Some(&root))?;
     let sentinel = io::new_directory(&parent, n.sentinel.as_ref())?;
+    phase("sentinel")?;
     check(Some(&root))?;
     io::write_new(
         &sentinel,
@@ -284,6 +291,7 @@ mod tests {
             },
             || {},
             |_| {},
+            |_| Ok(()),
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
@@ -314,6 +322,7 @@ mod tests {
                 std::fs::write(original.join("foreign"), b"keep").unwrap();
             },
             |_| {},
+            |_| Ok(()),
         );
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
@@ -355,6 +364,7 @@ mod tests {
             |root| {
                 root.create_dir(".service-lasso").unwrap();
             },
+            |_| Ok(()),
         );
         assert!(result.is_err());
         assert!(workspace.join(".service-lasso").is_dir());
@@ -364,6 +374,59 @@ mod tests {
                 .count(),
             0
         );
+    }
+
+    fn tree(path: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        fn visit(root: &Path, path: &Path, out: &mut Vec<(PathBuf, Option<Vec<u8>>)>) {
+            for entry in std::fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                if path.is_dir() {
+                    out.push((relative, None));
+                    visit(root, &path, out);
+                } else {
+                    out.push((relative, Some(std::fs::read(path).unwrap())));
+                }
+            }
+        }
+        let mut result = Vec::new();
+        visit(path, path, &mut result);
+        result.sort();
+        result
+    }
+
+    #[test]
+    fn interrupted_initialization_never_resolves_or_cleans() {
+        for stop in ["intent", "root", "state", "cache", "binding", "sentinel"] {
+            let parent = tempfile::tempdir().unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(parent.path(), std::fs::Permissions::from_mode(0o700))
+                    .unwrap();
+            }
+            let held = io::root(parent.path()).unwrap();
+            let workspace = parent.path().join("workspace");
+            let result = initialize_using(
+                &workspace,
+                held,
+                || {},
+                || {},
+                |_| {},
+                |phase| {
+                    if phase == stop {
+                        Err(Error::UnsafePath)
+                    } else {
+                        Ok(())
+                    }
+                },
+            );
+            assert!(result.is_err(), "{stop}");
+            let before = tree(parent.path());
+            assert!(!before.is_empty(), "{stop}");
+            assert!(resolve_fresh_operator_layout(&workspace).is_err(), "{stop}");
+            assert_eq!(tree(parent.path()), before, "{stop}");
+        }
     }
 
     #[test]
