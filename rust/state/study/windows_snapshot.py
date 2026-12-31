@@ -53,12 +53,13 @@ def snapshot(root):
     def identity(row):
         return (row.volume, row.index_high, row.index_low, row.attributes, row.links, row.size_high, row.size_low,
                 row.written.dwHighDateTime, row.written.dwLowDateTime)
-    def matches_named(path, row):
-        named = path.lstat()
+    def matches_info(named, row):
         file_index = (row.index_high << 32) | row.index_low
         if (not named.st_ino or named.st_dev != row.volume or named.st_ino != file_index
                 or getattr(named, "st_file_attributes", 0) & 0x400):
             raise ValueError("fixture named identity")
+    def matches_named(path, row):
+        matches_info(path.lstat(), row)
     def descriptor(handle):
         owner, dacl, sd = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
         try:
@@ -80,24 +81,25 @@ def snapshot(root):
             total += received.value
             digest.update(buffer.raw[:received.value])
         return digest.hexdigest()
-    def visit(path, rel):
+    def visit(path, rel, expected):
         directory, row = open_held(path, True)
+        matches_info(expected, row)
         matches_named(path, row)
         security_before = descriptor(directory)
         result[rel] = ("directory", identity(row), security_before, None)
         with os.scandir(path) as scan:
-            entries = sorted((entry.name for entry in scan))
+            entries = sorted((entry.name, Path(entry.path).lstat()) for entry in scan)
         if len(result) + len(entries) > 10000: raise ValueError("fixture namespace size")
-        for name in entries:
+        for name, before in entries:
             item = path / name
-            before = item.lstat()
             if stat.S_ISLNK(before.st_mode) or getattr(before, "st_file_attributes", 0) & 0x400:
                 raise ValueError("fixture link")
             child_rel = name if rel == "." else rel + "/" + name
             if stat.S_ISDIR(before.st_mode):
-                visit(item, child_rel)
+                visit(item, child_rel, before)
             elif stat.S_ISREG(before.st_mode):
                 handle, row = open_held(item, False)
+                matches_info(before, row)
                 matches_named(item, row)
                 size = (row.size_high << 32) | row.size_low
                 if size != before.st_size: raise ValueError("fixture file changed")
@@ -115,7 +117,7 @@ def snapshot(root):
             if (before.st_dev, before.st_ino, before.st_mode, before.st_size) != (after.st_dev, after.st_ino, after.st_mode, after.st_size):
                 raise ValueError("fixture member changed")
         with os.scandir(path) as scan:
-            if sorted(entry.name for entry in scan) != entries: raise ValueError("fixture namespace changed")
+            if sorted(entry.name for entry in scan) != [name for name, _ in entries]: raise ValueError("fixture namespace changed")
         after = Info()
         if (not kernel.GetFileInformationByHandle(directory, ctypes.byref(after))
                 or identity(after) != identity(row) or descriptor(directory) != security_before):
@@ -125,9 +127,11 @@ def snapshot(root):
         # Hold every named ancestor without delete sharing; a final-component
         # no-follow flag alone does not protect intermediate reparse points.
         for ancestor in reversed(root.parents):
+            expected = ancestor.lstat()
             handle, info = open_held(ancestor, True)
+            matches_info(expected, info)
             matches_named(ancestor, info)
-        visit(root, ".")
+        visit(root, ".", root.lstat())
         return result
     finally:
         failed = False

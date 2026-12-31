@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 @unittest.skipUnless(os.name == "nt", "Windows native handles")
 class WindowsSnapshot(unittest.TestCase):
@@ -17,6 +18,24 @@ class WindowsSnapshot(unittest.TestCase):
             (root / "linked").unlink()
             with member.open("r+b"):
                 with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
+
+    def test_same_size_replacement_after_enumeration_refuses(self):
+        import windows_snapshot
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp); member = root / "member"; member.write_bytes(b"old")
+            original = Path.lstat
+            swapped = False
+            def replace_after_stat(path, *args, **kwargs):
+                nonlocal swapped
+                result = original(path, *args, **kwargs)
+                if path == member and not swapped:
+                    swapped = True
+                    member.rename(root / "displaced")
+                    member.write_bytes(b"new")
+                return result
+            with patch.object(Path, "lstat", replace_after_stat):
+                with self.assertRaises(ValueError): windows_snapshot.snapshot(root)
+            self.assertTrue(swapped)
 
     def test_reparse_point_refuses(self):
         import windows_snapshot
