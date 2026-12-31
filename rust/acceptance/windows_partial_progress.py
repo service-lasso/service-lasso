@@ -150,11 +150,12 @@ def allow_after_signed_failure(diagnostic):
         return False
     primary, layout = diagnostic["primary"], diagnostic["layout"]
     relation = {"unset", "matches", "different", "relative", "unavailable"}
-    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "cargoParent"}
+    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "cargoParent"}
                     and all(type(layout[key]) is str for key in layout)
                     and all(layout[key] in relation for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
                     and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"
                     and layout["reportedParent"] in {"expected-deps", "separate-build-layout", "other"}
+                    and layout["physicalParent"] in {"target-debug-deps", "target-debug", "target-native-debug-deps", "target-native-debug", "target-other", "outside-target", "unavailable"}
                     and layout["cargoParent"] in {"same", "different", "unavailable"})
     observation = diagnostic["observation"]
     valid_observation = (type(observation) is dict and set(observation) == {"exit", "events", "panic", "result"}
@@ -171,7 +172,8 @@ def allow_after_signed_failure(diagnostic):
         return False
     if primary["stage"] == "build-binding":
         expected_parent = {"signed cargo parent unavailable": "unavailable", "signed expected directory unavailable": "unavailable",
-                           "signed cargo directory divergence": "different", "signed cargo image unavailable": "same"}
+                           "signed cargo directory divergence": "different", "signed cargo image unavailable": "same",
+                           "signed target directory unavailable": "unavailable", "signed cargo parent outside target": "unavailable"}
         return (type(primary["reason"]) is str and primary["reason"] in expected_parent
                 and layout["cargoParent"] == expected_parent[primary["reason"]]
                 and diagnostic["cleanup"] == ["no-job-created"]
@@ -179,7 +181,7 @@ def allow_after_signed_failure(diagnostic):
     return (primary["stage"] == "test-execution" and primary["reason"] in {
                 "signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
                 "signed cargo identity unavailable post", "signed cargo identity changed", "test-timeout", "other"}
-            and layout["cargoParent"] == "same"
+            and layout["cargoParent"] == "same" and layout["physicalParent"] == "target-debug-deps"
             and diagnostic["cleanup"] in (["forced-job-cleanup"], ["verified-job-empty"]))
 
 

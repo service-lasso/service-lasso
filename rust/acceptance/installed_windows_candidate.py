@@ -1,6 +1,6 @@
 """Closed source identities for this isolated Windows development candidate."""
 CORE = "0b8449f58bdf9dee7f0f33dd418b26f32de15083"
-TUI = "d0e4e9c9623bee1707065c0dd05456f77165344c"
+TUI = "6a68b2d512d099fc06edae0d635b94f7dcd30854"
 TUI_TREE = "c1b243e46fbc33712e6cd4e2be944b889537583e"
 BUILDER = "089ac0d404996d6eaed11bb9e2ef6a5a9b661e72"
 BUILDER_TREE = "95dadd887fcc6812de2cc9600cc6b86c7b45a346"

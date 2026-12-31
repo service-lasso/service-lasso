@@ -98,12 +98,14 @@ def hold_directory_chain(stack, path):
         raise ValueError("signed cargo relative path")
     current = Path(path.anchor)
     held = stack.enter_context(HeldPath(current, True))
+    chain = [held]
     for component in path.parts[1:]:
         if component in (".", ".."):
             raise ValueError("signed cargo path component")
         current = current / component
         held = stack.enter_context(HeldPath(current, True))
-    return held
+        chain.append(held)
+    return held, chain
 
 
 def reported_parent_class(parent, target, inherited):
@@ -125,6 +127,23 @@ def reported_parent_class(parent, target, inherited):
         return "other"
 
 
+def physical_parent_class(parent, chain, target_identity):
+    matches = [index for index, held in enumerate(chain) if held.identity == target_identity]
+    if len(matches) != 1:
+        return "outside-target"
+    parts = tuple(part.lower() for part in Path(parent).parts[matches[0] + 1:])
+    hosts = {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"}
+    if parts == ("debug", "deps"):
+        return "target-debug-deps"
+    if parts == ("debug",):
+        return "target-debug"
+    if len(parts) == 3 and parts[0] in hosts and parts[1:] == ("debug", "deps"):
+        return "target-native-debug-deps"
+    if len(parts) == 2 and parts[0] in hosts and parts[1:] == ("debug",):
+        return "target-native-debug"
+    return "target-other"
+
+
 class BindingError(ValueError):
     def __init__(self, reason, layout):
         super().__init__(reason)
@@ -138,13 +157,19 @@ def bind(test, target, effective_env=None):
                   inheritedBuild=relationship(os.environ.get("CARGO_BUILD_BUILD_DIR"), target),
                   targetEnv=relationship(effective_env.get("CARGO_TARGET_DIR"), target),
                   buildEnv=relationship(effective_env.get("CARGO_BUILD_BUILD_DIR"), target),
-                  reportedParent=reported_parent_class(test.parent, target, os.environ), cargoParent="unavailable")
+                  reportedParent=reported_parent_class(test.parent, target, os.environ),
+                  physicalParent="unavailable", cargoParent="unavailable")
     stack = ExitStack()
     reason = "signed cargo parent unavailable"
     try:
-        parent = hold_directory_chain(stack, test.parent)
+        parent, actual_chain = hold_directory_chain(stack, test.parent)
+        reason = "signed target directory unavailable"
+        target_root, _ = hold_directory_chain(stack, target)
+        layout["physicalParent"] = physical_parent_class(test.parent, actual_chain, target_root.identity)
+        if layout["physicalParent"] == "outside-target":
+            raise ValueError("signed cargo parent outside target")
         reason = "signed expected directory unavailable"
-        expected = hold_directory_chain(stack, target / "debug/deps")
+        expected, _ = hold_directory_chain(stack, target / "debug/deps")
         if parent.identity != expected.identity:
             layout["cargoParent"] = "different"
             raise ValueError("signed cargo directory divergence")
@@ -155,19 +180,20 @@ def bind(test, target, effective_env=None):
         return stack, (parent, expected, image), layout
     except BaseException as error:
         stack.close()
-        if isinstance(error, ValueError) and str(error) == "signed cargo directory divergence":
-            reason = "signed cargo directory divergence"
+        if isinstance(error, ValueError) and str(error) in {"signed cargo directory divergence", "signed cargo parent outside target"}:
+            reason = str(error)
         raise BindingError(reason, layout) from None
 
 
 def receipt(layout, host, source, run_id, attempt, image_sha, post):
     import re
     relations = {"unset", "matches", "different", "relative", "unavailable"}
-    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "cargoParent"}
+    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "cargoParent"}
             or any(type(layout[key]) is not str for key in layout)
             or any(layout[key] not in relations for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
             or layout["targetEnv"] != "matches" or layout["buildEnv"] != "matches"
             or layout["reportedParent"] not in {"expected-deps", "separate-build-layout", "other"}
+            or layout["physicalParent"] != "target-debug-deps"
             or layout["cargoParent"] != "same" or type(host) is not str or host not in {"win32-x64", "win32-arm64"}
             or type(source) is not str or not re.fullmatch(r"[0-9a-f]{40}", source)
             or any(type(value) is not str or not re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, attempt))
