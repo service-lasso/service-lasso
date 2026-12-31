@@ -35,6 +35,25 @@ class Study(unittest.TestCase):
             os.close(fd)
         self.assertNotIn("--child", Path(linux_study.__file__).read_text())
 
+    @unittest.skipUnless(os.name == "posix", "Linux fixture parent substitution")
+    def test_generated_creation_refuses_replaced_scratch_parent(self):
+        import linux_study
+        with tempfile.TemporaryDirectory() as temp:
+            parent = Path(temp); scratch = parent / "scratch"; scratch.mkdir()
+            fd = os.open(scratch, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            original_mkdir = os.mkdir
+            def replace_then_create(path, mode=0o777, *, dir_fd=None):
+                scratch.rename(parent / "held-parent")
+                original_mkdir(scratch)
+                return original_mkdir(path, mode, dir_fd=dir_fd)
+            try:
+                with patch.object(linux_study.os, "mkdir", side_effect=replace_then_create):
+                    with self.assertRaises(ValueError): linux_study.create_generated(scratch, fd)
+                self.assertEqual(list(scratch.iterdir()), [])
+                self.assertEqual(len(list((parent / "held-parent").iterdir())), 1)
+            finally:
+                os.close(fd)
+
     @unittest.skipUnless(os.name == "posix", "Linux process controls")
     def test_unreaped_child_and_direct_invocation_refuse(self):
         import linux_study

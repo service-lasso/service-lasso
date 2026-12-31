@@ -4,6 +4,7 @@ import errno
 import fcntl
 import signal
 import select
+import secrets
 import time
 import hashlib
 import json
@@ -69,6 +70,34 @@ def sealed_image(data):
         raise
 
 
+def create_generated(scratch, scratch_fd):
+    held = os.fstat(scratch_fd)
+    named = scratch.lstat()
+    if (not stat.S_ISDIR(named.st_mode) or (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino)):
+        raise ValueError("scratch parent identity")
+    name = "reader-mount-" + secrets.token_hex(16)
+    os.mkdir(name, 0o700, dir_fd=scratch_fd)
+    root_fd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=scratch_fd)
+    try:
+        relative = os.stat(name, dir_fd=scratch_fd, follow_symlinks=False)
+        root = scratch / name
+        visible = root.lstat()
+        root_info = os.fstat(root_fd)
+        named_parent = scratch.lstat()
+        if ((relative.st_dev, relative.st_ino) != (root_info.st_dev, root_info.st_ino)
+                or (visible.st_dev, visible.st_ino) != (root_info.st_dev, root_info.st_ino)
+                or (named_parent.st_dev, named_parent.st_ino) != (held.st_dev, held.st_ino)):
+            raise ValueError("generated root identity")
+        validate_generated(root)
+        return root, root_fd
+    except OSError:
+        os.close(root_fd)
+        raise ValueError("generated root identity") from None
+    except BaseException:
+        os.close(root_fd)
+        raise
+
+
 def ensure_no_children():
     try:
         os.waitpid(-1, os.WNOHANG)
@@ -87,16 +116,16 @@ def child(scratch, scratch_fd, fd, source, expected_digest, parent_namespace):
     if not stat.S_ISDIR(named_scratch.st_mode) or (named_scratch.st_dev, named_scratch.st_ino) != (held_scratch.st_dev, held_scratch.st_ino):
         raise ValueError("scratch parent identity")
     # Creation occurs only here, after entering the private PID and mount namespaces.
-    root = Path(tempfile.mkdtemp(prefix="reader-mount-", dir=scratch))
+    root, root_fd = create_generated(scratch, scratch_fd)
     before = validate_generated(root)
-    root_fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     held_root = os.fstat(root_fd)
     if (held_root.st_dev, held_root.st_ino) != (before.st_dev, before.st_ino):
         os.close(root_fd)
         raise ValueError("generated root capability")
     private = subprocess.run(["/usr/bin/mount", "--make-rprivate", "/"], capture_output=True, check=False, timeout=10)
     if private.returncode: raise ValueError("private mount propagation unavailable")
-    mounted = subprocess.run(["/usr/bin/mount", "--bind", str(root), str(root)], capture_output=True, check=False, timeout=10)
+    capability_path = f"/proc/self/fd/{root_fd}"
+    mounted = subprocess.run(["/usr/bin/mount", "--bind", capability_path, capability_path], pass_fds=(root_fd,), capture_output=True, check=False, timeout=10)
     if mounted.returncode or not mounted_exact(root): raise ValueError("private mount unavailable")
     held = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
