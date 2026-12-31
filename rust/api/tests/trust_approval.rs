@@ -1004,3 +1004,37 @@ fn prepare_and_startup_auto_approvals_are_identity_bound() {
         );
     }
 }
+
+#[test]
+fn missing_identity_cannot_report_or_record_successful_approval() {
+    let mut row = service("svc", "publisher-a", 90);
+    row["trust"]
+        .as_object_mut()
+        .unwrap()
+        .remove("certFingerprint");
+    let mut state = TrustState::default();
+    let before = state.audit_events().len();
+    let manual = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/v1/trust/services/svc/approve",
+            json!({}),
+            vec![row.clone()],
+        ))
+        .unwrap();
+    assert_eq!(manual.status, 409);
+    assert_eq!(manual.result["error"], "publisher_identity_unavailable");
+    let auto = state
+        .decide(&query(
+            Role::Admin,
+            "POST",
+            "/api/services/svc/start",
+            json!({"confirm":true,"autoApprove":true}),
+            vec![row.clone()],
+        ))
+        .unwrap();
+    assert_eq!(auto.status, 409);
+    assert_eq!(state.auto_approve_pending(&[row], "startup"), 0);
+    assert_eq!(state.audit_events().len(), before);
+}
