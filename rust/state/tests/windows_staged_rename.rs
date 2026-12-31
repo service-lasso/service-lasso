@@ -513,6 +513,7 @@ fn result_kind(e: &io::Error) -> &'static str {
     match e.raw_os_error() {
         Some(5) => "access-denied",
         Some(32) => "sharing-violation",
+        Some(87) => "invalid-parameter",
         Some(80) | Some(183) => "collision",
         _ => "other",
     }
@@ -595,24 +596,46 @@ fn do_case(add: bool) -> io::Result<(&'static str, &'static str)> {
             let src = source.as_ref().unwrap();
             let col = collision.as_ref().unwrap();
             file_same(&src_path, src)?;
+            println!("WP6_STAGE=source-identity-verified");
             file_same(&col_path, col)?;
+            println!("WP6_STAGE=collision-identity-verified");
             content(src, b"wp6-source")?;
+            println!("WP6_STAGE=source-bytes-verified");
             content(col, b"wp6-collision")?;
+            println!("WP6_STAGE=collision-bytes-verified");
             if file_info(src)? == file_info(col)? {
                 return Err(io::Error::other("same-file"));
             }
             expected_names(&stage_path, &["source", "collision"])?;
             expected_names(&final_path, &[])?;
+            println!("WP6_STAGE=collision-namespace-verified");
             let c = rename_no_replace(src, stage.as_ref().unwrap(), "collision");
+            let class = match &c {
+                Ok(()) => "unexpected-success",
+                Err(e) => result_kind(e),
+            };
+            println!("WP6_COLLISION_CALL={class}");
+            let validation = (|| -> io::Result<()> {
+                file_same(&src_path, src)?;
+                file_same(&col_path, col)?;
+                content(src, b"wp6-source")?;
+                content(col, b"wp6-collision")?;
+                if file_info(src)? == file_info(col)? {
+                    return Err(io::Error::other("same-file"));
+                }
+                expected_names(&stage_path, &["source", "collision"])?;
+                expected_names(&final_path, &[])?;
+                Ok(())
+            })();
+            let check = match &validation {
+                Ok(()) => "verified",
+                Err(e) => result_kind(e),
+            };
+            println!("WP6_COLLISION_REVALIDATION={check}");
+            validation?;
             if !matches!(&c,Err(e) if result_kind(e)=="collision") {
                 return Err(io::Error::other("collision-not-proven"));
             }
-            file_same(&src_path, src)?;
-            file_same(&col_path, col)?;
-            content(src, b"wp6-source")?;
-            content(col, b"wp6-collision")?;
-            expected_names(&stage_path, &["source", "collision"])?;
-            expected_names(&final_path, &[])?;
             println!("WP6_STAGE=ordinary-collision-refused");
             same(&owned.path, owned.root_id)?;
             same(&stage_path, stage_id)?;
