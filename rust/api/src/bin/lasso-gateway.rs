@@ -1860,10 +1860,13 @@ async fn main() -> Result<()> {
             "supervised HTTP requires a dedicated workspace"
         );
     }
-    if args.first().is_some_and(|p| p == "--inspect-journals") {
+    let linked_inspection = args
+        .first()
+        .is_some_and(|p| p == "--inspect-workflow-commands");
+    if linked_inspection || args.first().is_some_and(|p| p == "--inspect-journals") {
         ensure!(
             args.len() == 2 && args[1].is_absolute(),
-            "expected --inspect-journals ABSOLUTE_WORKSPACE"
+            "expected inspection profile ABSOLUTE_WORKSPACE"
         );
         let generation =
             lasso_state::Workspace::inspect_committed(&args[1], |snapshot| -> Result<u64> {
@@ -1878,17 +1881,21 @@ async fn main() -> Result<()> {
                 operations::Operations::inspect_settled(
                     snapshot.documents.get("operator-operations-v1").cloned(),
                 )?;
-                lasso_workflows::automation::Engine::inspect_settled(
-                    &args[1].join(".service-lasso/native-state/workflows"),
-                )
-                .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
+                let directory = args[1].join(".service-lasso/native-state/workflows");
+                if linked_inspection {
+                    lasso_api::scheduled::Scheduled::inspect_settled(&directory, snapshot)
+                        .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
+                } else {
+                    lasso_workflows::automation::Engine::inspect_settled(&directory)
+                        .map_err(|_| anyhow::anyhow!("workflow journal refused"))?;
+                }
                 Ok(snapshot.generation)
             })
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))?
             .map_err(|_| anyhow::anyhow!("workspace journal refused"))?;
         println!(
             "{}",
-            json!({"scope":"operator-workflow-v1","generation":generation,"selectionAuthorized":false})
+            json!({"scope":if linked_inspection { "operator-workflow-command-v2" } else { "operator-workflow-v1" },"generation":generation,"selectionAuthorized":false})
         );
         return Ok(());
     }
