@@ -17,7 +17,8 @@ import { startManagedProcess, adoptManagedProcess, stopManagedProcess,
   waitForManagedProcessFinalization,
   setManagedProcessEnrollmentHookForTests, retainManagedProcessCustodyForTest, hasManagedProcess,
 } from "../dist/runtime/execution/supervisor.js";
-import { resetLifecycleState } from "../dist/runtime/lifecycle/store.js";
+import { getLifecycleState, resetLifecycleState } from "../dist/runtime/lifecycle/store.js";
+import { lifecycleFailureDiagnostic } from "./lifecycle-failure-diagnostics.js";
 import { protectOriginalFixture, verifyOriginalFixturePrivacy } from "./hard-crash-fixture-custody.js";
 
 async function postJson(url, body, headers = {}) {
@@ -259,7 +260,14 @@ test("Windows request-context stop takes a fresh managed inspection before contr
     apiServer = await startApiServer({ port: 0, servicesRoot, workspaceRoot });
     assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/install`, { confirm: true })).status, 200);
     assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/config`, { confirm: true })).status, 200);
-    assert.equal((await postJson(`${apiServer.url}/api/services/${serviceId}/start`, { confirm: true })).status, 200);
+    const started = await postJson(`${apiServer.url}/api/services/${serviceId}/start`, { confirm: true });
+    if (started.status !== 200) {
+      console.error(lifecycleFailureDiagnostic({
+        httpStatus: started.status, state: getLifecycleState(serviceId),
+        apiErrorCode: started.body?.error, action: "start",
+      }));
+    }
+    assert.equal(started.status, 200);
     sentinel.kill("SIGKILL");
     await sentinelClosed;
 

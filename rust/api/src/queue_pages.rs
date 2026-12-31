@@ -340,9 +340,11 @@ impl Operations {
             self.plans.insert(
                 plan,
                 Plan {
+                    patch: None,
                     queue: Some(Intent { row, action }),
                     force: false,
                     setup: None,
+                    command: None,
                     deadline: page.deadline,
                     binding: q.binding.clone(),
                     revision: q.revision,

@@ -1,5 +1,6 @@
 //! Only local owner configuration can opt into the signed native channel.
 use super::{Engine, Query, Role};
+use lasso_native::runtime::Runtime;
 
 // Stdout is reserved for protocol frames when the owner is an MCP client.
 macro_rules! channel_event {
@@ -44,6 +45,8 @@ struct Trial<'a> {
     prior: Option<&'a mut Engine>,
     engine: &'a mut Option<Engine>,
     epoch: &'a mut u64,
+    runtime: &'a mut Runtime,
+    locator: Option<&'a lasso_state::NativeInstance>,
 }
 impl Supervisor for Trial<'_> {
     fn drain(&mut self) -> Result<()> {
@@ -64,7 +67,12 @@ impl Supervisor for Trial<'_> {
     }
     fn launch(&mut self, verified_path: &Path) -> Result<()> {
         *self.epoch = self.epoch.checked_add(1).context("worker epoch")?;
-        *self.engine = Some(Engine::new(verified_path, *self.epoch)?);
+        *self.engine = Some(Engine::launch(
+            verified_path,
+            *self.epoch,
+            self.runtime,
+            self.locator,
+        )?);
         Ok(())
     }
     fn validate(&mut self, _: &Release) -> Result<()> {
@@ -115,6 +123,8 @@ impl Channel {
         workspace: &Path,
         services: &Path,
         baseline: &Path,
+        runtime: &mut Runtime,
+        locator: Option<&lasso_state::NativeInstance>,
     ) -> Result<(Self, Engine, PathBuf)> {
         let e: Enrollment = read(config)?;
         ensure!(e.root.is_absolute(), "absolute update root required");
@@ -139,6 +149,8 @@ impl Channel {
             prior: None,
             engine: &mut engine,
             epoch: &mut epoch,
+            runtime,
+            locator,
         };
         store.recover(&mut trial)?;
         if store.active()?.is_none() {
@@ -151,7 +163,7 @@ impl Channel {
         }
         let path = store.active()?.context("signed baseline required")?;
         if engine.is_none() {
-            engine = Some(Engine::new(&path, 1)?)
+            engine = Some(Engine::launch(&path, 1, runtime, locator)?)
         }
         Ok((
             Self {
@@ -173,7 +185,14 @@ impl Channel {
             .as_ref()
             .is_some_and(|s| matches!(s.active(),Ok(Some(p)) if p==path))
     }
-    pub fn tick(&mut self, engine: &mut Engine, path: &mut PathBuf, epoch: &mut u64) -> Result<()> {
+    pub fn tick(
+        &mut self,
+        engine: &mut Engine,
+        path: &mut PathBuf,
+        epoch: &mut u64,
+        runtime: &mut Runtime,
+        locator: Option<&lasso_state::NativeInstance>,
+    ) -> Result<()> {
         if self.pending.as_ref().is_some_and(|t| t.is_finished()) {
             let (mut store, result) = self
                 .pending
@@ -199,6 +218,8 @@ impl Channel {
                             prior: Some(engine),
                             engine: &mut active,
                             epoch,
+                            runtime,
+                            locator,
                         },
                     );
                     *path = store.active()?.context("no verified offline release")?;
@@ -236,6 +257,8 @@ impl Channel {
                     prior: Some(engine),
                     engine: &mut active,
                     epoch,
+                    runtime,
+                    locator,
                 },
             )? {
                 *path = store.active()?.context("offline recovery failed")?;

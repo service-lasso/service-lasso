@@ -24,6 +24,7 @@ def check(ok):
 
 
 def main():
+    check(len(sys.argv) in (2, 4))
     bins = Path(sys.argv[1]).resolve()
     key = Ed25519PrivateKey.generate()
     token = secrets.token_hex(32)
@@ -68,6 +69,7 @@ def main():
             env=dict(PATH="", SERVICE_LASSO_API_TOKEN=token, LASSO_MCP_READ_TOKEN=reader, LASSO_OBSERVER_TOKEN=secrets.token_hex(32)))
 
         client = None
+        operators = None
         receipts = []
 
         def probe(stage):
@@ -76,6 +78,8 @@ def main():
             check(select.select([client.stdout], [], [], 15)[0])
             reply = json.loads(client.stdout.readline())
             check(reply == dict(stage=stage, api=True, mcp=True))
+            if operators is not None:
+                operators.probe(stage)
             receipts.append(stage)
 
         def event(name):
@@ -100,6 +104,10 @@ def main():
             client = subprocess.Popen(["node", Path(__file__).with_name("update-client.mjs")],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             client.stdin.write(json.dumps(dict(api=api, admin=token, read=reader, pid=pid)).encode()+b"\n")
+            if len(sys.argv) == 4:
+                from channel_operators import Operators
+                operators = Operators(*sys.argv[2:], base, token, api, bins)
+                operators.start()
             probe("baseline")
             bad = offer(2, (bins / "examples" / "unstable").read_bytes())
             event("available")
@@ -143,22 +151,34 @@ def main():
             check(Path(f"/proc/{recovered['pid']}/exe").resolve().name == hashlib.sha256(binary).hexdigest())
             check(request("/api/services")["services"][0]["lifecycle"]["pid"] == pid)
             check(not request("/api/services/demo/stop", True)["state"]["running"])
+            deadline = time.monotonic() + 6
+            while time.monotonic() < deadline and Path(f"/proc/{pid}").exists():
+                time.sleep(.1)
+            check(not Path(f"/proc/{pid}").exists())
             client.stdin.close()
             check(client.wait(timeout=10) == 0)
             check(len(receipts) == 6)
             print(json.dumps(dict(clientStages=receipts, ok=True)))
             print("PASS trial rollback, activation, changed-byte refusal and repeated-exit rollback with same managed service", pid)
         finally:
-            proc.stdin.close()
-            if client is not None and client.poll() is None:
-                client.kill()
-                client.wait(timeout=5)
             try:
-                check(proc.wait(timeout=10) == 0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=5)
-                raise
+                proc.stdin.close()
+                if client is not None and client.poll() is None:
+                    client.kill()
+                    client.wait(timeout=5)
+                try:
+                    check(proc.wait(timeout=10) == 0)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+                    raise
+            finally:
+                if operators is not None:
+                    operators.close()
+        if operators is not None:
+            check(operators.initial == operators.identities())
+            print(json.dumps(dict(stages=operators.observed, identities=operators.initial, host=host,
+                                  retainedPane=True, cliReads=len(receipts), closed=True)))
 
 
 if __name__ == "__main__":

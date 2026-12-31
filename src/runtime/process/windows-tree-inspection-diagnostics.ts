@@ -44,7 +44,9 @@ type WindowsTreeInspectionMetadataKey =
   | "windowsTreeInspectionNativeStdioCloseMs" | "windowsTreeInspectionNativeResultCompletionMs"
   | "windowsTreeInspectionParentBirthRelation" | "windowsTreeInspectionChildBirthRelation"
   | "windowsTreeInspectionRootFingerprintMatch" | "windowsTreeInspectionAncestryDepthBucket"
-  | "windowsTreeInspectionCommandQueryHeldHandleState" | "windowsTreeInspectionCommandQueryArchitectureRelation";
+  | "windowsTreeInspectionCommandQueryHeldHandleState" | "windowsTreeInspectionCommandQueryArchitectureRelation"
+  | "windowsTreeInspectionPreviousCompletedAttempt" | "windowsTreeInspectionPreviousCompletedReason"
+  | "windowsTreeInspectionPreviousCompletedHeldHandleState" | "windowsTreeInspectionPreviousCompletedArchitectureRelation";
 export type WindowsTreeInspectionMetadata = Partial<Record<WindowsTreeInspectionMetadataKey, string | number | boolean | null>>;
 
 const boundedInteger = (value: unknown, maximum: number): number | null =>
@@ -58,6 +60,7 @@ export function projectWindowsTreeInspectionMetadata(value: unknown): WindowsTre
     const phase = metadata.windowsTreeInspectionPhase;
     if (typeof phase !== "string" || !phases.has(phase)) return {};
     const reason = metadata.windowsTreeInspectionLastRetry;
+    const nativeResultCompleted = metadata.windowsTreeInspectionNativeResultCompleted;
     const result: WindowsTreeInspectionMetadata = {
       windowsTreeInspectionPhase: phase,
       windowsTreeInspectionAttempts: boundedInteger(metadata.windowsTreeInspectionAttempts, 1000),
@@ -68,7 +71,7 @@ export function projectWindowsTreeInspectionMetadata(value: unknown): WindowsTre
       windowsTreeInspectionNativeHelperSpawned: metadata.windowsTreeInspectionNativeHelperSpawned === true,
       windowsTreeInspectionNativeHelperExited: metadata.windowsTreeInspectionNativeHelperExited === true,
       windowsTreeInspectionNativeHelperStdioClosed: metadata.windowsTreeInspectionNativeHelperStdioClosed === true,
-      windowsTreeInspectionNativeResultCompleted: metadata.windowsTreeInspectionNativeResultCompleted === true,
+      windowsTreeInspectionNativeResultCompleted: nativeResultCompleted === true,
       windowsTreeInspectionNativeSpawnWaitMs: boundedInteger(metadata.windowsTreeInspectionNativeSpawnWaitMs, 600000),
       windowsTreeInspectionNativeWorkMs: boundedInteger(metadata.windowsTreeInspectionNativeWorkMs, 600000),
       windowsTreeInspectionNativeStdioCloseMs: boundedInteger(metadata.windowsTreeInspectionNativeStdioCloseMs, 600000),
@@ -103,6 +106,25 @@ export function projectWindowsTreeInspectionMetadata(value: unknown): WindowsTre
     ) {
       result.windowsTreeInspectionCommandQueryHeldHandleState = commandQueryHeldHandleState;
       result.windowsTreeInspectionCommandQueryArchitectureRelation = commandQueryArchitectureRelation;
+    }
+    try {
+      const previousAttempt = boundedInteger(metadata.windowsTreeInspectionPreviousCompletedAttempt, 1000);
+      const previousReason = metadata.windowsTreeInspectionPreviousCompletedReason;
+      const previousHeld = metadata.windowsTreeInspectionPreviousCompletedHeldHandleState;
+      const previousArchitecture = metadata.windowsTreeInspectionPreviousCompletedArchitectureRelation;
+      const attempts = result.windowsTreeInspectionAttempts;
+      if (phase === "native_snapshot" && nativeResultCompleted === false &&
+          previousAttempt !== null && previousAttempt > 0 && typeof attempts === "number" && previousAttempt < attempts &&
+          (previousReason === "root_command_partial_copy" || previousReason === "descendant_command_partial_copy") &&
+          typeof previousHeld === "string" && commandQueryHeldHandleStates.has(previousHeld) &&
+          typeof previousArchitecture === "string" && commandQueryArchitectureRelations.has(previousArchitecture)) {
+        result.windowsTreeInspectionPreviousCompletedAttempt = previousAttempt;
+        result.windowsTreeInspectionPreviousCompletedReason = previousReason;
+        result.windowsTreeInspectionPreviousCompletedHeldHandleState = previousHeld;
+        result.windowsTreeInspectionPreviousCompletedArchitectureRelation = previousArchitecture;
+      }
+    } catch {
+      // Optional diagnostics cannot erase the terminal projection.
     }
     return result;
   } catch {

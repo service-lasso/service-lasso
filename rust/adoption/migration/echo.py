@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+import echo_inventory
 import os
 from pathlib import Path
 import secrets
@@ -66,7 +67,7 @@ def gateway():
                      bins / "lasso-process-custodian", bins / "lasso-api"],
                     cwd=root, stdin=sp.PIPE, stdout=sp.PIPE,
                     env={"PATH": "", "SERVICE_LASSO_API_TOKEN": admin,
-                         "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)})
+                         "LASSO_TRIAL_ECHO_OBSERVATION": "1", "LASSO_OBSERVER_TOKEN": secrets.token_hex(32)})
     try:
         assert select.select([proc.stdout], [], [], 12)[0]
         base = json.loads(proc.stdout.readline())["api"]
@@ -170,6 +171,8 @@ try:
     migrate("echo-import", "unsupported Echo schema")
     db.write_bytes(original)
     assert not (root / "backup/echo.sqlite").exists()
+    runtime, = native.glob(".service-lasso/native-state/services/run/echo-service/*/runtime")
+    controls = echo_inventory.challenge(migrate, "echo-import", legacy, root / "backup", runtime, False)
     imported = migrate("echo-import")
     assert migrate("echo-import") == imported
     assert imported["digest"] == sha256(original).hexdigest()
@@ -186,6 +189,7 @@ try:
         assert not call("stop")["running"]
     echo_snapshot.capture_native(root, migrate, original_state, runtime)
     backup = root / "backup/echo.sqlite"
+    controls += echo_inventory.challenge(migrate, "echo-return", runtime, root / "backup", restored, True)
     backup.write_bytes(b"changed")
     migrate("echo-return", "source or backup drift")
     backup.write_bytes(original)
@@ -194,7 +198,7 @@ try:
     previous(restored, first, True)
     assert db.read_bytes() == backup.read_bytes() == original
     print(json.dumps(dict(ok=True, schema="echo.events", imported=imported,
-                          returned=returned, previousOwnerReadback=True, retiredSnapshots=2, snapshotRefusals=4, refusals=7,
+                          returned=returned, previousOwnerReadback=True, inventoryRefusals=controls, retiredSnapshots=2, snapshotRefusals=4, refusals=7,
                           declarations=inventory, supported=["echo-service/ECHO_DB_PATH"],
                           qualified=False)))
 except BaseException:

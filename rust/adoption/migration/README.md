@@ -135,3 +135,16 @@ private staging and verifies bytes, ownership, links and modes. A changed
 authority blocks rollback. The old provider then issues new leaves using
 the returned authority. These generated fixtures do not enroll a machine
 or migrate any user trust store.
+
+For #2339 on Linux, build the Core, process and migration binaries in a common
+target directory. Run `python3 -B rust/adoption/migration/echo_terminal.py "$CARGO_TARGET_DIR/debug"`.
+It uses a disposable private terminal and the pinned catalog executable. Only
+the stopped SQLite event store crosses the boundary. The original observation
+file remains retired. Rollback requires the previous executable to read the
+appended history from a separate returned copy.
+
+The generated terminal rehearsal enrolls a source-directory and lock identity,
+and holds a durable writer claim for each controlled prior/native launch and
+returned reader. A retained claim fails closed after controller death, including
+when the previous TUI is still alive. The fixture refuses missing or substituted
+enrollment. This controlled protocol does not detect unmanaged writers.

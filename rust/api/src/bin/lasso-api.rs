@@ -2,6 +2,18 @@ use lasso_api::Query;
 use lasso_api::wire::{self, read_frame, write_frame};
 use std::io::Write;
 fn main() -> anyhow::Result<()> {
+    let guard = match (
+        std::env::var_os("LASSO_PRIVATE_GUARD_ROOT"),
+        std::env::var("LASSO_PRIVATE_GUARD_TOKEN"),
+        std::env::var("LASSO_PRIVATE_GUARD_ID"),
+    ) {
+        (None, Err(std::env::VarError::NotPresent), Err(std::env::VarError::NotPresent)) => None,
+        (Some(root), Ok(token), Ok(id)) => Some((
+            lasso_state::acquire_worker_guard(std::path::Path::new(&root), &token, &id)?,
+            id,
+        )),
+        _ => anyhow::bail!("incomplete private worker guard"),
+    };
     let epoch = std::env::args()
         .nth(1)
         .ok_or_else(|| anyhow::anyhow!("private API epoch required"))?
@@ -10,6 +22,9 @@ fn main() -> anyhow::Result<()> {
     let mut output = std::io::stdout().lock();
     let extended = std::env::var(wire::NEGOTIATE).as_deref() == Ok("1");
     let mut ready = serde_json::json!({"protocol":1,"epoch":epoch,"pid":std::process::id()});
+    if let Some((_, id)) = &guard {
+        ready["guard"] = id.clone().into();
+    }
     let limit = if extended {
         ready["maxFrame"] = wire::MAX.into();
         ready["auditReader"] = true.into();

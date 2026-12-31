@@ -170,6 +170,7 @@ pub enum Transition {
     Unhide,
 }
 /// Invalid/missing sources are retained in the journal and never overwritten.
+#[derive(Clone)]
 pub(crate) struct Source {
     ledger: Option<Ledger>,
 }

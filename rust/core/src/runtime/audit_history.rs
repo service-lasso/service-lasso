@@ -76,6 +76,44 @@ impl History {
         Ok(())
     }
 }
+fn validate_lifecycle_events(rows: &[V], generation: u64) -> Result<()> {
+    for saved in rows {
+        let revision = saved["relatedRevisionId"]
+            .as_str()
+            .context("revision")?
+            .parse::<u64>()?;
+        let action = saved["action"].as_str().context("action")?;
+        let service = saved["serviceId"].as_str().context("service")?;
+        let ok = saved["outcome"] == "success";
+        let at = saved["timestamp"].as_str().context("timestamp")?;
+        ensure!(
+            revision < generation
+                && !service.is_empty()
+                && service.len() <= 256
+                && service
+                    .bytes()
+                    .all(|v| v.is_ascii_alphanumeric() || b"@._-".contains(&v))
+                && chrono::DateTime::parse_from_rfc3339(at).is_ok(),
+            "invalid lifecycle event"
+        );
+        ensure!(
+            matches!(
+                action,
+                "start" | "stop" | "restart" | "configure" | "install" | "update"
+            ),
+            "unknown lifecycle action"
+        );
+        let receipt =
+            json!({"revision":revision,"ok":ok,"serviceId":service,"action":action,"at":at});
+        let mut expected = event(&receipt);
+        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+            expected[key] = saved[key].clone();
+        }
+        ensure!(&expected == saved, "unexpected lifecycle fields");
+    }
+    Ok(())
+}
+
 impl Runtime {
     pub fn audit_ready(&self) -> Result<()> {
         ensure!(
@@ -93,6 +131,23 @@ impl Runtime {
             "audit reserve unavailable"
         );
         Ok(())
+    }
+    /// Return only events reproducible from the native lifecycle schema.
+    /// A valid generic chain alone does not authorize arbitrary audit payloads.
+    pub fn lifecycle_events(&self) -> Result<Vec<V>> {
+        ensure!(
+            !self.blocked && self.workspace.generation()? == self.revision,
+            "lost audit custody"
+        );
+        let (_, rows) = self.saved.history.verified(&self.workspace)?;
+        verify_recent(
+            &self.saved.audit,
+            rows[rows.len().saturating_sub(128)..].to_vec(),
+            self.revision,
+            false,
+        )?;
+        validate_lifecycle_events(&rows, self.revision)?;
+        Ok(rows)
     }
     pub fn audit_projection(&self) -> Result<Vec<V>> {
         let (_, rows) = self.saved.history.verified(&self.workspace)?;
@@ -117,4 +172,52 @@ impl Runtime {
         projected.reverse();
         Ok(projected)
     }
+}
+
+fn verify_recent(
+    audit: &std::collections::VecDeque<V>,
+    rows: Vec<V>,
+    generation: u64,
+    complete: bool,
+) -> Result<()> {
+    ensure!(
+        audit.len() == rows.len().min(128) && (!complete || audit.len() == rows.len()),
+        "recent evidence missing"
+    );
+    for (row, mut verified) in audit.iter().rev().zip(rows.into_iter().rev()) {
+        let map = verified.as_object_mut().context("event")?;
+        for key in ["sequence", "previousHash", "eventHash", "chainStatus"] {
+            map.remove(key);
+        }
+        ensure!(
+            row["ok"].is_boolean()
+                && row["revision"].as_u64().is_some_and(|rev| rev < generation)
+                && event(row) == verified,
+            "recent event mismatch"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn lifecycle_shape_rejects_unexpected_material() {
+    let row = json!({"revision":1,"at":"2026-01-01T00:00:00.000Z","serviceId":"demo","ok":true,"action":"start"});
+    let mut saved = event(&row);
+    for k in ["sequence", "chainStatus", "eventHash", "previousHash"] {
+        saved[k] = V::Null;
+    }
+    validate_lifecycle_events(&[saved.clone()], 2).unwrap();
+    for (field, value) in [
+        ("reason", "private"),
+        ("subject", "/private"),
+        ("action", "other"),
+        ("summary", "private"),
+        ("serviceId", "/private"),
+    ] {
+        let mut altered = saved.clone();
+        altered[field] = json!(value);
+        assert!(validate_lifecycle_events(&[altered], 2).is_err());
+    }
+    saved["metadata"] = json!({"input":"private"});
+    assert!(validate_lifecycle_events(&[saved], 2).is_err());
 }

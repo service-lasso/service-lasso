@@ -17,8 +17,60 @@ pub(crate) fn root(path: &Path) -> Result<Dir> {
     Ok(dir)
 }
 
-fn traverse(path: &Path) -> Result<Dir> {
-    if !path.is_absolute() {
+pub(crate) fn traverse(path: &Path) -> Result<Dir> {
+    traverse_namespace(path, false)
+}
+
+// Canonical catalog identity only. Workspaces retain ordinary Disk-only input.
+pub(crate) fn catalog_root(path: &Path) -> Result<Dir> {
+    #[cfg(windows)]
+    if let Some(Component::Prefix(prefix)) = path.components().next()
+        && let std::path::Prefix::VerbatimDisk(drive) = prefix.kind()
+    {
+        let mut parts = path.components();
+        parts.next();
+        if !drive.is_ascii_alphabetic() || parts.next() != Some(Component::RootDir) {
+            return Err(Error::UnsafePath);
+        }
+        let mut ordinary = std::path::PathBuf::from(format!("{}:\\", char::from(drive)));
+        for part in parts {
+            let Component::Normal(name) = part else {
+                return Err(Error::UnsafePath);
+            };
+            let text = name.to_str().ok_or(Error::UnsafePath)?;
+            let stem = text
+                .split('.')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(' ')
+                .to_ascii_uppercase();
+            if text.ends_with('.')
+                || text.ends_with(' ')
+                || text.contains(['/', '\\', ':'])
+                || matches!(
+                    stem.as_str(),
+                    "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+                )
+                || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+                    && stem.len() == 4
+                    && stem.as_bytes()[3].is_ascii_digit())
+            {
+                return Err(Error::UnsafePath);
+            }
+            ordinary.push(name);
+        }
+        let exact = traverse_namespace(path, true)?;
+        let selected = traverse(&ordinary)?;
+        if !same(&exact.dir_metadata()?, &selected.dir_metadata()?) {
+            return Err(Error::UnsafePath);
+        }
+        return Ok(exact);
+    }
+    traverse(path)
+}
+
+fn traverse_namespace(path: &Path, canonical_catalog: bool) -> Result<Dir> {
+    if !path.is_absolute() || canonical_catalog && !cfg!(windows) {
         return Err(Error::UnsafePath);
     }
     let mut anchor = std::path::PathBuf::new();
@@ -27,7 +79,10 @@ fn traverse(path: &Path) -> Result<Dir> {
         match component {
             Component::Prefix(prefix) => {
                 #[cfg(windows)]
-                if !matches!(prefix.kind(), std::path::Prefix::Disk(_)) {
+                if !matches!(prefix.kind(), std::path::Prefix::Disk(_))
+                    && !(canonical_catalog
+                        && matches!(prefix.kind(), std::path::Prefix::VerbatimDisk(_)))
+                {
                     return Err(Error::UnsafePath);
                 }
                 anchor.push(prefix.as_os_str());
@@ -130,6 +185,12 @@ pub(crate) fn same(a: &Metadata, b: &Metadata) -> bool {
 }
 
 pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, create, create)
+}
+pub(crate) fn open_existing_write(dir: &Dir, name: &str) -> Result<cap_std::fs::File> {
+    open_mode(dir, name, false, true)
+}
+fn open_mode(dir: &Dir, name: &str, create: bool, write: bool) -> Result<cap_std::fs::File> {
     if !safe_name(name) {
         return Err(Error::UnsafePath);
     }
@@ -142,7 +203,7 @@ pub(crate) fn open(dir: &Dir, name: &str, create: bool) -> Result<cap_std::fs::F
         let mut options = OpenOptions::new();
         options
             .read(true)
-            .write(create)
+            .write(write)
             .follow(FollowSymlinks::No)
             .nonblock(true);
         dir.open_with(name, &options).map_err(Error::Io)
@@ -202,6 +263,49 @@ pub(crate) fn write_new(dir: &Dir, name: &str, bytes: &[u8]) -> Result<()> {
     let mut file = new_file(dir, name)?;
     file.write_all(bytes)?;
     file.sync_all()?;
+    sync_dir(dir)
+}
+
+#[cfg(windows)]
+pub(crate) fn stage_journal(
+    dir: &Dir,
+    bytes: &[u8],
+    partial: impl FnOnce(),
+) -> Result<std::fs::File> {
+    if bytes.len() > MAX_BYTES {
+        return Err(Error::Oversized);
+    }
+    let mut file = crate::windows::create_journal_candidate(&dir.try_clone()?.into_std_file())?;
+    let split = bytes.len() / 2;
+    file.write_all(&bytes[..split])?;
+    partial();
+    file.write_all(&bytes[split..])?;
+    file.sync_all()?;
+    Ok(file)
+}
+
+#[cfg(windows)]
+pub(crate) fn publish_held_journal(dir: &Dir, candidate: &std::fs::File) -> Result<()> {
+    crate::windows::publish_journal(&dir.try_clone()?.into_std_file(), candidate)
+}
+
+// Publish the staged journal without replacing an unexpected existing entry.
+#[cfg(target_os = "linux")]
+pub(crate) fn publish_journal(dir: &Dir) -> Result<()> {
+    use std::os::fd::AsRawFd;
+    let directory = dir.try_clone()?.into_std_file();
+    let result = unsafe {
+        libc::renameat2(
+            directory.as_raw_fd(),
+            c"candidate.json".as_ptr(),
+            directory.as_raw_fd(),
+            c"journal.json".as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
     sync_dir(dir)
 }
 
