@@ -196,6 +196,44 @@ mod tests {
     }
 
     #[test]
+    fn restored_copy_refuses_automatic_cache_adoption() {
+        fn copy_tree(source: &Path, target: &Path) {
+            std::fs::create_dir(target).unwrap();
+            #[cfg(unix)]
+            {
+                std::fs::set_permissions(target, std::fs::metadata(source).unwrap().permissions())
+                    .unwrap();
+            }
+            for entry in std::fs::read_dir(source).unwrap() {
+                let source = entry.unwrap().path();
+                let target = target.join(source.file_name().unwrap());
+                if source.is_dir() {
+                    copy_tree(&source, &target);
+                } else {
+                    std::fs::copy(&source, &target).unwrap();
+                    #[cfg(unix)]
+                    std::fs::set_permissions(
+                        &target,
+                        std::fs::metadata(&source).unwrap().permissions(),
+                    )
+                    .unwrap();
+                }
+            }
+        }
+        let (_t, parent) = fixture();
+        init(&parent, "workspace").unwrap();
+        let original = parent.join("workspace");
+        let restored = parent.join("restored");
+        let marker = ".service-lasso/native-state/fresh-operator-v1.json";
+        let before = std::fs::read(original.join(marker)).unwrap();
+        copy_tree(&original, &restored);
+        assert_eq!(std::fs::read(restored.join(marker)).unwrap(), before);
+        assert!(lookup(&parent, "restored").is_err());
+        assert_eq!(std::fs::read(original.join(marker)).unwrap(), before);
+        assert!(lookup(&parent, "workspace").unwrap());
+    }
+
+    #[test]
     fn marker_without_published_index_refuses_after_rename() {
         let (_t, parent) = fixture();
         assert!(
@@ -261,6 +299,25 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(lookup(&parent, "workspace").is_err());
     }
+    fn tree(root: &Path) -> Vec<(std::path::PathBuf, Option<Vec<u8>>)> {
+        fn walk(root: &Path, path: &Path, out: &mut Vec<(std::path::PathBuf, Option<Vec<u8>>)>) {
+            for entry in std::fs::read_dir(path).unwrap() {
+                let path = entry.unwrap().path();
+                let relative = path.strip_prefix(root).unwrap().to_path_buf();
+                if path.is_dir() {
+                    out.push((relative, None));
+                    walk(root, &path, out);
+                } else {
+                    out.push((relative, Some(std::fs::read(path).unwrap())));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(root, root, &mut out);
+        out.sort();
+        out
+    }
+
     #[test]
     #[ignore = "requires pinned prior state-fixture and digest"]
     fn prior_reader_preserves_fresh_marker() {
@@ -272,6 +329,7 @@ mod tests {
         init(&parent, "workspace").unwrap();
         let marker = parent.join("workspace/.service-lasso/native-state/fresh-operator-v1.json");
         let before = std::fs::read(&marker).unwrap();
+        let before_tree = tree(&parent);
         let held = io::open(
             &io::root(&parent.join("workspace/.service-lasso/native-state")).unwrap(),
             "fresh-operator-v1.json",
@@ -286,6 +344,7 @@ mod tests {
             .output()
             .unwrap();
         assert!(output.status.success());
+        assert_eq!(tree(&parent), before_tree);
         assert_eq!(std::fs::read(&marker).unwrap(), before);
         let held = io::open(
             &io::root(&parent.join("workspace/.service-lasso/native-state")).unwrap(),
