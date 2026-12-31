@@ -1,5 +1,7 @@
 # Project Intent
 
+Development #2464 / #2348 under #2379 maps cooperative command coverage to SPEC-2464 C1-C3.
+
 Development #2577 under #2286 covers generated operator restore in SPEC-2577 P1-P2.
 
 Development #2545 under #2286 covers protected replay admission in SPEC-2545 P1-P2.

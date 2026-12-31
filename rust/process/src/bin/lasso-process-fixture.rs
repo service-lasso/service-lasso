@@ -74,6 +74,16 @@ fn main() {
                 sleep();
             }
         }
+        Some("workflow-tree") => {
+            let port = args[2].parse::<u16>().unwrap();
+            Command::new(std::env::current_exe().unwrap())
+                .arg("leaf")
+                .arg(format!("127.0.0.1:{port}"))
+                .stdin(Stdio::null())
+                .spawn()
+                .unwrap();
+            sleep();
+        }
         Some("tree" | "tree-delayed") => {
             if args[1] == "tree-delayed" {
                 thread::sleep(Duration::from_millis(250));

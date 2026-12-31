@@ -204,10 +204,16 @@ struct OpenOptions<'a> {
 }
 impl Runtime {
     pub fn open(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_checked(root, services, custodian, false, |_| Ok(())).map(|(runtime, _)| runtime)
+        Self::open_checked(root, services, custodian, false, |rt| {
+            rt.verify_coverage(&commands::Coverage::default())
+        })
+        .map(|(runtime, _)| runtime)
     }
     pub fn open_writable(root: &Path, services: &Path, custodian: &Path) -> Result<Self> {
-        Self::open_checked(root, services, custodian, true, |_| Ok(())).map(|(runtime, _)| runtime)
+        Self::open_checked(root, services, custodian, true, |rt| {
+            rt.verify_coverage(&commands::Coverage::default())
+        })
+        .map(|(runtime, _)| runtime)
     }
     pub fn open_custody(
         root: &Path,
@@ -216,8 +222,10 @@ impl Runtime {
         writable: bool,
         custody: &lasso_state::CommandCustody,
     ) -> Result<Self> {
-        Self::open_custody_checked(root, services, custodian, writable, custody, |_| Ok(()))
-            .map(|(runtime, _)| runtime)
+        Self::open_custody_checked(root, services, custodian, writable, custody, |rt| {
+            rt.verify_coverage(&commands::Coverage::default())
+        })
+        .map(|(runtime, _)| runtime)
     }
     /// Validate linked readers under the runtime lease before reconciliation.
     pub fn open_broker(
@@ -226,7 +234,10 @@ impl Runtime {
         custodian: &Path,
         probe: Option<BrokerProbe>,
     ) -> Result<Self> {
-        Self::open_broker_checked(root, services, custodian, probe, |_| Ok(())).map(|(rt, _)| rt)
+        Self::open_broker_checked(root, services, custodian, probe, |rt| {
+            rt.verify_coverage(&commands::Coverage::default())
+        })
+        .map(|(rt, _)| rt)
     }
     pub fn open_broker_checked<T>(
         root: &Path,
