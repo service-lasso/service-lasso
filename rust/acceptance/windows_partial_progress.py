@@ -150,8 +150,11 @@ def allow_after_signed_failure(diagnostic):
         return False
     primary, layout = diagnostic["primary"], diagnostic["layout"]
     relation = {"unset", "matches", "different", "relative", "unavailable"}
-    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "cargoParent"}
-                    and all(type(layout[key]) is str for key in layout)
+    valid_layout = (type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+                    and all(type(layout[key]) is str for key in layout if key != "physicalShape")
+                    and type(layout["physicalShape"]) is list and len(layout["physicalShape"]) <= 8
+                    and all(value in {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint", "native-triple", "hex", "named-hex", "other", "overflow"} for value in layout["physicalShape"] if type(value) is str)
+                    and all(type(value) is str for value in layout["physicalShape"])
                     and all(layout[key] in relation for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
                     and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"
                     and layout["reportedParent"] in {"expected-deps", "separate-build-layout", "other"}
@@ -182,6 +185,7 @@ def allow_after_signed_failure(diagnostic):
                 "signed native test", "signed update stage order", "changed signed image", "changed signed fixture",
                 "signed cargo identity unavailable post", "signed cargo identity changed", "test-timeout", "other"}
             and layout["cargoParent"] == "same" and layout["physicalParent"] == "target-debug-deps"
+            and layout["physicalShape"] == ["debug", "deps"]
             and diagnostic["cleanup"] in (["forced-job-cleanup"], ["verified-job-empty"]))
 
 

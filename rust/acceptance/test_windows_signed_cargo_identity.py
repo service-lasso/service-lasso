@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
-from windows_signed_cargo_identity import BindingError, HeldPath, bind, receipt, relationship, reported_parent_class, write_receipt
+from windows_signed_cargo_identity import BindingError, HeldPath, bind, component_shape, receipt, relationship, reported_parent_class, write_receipt
 
 
 class CargoIdentity(unittest.TestCase):
@@ -43,6 +43,7 @@ class CargoIdentity(unittest.TestCase):
             native_test = native / test.name; native_test.write_bytes(b"fixture")
             with self.assertRaises(BindingError) as caught: bind(native_test, root)
             self.assertEqual(caught.exception.layout["physicalParent"], "target-native-debug-deps")
+            self.assertEqual(caught.exception.layout["physicalShape"], ["native-triple", "debug", "deps"])
             self.assertEqual(str(caught.exception), "signed cargo directory divergence")
             if os.name != "nt":
                 link = root / "redirect"; link.symlink_to(root / "debug", target_is_directory=True)
@@ -51,7 +52,7 @@ class CargoIdentity(unittest.TestCase):
 
     def test_layout_receipt_is_closed_and_path_free(self):
         layout = dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", cargoParent="same")
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same")
         row = receipt(layout, "win32-x64", "a" * 40, "123", "1", "b" * 64, "verified")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "receipt.json"
@@ -74,6 +75,8 @@ class CargoIdentity(unittest.TestCase):
             self.assertEqual(reported_parent_class(outside / "debug/deps", expected,
                                                   {"CARGO_TARGET_DIR": str(outside)}), "separate-build-layout")
             self.assertEqual(reported_parent_class(outside, expected, {}), "other")
+            self.assertEqual(component_shape(("private-client-name", "debug", "deps")), ["other", "debug", "deps"])
+            self.assertEqual(component_shape(("private",) * 9), ["overflow"])
 
 
 if __name__ == "__main__": unittest.main()

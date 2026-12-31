@@ -39,7 +39,7 @@ class Receipt(unittest.TestCase):
                         signedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-signed-update",
                         source="b" * 40, coreArchive="1" * 64, **self.signed_files, fixture="7" * 64,
                         cargoLayout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", cargoParent="same"), stages=["ready", "available", "activated", "available", "rolled_back", "available",
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same"), stages=["ready", "available", "activated", "available", "rolled_back", "available",
                                 "activated", "recovered", "recovered", "rolled_back"],
                         remaining=["signed-channel-operator-continuity", "interrupted-upgrade", "worker-handle-custody"]),
                         interruptedUpdate=dict(qualified=False, scope="win32-x64-packaged-gateway-interrupted-trial",

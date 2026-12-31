@@ -127,21 +127,43 @@ def reported_parent_class(parent, target, inherited):
         return "other"
 
 
+def component_shape(parts):
+    import re
+    known = {"debug", "release", "deps", "build", "target", "incremental", ".fingerprint"}
+    hosts = {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"}
+    if len(parts) > 8:
+        return ["overflow"]
+    result = []
+    for value in parts:
+        value = value.lower()
+        if value in known:
+            result.append(value)
+        elif value in hosts:
+            result.append("native-triple")
+        elif re.fullmatch(r"[0-9a-f]{8,64}", value):
+            result.append("hex")
+        elif re.fullmatch(r"[a-z0-9_-]+-[0-9a-f]{8,64}", value):
+            result.append("named-hex")
+        else:
+            result.append("other")
+    return result
+
+
 def physical_parent_class(parent, chain, target_identity):
     matches = [index for index, held in enumerate(chain) if held.identity == target_identity]
     if len(matches) != 1:
-        return "outside-target"
+        return "outside-target", []
     parts = tuple(part.lower() for part in Path(parent).parts[matches[0] + 1:])
     hosts = {"x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"}
     if parts == ("debug", "deps"):
-        return "target-debug-deps"
+        return "target-debug-deps", component_shape(parts)
     if parts == ("debug",):
-        return "target-debug"
+        return "target-debug", component_shape(parts)
     if len(parts) == 3 and parts[0] in hosts and parts[1:] == ("debug", "deps"):
-        return "target-native-debug-deps"
+        return "target-native-debug-deps", component_shape(parts)
     if len(parts) == 2 and parts[0] in hosts and parts[1:] == ("debug",):
-        return "target-native-debug"
-    return "target-other"
+        return "target-native-debug", component_shape(parts)
+    return "target-other", component_shape(parts)
 
 
 class BindingError(ValueError):
@@ -158,14 +180,14 @@ def bind(test, target, effective_env=None):
                   targetEnv=relationship(effective_env.get("CARGO_TARGET_DIR"), target),
                   buildEnv=relationship(effective_env.get("CARGO_BUILD_BUILD_DIR"), target),
                   reportedParent=reported_parent_class(test.parent, target, os.environ),
-                  physicalParent="unavailable", cargoParent="unavailable")
+                  physicalParent="unavailable", physicalShape=[], cargoParent="unavailable")
     stack = ExitStack()
     reason = "signed cargo parent unavailable"
     try:
         parent, actual_chain = hold_directory_chain(stack, test.parent)
         reason = "signed target directory unavailable"
         target_root, _ = hold_directory_chain(stack, target)
-        layout["physicalParent"] = physical_parent_class(test.parent, actual_chain, target_root.identity)
+        layout["physicalParent"], layout["physicalShape"] = physical_parent_class(test.parent, actual_chain, target_root.identity)
         if layout["physicalParent"] == "outside-target":
             raise ValueError("signed cargo parent outside target")
         reason = "signed expected directory unavailable"
@@ -188,8 +210,9 @@ def bind(test, target, effective_env=None):
 def receipt(layout, host, source, run_id, attempt, image_sha, post):
     import re
     relations = {"unset", "matches", "different", "relative", "unavailable"}
-    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "cargoParent"}
-            or any(type(layout[key]) is not str for key in layout)
+    if (type(layout) is not dict or set(layout) != {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+            or any(type(layout[key]) is not str for key in layout if key != "physicalShape")
+            or layout["physicalShape"] != ["debug", "deps"]
             or any(layout[key] not in relations for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
             or layout["targetEnv"] != "matches" or layout["buildEnv"] != "matches"
             or layout["reportedParent"] not in {"expected-deps", "separate-build-layout", "other"}

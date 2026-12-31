@@ -116,8 +116,9 @@ def signed_result(signed, current, target, fixture_hash, signed_files):
             and signed["fixture"] == fixture_hash and signed["remaining"] == ["signed-channel-operator-continuity",
                 "interrupted-upgrade", "worker-handle-custody"], "signed evidence identity")
     layout = signed["cargoLayout"]
-    require(type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "cargoParent"}
-            and all(type(layout[key]) is str for key in layout)
+    require(type(layout) is dict and set(layout) == {"inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv", "reportedParent", "physicalParent", "physicalShape", "cargoParent"}
+            and all(type(layout[key]) is str for key in layout if key != "physicalShape")
+            and layout["physicalShape"] == ["debug", "deps"]
             and all(layout[key] in {"unset", "matches", "different", "relative", "unavailable"}
                     for key in ("inheritedTarget", "inheritedBuild", "targetEnv", "buildEnv"))
             and layout["targetEnv"] == "matches" and layout["buildEnv"] == "matches"

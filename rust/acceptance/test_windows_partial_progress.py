@@ -74,7 +74,7 @@ class Partial(unittest.TestCase):
         signed = dict(primary=dict(stage="test-execution", reason="other"), cleanup=["forced-job-cleanup"],
                       observation=dict(exit="nonzero", events=[], panic="other-or-none", result="one-failure"),
                       layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                         reportedParent="expected-deps", physicalParent="target-debug-deps", cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
+                                         reportedParent="expected-deps", physicalParent="target-debug-deps", physicalShape=["debug", "deps"], cargoParent="same"), fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(signed))
         clean_failure = deepcopy(signed); clean_failure["cleanup"] = ["verified-job-empty"]
         self.assertTrue(progress.allow_after_signed_failure(clean_failure))
@@ -83,7 +83,7 @@ class Partial(unittest.TestCase):
         preflight = dict(primary=dict(stage="build-binding", reason="signed cargo directory divergence"),
                          cleanup=["no-job-created"], observation=dict(exit="unavailable", events=[],
                          panic="other-or-none", result="other"), layout=dict(inheritedTarget="different", inheritedBuild="unset", targetEnv="matches", buildEnv="matches",
-                                                             reportedParent="other", physicalParent="target-other", cargoParent="different"),
+                                                             reportedParent="other", physicalParent="target-other", physicalShape=["other"], cargoParent="different"),
                          fixtureDisposition="ephemeral-not-exported")
         self.assertTrue(progress.allow_after_signed_failure(preflight))
         preflight["cleanup"] = []
