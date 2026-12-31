@@ -68,10 +68,15 @@ fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
 /// attempted on failure: any surviving sibling causes future resolution to fail.
 fn initialize_fresh_operator_layout(workspace: &Path) -> Result<()> {
     let parent = io::root(workspace.parent().ok_or(Error::UnsafePath)?)?;
-    initialize_using(workspace, parent, || {})
+    initialize_using(workspace, parent, || {}, || {})
 }
 
-fn initialize_using(workspace: &Path, parent: Dir, after_hold: impl FnOnce()) -> Result<()> {
+fn initialize_using(
+    workspace: &Path,
+    parent: Dir,
+    after_hold: impl FnOnce(),
+    after_check: impl FnOnce(),
+) -> Result<()> {
     let n = names(workspace, &parent)?;
     after_hold();
     let workspace_name = workspace.file_name().ok_or(Error::UnsafePath)?;
@@ -86,12 +91,35 @@ fn initialize_using(workspace: &Path, parent: Dir, after_hold: impl FnOnce()) ->
             _ => return Err(Error::UnsafePath),
         }
     }
-    // All created objects are relative to the single held parent. If its
-    // name changes, validation refuses; no replacement parent is mutated.
+    let check = |root: Option<&Dir>| -> Result<()> {
+        if !io::same(
+            &parent.dir_metadata()?,
+            &io::root(&n.parent)?.dir_metadata()?,
+        ) {
+            return Err(Error::UnsafePath);
+        }
+        if let Some(root) = root {
+            let named = io::child(
+                &parent,
+                workspace_name.to_str().ok_or(Error::UnsafePath)?,
+                false,
+            )?;
+            if !io::same(&root.dir_metadata()?, &named.dir_metadata()?) {
+                return Err(Error::UnsafePath);
+            }
+        }
+        Ok(())
+    };
+    check(None)?;
+    after_check();
     let intent = io::new_directory(&parent, n.intent.as_ref())?;
+    check(None)?;
     let root = io::new_directory(&parent, workspace_name)?;
+    check(Some(&root))?;
     let service = io::child(&root, ".service-lasso", true)?;
+    check(Some(&root))?;
     let state = io::child(&service, "native-state", true)?;
+    check(Some(&root))?;
     let lease = io::open(&state, "lease", true)?.into_std();
     lease.try_lock_exclusive().map_err(|_| Error::Busy)?;
     let ws = crate::Workspace {
@@ -103,9 +131,11 @@ fn initialize_using(workspace: &Path, parent: Dir, after_hold: impl FnOnce()) ->
         _not_sync: std::marker::PhantomData,
     };
     ws.verify()?;
+    check(Some(&ws.root))?;
     ws.recover()?;
     let root = ws.root.try_clone()?;
     drop(ws);
+    check(Some(&root))?;
     let cache = io::new_directory(&parent, n.cache.as_ref())?;
     io::private_owner(&root.try_clone()?.into_std_file())?;
     io::private_owner(&cache.try_clone()?.into_std_file())?;
@@ -115,12 +145,15 @@ fn initialize_using(workspace: &Path, parent: Dir, after_hold: impl FnOnce()) ->
         workspace: identity(&root)?,
         cache: identity(&cache)?,
     };
+    check(Some(&root))?;
     io::write_new(
         &intent,
         "binding.json",
         &serde_json::to_vec(&value).map_err(|_| Error::Corrupt)?,
     )?;
+    check(Some(&root))?;
     let sentinel = io::new_directory(&parent, n.sentinel.as_ref())?;
+    check(Some(&root))?;
     io::write_new(
         &sentinel,
         "binding.json",
@@ -237,15 +270,66 @@ mod tests {
         std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
         let held = io::root(&original).unwrap();
         let workspace = original.join("workspace");
-        let result = initialize_using(&workspace, held, || {
-            std::fs::rename(&original, &moved).unwrap();
-            std::fs::create_dir(&original).unwrap();
-            std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
-            std::fs::write(original.join("foreign"), b"keep").unwrap();
-        });
+        let result = initialize_using(
+            &workspace,
+            held,
+            || {
+                std::fs::rename(&original, &moved).unwrap();
+                std::fs::create_dir(&original).unwrap();
+                std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700))
+                    .unwrap();
+                std::fs::write(original.join("foreign"), b"keep").unwrap();
+            },
+            || {},
+        );
         assert!(result.is_err());
         assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
         assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
+        assert_eq!(std::fs::read_dir(&moved).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rename_after_check_preserves_only_inert_owned_intent() {
+        use std::os::unix::fs::PermissionsExt;
+        let outer = tempfile::tempdir().unwrap();
+        let original = outer.path().join("parent");
+        let moved = outer.path().join("moved");
+        std::fs::create_dir(&original).unwrap();
+        std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let held = io::root(&original).unwrap();
+        let workspace = original.join("workspace");
+        let result = initialize_using(
+            &workspace,
+            held,
+            || {},
+            || {
+                std::fs::rename(&original, &moved).unwrap();
+                std::fs::create_dir(&original).unwrap();
+                std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o700))
+                    .unwrap();
+                std::fs::write(original.join("foreign"), b"keep").unwrap();
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(original.join("foreign")).unwrap(), b"keep");
+        assert_eq!(std::fs::read_dir(&original).unwrap().count(), 1);
+        let entries: Vec<_> = std::fs::read_dir(&moved).unwrap().collect();
+        assert_eq!(entries.len(), 1);
+        assert!(
+            entries[0]
+                .as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".lasso-layout-")
+        );
+        assert_eq!(
+            std::fs::read_dir(entries[0].as_ref().unwrap().path())
+                .unwrap()
+                .count(),
+            0
+        );
     }
 
     #[test]
