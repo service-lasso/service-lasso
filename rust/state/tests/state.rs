@@ -149,6 +149,86 @@ fn kill_at_every_commit_phase_preserves_latest_accepted_state() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn guarded_commit_crash_intervals_refuse_without_mutation_until_cleaned() {
+    use std::{collections::BTreeMap, path::Path};
+    fn tree(root: &Path, at: &Path, out: &mut BTreeMap<std::path::PathBuf, Option<Vec<u8>>>) {
+        for entry in fs::read_dir(at).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let rel = path.strip_prefix(root).unwrap().to_path_buf();
+            let kind = entry.file_type().unwrap();
+            if kind.is_dir() {
+                out.insert(rel, None);
+                tree(root, &path, out);
+            } else {
+                assert!(kind.is_file());
+                out.insert(rel, Some(fs::read(path).unwrap()));
+            }
+        }
+    }
+    fn capture(root: &Path) -> BTreeMap<std::path::PathBuf, Option<Vec<u8>>> {
+        let mut result = BTreeMap::new();
+        tree(root, root, &mut result);
+        result
+    }
+    for phase in ["Published", "ReceiptStaged", "Accepted", "Cleaned"] {
+        let root = temp();
+        let mut ws = Workspace::open(root.path()).unwrap();
+        ws.commit(0, vec![Change::put("service", json!({"value":"old"}))])
+            .unwrap();
+        ws.begin_worker_guards().unwrap();
+        drop(ws);
+        let mut writer = child(&root, "commit", phase);
+        kill(&mut writer);
+        let before = capture(root.path());
+        let (head, accepted): (serde_json::Value, serde_json::Value) = (
+            serde_json::from_slice(&fs::read(native(&root, "state.json")).unwrap()).unwrap(),
+            serde_json::from_slice(&fs::read(native(&root, "accepted.json")).unwrap()).unwrap(),
+        );
+        assert_eq!(head["generation"], 2);
+        assert_eq!(
+            accepted["generation"],
+            if matches!(phase, "Published" | "ReceiptStaged") {
+                1
+            } else {
+                2
+            }
+        );
+        assert_eq!(native(&root, "journal.json").exists(), phase != "Cleaned");
+        assert_eq!(
+            native(&root, "accepted.tmp").exists(),
+            phase == "ReceiptStaged"
+        );
+        if phase == "ReceiptStaged" {
+            assert_eq!(
+                fs::read(native(&root, "accepted.tmp")).unwrap(),
+                fs::read(native(&root, "state.json")).unwrap()
+            );
+        }
+        if phase != "Cleaned" {
+            let journal: serde_json::Value =
+                serde_json::from_slice(&fs::read(native(&root, "journal.json")).unwrap()).unwrap();
+            assert_eq!(journal["after"], head);
+            assert!(journal["before"] == accepted || journal["after"] == accepted);
+        }
+        let opened = Workspace::open_runtime(root.path());
+        if phase == "Cleaned" {
+            let (ws, active) = opened.unwrap();
+            assert!(active);
+            drop(ws);
+        } else {
+            assert!(matches!(opened, Err(Error::Corrupt)));
+        }
+        assert_eq!(
+            capture(root.path()),
+            before,
+            "guarded open changed crash evidence at {phase}"
+        );
+    }
+}
+
 #[test]
 fn missing_corrupt_new_schema_and_duplicate_native_state_block_without_rewind() {
     for mutation in ["missing", "corrupt", "new", "duplicate", "missing-receipt"] {

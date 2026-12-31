@@ -379,9 +379,14 @@ impl Workspace {
     }
 
     fn accept(&self, head: &Snapshot) -> Result<()> {
+        self.accept_observed(head, || {})
+    }
+
+    fn accept_observed(&self, head: &Snapshot, staged: impl FnOnce()) -> Result<()> {
         io::remove(&self.state, "accepted.tmp")?;
         let bytes = serde_json::to_vec(head).map_err(|_| Error::Corrupt)?;
         io::write_new(&self.state, "accepted.tmp", &bytes)?;
+        staged();
         self.state
             .rename("accepted.tmp", &self.state, "accepted.json")?;
         io::sync_dir(&self.state)
@@ -523,7 +528,7 @@ impl Workspace {
             .rename("candidate.json", &self.state, "state.json")?;
         io::sync_dir(&self.state)?;
         observe(CommitPhase::Published);
-        self.accept(&after)?;
+        self.accept_observed(&after, || observe(CommitPhase::ReceiptStaged))?;
         observe(CommitPhase::Accepted);
         io::remove(&self.state, "journal.json")?;
         observe(CommitPhase::Cleaned);
@@ -551,6 +556,7 @@ pub enum CommitPhase {
     CandidateSynced,
     JournalSynced,
     Published,
+    ReceiptStaged,
     Accepted,
     Cleaned,
 }

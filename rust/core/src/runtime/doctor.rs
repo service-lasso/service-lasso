@@ -263,6 +263,7 @@ impl Runtime {
                     }
                     lasso_state::CommitPhase::JournalSynced => "doctor_persistence:JournalSynced",
                     lasso_state::CommitPhase::Published => "doctor_persistence:Published",
+                    lasso_state::CommitPhase::ReceiptStaged => return,
                     lasso_state::CommitPhase::Accepted => "doctor_persistence:Accepted",
                     lasso_state::CommitPhase::Cleaned => "doctor_persistence:Cleaned",
                 };
