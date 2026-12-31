@@ -30,8 +30,26 @@ pub struct Run {
     pub finished: Option<u64>,
     pub elapsed: Option<u64>,
 }
+#[derive(Default, Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Coverage {
+    pub epoch: Option<String>,
+    pub claims: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub floors: BTreeMap<String, String>,
+    #[serde(skip)]
+    pub evidence: BTreeMap<String, Vec<String>>,
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct VersionTwo {
+    version: u8,
+    rows: BTreeMap<String, Run>,
+    coverage: Coverage,
+}
 #[derive(Default)]
 pub(super) struct Journal {
+    coverage: Coverage,
     rows: BTreeMap<String, Run>,
     live: BTreeMap<String, OwnedTask>,
 }
@@ -49,15 +67,38 @@ impl Journal {
             .count()
     }
     pub(super) fn open(ws: &Workspace, saved: &Saved) -> Result<Self> {
-        let document = ws.read(JOURNAL)?;
+        Self::decode(ws.read(JOURNAL)?, saved)
+    }
+    fn decode(document: Option<V>, saved: &Saved) -> Result<Self> {
         let (value, seal) = match (document, &saved.actions_epoch) {
             (None, None) => return Ok(Self::default()),
             (Some(value), Some(seal)) => (value, seal),
             _ => bail!("incomplete command journal"),
         };
         ensure!(digest(&value)? == *seal, "command journal changed");
-        let rows: BTreeMap<String, Run> = serde_json::from_value(value)?;
-        ensure!((1..=MAX_RUNS).contains(&rows.len()), "invalid journal size");
+        let (rows, coverage): (BTreeMap<String, Run>, Coverage) = if value.get("version").is_some()
+        {
+            let doc: VersionTwo = serde_json::from_value(value)?;
+            ensure!(
+                doc.version == if doc.coverage.floors.is_empty() { 2 } else { 3 }
+                    && doc.coverage.floors.len() <= 1024
+                    && doc
+                        .coverage
+                        .floors
+                        .iter()
+                        .all(|(k, v)| valid_hash(k) && valid_hash(v))
+                    && doc.coverage.epoch.as_deref().is_some_and(valid_hash)
+                    && doc.coverage.claims.iter().all(|k| doc.rows.contains_key(k)),
+                "invalid command coverage"
+            );
+            (doc.rows, doc.coverage)
+        } else {
+            (serde_json::from_value(value)?, Coverage::default())
+        };
+        ensure!(
+            (!rows.is_empty() || coverage.epoch.is_some()) && rows.len() <= MAX_RUNS,
+            "invalid journal size"
+        );
         for (id, row) in &rows {
             part(&row.service)?;
             part(&row.action)?;
@@ -76,6 +117,7 @@ impl Journal {
         }
         Ok(Self {
             rows,
+            coverage,
             live: BTreeMap::new(),
         })
     }
@@ -89,7 +131,20 @@ impl Runtime {
     }
     fn save_commands(&mut self) -> Result<()> {
         ensure!(!self.blocked, "reopen required");
-        let doc = serde_json::to_value(&self.commands.rows)?;
+        let doc = if self.commands.coverage.epoch.is_some() {
+            serde_json::to_value(VersionTwo {
+                version: if self.commands.coverage.floors.is_empty() {
+                    2
+                } else {
+                    3
+                },
+                rows: self.commands.rows.clone(),
+                coverage: self.commands.coverage.clone(),
+            })?
+        } else {
+            serde_json::to_value(&self.commands.rows)?
+        };
+
         let mut saved = self.saved.clone();
         saved.actions_epoch = Some(digest(&doc)?);
         let state = serde_json::to_value(&saved)?;
@@ -98,6 +153,9 @@ impl Runtime {
         next.generation = u64::MAX;
         next.documents.insert(KEY.into(), state.clone());
         next.documents.insert(JOURNAL.into(), doc.clone());
+        if let Some(m) = &self.metrics {
+            next.documents.insert(metrics::KEY.into(), m.document()?);
+        }
         let reserve = self
             .commands
             .rows
@@ -110,10 +168,9 @@ impl Runtime {
                 && serde_json::to_vec(&next)?.len() + reserve <= lasso_state::MAX_NATIVE_BYTES,
             "no command capacity"
         );
-        let commit = self.workspace.commit(
-            self.revision,
-            vec![Change::put(KEY, state), Change::put(JOURNAL, doc)],
-        );
+        let mut changes = vec![Change::put(KEY, state), Change::put(JOURNAL, doc)];
+        self.attach_metrics(&mut changes)?;
+        let commit = self.workspace.commit(self.revision, changes);
         if commit.is_err() {
             self.blocked = true;
         }
@@ -225,6 +282,86 @@ impl Runtime {
         ensure!(self.commands.reserved() == 0, "command cleanup uncertain");
         Ok(())
     }
+    pub fn has_workflow_coverage(&self) -> bool {
+        self.commands.coverage.epoch.is_some()
+    }
+    pub fn verify_coverage(&self, ledger: &Coverage) -> Result<()> {
+        self.commands.verify_coverage(ledger)
+    }
+    /// Advance a family boundary and forget only its verified generated
+    /// successes in the same sealed command commit. An interrupted workflow
+    /// save may present that exact successful prefix again.
+    pub fn retire_workflow(
+        &mut self,
+        family: &str,
+        previous: Option<&str>,
+        next: &str,
+        keys: &BTreeSet<String>,
+    ) -> Result<()> {
+        ensure!(
+            !self.blocked
+                && valid_hash(family)
+                && valid_hash(next)
+                && self.commands.coverage.epoch.is_some(),
+            "invalid retirement"
+        );
+        let current = self
+            .commands
+            .coverage
+            .floors
+            .get(family)
+            .map(String::as_str);
+        if current == Some(next) {
+            ensure!(
+                keys.iter().all(|k| !self.commands.rows.contains_key(k)),
+                "partial retirement"
+            );
+            return Ok(());
+        }
+        ensure!(
+            current == previous
+                && (current.is_some() || self.commands.coverage.floors.len() < 1024),
+            "changed retirement"
+        );
+        for k in keys {
+            ensure!(
+                self.commands.coverage.claims.contains(k)
+                    && !self.commands.live.contains_key(k)
+                    && self.commands.rows.get(k).is_some_and(
+                        |row| row.outcome == Outcome::Exited && row.exit_code == Some(0)
+                    ),
+                "unverified terminal"
+            );
+        }
+        for k in keys {
+            self.commands.coverage.claims.remove(k);
+            self.commands.rows.remove(k);
+        }
+        self.commands
+            .coverage
+            .floors
+            .insert(family.to_owned(), next.to_owned());
+        if let Err(err) = self.save_commands() {
+            self.blocked = true;
+            return Err(err);
+        }
+        Ok(())
+    }
+    pub fn anchor_workflows(&mut self, epoch: &str) -> Result<()> {
+        ensure!(valid_hash(epoch), "invalid workflow epoch");
+        if let Some(current) = &self.commands.coverage.epoch {
+            ensure!(current == epoch, "workflow epoch mismatch");
+            return Ok(());
+        }
+        self.broker_effect_allowed()?;
+        self.admit_metrics()?;
+        self.commands.coverage.epoch = Some(epoch.into());
+        if let Err(e) = self.save_commands() {
+            self.blocked = true;
+            return Err(e);
+        }
+        Ok(())
+    }
     pub fn claim_command(
         &mut self,
         owner: &str,
@@ -232,6 +369,32 @@ impl Runtime {
         service: &str,
         action: &str,
         input: CommandInput<'_>,
+    ) -> Result<()> {
+        self.claim_inner(owner, key, service, action, input, None)
+    }
+    pub fn claim_workflow(
+        &mut self,
+        epoch: &str,
+        owner: &str,
+        key: &str,
+        service: &str,
+        action: &str,
+        input: CommandInput<'_>,
+    ) -> Result<()> {
+        ensure!(
+            self.commands.coverage.epoch.as_deref() == Some(epoch),
+            "workflow epoch mismatch"
+        );
+        self.claim_inner(owner, key, service, action, input, Some(epoch))
+    }
+    fn claim_inner(
+        &mut self,
+        owner: &str,
+        key: &str,
+        service: &str,
+        action: &str,
+        input: CommandInput<'_>,
+        epoch: Option<&str>,
     ) -> Result<()> {
         ensure!(
             valid_hash(owner) && valid_hash(key),
@@ -241,7 +404,9 @@ impl Runtime {
         let binding = self.command_action_binding(service, action, input)?;
         if let Some(row) = self.commands.rows.get(key) {
             ensure!(
-                row.owner == owner
+                epoch.is_none()
+                    && !self.commands.coverage.claims.contains(key)
+                    && row.owner == owner
                     && row.binding == binding
                     && row.service == service
                     && row.action == action,
@@ -256,6 +421,9 @@ impl Runtime {
                     && matches!(r.outcome, Outcome::Claimed | Outcome::Uncertain)),
             "command capacity or custody unavailable"
         );
+        if epoch.is_some() {
+            self.commands.coverage.claims.insert(key.into());
+        }
         self.commands.rows.insert(
             key.into(),
             Run {
@@ -277,6 +445,7 @@ impl Runtime {
         );
         if let Err(e) = self.save_commands() {
             self.commands.rows.remove(key);
+            self.commands.coverage.claims.remove(key);
             return Err(e);
         }
         let mut launch = || -> Result<OwnedTask> {
@@ -303,4 +472,37 @@ impl Runtime {
         }
         Ok(())
     }
+}
+
+impl Journal {
+    fn verify_coverage(&self, ledger: &Coverage) -> Result<()> {
+        ensure!(
+            self.coverage.epoch == ledger.epoch
+                && self.coverage.claims.is_subset(&ledger.claims)
+                && self.coverage.floors.iter().all(|(k, v)| ledger
+                    .evidence
+                    .get(k)
+                    .is_some_and(|proof| proof.contains(v)))
+                && ledger
+                    .evidence
+                    .iter()
+                    .all(|(k, v)| v.first() == Some(k) || self.coverage.floors.contains_key(k)),
+            "workflow coverage mismatch"
+        );
+        Ok(())
+    }
+}
+/// Both leases are held by the offline gateway. Decode without recovering
+/// or adopting an ambiguous command, using the boot reader and seal.
+pub fn inspect_settled(snapshot: &lasso_state::Snapshot, ledger: &Coverage) -> Result<()> {
+    let saved: Saved = snapshot
+        .documents
+        .get(KEY)
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()?
+        .unwrap_or_default();
+    let commands = Journal::decode(snapshot.documents.get(JOURNAL).cloned(), &saved)?;
+    ensure!(commands.reserved() == 0, "unsettled command");
+    commands.verify_coverage(ledger)
 }
