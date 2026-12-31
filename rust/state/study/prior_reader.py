@@ -18,6 +18,82 @@ READERS = (
 PHASES = ("ordinary", "candidate", "staged-journal", "partial-journal", "journal", "restaged", "published", "accepted", "committed")
 
 
+def snapshot_held_posix(root):
+    """Snapshot one generated tree with no-follow handle-relative traversal."""
+    if os.name != "posix":
+        raise RuntimeError("held snapshot unavailable")
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+    directory_flags = flags | os.O_DIRECTORY
+    root_before = root.lstat()
+    root_fd = os.open(root, directory_flags)
+    held = [root_fd]
+    result = {}
+    def metadata(info):
+        return (info.st_dev, info.st_ino, stat.S_IMODE(info.st_mode), info.st_uid, info.st_gid, info.st_nlink)
+    def security(fd):
+        digest = hashlib.sha256()
+        names = sorted(os.listxattr(fd))
+        for name in names:
+            value = os.getxattr(fd, name)
+            encoded = os.fsencode(name)
+            digest.update(len(encoded).to_bytes(4, "big")); digest.update(encoded)
+            digest.update(len(value).to_bytes(8, "big")); digest.update(value)
+        return digest.hexdigest()
+    def visit(fd, rel):
+        info = os.fstat(fd)
+        if not stat.S_ISDIR(info.st_mode):
+            raise ValueError("fixture directory type")
+        result[rel] = ("directory", metadata(info), security(fd), None)
+        names = sorted(os.listdir(fd))
+        if len(result) + len(names) > 10000:
+            raise ValueError("fixture namespace bound")
+        for name in names:
+            before = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if stat.S_ISLNK(before.st_mode):
+                raise ValueError("fixture link")
+            child_rel = name if rel == "." else rel + "/" + name
+            if stat.S_ISDIR(before.st_mode):
+                child = os.open(name, directory_flags, dir_fd=fd)
+                held.append(child)
+                if metadata(os.fstat(child)) != metadata(before):
+                    raise ValueError("fixture directory changed")
+                visit(child, child_rel)
+                if metadata(os.stat(name, dir_fd=fd, follow_symlinks=False)) != metadata(before):
+                    raise ValueError("fixture directory changed")
+            elif stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_size <= 16 * 1024 * 1024:
+                child = os.open(name, flags | os.O_NONBLOCK, dir_fd=fd)
+                held.append(child)
+                opened = os.fstat(child)
+                if metadata(opened) != metadata(before) or opened.st_size != before.st_size:
+                    raise ValueError("fixture file changed")
+                content = bytearray()
+                while len(content) <= 16 * 1024 * 1024:
+                    chunk = os.read(child, min(65536, 16 * 1024 * 1024 + 1 - len(content)))
+                    if not chunk: break
+                    content.extend(chunk)
+                after = os.fstat(child)
+                named = os.stat(name, dir_fd=fd, follow_symlinks=False)
+                expected = (metadata(before), before.st_size, before.st_mtime_ns)
+                if (len(content) != before.st_size or (metadata(after), after.st_size, after.st_mtime_ns) != expected
+                        or (metadata(named), named.st_size, named.st_mtime_ns) != expected):
+                    raise ValueError("fixture file changed")
+                result[child_rel] = ("file", metadata(after), security(child), hashlib.sha256(content).hexdigest())
+            else:
+                raise ValueError("fixture member type")
+        if sorted(os.listdir(fd)) != names:
+            raise ValueError("fixture namespace changed")
+    try:
+        if metadata(os.fstat(root_fd)) != metadata(root_before):
+            raise ValueError("fixture root changed")
+        visit(root_fd, ".")
+        if metadata(root.lstat()) != metadata(root_before):
+            raise ValueError("fixture root changed")
+        return result
+    finally:
+        for fd in reversed(held):
+            os.close(fd)
+
+
 def snapshot(root):
     # Until cross-platform held-handle snapshot custody is independently proved,
     # no native prior-reader execution is admitted by this draft controller.

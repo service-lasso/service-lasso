@@ -24,6 +24,19 @@ class Study(unittest.TestCase):
                 self.assertEqual((state / "journal.json").exists(), phase in ("journal", "restaged", "published", "accepted"))
                 self.assertEqual(json.loads((state / "accepted.json").read_text()).get("minimumReaderVersion"), 3 if phase in ("accepted", "committed") else None)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX held namespace")
+    def test_held_snapshot_detects_change_links_and_hardlinks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp); state = self.make(root)
+            before = study.snapshot_held_posix(root)
+            (state / "state.json").write_text("changed")
+            self.assertNotEqual(before, study.snapshot_held_posix(root))
+            os.link(state / "state.json", state / "hardlink")
+            with self.assertRaises(ValueError): study.snapshot_held_posix(root)
+            (state / "hardlink").unlink()
+            os.symlink(state / "state.json", state / "symlink")
+            with self.assertRaises(ValueError): study.snapshot_held_posix(root)
+
     def test_unproved_custody_refuses(self):
         with tempfile.TemporaryDirectory() as temp:
             with self.assertRaisesRegex(RuntimeError, "custody unavailable"):
