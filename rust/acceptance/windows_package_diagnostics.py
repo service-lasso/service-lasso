@@ -9,7 +9,7 @@ DETAILS = {"producer host", "producer source path", "producer source identity", 
            "producer script materialization", "producer source drift", "producer destination", "producer receipt",
            "producer archive", "producer executable", "producer execution output", "producer execution identity",
            "producer execution help", "producer output mismatch", "builder target", "CLI revision", "Core revision",
-           "archive name", "archive digest", "wrong or dirty core", "wrong or dirty cli", "wrong or dirty tui"}
+           "archive name", "archive digest", "CLI provenance", "wrong or dirty core", "wrong or dirty cli", "wrong or dirty tui"}
 
 
 def project(phase, error):
@@ -17,6 +17,10 @@ def project(phase, error):
         raise ValueError("diagnostic phase")
     kinds = {"CalledProcessError", "TimeoutExpired", "ValueError", "OSError", "Empty"}
     kind = type(error).__name__ if type(error).__name__ in kinds else "other"
+    if isinstance(error, OSError) and kind == "other":
+        kind = "OSError"
+    elif isinstance(error, KeyError):
+        kind = "KeyError"
     row = dict(phase=phase, reason=kind, fixtureDisposition="ephemeral-not-exported")
     if isinstance(error, json.JSONDecodeError):
         row["detail"] = "invalid-builder-json"

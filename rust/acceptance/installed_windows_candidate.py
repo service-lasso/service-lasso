@@ -12,3 +12,17 @@ PRODUCER = dict(scope="separate-development-producer", revision=BUILDER, tree=BU
 def apply(recipe):
     recipe["REVISIONS"]["core"] = CORE
     recipe["REVISIONS"]["tui"] = TUI
+
+
+def bind_cli_manifest(output, cli, host):
+    """Preserve the shared package recipe's CLI manifest contract."""
+    import json
+    from pathlib import Path
+    manifest = json.loads((Path(output) / "cli/candidate.json").read_bytes())
+    name = "service-lassoctl" + (".exe" if host.startswith("win32-") else "")
+    executable, = [entry for entry in manifest["inventory"] if entry["path"] == name]
+    if not (manifest["source"]["commit"] == cli["revision"] and manifest["target"] == host
+            and manifest["assets"][0]["sha256"] == cli["sha256"]
+            and manifest["productionCatalogAdmission"] is False):
+        raise ValueError("CLI provenance")
+    return {**cli, "binarySha256": executable["sha256"]}

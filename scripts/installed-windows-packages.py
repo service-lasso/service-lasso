@@ -56,7 +56,8 @@ def run(sources, output, host):
             raise
     def packages():
         core = phase("build-core", lambda: recipe["build"](sources, output, "core", host))
-        cli = phase("build-cli", lambda: recipe["build"](sources, output, "cli", host))
+        cli = phase("build-cli", lambda: candidate.bind_cli_manifest(
+            output, recipe["build"](sources, output, "cli", host), host))
         tui, materialization = phase("build-tui-producer", lambda: windows_tui_builder.build(
             sources / "tui-builder", sources / "tui", output / "tui", output / "tui-build", host))
         return dict(core=core, cli=cli, tui=tui), materialization

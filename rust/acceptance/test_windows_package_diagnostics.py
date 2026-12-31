@@ -14,6 +14,8 @@ class PackageDiagnostics(unittest.TestCase):
         value = project("build-core", ValueError(sentinel))
         self.assertEqual(value["detail"], "unclassified")
         self.assertNotIn(sentinel, json.dumps(value))
+        self.assertEqual(project("cold-cli", KeyError("private key"))["reason"], "KeyError")
+        self.assertEqual(project("cold-cli", FileNotFoundError("private path"))["reason"], "OSError")
         with self.assertRaises(ValueError):
             project("unrecognized-phase", ValueError("bad"))
 

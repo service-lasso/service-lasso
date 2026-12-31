@@ -19,6 +19,33 @@ class ProducerIdentity(unittest.TestCase):
         self.assertEqual(candidate.PRODUCER["scriptSha256"], candidate.BUILDER_SHA256)
         self.assertEqual(candidate.PRODUCER["tuiTree"], candidate.TUI_TREE)
 
+    def test_cli_manifest_binding_and_negative_controls(self):
+        import copy
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "cli").mkdir()
+            path = root / "cli/candidate.json"
+            cli = {"revision": "a" * 40, "sha256": "b" * 64}
+            manifest = dict(source=dict(commit=cli["revision"]), target="win32-x64",
+                            assets=[dict(sha256=cli["sha256"])], productionCatalogAdmission=False,
+                            inventory=[dict(path="service-lassoctl.exe", sha256="c" * 64)])
+            path.write_text(json.dumps(manifest))
+            bound = candidate.bind_cli_manifest(root, cli, "win32-x64")
+            self.assertEqual(bound["binarySha256"], "c" * 64)
+            self.assertNotIn("binarySha256", cli)
+            mutations = [lambda m: m["source"].update(commit="0" * 40),
+                         lambda m: m.update(target="win32-arm64"),
+                         lambda m: m["assets"][0].update(sha256="0" * 64),
+                         lambda m: m.update(productionCatalogAdmission=True),
+                         lambda m: m["inventory"].append(m["inventory"][0])]
+            for change in mutations:
+                changed = copy.deepcopy(manifest)
+                change(changed)
+                path.write_text(json.dumps(changed))
+                with self.assertRaises(ValueError):
+                    candidate.bind_cli_manifest(root, cli, "win32-x64")
+
     def test_builder_refuses_wrong_source_tree_dirty_tree_and_script(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp).resolve()
