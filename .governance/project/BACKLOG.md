@@ -2288,6 +2288,7 @@ Core #2417 maps SPEC-2417 L1-L3 to a live service reload and durable receipt thr
 
 - #2370 · SPEC-2370 LP1–LP2 · Verify the published Lab pair and ordinary package delivery for #2365.
 
+- #2769 in_progress — SPEC-2769 RL1–RL4: separately versioned installed launcher retained-owner continuation, explicit single resume with complete verified process/service exit; enrolled signed-update authority remains separate.
 - #2383 in_progress — SPEC-2383 L2383-1..6: canonical Rust launcher/distribution foundation; compose #2405 and CLI114, coordinate gateway lifecycle/listener/discovery, retain exact archive verification and prior-version recovery. No default transition/publication.
 #2304 · SPEC-2304 · Packed npm native and legacy embedding contracts under #2289 and #2253.
 - #2454 pending — SPEC-2383 L2383-1/L2383-3/L2383-5/L2383-6: qualify explicit native CLI baseline bootstrap against actual legacy install/config/start and rollback effects; no implicit durable autostart or acquisition.

@@ -1,0 +1,60 @@
+# Development · #2769 · Installed launcher retained-owner continuation
+
+## RL1 · Scope and existing authority
+The initial scope is a user-directed, single continuation of a four-argument
+native gateway launched by the actual installed Rust launcher under one still-live
+retained supervisor. Preserve the existing `LASSO_SUPERVISED_HTTP` v1 parser,
+its four-argument limit and all native-command, binding-pipe and Broker profile
+exclusions exactly. Ordinary unwrapped and fresh launcher crash refusal remains
+unchanged. Do not add an unattended restart loop, default rollout, publication,
+release or live-workspace trial. A separately tracked enrolled signed-update
+continuation must not be inferred from this four-argument scope.
+
+## RL2 · Separately versioned command-bound profile
+Specify and review a distinct private protocol and state machine before product
+implementation. The retained product supervisor creates and holds the exact
+launcher/gateway owner, verified packaged component images, private control
+channel and generation authority; it authenticates the launcher command custody
+and channel peer rather than trusting a PID or caller-supplied path. Parent loss,
+channel EOF, revocation, wrong generation or uncertain identity blocks further
+effects. Owner material is generated privately, never emitted to command-line
+arguments, environment, logs or receipts, and is rotated once for an explicitly
+requested successor. The protocol must bind exact physical workspace, catalog,
+locator and current generation under held private state and preserve exclusive
+lease and worker guard rules in SPEC-2383. Conflicting, foreign, substituted,
+pending, incomplete or ambiguous authority refuses without mutation.
+
+A successor can execute only after verified product ownership and positive exit
+of the exact prior gateway, worker, custodian and complete owned service/process
+tree; no PID reuse inference, delay or external harness observation grants
+continuation. Verify settled durable state and exact binding again while holding
+the required lease and guard, and prevent execution when any custody or exit is
+uncertain. The prior generation becomes unusable after a successfully committed
+rotation; failure retains evidence and does not clean up or simulate a handover.
+Clean final shutdown closes the channel, retires the exact owned binding and
+verifies all owned descendants exited.
+
+## RL3 · Separate enrolled update requirement
+Current v1 supervision accepts four arguments while a signed-update enrollment
+adds a fifth. Define any future enrolled profile separately, authenticating the
+exact physical installation, signed-trial identity and update journal in addition
+to the RL2 bindings. Preserve #2740's interrupted trial, rollback and exact
+replay assertions and do not pretend an un-enrolled case proves them. Do not
+modify update enrollment or weaken existing signed-update safeguards in RL1–RL2.
+
+## RL4 · Proof and coordination
+Before implementation, obtain an independent review of the complete protocol,
+source boundary and process/handle lifetime transitions. Coordinate shared
+launcher entry/dispatch paths and sequencing with #2770 without modifying its
+branch. Exercise actual installed launcher, gateway, worker and custodian on
+native Windows x64 and ARM64 and required Linux architectures, with real held
+process/tree exit and real client interactions. Include first start, explicit
+single resume, generation rotation, service-tree survival/refusal and full exit,
+wrong or stale owner, foreign channel, parent loss, revocation, duplicate resume,
+changed paths/markers, pending/partial state and all unavailable/uncertain exit
+controls. Prove old ordinary refusal and evidence preservation, one guarded
+operation with exact no-replay/data retention, CLI and keyboard TUI reconnection,
+prior-reader behavior and clean final shutdown. Bind receipts to exact source,
+verified images and host; keep credentials, authority and generated private
+paths out of outputs. Missing native evidence remains unqualified and keeps this
+issue open.
