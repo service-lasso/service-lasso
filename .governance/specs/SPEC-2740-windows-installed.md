@@ -320,3 +320,12 @@ foreign architecture, ambiguous provenance or uncertain cleanup refuses the
 claim. This is a tool feasibility experiment, not a production or release
 substitution; even a favorable result does not establish the original C/C++
 dependency, ABI compatibility or production packaging alignment.
+
+The bundled-linker witness must hold and revalidate a non-reparse ancestor and
+named-file identity chain, compare the live same-Job process image against that
+held file during the same process lifetime, and retain process/file custody
+through verified exit. A matching named image is not an independent
+loaded-section file-ID proof and must be labeled accordingly. The compared
+effective compiler environments and source bytes are identical except for the
+explicit linker argument; each case uses a distinct fresh owned output path.
+A short-lived linker missed by observation is unavailable, never inferred.
