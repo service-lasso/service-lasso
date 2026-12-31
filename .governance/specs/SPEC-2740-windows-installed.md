@@ -37,3 +37,16 @@ of #1522, Windows startup investigation #2463 and owner-exit recovery #2742
 against direct evidence without weakening their existing gates. A blocked case
 remains unqualified. The four-host single-candidate qualification remains a
 separate requirement.
+
+## W4 · Separately sourced Windows TUI development producer
+Current TUI develop's archive producer is Linux-only; the earlier installed
+source `089ac0d404996d6eaed11bb9e2ef6a5a9b661e72` has a Windows-native producer.
+Until TUI #384/#387 supply current-source production packaging, an isolated
+Windows development proof may use that exact unchanged producer from its own
+clean checkout against a separately pinned, clean current TUI checkout. Bind
+the producer commit, tree and script digest independently of the TUI revision,
+check both source trees before and after, and require native host/PE identity,
+canonical one-executable ZIP, exact version and real version/help execution.
+The Rust cold catalog installer and archive verifier remain authoritative.
+This bridge is not current-source TUI packaging, publication or qualification;
+#384/#387 remain prerequisites and #388 remains the terminal-parity obligation.
