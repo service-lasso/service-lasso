@@ -213,3 +213,13 @@ states that inheriting a locked file handle does not itself grant the child acce
 to the locked region. Linux `flock` has different open-file-description semantics.
 Any handle-transfer design requires actual native proof and cannot be inferred
 from the other platform.
+
+A possible but materially broader design is to keep the native state lease and
+runtime in a continuously living product-owned state actor, and expose only a
+private authenticated operation channel to a replaceable gateway frontend. An
+old direct writer would remain excluded by the actual unchanged native lease;
+the successor would not reacquire it. This is not a small handle handoff: the
+state/runtime ownership boundary and every operation, guard, service lifecycle,
+revocation, parent loss and uncertain-effect transition would need redesign and
+full independent review. It is recorded as an alternative for assessment only;
+no source scope, semantics, feasibility or authorization is inferred.
