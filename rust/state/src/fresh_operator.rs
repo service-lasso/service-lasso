@@ -30,6 +30,19 @@ struct Names {
     cache: String,
 }
 
+fn supported_name(workspace: &Path) -> bool {
+    workspace
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| {
+            !name.is_empty()
+                && name.len() <= 80
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        })
+}
+
 fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
     if !workspace.is_absolute() {
         return Err(Error::UnsafePath);
@@ -40,12 +53,7 @@ fn names(workspace: &Path, parent: &Dir) -> Result<Names> {
         .and_then(|n| n.to_str())
         .ok_or(Error::UnsafePath)?;
     // Restrict ambiguous names until platform-specific alias proof exists.
-    if name.is_empty()
-        || name.len() > 80
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
+    if !supported_name(workspace) {
         return Err(Error::UnsafePath);
     }
     let mut hash = Sha256::new();
@@ -176,9 +184,21 @@ fn initialize_using(
 /// This alone does not grant execution authority; callers must hold validated
 /// objects and pin the executable throughout use.
 fn resolve_fresh_operator_layout(workspace: &Path) -> Result<Option<PathBuf>> {
+    if workspace
+        .components()
+        .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err(Error::UnsafePath);
+    }
     // Legacy discovery does not require a user-owned parent. Traversal errors
     // are not absence; any sidecar requires strict parent/object authority.
     let parent = io::traverse(workspace.parent().ok_or(Error::UnsafePath)?)?;
+    // Version 1 never initializes these Unix names; they retain legacy
+    // behavior. Windows aliases need physical-name resolution first.
+    #[cfg(unix)]
+    if !supported_name(workspace) {
+        return Ok(None);
+    }
     let n = names(workspace, &parent)?;
     let mut present = [false; 3];
     for (index, name) in [&n.intent, &n.sentinel, &n.cache].iter().enumerate() {
@@ -489,6 +509,19 @@ mod tests {
             std::fs::read(cache.join("retained")).unwrap(),
             b"historical"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn legacy_name_outside_fresh_v1_restriction_is_unchanged() {
+        let temp = tempfile::tempdir().unwrap();
+        let workspace = temp.path().join("legacy workspace");
+        std::fs::create_dir(&workspace).unwrap();
+        let cache = workspace.join(".service-lasso-operators");
+        std::fs::create_dir(&cache).unwrap();
+        std::fs::write(cache.join("keep"), b"historical").unwrap();
+        assert!(resolve_fresh_operator_layout(&workspace).unwrap().is_none());
+        assert_eq!(std::fs::read(cache.join("keep")).unwrap(), b"historical");
     }
 
     #[test]
