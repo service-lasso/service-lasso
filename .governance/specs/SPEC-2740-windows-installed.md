@@ -105,3 +105,13 @@ continuation or all installed reconnect scenarios. For exact replay, retain the
 actual keyboard request privately, require the same terminal operation identity
 after resume and a single effect after all owned gateway descendants exit; never
 upload the request, credential, operation ID or generated paths.
+
+For the signed test, bind the actual Cargo-reported executable and its parent
+at build time to the expected generated target directory using held no-follow
+native identities, retain those handles through execution and recheck them after
+exit. Closed diagnostics distinguish environment/explicit target and build-dir
+relationships, build-time directory divergence, pre-execution unavailability and
+post-execution disappearance; no raw path or OS error is uploaded. A different
+layout is not accepted merely because a binary executed. If native evidence proves
+one, review a separate private staging contract before using it; preserve actual
+source, image, PE, test selection and full exit proofs.
