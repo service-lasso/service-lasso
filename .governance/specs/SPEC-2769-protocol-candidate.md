@@ -85,3 +85,39 @@ retained data, guarded operation exact no-replay, prior-reader behavior, actual
 CLI and keyboard TUI reconnect and clean shutdown. Source review, compile checks,
 mock peers and test-harness-only custody cannot qualify these claims. The separate
 #2771 enrollment/trial protocol is not designed or authorized here.
+
+## Review findings requiring resolution before implementation
+
+The first review found that RL2's lease handoff cannot be implemented by the
+parent retaining the exclusive workspace lease while expecting the successor to
+acquire it. The design must specify a no-gap admission fence and ordering:
+prior gateway and all descendants exit and release their lease/guard; the retained
+supervisor holds and verifies an independent exact command-custody fence; only
+its authenticated successor can acquire the actual lease/guard and recheck the
+prior binding; ordinary and legacy competing entrants must remain excluded for
+the entire interval. Current `Runtime::open_profile` requires command custody
+when the command lock is present, but that observation alone does not prove all
+other readers, old writers and recovery tools honor the proposed fence. Audit and
+prove every affected entry before selecting this mechanism. Design the exact
+sentinel transition and original/successor `CommandCustody::Drop` responsibilities;
+never remove the original record merely to permit a new `create`.
+
+Revocation must be linearized with every effect admission, not merely enqueue a
+shutdown signal. A proposed gate atomically closes when the verified private
+channel reports EOF or revocation; after that observed transition no new effect
+may enter, and already admitted effects must either complete under their valid
+lease or leave durable unknown state which refuses replay. Identify every effect
+entry and prove the gate cannot be bypassed; if this cannot be done, no positive
+continuation is authorized. Observing EOF is distinct from the physical instant
+the other process died, and no claim of instantaneous remote detection is made.
+
+Containment is also unselected. Windows must demonstrate that Job assignment,
+limits, inherited handles, nested Jobs and breakaway behavior actually retain the
+entire supported tree. Linux must demonstrate containment across adopted/orphaned
+children and all supported spawn/namespace behavior; a subreaper alone is not a
+general confinement guarantee. Unsupported or unverifiable trees refuse rather
+than assuming `ECHILD` proves absence outside the containment domain. The exact
+stdin/user request frame, behavior on partial input and noninteractive streams,
+lease/custody ownership for each crash boundary, and generation commit/revocation
+order remain open decisions. A new full independent review must cover their actual
+resolved design before product work.
