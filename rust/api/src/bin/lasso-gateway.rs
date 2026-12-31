@@ -1,5 +1,7 @@
 #[path = "../browser.rs"]
 mod browser;
+#[path = "../certificate_inventory.rs"]
+mod certificate_inventory;
 #[path = "../command_owner.rs"]
 mod command_owner;
 #[path = "../declarations.rs"]
@@ -1343,6 +1345,15 @@ fn actor(
         }
         let mut q = query(&mut rt, engine.epoch, &call, &binding)?;
         trust.apply_to_query(&mut q);
+        if certificate_inventory::route(&q) {
+            let reply = certificate_inventory::read(
+                &q,
+                &rt.inventory.root,
+                rt.inventory.services.contains_key("@localcert"),
+            );
+            let _ = call.reply.send(reply);
+            continue;
+        }
         if lasso_api::trust::route(&q.method, &q.target).is_some() {
             if lasso_api::trust::is_certificates(&q.method, &q.target) {
                 q.body = json!({"trustSource":{"certificates":lasso_api::trust::capture_tls_certificates_for(rt.workspace_root(), &rt.inventory.root)}});

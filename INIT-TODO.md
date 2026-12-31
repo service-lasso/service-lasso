@@ -1448,3 +1448,5 @@ Recorded from merged `develop` history (tip `dd97fe7`, 2026-11-29); no unchecked
 - [ ] #2705 / SPEC-2384 Q5: four native launcher candidate hosts, complete same-run receipt validation and negative controls; installed qualification remains #2384.
 - [ ] #2454 / SPEC-2383 L2383-3/L2383-5: qualify explicit baseline bootstrap; actual native fresh-policy and legacy transactional effects differ, so preserve the disclosed parity limit.
 - #2673 / SPEC-2673 T1–T3: repair observed ordinary Darwin fast-task completion; native Intel/ARM gates remain pending.
+
+- [ ] #2778 / SPEC-2778 NC1–NC3: restore native operator v2 certificate inventory with public-only bounded projection and contract tests.
