@@ -441,9 +441,16 @@ try:
         )
     )
 except BaseException:
-    if windows_observed and job is not None and job.job is not None:
-        settled = job.abort()
-        print("fixture-job-cleanup-confirmed" if settled else "fixture-job-cleanup-uncertain", file=sys.stderr)
+    if windows_observed:
+        if job is not None and job.job is not None:
+            try:
+                settled = job.abort()
+            except BaseException:
+                settled = False
+            print("fixture-job-cleanup-confirmed" if settled else "fixture-job-cleanup-uncertain", file=sys.stderr)
+        else:
+            print("fixture-job-observation-unavailable", file=sys.stderr)
+        raise SystemExit(1) from None
     if owner is not None and owner.poll() is None:
         owner.stdin.close()
         owner.wait(timeout=25)
