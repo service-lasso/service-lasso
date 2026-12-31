@@ -2103,3 +2103,5 @@ Development #2750 · SPEC-2750: preserve the native restart failure while exposi
 Development #2513: SPEC-2513 O1–O2 governs an explicit linked workflow/command offline inspection profile and generated-package joint proof, retaining current legacy v1 behavior and restart Doctor fence. Doctor settlement remains #2526.
 
 Development #2464 follow-up: SPEC-2464 C4 requires verified fixture-owned crash custody and closed difference classification before claiming byte-preserving refusal, retaining original tests and deadlines.
+
+Development #2675 / SPEC-2675-R HR1–HR3 reconciles the bounded installed HTTP harness onto current develop, retaining #2685 process observation and unqualified scope.

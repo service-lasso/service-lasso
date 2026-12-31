@@ -1,0 +1,18 @@
+# SPEC-2675-R · Installed HTTP reconciliation
+
+Active Development; issue #2675. Reconcile the bounded `f3d07e55..a00252df`
+HTTP harness onto current `develop`; preserve SPEC-2658 T1–T2 and SPEC-2685 S1–S2.
+
+- HR1: One verified Linux x64 archive extraction runs exact discovery,
+  configuration and diagnostics comparisons, current logs, resumed reads,
+  stateless MCP reconnect and three capacity trials. Each continuity observation
+  uses its own challenge. Keep the existing SDK, REST, stdio, viewer and binary
+  identity checks; Broker event pages and other hosts remain outside scope.
+- HR2: Admit exact observed fields and outcomes, refuse missing, changed,
+  duplicate, wrongly typed or repeated-challenge evidence and preserve all
+  34 SDK and 65 transport negative controls without inventing a passing receipt.
+- HR3: Bring forward only required test-only driver dependencies absent from
+  develop, reconcile their actual contracts, and preserve current #2685 complete
+  task observation. Verify isolated fixtures using the pinned same-pair inputs
+  and private process/network namespace; retain failures and do not release,
+  deploy or touch live workspaces.
