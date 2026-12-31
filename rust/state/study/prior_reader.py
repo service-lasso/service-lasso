@@ -197,6 +197,7 @@ def admit_binary(data, system, machine):
         if (data[:2] != b"MZ" or offset < 64 or offset + 26 > len(data)
                 or data[offset:offset+4] != b"PE\0\0"
                 or int.from_bytes(data[offset+4:offset+6], "little") != expected
+                or int.from_bytes(data[offset+22:offset+24], "little") & 0x2002 != 2
                 or data[offset+24:offset+26] != b"\x0b\x02"):
             raise ValueError("reader image host mismatch")
     else:

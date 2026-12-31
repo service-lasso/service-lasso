@@ -53,7 +53,7 @@ class Study(unittest.TestCase):
         elf = bytearray(64); elf[:6] = b"\x7fELF\x02\x01"; elf[16:18] = (2).to_bytes(2, "little"); elf[18:20] = (62).to_bytes(2, "little")
         self.assertEqual(study.admit_binary(elf, "linux", "x86_64"), "x64")
         with self.assertRaises(ValueError): study.admit_binary(elf, "linux", "aarch64")
-        pe = bytearray(128); pe[:2] = b"MZ"; pe[60:64] = (64).to_bytes(4, "little"); pe[64:68] = b"PE\0\0"; pe[68:70] = (0xaa64).to_bytes(2, "little"); pe[88:90] = b"\x0b\x02"
+        pe = bytearray(128); pe[:2] = b"MZ"; pe[60:64] = (64).to_bytes(4, "little"); pe[64:68] = b"PE\0\0"; pe[68:70] = (0xaa64).to_bytes(2, "little"); pe[86:88] = (2).to_bytes(2, "little"); pe[88:90] = b"\x0b\x02"
         self.assertEqual(study.admit_binary(pe, "win32", "arm64"), "arm64")
         with self.assertRaises(ValueError): study.admit_binary(pe, "win32", "AMD64")
         with self.assertRaises(ValueError): study.admit_binary(b"bad", "win32", "arm64")
