@@ -1,0 +1,54 @@
+name: Generated Windows tool lifetime 2740
+on:
+  push:
+    branches: [feature/2740-windows-installed]
+    paths:
+      - .github/workflows/windows-tool-lifetime-2740.yml
+      - scripts/diagnose-windows-tool-lifetime.py
+      - rust/acceptance/windows_tool_lifetime.py
+      - rust/acceptance/windows_tool_lifetime_receipt.py
+      - rust/acceptance/test_windows_tool_lifetime.py
+      - rust/acceptance/test_windows_tool_lifetime_receipt.py
+      - rust/acceptance/test_windows_tool_lifetime_workflow.py
+permissions:
+  contents: read
+jobs:
+  observe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Check closed lifetime controls
+        run: |
+          python -B rust/acceptance/test_windows_tool_lifetime_receipt.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_tool_lifetime.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B rust/acceptance/test_windows_tool_lifetime_workflow.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native host
+        run: python -B scripts/installed-windows-host.py ${{ matrix.target }}
+      - name: Observe generated native compiler lifetime
+        env:
+          TEST_SOURCE_SHA: ${{ github.sha }}
+        run: python -B scripts/diagnose-windows-tool-lifetime.py ${{ matrix.target }} "$env:RUNNER_TEMP/tool-lifetime.json"
+      - name: Retain closed lifetime observation
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-tool-lifetime-${{ matrix.target }}
+          path: ${{ runner.temp }}/tool-lifetime.json
+          if-no-files-found: ignore
+          retention-days: 14
