@@ -2029,6 +2029,8 @@ Track public local provider validity in Infrastructure under SPEC-2366-certifica
 Track verified on-demand paired operator admission under SPEC-2370 LP1–LP2 for #2365.
 
 Development #2383 / SPEC-2383 L2383-1..6 stages the canonical native launcher and exact distribution composition, preserving catalog-only clients and separate updater authority. Gateway lifecycle/listener/discovery interfaces remain coordinated prerequisites; foundation proof does not imply default adoption or full command parity.
+
+#2769 / SPEC-2769 RL1–RL4: establish a separately versioned, explicitly requested installed launcher retained-owner continuation under verified full process and service-tree exit. Preserve ordinary refusal and v1 exclusions; enrolled signed-update continuation is separate under #2771.
 #2705 / SPEC-2384 Q5 binds source-built launcher qualification to four active native Windows and Linux hosts; Darwin remains deferred and installed release qualification remains separate.
 Explicit CLI baseline bootstrap compatibility remains separately tracked by #2454 under SPEC-2383 L2383-3/L2383-5. Native start/restart preserves the existing durable policy; actual reference baseline effects do not authorize implicit acquisition or StartAll.
 
@@ -2099,5 +2101,3 @@ SPEC-2745 D1–D2. Preserve all lifecycle assertions and deadlines; the historic
 503 and its relationship to #2463 remain unresolved until directly evidenced.
 
 Development #2750 · SPEC-2750: preserve the native restart failure while exposing only bounded closed known-case categories; no historical root cause inferred.
-
-#2769 / SPEC-2769 RL1–RL4: establish a separately versioned, explicitly requested installed launcher retained-owner continuation under verified full process and service-tree exit. Preserve ordinary refusal and v1 exclusions; enrolled signed-update continuation is separate under #2771.
