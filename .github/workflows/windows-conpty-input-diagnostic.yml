@@ -1,0 +1,62 @@
+name: Native Windows ConPTY input diagnostic
+on:
+  push:
+    branches: [feature/2740-windows-installed]
+    paths:
+      - .github/workflows/windows-conpty-input-diagnostic.yml
+      - scripts/windows-conpty-input-probe.py
+      - rust/acceptance/fixtures/conpty-input/**
+  pull_request:
+    branches: [develop]
+    paths:
+      - .github/workflows/windows-conpty-input-diagnostic.yml
+      - scripts/windows-conpty-input-probe.py
+      - rust/acceptance/fixtures/conpty-input/**
+permissions:
+  contents: read
+jobs:
+  input:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, target: win32-x64, arch: x64}
+          - {os: windows-11-arm, target: win32-arm64, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      TEST_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.13'
+          architecture: ${{ matrix.arch }}
+      - name: Verify native host and pinned ConPTY adapter
+        shell: pwsh
+        run: |
+          python -B scripts/installed-windows-host.py ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -m venv "$env:RUNNER_TEMP/conpty-probe"
+          & "$env:RUNNER_TEMP/conpty-probe/Scripts/python.exe" -m pip install --require-hashes --only-binary=:all: --no-deps -r scripts/requirements-windows-installed-conpty.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/conpty-probe/Scripts/python.exe" -B scripts/verify-native-conpty.py ${{ matrix.target }}
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and run isolated input probe
+        shell: pwsh
+        run: |
+          cargo build --locked --manifest-path rust/acceptance/fixtures/conpty-input/Cargo.toml --target-dir "$env:RUNNER_TEMP/input-probe-build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/conpty-probe/Scripts/python.exe" -B scripts/windows-conpty-input-probe.py "$env:RUNNER_TEMP/input-probe-build/debug/conpty-input-probe.exe" ${{ matrix.target }} | Set-Content -Encoding utf8 "$env:RUNNER_TEMP/input-probe.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-conpty-input-${{ matrix.target }}
+          path: ${{ runner.temp }}/input-probe.json
+          if-no-files-found: error
+          retention-days: 14
